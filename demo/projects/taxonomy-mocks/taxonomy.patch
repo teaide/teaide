@@ -41,10 +41,10 @@ index 1b61ff0..49ea42a 100644
              <Link
 diff --git a/app/api/demo/stripe/route.ts b/app/api/demo/stripe/route.ts
 new file mode 100644
-index 0000000..485f89e
+index 0000000..ce437e8
 --- /dev/null
 +++ b/app/api/demo/stripe/route.ts
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,51 @@
 +import { getServerSession } from "next-auth/next"
 +import * as z from "zod"
 +
@@ -91,7 +91,10 @@ index 0000000..485f89e
 +          },
 +  })
 +
-+  return Response.redirect(new URL("/dashboard/billing", req.url), 303)
++  return new Response(null, {
++    status: 303,
++    headers: { Location: "/dashboard/billing" },
++  })
 +}
 diff --git a/app/api/posts/[postId]/route.ts b/app/api/posts/[postId]/route.ts
 index 0614640..278dc85 100644
@@ -384,7 +387,7 @@ index b3e960a..4d5f1c0 100644
      NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
      GITHUB_CLIENT_ID: process.env.GITHUB_CLIENT_ID,
 diff --git a/lib/auth.ts b/lib/auth.ts
-index f4fbd79..1a8615b 100644
+index f4fbd79..1f3b950 100644
 --- a/lib/auth.ts
 +++ b/lib/auth.ts
 @@ -1,5 +1,6 @@
@@ -421,7 +424,7 @@ index f4fbd79..1a8615b 100644
  
  export const authOptions: NextAuthOptions = {
    // huh any! I know.
-@@ -68,6 +86,19 @@ export const authOptions: NextAuthOptions = {
+@@ -68,8 +86,27 @@ export const authOptions: NextAuthOptions = {
          }
        },
      }),
@@ -440,7 +443,15 @@ index f4fbd79..1a8615b 100644
 +    ),
    ],
    callbacks: {
++    ...(demo && {
++      async redirect({ url, baseUrl }) {
++        const target = new URL(url, baseUrl)
++        return `${target.pathname}${target.search}${target.hash}`
++      },
++    }),
      async session({ token, session }) {
+       if (token) {
+         session.user.id = token.id
 diff --git a/lib/demo.ts b/lib/demo.ts
 new file mode 100644
 index 0000000..f8e0567
@@ -455,15 +466,14 @@ index 0000000..f8e0567
 +    ? { user: { name: "Anya", email: "anya@taxonomy.dev" } }
 +    : null
 diff --git a/lib/stripe.ts b/lib/stripe.ts
-index f112822..dde914d 100644
+index f112822..5728e96 100644
 --- a/lib/stripe.ts
 +++ b/lib/stripe.ts
-@@ -1,8 +1,48 @@
+@@ -1,8 +1,47 @@
  import Stripe from "stripe"
  
  import { env } from "@/env.mjs"
 +import { demo } from "@/lib/demo"
-+import { absoluteUrl } from "@/lib/utils"
  
  export const stripe = new Stripe(env.STRIPE_API_KEY, {
    apiVersion: "2022-11-15",
@@ -475,7 +485,7 @@ index f112822..dde914d 100644
 +        const [status, body]: [number, object] =
 +          path === "/v1/checkout/sessions" ||
 +          path === "/v1/billing_portal/sessions"
-+            ? [200, { id: "demo_session", url: absoluteUrl("/demo/stripe") }]
++            ? [200, { id: "demo_session", url: "/demo/stripe" }]
 +            : subscriptionId
 +            ? [
 +                200,
@@ -507,8 +517,65 @@ index f112822..dde914d 100644
 +      })
 +    : undefined,
  })
+diff --git a/middleware.ts b/middleware.ts
+index 9f05fd1..ea1c631 100644
+--- a/middleware.ts
++++ b/middleware.ts
+@@ -2,8 +2,14 @@ import { getToken } from "next-auth/jwt"
+ import { withAuth } from "next-auth/middleware"
+ import { NextResponse } from "next/server"
+ 
++import { demo } from "@/lib/demo"
++
+ export default withAuth(
+   async function middleware(req) {
++    const redirect = (path: string) =>
++      NextResponse.redirect(
++        new URL(path, demo ? `http://127.0.0.1:${req.nextUrl.port}` : req.url)
++      )
+     const token = await getToken({ req })
+     const isAuth = !!token
+     const isAuthPage =
+@@ -12,7 +18,7 @@ export default withAuth(
+ 
+     if (isAuthPage) {
+       if (isAuth) {
+-        return NextResponse.redirect(new URL("/dashboard", req.url))
++        return redirect("/dashboard")
+       }
+ 
+       return null
+@@ -24,9 +30,7 @@ export default withAuth(
+         from += req.nextUrl.search;
+       }
+ 
+-      return NextResponse.redirect(
+-        new URL(`/login?from=${encodeURIComponent(from)}`, req.url)
+-      );
++      return redirect(`/login?from=${encodeURIComponent(from)}`)
+     }
+   },
+   {
+diff --git a/next.config.mjs b/next.config.mjs
+index b2078dc..6789f34 100644
+--- a/next.config.mjs
++++ b/next.config.mjs
+@@ -1,10 +1,12 @@
+ import { withContentlayer } from "next-contentlayer"
+ 
+-import "./env.mjs"
++import { env } from "./env.mjs"
+ 
+ /** @type {import('next').NextConfig} */
+ const nextConfig = {
+   reactStrictMode: true,
++  // Demo mode: keep middleware redirects on 127.0.0.1, so Next turns them into paths.
++  skipMiddlewareUrlNormalize: env.DEMO === "1",
+   images: {
+     domains: ["avatars.githubusercontent.com"],
+   },
 diff --git a/package.json b/package.json
-index 00460d2..35ab540 100644
+index 00460d2..f75c3ae 100644
 --- a/package.json
 +++ b/package.json
 @@ -7,14 +7,17 @@
@@ -517,7 +584,7 @@ index 00460d2..35ab540 100644
    "scripts": {
 -    "dev": "concurrently \"contentlayer dev\" \"next dev\"",
 -    "build": "contentlayer build && next build",
-+    "dev": "next dev",
++    "dev": "next dev -H 127.0.0.1",
 +    "build": "next build",
      "turbo": "next dev --turbo",
      "start": "next start",
