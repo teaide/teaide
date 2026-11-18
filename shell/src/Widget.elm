@@ -1131,31 +1131,33 @@ quiet size danger plain content =
 
 pageHeader : { title : String, description : String, aside : List (Html msg), actions : List (Html msg) } -> Html msg
 pageHeader header =
-    Html.node "cds-page-header"
-        [ attribute "full-width-grid" "" ]
-        [ Html.node "cds-page-header-content"
-            [ attribute "title" header.title ]
-            (Html.node "cds-page-header-content-text"
-                []
-                [ Html.div [ class "cds--stack-vertical cds--stack-scale-4 w-page-lede" ]
-                    ((if String.isEmpty header.description then
-                        []
+    Html.div [ class "cds--page-header" ]
+        [ Html.div [ class "cds--page-header__content" ]
+            [ Html.div [ class "cds--css-grid cds--css-grid--full-width" ]
+                [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
+                    (Html.div [ class "cds--page-header__content__title-wrapper" ]
+                        [ Html.div [ class "cds--page-header__content__start" ]
+                            [ Html.div [ class "cds--page-header__content__title-container" ]
+                                [ Html.h1 [ class "cds--page-header__content__title", attribute "title" header.title ] [ Html.text header.title ] ]
+                            ]
+                        , Html.div [ class "cds--page-header__content__page-actions" ] header.actions
+                        ]
+                        :: (if String.isEmpty header.description then
+                                []
 
-                      else
-                        [ Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text header.description ] ]
-                     )
+                            else
+                                [ Html.p [ class "cds--page-header__content__body tone-muted" ] [ Html.text header.description ] ]
+                           )
                         ++ (if List.isEmpty header.aside then
                                 []
 
                             else
-                                [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ] header.aside ]
+                                [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3 w-page-tags" ] header.aside ]
                            )
                     )
                 ]
-                :: List.map (\action -> Html.div [ attribute "slot" "page-actions" ] [ action ]) header.actions
-            )
+            ]
         ]
-
 
 page : Widget msg -> Html msg
 page widget =

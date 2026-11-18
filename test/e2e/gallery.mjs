@@ -45,25 +45,25 @@ const panelShown = (index) =>
   }, index);
 
 check(
-  "a screen widget appears in the header navigation",
-  await settled(() => [...document.querySelectorAll("cds-header-nav-item")].some((n) => /Галерея/.test(n.innerText)), null, 30000),
+  "a screen widget appears in the side navigation",
+  await settled(() => [...document.querySelectorAll("cds-side-nav-link")].some((n) => /Gallery/.test(n.innerText)), null, 30000),
 );
 check("a screen widget is not a canvas node", (await page.locator("#w-Gallery").count()) === 0);
-await page.locator("cds-header-nav-item", { hasText: "Галерея" }).click();
-check("the screen takes the page", await settled(() => !!document.querySelector("#screen cds-page-header-content[title='Галерея виджетов']")));
+await page.locator("cds-side-nav-link", { hasText: "Gallery" }).click();
+check("the screen takes the page", await settled(() => document.querySelector("#screen .cds--page-header__content__title")?.innerText === "Widget gallery"));
 if (shots) await page.screenshot({ path: join(shots, "gallery-text.png") });
 
 const kit = [
-  "cds-page-header", "cds-tabs", "cds-accordion", "cds-content-switcher", "cds-breadcrumb", "cds-link", "cds-definition-tooltip",
+  "cds-tabs", "cds-accordion", "cds-content-switcher", "cds-breadcrumb", "cds-link", "cds-definition-tooltip",
   "cds-user-avatar", "cds-progress-indicator", "cds-inline-loading", "cds-clickable-tile", "cds-code-snippet", "cds-menu-button",
   "cds-toggle", "cds-checkbox", "cds-select", "cds-radio-button-group", "cds-dropdown", "cds-combo-box", "cds-multi-select",
   "cds-number-input", "cds-slider", "cds-date-picker", "cds-text-input", "cds-textarea", "cds-search", "cds-overflow-menu",
   "cds-form", "x-controlled", "cds-table", "cds-contained-list", "cds-tree-view", "cds-pagination", "x-editor", "x-diff", "x-chart",
-  "x-canvas", "cds-table-toolbar", "cds-card", "cds-big-number", "cds-icon-indicator", "clabs-empty-state", "cds-modal", "x-icon",
+  "x-canvas", "cds-table-toolbar", "cds-big-number", "cds-icon-indicator", "clabs-empty-state", "cds-modal", "x-icon",
 ];
 const missing = await page.evaluate((tags) => tags.filter((tag) => !customElements.get(tag) || !document.querySelector(`#screen ${tag}`)), kit);
 check("every kit component of the gallery is defined and drawn", missing.length === 0, JSON.stringify(missing));
-const classes = [".cds--tag", ".cds--tile", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky"];
+const classes = [".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky"];
 const absent = await page.evaluate((list) => list.filter((selector) => !document.querySelector(`#screen ${selector}`)), classes);
 check("presentational components are Carbon CSS markup", absent.length === 0, JSON.stringify(absent));
 
@@ -74,14 +74,14 @@ check("a click on a tab switches the panel", await settled(() => {
   const shown = (i) => !document.getElementById(tabs[i].getAttribute("target")).hidden;
   return shown(1) && !shown(0);
 }));
-check("a tab with onSelect tells the widget", await settled(() => /вкладка: Ввод/.test(document.querySelector("#screen")?.innerText ?? "")));
+check("a tab with onSelect tells the widget", await settled(() => /tab: Input/.test(document.querySelector("#screen")?.innerText ?? "")));
 
 await page.locator("#screen cds-toggle").first().locator(".cds--toggle__switch").click();
-check("a toggle reaches update and comes back drawn", await settled(() => /переключатель: вкл/.test(document.querySelector("#screen")?.innerText ?? "")), (await screenText()).slice(0, 120));
+check("a toggle reaches update and comes back drawn", await settled(() => /switch: On/.test(document.querySelector("#screen")?.innerText ?? "")), (await screenText()).slice(0, 120));
 await page.locator("#screen cds-select select").first().selectOption("OCaml");
-check("a select sends the picked value", await settled(() => /выбор: OCaml/.test(document.querySelector("#screen")?.innerText ?? "")));
+check("a select sends the picked value", await settled(() => /choice: OCaml/.test(document.querySelector("#screen")?.innerText ?? "")));
 await page.locator("#screen cds-checkbox").first().locator("label").click();
-check("a checkbox sends its state", await settled(() => /флажок: вкл/.test(document.querySelector("#screen")?.innerText ?? "")));
+check("a checkbox sends its state", await settled(() => /checkbox: On/.test(document.querySelector("#screen")?.innerText ?? "")));
 if (shots) await page.screenshot({ path: join(shots, "gallery-inputs.png") });
 
 await topTabs().nth(2).click();
@@ -89,11 +89,11 @@ await page.waitForTimeout(500);
 await page.locator("#screen .w-embed[data-widget=Counter] cds-button").click();
 check(
   "an embedded widget's button reaches that widget",
-  await settled(() => /счёт: 1/.test(document.querySelector("#screen .w-embed[data-widget=Counter]")?.innerText ?? "")),
+  await settled(() => /count: 1/.test(document.querySelector("#screen .w-embed[data-widget=Counter]")?.innerText ?? "")),
 );
-check("embedding a widget inside itself is refused", /встраивает сам себя/.test(await screenText()));
+check("embedding a widget inside itself is refused", /embeds itself/.test(await screenText()));
 await page.locator("#screen cds-tree-node[data-branch='README.md']").click();
-check("a tree view selection sends the branch id", await settled(() => /ветка: README\.md/.test(document.querySelector("#screen")?.innerText ?? "")));
+check("a tree view selection sends the branch id", await settled(() => /branch: README\.md/.test(document.querySelector("#screen")?.innerText ?? "")));
 
 await topTabs().nth(3).click();
 check("charts draw through @carbon/charts", await settled(() => document.querySelectorAll("#screen x-chart svg").length >= 14));

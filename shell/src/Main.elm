@@ -953,7 +953,7 @@ view model =
                             "Connecting to the core"
 
                         Live ->
-                            "Connected to the core · event " ++ String.fromInt model.board.last
+                            "Connected to the core"
 
                         Lost ->
                             "Connection to the core lost"
@@ -1161,7 +1161,7 @@ card all sight hosted =
                     Unseen ->
                         Html.node "x-lazy"
                             [ Html.Events.on "lazy-visible" (Decode.succeed (Revealed hosted.id)) ]
-                            [ Widget.view (Skeleton 4) ]
+                            [ Html.div [ class "w-unseen" ] [] ]
                 ]
             ]
         ]

@@ -1,5 +1,9 @@
 import { Graph, Shape, MiniMap, NodeView } from "@antv/x6";
 import dagre from "@dagrejs/dagre";
+import { getAttributes, toSVG } from "@carbon/icon-helpers";
+import zoomIn from "@carbon/icons/es/zoom--in/16.js";
+import zoomOut from "@carbon/icons/es/zoom--out/16.js";
+import fitToScreen from "@carbon/icons/es/fit-to-screen/16.js";
 
 Shape.HTML.register({
   shape: "teaide-slot",
@@ -25,6 +29,7 @@ const look = `
   .board { position: absolute; inset: 0; }
   .map { position: absolute; right: var(--cds-spacing-05); bottom: var(--cds-spacing-05); border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); }
   :host(:not([minimap])) .map { display: none; }
+  .controls { position: absolute; left: var(--cds-spacing-05); bottom: var(--cds-spacing-05); display: flex; border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); }
   .x6-graph-svg-viewport foreignObject > body, foreignObject > div { overflow: visible; }
   .x6-widget-minimap { position: relative; display: table-cell; box-sizing: border-box; overflow: hidden; text-align: center; vertical-align: middle; background: var(--cds-layer-01); user-select: none; }
   .x6-widget-minimap .x6-graph { display: inline-block; cursor: pointer; }
@@ -55,7 +60,11 @@ export const create = (host) => {
   board.className = "board";
   const map = document.createElement("div");
   map.className = "map";
-  root.append(style, board, map);
+  const controls = document.createElement("div");
+  controls.className = "controls";
+  controls.setAttribute("role", "toolbar");
+  controls.setAttribute("aria-label", "Canvas zoom");
+  root.append(style, board, map, controls);
   const token = (name) => getComputedStyle(host).getPropertyValue(name).trim();
   const graph = new Graph({
     container: board,
@@ -84,6 +93,23 @@ export const create = (host) => {
     graph.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight));
     fit(canvas);
   }).observe(host);
+  for (const [label, glyph, act] of [
+    ["Zoom in", zoomIn, () => graph.zoom(0.1, { maxScale: 3 })],
+    ["Zoom out", zoomOut, () => graph.zoom(-0.1, { minScale: 0.1 })],
+    ["Fit to screen", fitToScreen, () => graph.zoomToFit({ padding: 48, maxScale: 1 })],
+  ]) {
+    const button = document.createElement("cds-button");
+    button.setAttribute("kind", "ghost");
+    button.setAttribute("size", "sm");
+    button.setAttribute("tooltip-text", label);
+    button.setAttribute("tooltip-position", "top");
+    button.append(toSVG({ ...glyph, attrs: { ...getAttributes(glyph.attrs), slot: "icon" } }));
+    button.addEventListener("click", () => {
+      canvas.following = false;
+      act();
+    });
+    controls.append(button);
+  }
   board.addEventListener("wheel", () => (canvas.following = false), { passive: true });
   board.addEventListener("mousedown", () => (canvas.following = false));
   return canvas;
