@@ -146,6 +146,7 @@ check(
 );
 await page.locator("cds-side-nav-link", { hasText: "Terminal" }).click();
 await settled(() => document.querySelector("#code")?.hidden, null, 5000);
+await page.locator(panes).first().locator(".xterm-screen").click();
 
 const before = (await sessions()).find((session) => session.id === first.id);
 await page.setViewportSize({ width: 1000, height: 700 });
