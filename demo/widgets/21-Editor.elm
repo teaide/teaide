@@ -152,18 +152,18 @@ view model =
                     Widget.skeleton 1
 
                 Listed paths ->
-                    Widget.comboBox "Файл" paths (Maybe.withDefault "" (openedPath model.opened)) Picked
+                    Widget.comboBox "File" paths (Maybe.withDefault "" (openedPath model.opened)) Picked
 
                 Unlisted reason ->
-                    Widget.notification Widget.Error "Список файлов не прочитан" reason
+                    Widget.notification Widget.Error "Could not read the file list" reason
 
         body =
             case model.opened of
                 Closed ->
-                    Widget.muted "Начните вводить имя файла"
+                    Widget.muted "Start typing a file name"
 
                 Opening path ->
-                    Widget.loading Widget.Active ("Открываю " ++ path)
+                    Widget.loading Widget.Active ("Opening " ++ path)
 
                 Showing source ->
                     Widget.column
@@ -172,6 +172,6 @@ view model =
                         ]
 
                 Unreadable path reason ->
-                    Widget.notification Widget.Error ("Не открыть " ++ path) reason
+                    Widget.notification Widget.Error ("Could not open " ++ path) reason
     in
-    Widget.panel "Редактор" [ chooser, body ]
+    Widget.panel "Editor" [ chooser, body ]

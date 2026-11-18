@@ -120,7 +120,7 @@ main =
                      , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
                      , Actions.listWorkflowRunsFeed (Json.Encode.object []) GotRuns
                      , Launchdarkly.listFeatureFlagsFeed (Json.Encode.object []) GotFlags
-                     , Notion.searchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Релиз 2.4" ) ]) GotPages
+                     , Notion.searchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release 2.4" ) ]) GotPages
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
                      ]
                         ++ List.map (\page -> Notion.fetchFeed (Json.Encode.object [ ( "id", Json.Encode.string page.id ) ]) GotChecklist)
@@ -279,16 +279,16 @@ view model =
                     Unknown
 
                 Broken error ->
-                    Blocked ("нет данных: " ++ error)
+                    Blocked ("no data: " ++ error)
 
         issues =
             listed model.issues
 
         blockers =
-            List.filter (\issue -> issue.priority == "Критичный" && issue.status /= "Готово") issues
+            List.filter (\issue -> issue.priority == "Critical" && issue.status /= "Done") issues
 
         open =
-            List.filter (\issue -> issue.status /= "Готово") issues
+            List.filter (\issue -> issue.status /= "Done") issues
 
         keys list =
             String.join ", " (List.map .key list)
@@ -333,37 +333,37 @@ view model =
                     []
 
         meeting =
-            List.head (List.filter (\event -> String.startsWith "Go/no-go" event.title) (listed model.events))
+            List.head (List.filter (\event -> String.contains "go/no-go" event.title) (listed model.events))
 
         checks =
-            [ ( "Задачи спринта"
+            [ ( "Sprint issues"
               , judged model.issues
                     (\_ ->
                         if not (List.isEmpty blockers) then
-                            Blocked ("критичные: " ++ keys blockers)
+                            Blocked ("critical: " ++ keys blockers)
 
                         else if not (List.isEmpty open) then
-                            Pending ("не закрыты: " ++ keys open)
+                            Pending ("not done: " ++ keys open)
 
                         else
-                            Clear "всё закрыто"
+                            Clear "all done"
                     )
               )
-            , ( "Pull request'ы"
+            , ( "Pull requests"
               , judged model.pulls
                     (\_ ->
                         case ( red, pulls ) of
                             ( [], [] ) ->
-                                Clear "всё влито"
+                                Clear "all merged"
 
                             ( [], waiting ) ->
                                 Pending (String.join ", " (List.map (\pull -> "#" ++ String.fromInt pull.number ++ " " ++ pull.review) waiting))
 
                             ( failing, _ ) ->
-                                Blocked ("проверки упали: " ++ String.join ", " (List.map (\pull -> "#" ++ String.fromInt pull.number) failing))
+                                Blocked ("checks failed: " ++ String.join ", " (List.map (\pull -> "#" ++ String.fromInt pull.number) failing))
                     )
               )
-            , ( "CI на main"
+            , ( "CI on main"
               , judged model.runs
                     (\_ ->
                         let
@@ -372,33 +372,33 @@ view model =
                         in
                         case ( with Failed, with Running ++ with Queued ) of
                             ( [], [] ) ->
-                                Clear "зелёный"
+                                Clear "green"
 
                             ( [], busy ) ->
-                                Pending ("идёт: " ++ String.join ", " busy)
+                                Pending ("running: " ++ String.join ", " busy)
 
                             ( failed, _ ) ->
-                                Blocked ("упал: " ++ String.join ", " failed)
+                                Blocked ("failed: " ++ String.join ", " failed)
                     )
               )
-            , ( "Флаг new-onboarding"
+            , ( "new-onboarding flag"
               , judged model.flags
                     (\_ ->
-                        Maybe.withDefault (Blocked "флага нет")
+                        Maybe.withDefault (Blocked "no flag")
                             (Maybe.map
                                 (\one ->
                                     case one.rollout of
                                         Serving percent ->
-                                            Clear ("включён на " ++ String.fromInt percent ++ "%")
+                                            Clear ("on for " ++ String.fromInt percent ++ "%")
 
                                         Dark ->
-                                            Pending "выключен"
+                                            Pending "off"
                                 )
                                 flag
                             )
                     )
               )
-            , ( "Чеклист Notion"
+            , ( "Notion checklist"
               , judged model.checklist
                     (\_ ->
                         let
@@ -406,17 +406,17 @@ view model =
                                 List.filter (\item -> not (Set.member item model.ticked)) items
                         in
                         if List.isEmpty left then
-                            Clear "всё отмечено"
+                            Clear "all checked"
 
                         else
-                            Pending ("осталось " ++ String.fromInt (List.length left) ++ " из " ++ String.fromInt (List.length items))
+                            Pending (String.fromInt (List.length left) ++ " of " ++ String.fromInt (List.length items) ++ " left")
                     )
               )
             , ( "Go/no-go"
               , judged model.events
                     (\_ ->
-                        Maybe.withDefault (Pending "встреча не назначена")
-                            (Maybe.map (\event -> Pending ("сегодня " ++ event.start ++ ", " ++ event.place)) meeting)
+                        Maybe.withDefault (Pending "meeting not scheduled")
+                            (Maybe.map (\event -> Pending ("today " ++ event.start ++ ", " ++ event.place)) meeting)
                     )
               )
             ]
@@ -433,7 +433,7 @@ view model =
                     why
 
                 Unknown ->
-                    "жду данные"
+                    "waiting for data"
 
         step verdict =
             case verdict of
@@ -469,7 +469,7 @@ view model =
                             Just (title ++ ": " ++ why)
 
                         Unknown ->
-                            Just (title ++ ": жду данные")
+                            Just (title ++ ": waiting for data")
 
                         _ ->
                             Nothing
@@ -479,30 +479,30 @@ view model =
         decision =
             case ( stopped, waiting ) of
                 ( [], [] ) ->
-                    Widget.notification Widget.Success "GO — релиз 2.4 можно выпускать" "Все проверки зелёные"
+                    Widget.notification Widget.Success "GO: release 2.4 can ship" "All checks are green"
 
                 ( [], _ ) ->
-                    Widget.notification Widget.Warning "Пока рано — релиз 2.4 не готов" (String.join " · " waiting)
+                    Widget.notification Widget.Warning "Not yet: release 2.4 is not ready" (String.join " · " waiting)
 
                 _ ->
-                    Widget.notification Widget.Error "NO-GO — релиз 2.4 нельзя выпускать" (String.join " · " stopped)
+                    Widget.notification Widget.Error "NO-GO: release 2.4 cannot ship" (String.join " · " stopped)
 
         outcomeTag outcome =
             case outcome of
                 Passed ->
-                    Widget.tag Widget.Green "успех"
+                    Widget.tag Widget.Green "success"
 
                 Failed ->
-                    Widget.tag Widget.Red "упал"
+                    Widget.tag Widget.Red "failed"
 
                 Running ->
-                    Widget.tag Widget.Blue "идёт"
+                    Widget.tag Widget.Blue "running"
 
                 Queued ->
-                    Widget.tag Widget.Gray "в очереди"
+                    Widget.tag Widget.Gray "queued"
 
                 Cancelled ->
-                    Widget.tag Widget.WarmGray "отменён"
+                    Widget.tag Widget.WarmGray "cancelled"
 
         runRow run =
             [ Widget.text run.name
@@ -512,13 +512,13 @@ view model =
             , case ( run.outcome, model.rerun ) of
                 ( Failed, Restarting id ) ->
                     if id == run.id then
-                        Widget.loading Widget.Active "перезапуск"
+                        Widget.loading Widget.Active "restarting"
 
                     else
-                        Widget.tonedButton Widget.Danger "Перезапустить" (Restart run.id)
+                        Widget.tonedButton Widget.Danger "Restart" (Restart run.id)
 
                 ( Failed, _ ) ->
-                    Widget.tonedButton Widget.Danger "Перезапустить" (Restart run.id)
+                    Widget.tonedButton Widget.Danger "Restart" (Restart run.id)
 
                 _ ->
                     Widget.muted ""
@@ -527,13 +527,13 @@ view model =
         done =
             List.length issues - List.length open
     in
-    Widget.panel "Релиз 2.4"
+    Widget.panel "Release 2.4"
         ([ decision
          , Widget.steps (List.map (\( title, verdict ) -> ( title, step verdict )) checks)
          , Widget.columns
-            [ Widget.progress "Задачи закрыты" done (List.length issues)
-            , Widget.progress "Чеклист" (List.length (List.filter (\item -> Set.member item model.ticked) items)) (List.length items)
-            , Maybe.withDefault (Widget.muted "флаг не найден")
+            [ Widget.progress "Issues done" done (List.length issues)
+            , Widget.progress "Checklist" (List.length (List.filter (\item -> Set.member item model.ticked) items)) (List.length items)
+            , Maybe.withDefault (Widget.muted "flag not found")
                 (Maybe.map
                     (\one ->
                         case one.rollout of
@@ -541,7 +541,7 @@ view model =
                                 Widget.progress ("new-onboarding · " ++ one.maintainer) percent 100
 
                             Dark ->
-                                Widget.progress ("new-onboarding выключен · " ++ one.maintainer) 0 100
+                                Widget.progress ("new-onboarding off · " ++ one.maintainer) 0 100
                     )
                     flag
                 )
@@ -549,22 +549,22 @@ view model =
          ]
             ++ (case model.rerun of
                     Refused error ->
-                        [ Widget.notification Widget.Warning "Перезапуск не удался" error ]
+                        [ Widget.notification Widget.Warning "Restart failed" error ]
 
                     _ ->
                         []
                )
             ++ [ Widget.accordion
-                    [ ( "Почему так", Widget.structuredList [ "Проверка", "Итог" ] (List.map (\( title, verdict ) -> [ Widget.text title, Widget.muted (reason verdict) ]) checks) )
-                    , ( "Jira: блокеры и открытые задачи"
-                      , Widget.table [ "Задача", "Статус", "Кто", "" ]
+                    [ ( "Why", Widget.structuredList [ "Check", "Result" ] (List.map (\( title, verdict ) -> [ Widget.text title, Widget.muted (reason verdict) ]) checks) )
+                    , ( "Jira: blockers and open issues"
+                      , Widget.table [ "Issue", "Status", "Who", "" ]
                             (List.map
                                 (\issue ->
                                     [ Widget.text (issue.key ++ " " ++ issue.summary)
                                     , Widget.muted issue.status
                                     , Widget.muted issue.assignee
-                                    , if issue.priority == "Критичный" then
-                                        Widget.tag Widget.Red "блокер"
+                                    , if issue.priority == "Critical" then
+                                        Widget.tag Widget.Red "blocker"
 
                                       else
                                         Widget.muted ""
@@ -573,20 +573,20 @@ view model =
                                 open
                             )
                       )
-                    , ( "GitHub: PR и проверки"
-                      , Widget.table [ "PR", "Автор", "Проверки", "Ревью" ]
+                    , ( "GitHub: PRs and checks"
+                      , Widget.table [ "PR", "Author", "Checks", "Review" ]
                             (List.map
                                 (\pull ->
                                     [ Widget.text ("#" ++ String.fromInt pull.number ++ " " ++ pull.title)
                                     , Widget.muted pull.author
                                     , if pull.checks == "failing" then
-                                        Widget.tag Widget.Red "упали"
+                                        Widget.tag Widget.Red "failed"
 
                                       else if pull.checks == "passing" then
-                                        Widget.tag Widget.Green "прошли"
+                                        Widget.tag Widget.Green "passed"
 
                                       else
-                                        Widget.tag Widget.Gray "идут"
+                                        Widget.tag Widget.Gray "running"
                                     , Widget.muted pull.review
                                     ]
                                 )
@@ -594,9 +594,9 @@ view model =
                             )
                       )
                     , ( "GitHub Actions"
-                      , Widget.table [ "Workflow", "Ветка", "Итог", "Кто", "" ] (List.map runRow (listed model.runs))
+                      , Widget.table [ "Workflow", "Branch", "Result", "Who", "" ] (List.map runRow (listed model.runs))
                       )
-                    , ( "Notion: «Релиз 2.4: чеклист»"
+                    , ( "Notion: Release 2.4 checklist"
                       , Widget.column
                             (List.map
                                 (\item ->

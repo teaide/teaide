@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 work=$(mktemp -d)
 cp -R "$here/project/." "$work/"
-(cd "$work" && git init -q && git add -A && git -c user.name=Кайтен -c user.email=dev@example.com commit -qm "Каталог и корзина" && echo "(* TODO: адрес может быть пустым — KAI-111 *)" >> src/log.ml)
+(cd "$work" && git init -q && git add -A && git -c user.name=Kaiten -c user.email=dev@example.com commit -qm "Catalog and cart" && echo "(* TODO: address can be empty, KAI-111 *)" >> src/log.ml)
 mkdir -p "$work/widgets"
 strip() { basename "$1" .elm | sed -E 's/^[0-9]+-//'; }
 for file in "$@"; do cp "$file" "$work/widgets/$(strip "$file").elm"; done

@@ -229,8 +229,10 @@ let start ~root ~log commands =
                       feeding := feed seq;
                       Lwt.return_unit
                   | Ok command -> commands.handle ~reply:(fun reply -> inbound (Protocol.Replied reply)) command
-                  | Error (`Protocol reason) -> inbound (Protocol.Replied (Notice { text = "Команда не разобрана: " ^ reason }))
-                  | exception Yojson.Json_error reason -> inbound (Protocol.Replied (Notice { text = "Команда не разобрана: " ^ reason }))
+                  | Error (`Protocol fault) ->
+                      inbound (Protocol.Replied (Problem { problem = Command_unreadable { fault } }))
+                  | exception Yojson.Json_error report ->
+                      inbound (Protocol.Replied (Problem { problem = Command_not_json { report } }))
                 in
                 Lwt.bind handled listen)
         in

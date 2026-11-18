@@ -197,23 +197,23 @@ view model =
                     Widget.skeleton 6
 
                 Listed entries ->
-                    Widget.tree "Проект" (Tuple.first (nest 0 entries)) Picked
+                    Widget.tree "Project" (Tuple.first (nest 0 entries)) Picked
 
                 Unlisted reason ->
-                    Widget.notification Widget.Error "Дерево проекта не прочитано" reason
+                    Widget.notification Widget.Error "Could not read the project tree" reason
 
         file =
             case model.opened of
                 Closed ->
-                    Widget.muted "Выберите файл в дереве"
+                    Widget.muted "Pick a file in the tree"
 
                 Opening path ->
-                    Widget.loading Widget.Active ("Открываю " ++ path)
+                    Widget.loading Widget.Active ("Opening " ++ path)
 
                 Showing source ->
                     Widget.editor source.path source.language source.text
 
                 Unreadable path reason ->
-                    Widget.notification Widget.Error ("Не открыть " ++ path) reason
+                    Widget.notification Widget.Error ("Could not open " ++ path) reason
     in
-    Widget.panel "Проводник" [ tree, file ]
+    Widget.panel "Explorer" [ tree, file ]

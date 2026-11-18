@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 work=$(mktemp -d)
 cp -R "$here/project/." "$work/"
-(cd "$work" && git init -q && git add -A && git -c user.name=Кайтен -c user.email=dev@example.com commit -qm "Каталог и корзина" && echo "(* TODO: адрес может быть пустым — KAI-111 *)" >> src/log.ml)
+(cd "$work" && git init -q && git add -A && git -c user.name=Kaiten -c user.email=dev@example.com commit -qm "Catalog and cart" && echo "(* TODO: address can be empty, KAI-111 *)" >> src/log.ml)
 mkdir -p "$work/widgets"
 if [ "$1" = "--drip" ]; then
   exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www" --drip "$here/widgets"

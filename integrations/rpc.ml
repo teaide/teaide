@@ -1,28 +1,86 @@
+(** Why a JSON-RPC message gets no answer from a tool. *)
+type fault =
+  | Not_json of string  (** The line does not parse; the parser's report. *)
+  | No_method  (** A request without a method. *)
+  | Unknown_method of string
+  | No_tool  (** A tool call that names no tool. *)
+  | Unknown_tool of string
+
 let serve ~name tools =
   let respond id result = print_endline (Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("id", id); result ])) in
-  let failed id code message = respond id ("error", `Assoc [ ("code", `Int code); ("message", `String message) ]) in
+  let failed id fault =
+    let number, message, code, about =
+      match fault with
+      | Not_json report -> (-32700, "Parse error", "not_json", `String report)
+      | No_method -> (-32600, "Invalid Request", "no_method", `Null)
+      | Unknown_method meth -> (-32601, "Method not found", "unknown_method", `String meth)
+      | No_tool -> (-32602, "Invalid params", "no_tool", `Null)
+      | Unknown_tool tool -> (-32602, "Invalid params", "unknown_tool", `String tool)
+    in
+    respond id
+      ( "error",
+        `Assoc [ ("code", `Int number); ("message", `String message); ("data", `Assoc [ ("code", `String code); ("id", about) ]) ] )
+  in
+  let content text = `List [ `Assoc [ ("type", `String "text"); ("text", `String text) ] ] in
+  let listed (tool : Tool.t) =
+    `Assoc
+      [
+        ("name", `String tool.name);
+        ("description", `String tool.about);
+        ("annotations", `Assoc [ ("readOnlyHint", `Bool (tool.access = Reads)) ]);
+        ( "inputSchema",
+          `Assoc
+            [
+              ("type", `String "object");
+              ( "properties",
+                `Assoc
+                  (List.map
+                     (fun (field : Tool.field) ->
+                       ( field.key,
+                         `Assoc
+                           [
+                             ( "type",
+                               `String (match field.kind with `String -> "string" | `Integer -> "integer" | `Object -> "object") );
+                             ("description", `String field.about);
+                           ] ))
+                     tool.fields) );
+              ( "required",
+                `List
+                  (List.filter_map
+                     (fun (field : Tool.field) -> if field.need = `Required then Some (`String field.key) else None)
+                     tool.fields) );
+            ] );
+      ]
+  in
   let called id params =
     let open Yojson.Safe.Util in
-    let tool = to_string_option (member "name" params) in
     let arguments = match member "arguments" params with `Null -> `Assoc [] | given -> given in
-    match Option.bind tool (fun tool -> List.find_opt (fun (t : Tool.t) -> t.name = tool) tools) with
-    | None -> failed id (-32602) ("Нет инструмента " ^ Option.value ~default:"" tool)
-    | Some tool ->
-        let content text = `List [ `Assoc [ ("type", `String "text"); ("text", `String text) ] ] in
-        respond id
-          ( "result",
-            match tool.run arguments with
-            | Ok structured ->
-                `Assoc
-                  [ ("content", content (Yojson.Safe.to_string structured)); ("structuredContent", structured); ("isError", `Bool false) ]
-            | Error reason -> `Assoc [ ("content", content reason); ("isError", `Bool true) ] )
+    match to_string_option (member "name" params) with
+    | None -> failed id No_tool
+    | Some wanted -> (
+        match List.find_opt (fun (tool : Tool.t) -> tool.name = wanted) tools with
+        | None -> failed id (Unknown_tool wanted)
+        | Some tool ->
+            respond id
+              ( "result",
+                match tool.run arguments with
+                | Ok structured ->
+                    `Assoc
+                      [ ("content", content (Yojson.Safe.to_string structured)); ("structuredContent", structured); ("isError", `Bool false) ]
+                | Error failure ->
+                    `Assoc
+                      [
+                        ("content", content failure.text);
+                        ("structuredContent", `Assoc [ ("error", Tool.coded failure) ]);
+                        ("isError", `Bool true);
+                      ] ))
   in
   let rec loop () =
     match In_channel.input_line stdin with
     | None -> ()
     | Some line ->
         (match Yojson.Safe.from_string line with
-        | exception Yojson.Json_error _ -> failed `Null (-32700) "Не JSON"
+        | exception Yojson.Json_error report -> failed `Null (Not_json report)
         | message -> (
             let open Yojson.Safe.Util in
             let id = member "id" message and params = member "params" message in
@@ -38,10 +96,10 @@ let serve ~name tools =
                         ("serverInfo", `Assoc [ ("name", `String ("teaide-" ^ name)); ("version", `String "0.1") ]);
                       ] )
             | Some "ping", _ -> respond id ("result", `Assoc [])
-            | Some "tools/list", _ -> respond id ("result", `Assoc [ ("tools", `List (List.map Tool.listed tools)) ])
+            | Some "tools/list", _ -> respond id ("result", `Assoc [ ("tools", `List (List.map listed tools)) ])
             | Some "tools/call", _ -> called id params
-            | Some other, _ -> failed id (-32601) ("Нет метода " ^ other)
-            | None, _ -> failed id (-32600) "Нет метода"));
+            | Some other, _ -> failed id (Unknown_method other)
+            | None, _ -> failed id No_method));
         flush stdout;
         loop ()
   in

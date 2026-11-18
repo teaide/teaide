@@ -111,7 +111,7 @@ view model =
 
                 Loaded branches ->
                     Widget.line
-                        (Widget.muted "Ветки"
+                        (Widget.muted "Branches"
                             :: List.map
                                 (\name ->
                                     if name == branches.current then
@@ -124,7 +124,7 @@ view model =
                         )
 
                 Broken reason ->
-                    Widget.notification Widget.Warning "Ветки не прочитаны" reason
+                    Widget.notification Widget.Warning "Could not read branches" reason
 
         tips index =
             if index == 0 && current /= "" then
@@ -139,10 +139,10 @@ view model =
                     Widget.skeleton 8
 
                 Loaded [] ->
-                    Widget.muted "Коммитов пока нет"
+                    Widget.muted "No commits yet"
 
                 Loaded commits ->
-                    Widget.table [ "Коммит", "Ветка", "Сообщение", "Автор", "Когда" ]
+                    Widget.table [ "Commit", "Branch", "Message", "Author", "When" ]
                         (List.indexedMap
                             (\index commit ->
                                 [ Widget.code commit.hash
@@ -156,6 +156,6 @@ view model =
                         )
 
                 Broken reason ->
-                    Widget.notification Widget.Error "История не прочитана" reason
+                    Widget.notification Widget.Error "Could not read history" reason
     in
-    Widget.panel "История" [ branchTags, log ]
+    Widget.panel "History" [ branchTags, log ]
