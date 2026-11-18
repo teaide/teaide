@@ -12,7 +12,7 @@ let () =
       ("sentry", Demo.sentry);
       ("notion", Demo.notion);
     ]
-    @ Demo_work.servers @ Demo_ops.servers @ Lsp.servers @ Terminal.servers
+    @ Demo_work.servers @ Demo_ops.servers @ Lsp.servers @ Terminal.servers @ Telemetry_server.servers
   in
   match Array.to_list Sys.argv with
   | [ _; "catalog" ] -> print_string Catalog_json.text
