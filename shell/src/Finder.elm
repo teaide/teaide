@@ -1,10 +1,11 @@
 module Finder exposing (Actions, Choice(..), Finder, chosenPath, view)
 
 import Html exposing (Html)
-import Html.Attributes exposing (attribute, class)
+import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Modal
-import Widget exposing (Widget(..))
 
 
 type Choice
@@ -33,15 +34,28 @@ view : Actions msg -> Finder -> Html msg
 view actions finder =
     Modal.view { name = "finder", label = "Project files", heading = "Find a file", size = Modal.Medium, close = actions.close }
         [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-            [ Widget.view
-                (Input
-                    { name = "file-search"
-                    , placeholder = "Part of a path, for example router"
-                    , value = finder.query
-                    , onInput = actions.typed
-                    , onSubmit = actions.submit
-                    }
-                )
+            [ Html.node "cds-search"
+                [ id "file-search"
+                , attribute "size" "md"
+                , attribute "label-text" "Path"
+                , attribute "placeholder" "Part of a path, for example router"
+                , attribute "close-button-label-text" "Clear"
+                , attribute "data-modal-primary-focus" ""
+                , property "value" (Encode.string finder.query)
+                , Html.Events.on "cds-search-input" (Decode.map actions.typed (Decode.at [ "detail", "value" ] Decode.string))
+                , Html.Events.on "keydown"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\key ->
+                                if key == "Enter" then
+                                    Decode.succeed actions.submit
+
+                                else
+                                    Decode.fail key
+                            )
+                    )
+                ]
+                []
             , case finder.paths of
                 [] ->
                     if finder.answered == Just finder.query then
