@@ -443,7 +443,6 @@ let servers : (string * (unit -> Tool.t list)) list =
             run =
               (fun arguments ->
                 let open Yojson.Safe.Util in
-                let switched key = match member key arguments with `Bool true | `String "true" -> `On | _ -> `Off in
                 let ids = match member "ids" arguments with `List items -> List.filter_map to_string_option items | `String id -> [ id ] | _ -> [] in
                 let path =
                   Option.map
@@ -507,8 +506,8 @@ let servers : (string * (unit -> Tool.t list)) list =
                       in
                       match merged with [] -> Error (`Tests (Nothing_to_run (Option.value ~default:"." path))) | _ -> Ok (List.map snd merged))
                 in
-                let watch = match switched "watch" with `On -> Tests_case.Watching | `Off -> Tests_case.Once in
-                let coverage = match switched "coverage" with `On -> Tests_case.Covered | `Off -> Tests_case.Uncovered in
+                let watch = Tool.flag arguments "watch" ~set:Tests_case.Watching ~unset:Tests_case.Once in
+                let coverage = Tool.flag arguments "coverage" ~set:Tests_case.Covered ~unset:Tests_case.Uncovered in
                 Result.map_error failure
                   (Result.bind selection (fun selection ->
                        match (watch, selection) with

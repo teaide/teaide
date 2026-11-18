@@ -44,7 +44,8 @@ let serve ~name tools =
                             | `Integer -> [ ("type", `String "integer") ]
                             | `Boolean -> [ ("type", `String "boolean") ]
                             | `Strings -> [ ("type", `String "array"); ("items", `Assoc [ ("type", `String "string") ]) ]
-                            | `Object -> [ ("type", `String "object") ])
+                            | `Object -> [ ("type", `String "object") ]
+                            | `Choice names -> [ ("type", `String "string"); ("enum", `List (List.map (fun name -> `String name) names)) ])
                            @ [ ("description", `String field.about) ]) ))
                      tool.fields) );
               ( "required",
