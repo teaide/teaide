@@ -161,7 +161,7 @@ view model =
             Widget.panel "Slack" [ Widget.skeleton 4 ]
 
         Broken error ->
-            Widget.panel "Slack" [ Widget.notification Widget.Error "Каналы не прочитать" error ]
+            Widget.panel "Slack" [ Widget.notification Widget.Error "Could not read channels" error ]
 
         Ready channels ->
             let
@@ -180,7 +180,7 @@ view model =
                             , Widget.line
                                 (List.map (Widget.tag Widget.WarmGray) message.reactions
                                     ++ (if message.replies > 0 then
-                                            [ Widget.muted (String.fromInt message.replies ++ " в треде") ]
+                                            [ Widget.muted (String.fromInt message.replies ++ " in thread") ]
 
                                         else
                                             []
@@ -195,10 +195,10 @@ view model =
                             Widget.skeleton 6
 
                         Broken error ->
-                            Widget.notification Widget.Error "Сообщения не прочитать" error
+                            Widget.notification Widget.Error "Could not read messages" error
 
                         Ready [] ->
-                            Widget.muted "В канале пока тихо"
+                            Widget.muted "Nothing in this channel yet"
 
                         Ready list ->
                             Widget.list title (List.map bubble list)
@@ -209,16 +209,16 @@ view model =
                             []
 
                         Posting text ->
-                            [ Widget.loading Widget.Active ("Отправляю: " ++ text) ]
+                            [ Widget.loading Widget.Active ("Sending: " ++ text) ]
 
                         Rejected error ->
-                            [ Widget.notification Widget.Warning "Не отправлено" error ]
+                            [ Widget.notification Widget.Warning "Not sent" error ]
             in
             Widget.panel "Slack"
-                ([ Widget.dropdown "Канал" (List.map (\channel -> "#" ++ channel.name) channels) title Picked
+                ([ Widget.dropdown "Channel" (List.map (\channel -> "#" ++ channel.name) channels) title Picked
                  , Widget.muted (Maybe.withDefault "" (Maybe.map .topic current))
                  , feed
                  ]
                     ++ outbox
-                    ++ [ Widget.field ("Написать в " ++ title) Post ]
+                    ++ [ Widget.field ("Message " ++ title) Post ]
                 )

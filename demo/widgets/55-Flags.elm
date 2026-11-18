@@ -230,7 +230,7 @@ shown draw data =
             draw value
 
         Broken why ->
-            Widget.emptyState Widget.Unexpected "Не удалось прочитать" why []
+            Widget.emptyState Widget.Unexpected "Could not read" why []
 
 
 view : Model -> Widget.Widget Msg
@@ -239,13 +239,13 @@ view model =
         described change =
             case change of
                 Flip key Widget.On ->
-                    "Включить " ++ key
+                    "Turn on " ++ key
 
                 Flip key Widget.Off ->
-                    "Выключить " ++ key
+                    "Turn off " ++ key
 
                 Roll key percent ->
-                    "Раскатить " ++ key ++ " на " ++ String.fromInt percent ++ " %"
+                    "Roll out " ++ key ++ " to " ++ String.fromInt percent ++ " %"
 
         outcome =
             case model.outcome of
@@ -253,10 +253,10 @@ view model =
                     []
 
                 Asking change ->
-                    [ Widget.loading Widget.Active (described change ++ ": ждёт подтверждения") ]
+                    [ Widget.loading Widget.Active (described change ++ ": waiting for confirmation") ]
 
                 Did change ->
-                    [ Widget.notification Widget.Success "LaunchDarkly" (described change ++ ": готово") ]
+                    [ Widget.notification Widget.Success "LaunchDarkly" (described change ++ ": done") ]
 
                 Refused change why ->
                     [ Widget.notification Widget.Error (described change) why ]
@@ -272,7 +272,7 @@ view model =
         rollout one =
             case one.state of
                 Widget.Off ->
-                    Widget.tag Widget.Gray "выключен"
+                    Widget.tag Widget.Gray "off"
 
                 Widget.On ->
                     if one.rollout < 100 then
@@ -284,9 +284,9 @@ view model =
         counted flags pick =
             toFloat (List.length (List.filter pick flags))
     in
-    Widget.screen "Флаги"
+    Widget.screen "Flags"
         (Widget.page
-            { title = "Фича-флаги"
+            { title = "Feature flags"
             , subtitle = "LaunchDarkly · kaiten · production"
             , actions = []
             , body =
@@ -295,19 +295,19 @@ view model =
                         ++ [ shown
                                 (\flags ->
                                     Widget.dashboard
-                                        [ Widget.metric "Флагов" (toFloat (List.length flags))
-                                        , Widget.metric "Включено на всех" (counted flags (\one -> one.state == Widget.On && one.rollout == 100))
-                                        , Widget.metric "Частичная раскатка" (counted flags (\one -> one.state == Widget.On && one.rollout < 100))
-                                        , Widget.metric "Выключено" (counted flags (\one -> one.state == Widget.Off))
+                                        [ Widget.metric "Flags" (toFloat (List.length flags))
+                                        , Widget.metric "On for everyone" (counted flags (\one -> one.state == Widget.On && one.rollout == 100))
+                                        , Widget.metric "Partial rollout" (counted flags (\one -> one.state == Widget.On && one.rollout < 100))
+                                        , Widget.metric "Off" (counted flags (\one -> one.state == Widget.Off))
                                         ]
                                 )
                                 model.flags
                            , Widget.grid
                                 [ ( 10
-                                  , Widget.card "Флаги"
+                                  , Widget.card "Flags"
                                         (shown
                                             (\flags ->
-                                                Widget.table [ "", "Флаг", "Раскатка", "Задача", "Статус задачи", "Изменён" ]
+                                                Widget.table [ "", "Flag", "Rollout", "Issue", "Issue status", "Updated" ]
                                                     (List.map
                                                         (\one ->
                                                             [ Widget.toggle "" one.state (\state -> Run (Flip one.key state))
@@ -336,28 +336,28 @@ view model =
                                                     (Widget.column
                                                         [ shown Widget.text model.about
                                                         , Widget.keyValue
-                                                            [ ( "Ключ", one.key )
-                                                            , ( "Раскатка", String.fromInt one.rollout ++ " %" )
-                                                            , ( "Отвечает", one.maintainer )
-                                                            , ( "Изменён", one.updated )
+                                                            [ ( "Key", one.key )
+                                                            , ( "Rollout", String.fromInt one.rollout ++ " %" )
+                                                            , ( "Owner", one.maintainer )
+                                                            , ( "Updated", one.updated )
                                                             ]
                                                         , Widget.label ("Jira " ++ one.issue)
                                                         , linked one
                                                             |> Maybe.map
                                                                 (\issue ->
                                                                     Widget.keyValue
-                                                                        [ ( "Задача", issue.summary )
-                                                                        , ( "Тип", issue.kind )
-                                                                        , ( "Статус", issue.status )
-                                                                        , ( "Исполнитель", issue.assignee )
-                                                                        , ( "Приоритет", issue.priority )
+                                                                        [ ( "Issue", issue.summary )
+                                                                        , ( "Type", issue.kind )
+                                                                        , ( "Status", issue.status )
+                                                                        , ( "Assignee", issue.assignee )
+                                                                        , ( "Priority", issue.priority )
                                                                         ]
                                                                 )
-                                                            |> Maybe.withDefault (Widget.emptyState Widget.NotFound one.issue "Задачи нет в спринте" [])
+                                                            |> Maybe.withDefault (Widget.emptyState Widget.NotFound one.issue "Issue is not in the sprint" [])
                                                         ]
                                                     )
-                                                    [ Widget.toggle "Флаг" one.state (\state -> Run (Flip one.key state))
-                                                    , Widget.menuButton "Раскатка"
+                                                    [ Widget.toggle "Flag" one.state (\state -> Run (Flip one.key state))
+                                                    , Widget.menuButton "Rollout"
                                                         (List.map (\percent -> ( String.fromInt percent ++ " %", Run (Roll one.key percent) )) [ 0, 10, 20, 50, 100 ])
                                                     ]
                                             )

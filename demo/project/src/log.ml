@@ -71,4 +71,4 @@ let since t seq =
 let rec after t seq =
   if last t > seq then Lwt.return (since t seq)
   else Lwt.bind (Lwt_condition.wait t.grown) (fun () -> after t seq)
-(* правка *)
+(* edit *)

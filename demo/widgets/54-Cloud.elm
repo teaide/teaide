@@ -279,7 +279,7 @@ shown draw data =
             draw value
 
         Broken why ->
-            Widget.emptyState Widget.Unexpected "Не удалось прочитать" why []
+            Widget.emptyState Widget.Unexpected "Could not read" why []
 
 
 view : Model -> Widget.Widget Msg
@@ -288,16 +288,16 @@ view model =
         described action =
             case action of
                 Start id ->
-                    "AWS: запустить " ++ id
+                    "AWS: start " ++ id
 
                 Purge zone ->
-                    "Cloudflare: сбросить кэш " ++ zone
+                    "Cloudflare: purge cache for " ++ zone
 
                 Restart name ->
-                    "Docker: перезапустить " ++ name
+                    "Docker: restart " ++ name
 
                 Scale name replicas ->
-                    "Kubernetes: " ++ name ++ " → " ++ String.fromInt replicas ++ " реплик"
+                    "Kubernetes: " ++ name ++ " → " ++ String.fromInt replicas ++ " replicas"
 
         outcome =
             case model.outcome of
@@ -305,10 +305,10 @@ view model =
                     []
 
                 Asking action ->
-                    [ Widget.loading Widget.Active (described action ++ ": ждёт подтверждения") ]
+                    [ Widget.loading Widget.Active (described action ++ ": waiting for confirmation") ]
 
                 Did action ->
-                    [ Widget.notification Widget.Success (described action) "готово" ]
+                    [ Widget.notification Widget.Success (described action) "done" ]
 
                 Refused action why ->
                     [ Widget.notification Widget.Error (described action) why ]
@@ -316,7 +316,7 @@ view model =
         power value =
             case value of
                 Up ->
-                    Widget.tag Widget.Green "работает"
+                    Widget.tag Widget.Green "running"
 
                 Down why ->
                     Widget.tag Widget.Red why
@@ -344,26 +344,26 @@ view model =
                        )
                 )
     in
-    Widget.screen "Облако"
+    Widget.screen "Cloud"
         (Widget.page
-            { title = "Облако"
-            , subtitle = "AWS, Cloudflare, Docker и Kubernetes prod"
+            { title = "Cloud"
+            , subtitle = "AWS, Cloudflare, Docker and Kubernetes prod"
             , actions = []
             , body =
                 Widget.column
                     (outcome
                         ++ [ Widget.dashboard
-                                [ shown (\alarms -> Widget.metric "Алармы CloudWatch" (toFloat (List.length alarms))) model.alarms
-                                , shown (\deployments -> Widget.metric "Подов не готово" (toFloat (List.sum (List.map (\one -> one.replicas - one.ready) deployments)))) model.deployments
-                                , shown (\instances -> Widget.metric "Инстансов остановлено" (toFloat (List.length (List.filter (\one -> one.power /= Up) instances)))) model.instances
-                                , shown (\containers -> Widget.metric "Контейнеров упало" (toFloat (List.length (List.filter (\one -> one.power /= Up) containers)))) model.containers
+                                [ shown (\alarms -> Widget.metric "CloudWatch alarms" (toFloat (List.length alarms))) model.alarms
+                                , shown (\deployments -> Widget.metric "Pods not ready" (toFloat (List.sum (List.map (\one -> one.replicas - one.ready) deployments)))) model.deployments
+                                , shown (\instances -> Widget.metric "Instances stopped" (toFloat (List.length (List.filter (\one -> one.power /= Up) instances)))) model.instances
+                                , shown (\containers -> Widget.metric "Containers down" (toFloat (List.length (List.filter (\one -> one.power /= Up) containers)))) model.containers
                                 ]
                            , Widget.grid
                                 [ ( 8
-                                  , Widget.card "AWS: сработавшие алармы"
+                                  , Widget.card "AWS: alarms firing"
                                         (shown
                                             (\alarms ->
-                                                Widget.table [ "Аларм", "Метрика", "Порог", "С" ]
+                                                Widget.table [ "Alarm", "Metric", "Threshold", "Since" ]
                                                     (List.map
                                                         (\alarm ->
                                                             [ Widget.line [ Widget.tag Widget.Red "ALARM", Widget.text alarm.name ]
@@ -380,10 +380,10 @@ view model =
                                         []
                                   )
                                 , ( 8
-                                  , Widget.card "Kubernetes: деплойменты prod"
+                                  , Widget.card "Kubernetes: prod deployments"
                                         (shown
                                             (\deployments ->
-                                                Widget.table [ "Деплоймент", "Готово", "Образ", "Реплики" ]
+                                                Widget.table [ "Deployment", "Ready", "Image", "Replicas" ]
                                                     (List.map
                                                         (\deployment ->
                                                             [ Widget.text deployment.name
@@ -402,10 +402,10 @@ view model =
                                 ]
                            , Widget.grid
                                 [ ( 8
-                                  , Widget.card "AWS: инстансы EC2"
+                                  , Widget.card "AWS: EC2 instances"
                                         (shown
                                             (\instances ->
-                                                Widget.table [ "Инстанс", "Тип", "Зона", "CPU", "Состояние", "" ]
+                                                Widget.table [ "Instance", "Type", "Zone", "CPU", "State", "" ]
                                                     (List.map
                                                         (\instance ->
                                                             [ Widget.column [ Widget.text instance.name, Widget.muted instance.id ]
@@ -418,7 +418,7 @@ view model =
                                                                     Widget.muted ""
 
                                                                 Down _ ->
-                                                                    Widget.button "Запустить" (Run (Start instance.id))
+                                                                    Widget.button "Start" (Run (Start instance.id))
                                                             ]
                                                         )
                                                         instances
@@ -429,10 +429,10 @@ view model =
                                         []
                                   )
                                 , ( 8
-                                  , Widget.card "Cloudflare: зоны"
+                                  , Widget.card "Cloudflare: zones"
                                         (shown
                                             (\zones ->
-                                                Widget.table [ "Зона", "План", "Запросов за сутки", "Угроз", "Кэш сброшен", "" ]
+                                                Widget.table [ "Zone", "Plan", "Requests per day", "Threats", "Cache purged", "" ]
                                                     (List.map
                                                         (\zone ->
                                                             [ Widget.text zone.name
@@ -440,7 +440,7 @@ view model =
                                                             , Widget.text (String.fromInt zone.requests)
                                                             , Widget.text (String.fromInt zone.threats)
                                                             , Widget.muted zone.lastPurge
-                                                            , Widget.tonedButton Widget.Attention "Сбросить кэш" (Run (Purge zone.name))
+                                                            , Widget.tonedButton Widget.Attention "Purge cache" (Run (Purge zone.name))
                                                             ]
                                                         )
                                                         zones
@@ -451,17 +451,17 @@ view model =
                                         []
                                   )
                                 ]
-                           , Widget.card "Docker: локальный compose"
+                           , Widget.card "Docker: local compose"
                                 (shown
                                     (\containers ->
-                                        Widget.table [ "Контейнер", "Образ", "Порты", "Состояние", "" ]
+                                        Widget.table [ "Container", "Image", "Ports", "State", "" ]
                                             (List.map
                                                 (\container ->
                                                     [ Widget.text container.name
                                                     , Widget.code container.image
                                                     , Widget.muted container.ports
                                                     , power container.power
-                                                    , Widget.tonedButton Widget.Muted "Перезапустить" (Run (Restart container.name))
+                                                    , Widget.tonedButton Widget.Muted "Restart" (Run (Restart container.name))
                                                     ]
                                                 )
                                                 containers

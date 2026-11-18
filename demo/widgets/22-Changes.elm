@@ -178,19 +178,19 @@ view model =
         badge change =
             case change of
                 Modified ->
-                    Widget.tag Widget.Blue "изменён"
+                    Widget.tag Widget.Blue "modified"
 
                 Added ->
-                    Widget.tag Widget.Green "добавлен"
+                    Widget.tag Widget.Green "added"
 
                 Deleted ->
-                    Widget.tag Widget.Red "удалён"
+                    Widget.tag Widget.Red "deleted"
 
                 Renamed ->
-                    Widget.tag Widget.Purple "переименован"
+                    Widget.tag Widget.Purple "renamed"
 
                 Untracked ->
-                    Widget.tag Widget.Gray "новый"
+                    Widget.tag Widget.Gray "new"
 
         files =
             case model.status of
@@ -199,32 +199,32 @@ view model =
 
                 Listed branch [] ->
                     Widget.column
-                        [ Widget.line [ Widget.muted "Ветка", Widget.tag Widget.Teal branch ]
-                        , Widget.notification Widget.Success "Рабочая копия чиста" "Изменений нет"
+                        [ Widget.line [ Widget.muted "Branch", Widget.tag Widget.Teal branch ]
+                        , Widget.notification Widget.Success "Working tree clean" "No changes"
                         ]
 
                 Listed branch changed ->
                     Widget.column
-                        [ Widget.line [ Widget.muted "Ветка", Widget.tag Widget.Teal branch ]
-                        , Widget.table [ "Файл", "Изменение" ]
+                        [ Widget.line [ Widget.muted "Branch", Widget.tag Widget.Teal branch ]
+                        , Widget.table [ "File", "Change" ]
                             (List.map (\file -> [ Widget.link file.path (Picked file.path), badge file.change ]) changed)
                         ]
 
                 Unlisted reason ->
-                    Widget.notification Widget.Error "Статус git не прочитан" reason
+                    Widget.notification Widget.Error "Could not read git status" reason
 
         compared =
             case model.compared of
                 Unpicked ->
-                    Widget.muted "Выберите файл, чтобы увидеть разницу"
+                    Widget.muted "Pick a file to see its diff"
 
                 Comparing path ->
-                    Widget.loading Widget.Active ("Сравниваю " ++ path)
+                    Widget.loading Widget.Active ("Comparing " ++ path)
 
                 Showing versions ->
                     Widget.diff versions.path versions.before versions.after
 
                 Uncompared path reason ->
-                    Widget.notification Widget.Error ("Нет разницы для " ++ path) reason
+                    Widget.notification Widget.Error ("No diff for " ++ path) reason
     in
-    Widget.panel "Изменения" [ files, compared ]
+    Widget.panel "Changes" [ files, compared ]
