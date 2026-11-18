@@ -172,7 +172,7 @@ let parse text =
     in
     go text
   in
-  let alias name = Option.fold ~none:(fail (Unknown_alias name)) ~some:Fun.id (Hashtbl.find_opt anchors name) in
+  let alias name = match Hashtbl.find_opt anchors name with Some value -> value | None -> fail (Unknown_alias name) in
   let flow text =
     let read s =
       let n = String.length s in

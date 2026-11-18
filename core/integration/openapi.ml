@@ -286,13 +286,12 @@ let class_of t ~name =
 let answer t ~name argument =
   Option.map
     (fun _ ->
-      Option.fold
-        ~none:(Device.perform t.workspace ~name argument)
-        ~some:(fun ({ variable; value } : Config.token) ->
+      match t.token with
+      | None -> Device.perform t.workspace ~name argument
+      | Some { variable; value } ->
           let previous = Sys.getenv_opt variable in
           Unix.putenv variable value;
           Fun.protect
             ~finally:(fun () -> Unix.putenv variable (Option.value ~default:"" previous))
             (fun () -> Device.perform t.workspace ~name argument))
-        t.token)
     (owned t name)

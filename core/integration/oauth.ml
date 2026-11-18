@@ -110,8 +110,7 @@ let discover ~resource (challenge : challenge) =
   let rec first = function
     | [] -> Lwt.return_none
     | url :: rest ->
-        Lwt.bind (fetched url) (fun found ->
-            Option.fold ~none:(first rest) ~some:(fun json -> Lwt.return_some (url, json)) found)
+        Lwt.bind (fetched url) (function None -> first rest | Some json -> Lwt.return_some (url, json))
   in
   let origin, path = split resource in
   Lwt.bind
@@ -254,13 +253,14 @@ let answered flow query =
         | '+' ->
             Buffer.add_char buffer ' ';
             go (i + 1)
-        | '%' when i + 2 < n ->
-            Option.fold
-              ~none:(Buffer.add_char buffer '%'; go (i + 1))
-              ~some:(fun code ->
+        | '%' when i + 2 < n -> (
+            match int_of_string_opt ("0x" ^ String.sub text (i + 1) 2) with
+            | Some code ->
                 Buffer.add_char buffer (Char.chr code);
-                go (i + 3))
-              (int_of_string_opt ("0x" ^ String.sub text (i + 1) 2))
+                go (i + 3)
+            | None ->
+                Buffer.add_char buffer '%';
+                go (i + 1))
         | c ->
             Buffer.add_char buffer c;
             go (i + 1)

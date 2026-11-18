@@ -15,5 +15,4 @@
   teagent.api
   teagent.tools
   teagent.device
-  teagent.handler
   teagent.value))

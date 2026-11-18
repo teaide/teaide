@@ -45,7 +45,7 @@ val read : t -> string list -> (string * Yojson.Safe.t) list
 val keep : t -> string list -> unit
 val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing ]) result
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
-val class_of : t -> Value.tool -> Value.class_
+val class_of : t -> Value.tool -> Value.class_ option
 val consent : t -> string -> Device.consent
 val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
