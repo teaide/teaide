@@ -19,4 +19,4 @@ let call ~server ~tool params run =
     (Option.fold ~none:Telemetry.Span.Entry ~some:(fun context -> Telemetry.Span.Remote context) context)
     ("mcp.server " ^ tool)
     [ ("teaide.mcp.server", `String server); ("teaide.tool", `String tool); ("mcp.method.name", `String "tools/call") ]
-    (fun span -> Telemetry.Span.outcome span Fun.id (run ()))
+    (fun span -> Telemetry.Span.outcome span (fun (failure : Tool.failure) -> failure.code ^ ": " ^ failure.text) (run ()))

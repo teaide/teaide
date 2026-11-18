@@ -3,4 +3,4 @@
 val start : server:string -> unit
 
 val call :
-  server:string -> tool:string -> Yojson.Safe.t -> (unit -> (Yojson.Safe.t, string) result) -> (Yojson.Safe.t, string) result
+  server:string -> tool:string -> Yojson.Safe.t -> (unit -> (Yojson.Safe.t, Tool.failure) result) -> (Yojson.Safe.t, Tool.failure) result

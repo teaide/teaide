@@ -88,28 +88,6 @@ let contains ~part whole =
   let rec from at = at + String.length part <= String.length whole && (String.sub whole at (String.length part) = part || from (at + 1)) in
   from 0
 
-let spans_of line =
-  walked ~resources:"resourceSpans" ~scopes:"scopeSpans" ~records:"spans" line (fun described json ->
-      match (text (field "traceId" json), text (field "spanId" json), nanos "startTimeUnixNano" json, nanos "endTimeUnixNano" json) with
-      | Some trace, Some id, Some start, Some stop ->
-          [
-            {
-              trace;
-              id;
-              parent = Option.bind (text (field "parentSpanId" json)) (fun parent -> if parent = "" then None else Some parent);
-              name = Option.value ~default:"" (text (field "name" json));
-              service = named described;
-              start;
-              stop;
-              status =
-                (match field "code" (field "status" json) with
-                | `String "STATUS_CODE_ERROR" | `Int 2 -> Failed (Option.value ~default:"" (text (field "message" (field "status" json))))
-                | _ -> Clean);
-              attributes = flattened json;
-            };
-          ]
-      | _ -> [])
-
 let logs_of line =
   walked ~resources:"resourceLogs" ~scopes:"scopeLogs" ~records:"logRecords" line (fun described json ->
       Option.to_list
@@ -134,43 +112,6 @@ let logs_of line =
                attributes = flattened json;
              })
            (Option.fold ~none:(nanos "observedTimeUnixNano" json) ~some:Option.some (nanos "timeUnixNano" json))))
-
-let readings_of line =
-  walked ~resources:"resourceMetrics" ~scopes:"scopeMetrics" ~records:"metrics" line (fun described metric ->
-      let points kind = items (field "dataPoints" (field kind metric)) in
-      let running kind =
-        match field "aggregationTemporality" (field kind metric) with
-        | `String "AGGREGATION_TEMPORALITY_DELTA" | `Int 1 -> Delta
-        | _ -> Cumulative
-      in
-      let read point measure =
-        Option.map
-          (fun time ->
-            let attributes = flattened point in
-            {
-              metric = Option.value ~default:"" (text (field "name" metric));
-              unit_ = Option.value ~default:"" (text (field "unit" metric));
-              series =
-                String.concat "|"
-                  [
-                    Option.value ~default:"" (Option.bind (List.assoc_opt "service.instance.id" described) text);
-                    shown (field "startTimeUnixNano" point);
-                    Yojson.Safe.to_string (`Assoc attributes);
-                  ];
-              attributes;
-              time;
-              measure;
-            })
-          (nanos "timeUnixNano" point)
-      in
-      let value point = Option.fold ~none:(number (field "asInt" point)) ~some:Option.some (number (field "asDouble" point)) in
-      List.filter_map (fun point -> Option.bind (value point) (fun level -> read point (Level level))) (points "gauge")
-      @ List.filter_map (fun point -> Option.bind (value point) (fun total -> read point (Count { running = running "sum"; total }))) (points "sum")
-      @ List.filter_map
-          (fun point ->
-            Option.bind (number (field "count" point)) (fun count ->
-                read point (Spread { running = running "histogram"; count; sum = Option.value ~default:0. (number (field "sum" point)) })))
-          (points "histogram"))
 
 let read cache paths parse =
   let present =
@@ -221,6 +162,65 @@ let read cache paths parse =
     present
 
 let tools root =
+  let spans_of line =
+    walked ~resources:"resourceSpans" ~scopes:"scopeSpans" ~records:"spans" line (fun described json ->
+        match (text (field "traceId" json), text (field "spanId" json), nanos "startTimeUnixNano" json, nanos "endTimeUnixNano" json) with
+        | Some trace, Some id, Some start, Some stop ->
+            [
+              {
+                trace;
+                id;
+                parent = Option.bind (text (field "parentSpanId" json)) (fun parent -> if parent = "" then None else Some parent);
+                name = Option.value ~default:"" (text (field "name" json));
+                service = named described;
+                start;
+                stop;
+                status =
+                  (match field "code" (field "status" json) with
+                  | `String "STATUS_CODE_ERROR" | `Int 2 -> Failed (Option.value ~default:"" (text (field "message" (field "status" json))))
+                  | _ -> Clean);
+                attributes = flattened json;
+              };
+            ]
+        | _ -> [])
+  in
+  let readings_of line =
+    walked ~resources:"resourceMetrics" ~scopes:"scopeMetrics" ~records:"metrics" line (fun described metric ->
+        let points kind = items (field "dataPoints" (field kind metric)) in
+        let running kind =
+          match field "aggregationTemporality" (field kind metric) with
+          | `String "AGGREGATION_TEMPORALITY_DELTA" | `Int 1 -> Delta
+          | _ -> Cumulative
+      in
+        let read point measure =
+          Option.map
+            (fun time ->
+              let attributes = flattened point @ described in
+              {
+                metric = Option.value ~default:"" (text (field "name" metric));
+                unit_ = Option.value ~default:"" (text (field "unit" metric));
+                series =
+                  String.concat "|"
+                    [
+                      Option.value ~default:"" (Option.bind (List.assoc_opt "service.instance.id" described) text);
+                      shown (field "startTimeUnixNano" point);
+                      Yojson.Safe.to_string (`Assoc attributes);
+                    ];
+                attributes;
+                time;
+                measure;
+              })
+            (nanos "timeUnixNano" point)
+      in
+        let value point = Option.fold ~none:(number (field "asInt" point)) ~some:Option.some (number (field "asDouble" point)) in
+        List.filter_map (fun point -> Option.bind (value point) (fun level -> read point (Level level))) (points "gauge")
+        @ List.filter_map (fun point -> Option.bind (value point) (fun total -> read point (Count { running = running "sum"; total }))) (points "sum")
+        @ List.filter_map
+            (fun point ->
+              Option.bind (number (field "count" point)) (fun count ->
+                  read point (Spread { running = running "histogram"; count; sum = Option.value ~default:0. (number (field "sum" point)) })))
+            (points "histogram"))
+  in
   let spans_read = Hashtbl.create 4 and logs_read = Hashtbl.create 4 and metrics_read = Hashtbl.create 4 in
   let spans () = read spans_read (Telemetry.Files.of_project ~project:root Telemetry.Files.Spans) spans_of in
   let status_of = function Clean -> `String "ok" | Failed _ -> `String "error" in
@@ -312,11 +312,12 @@ let tools root =
       fields = [ Tool.required "traceId" `String "The trace, as traces_search gives it" ];
       run =
         (fun arguments ->
-          Result.map
-            (fun trace ->
-              let members = List.sort (fun a b -> compare a.start b.start) (List.filter (fun span -> span.trace = trace) (spans ())) in
-              let origin = List.fold_left (fun least span -> Float.min least span.start) infinity members in
-              `Assoc
+          Result.bind (Tool.given arguments "traceId") (fun trace ->
+              match List.sort (fun a b -> compare a.start b.start) (List.filter (fun span -> span.trace = trace) (spans ())) with
+              | [] -> Error (Tool.unknown "trace" (`String trace))
+              | first :: _ as members ->
+              Ok
+              (`Assoc
                 [
                   ( "spans",
                     `List
@@ -326,13 +327,12 @@ let tools root =
                              (span_row span
                              @ [
                                  ("parent", Option.fold ~none:`Null ~some:(fun parent -> `String parent) span.parent);
-                                 ("offsetMs", `Float (rounded (span.start -. origin)));
+                                 ("offsetMs", `Float (rounded (span.start -. first.start)));
                                  ("message", `String (match span.status with Failed message -> message | Clean -> ""));
                                  ("attributes", `Assoc span.attributes);
                                ]))
                          members) );
-                ])
-            (Tool.needed arguments "traceId"));
+                ])));
     };
     {
       Tool.name = "metrics_query";
@@ -418,7 +418,7 @@ let tools root =
                          (fun ((group, second), value) ->
                            `Assoc [ ("time", `String (iso (second *. 1000.))); ("value", `Float (rounded value)); ("group", `String group) ])
                          (List.sort
-                            (fun ((_, a), _) ((_, b), _) -> compare a b)
+                            (fun ((group, second), _) ((other, later), _) -> compare (second, group) (later, other))
                             (Hashtbl.fold
                                (fun key increment points ->
                                  match increment with
@@ -427,7 +427,7 @@ let tools root =
                                  | Weighted _ -> points)
                                merged []))) );
                 ])
-            (Tool.needed arguments "name"));
+            (Tool.given arguments "name"));
     };
     {
       Tool.name = "logs_search";
