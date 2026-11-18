@@ -110,7 +110,7 @@ Co-editing does not write files. ⌘S still sends `file.save` with the room's ve
 
 ## Wiring
 
-The changes to files owned by other branches are in `docs/collaboration-wiring.patch`, against `main` at `d88cd6f`: `/collab/*` routing and guest tokens in `core/server`, the relay in `core/bin/main.ml`, the schema additions, the kernel's `wrong_channel`, the new events in `Board.elm` and `core/widgets/rows.ml`, Yjs in `x-editor` (an `undo` compartment in `editor.js`), the overlay on `x-canvas`, `x-people` and follow in `Main.elm`, `x-watchers` in `Queue.elm`, `wss://` in `connect.js`, and the npm packages. Apply it with `git apply docs/collaboration-wiring.patch`, then `dune build`, `npm run kit`, `dune build`.
+The changes to files owned by other branches are in `docs/collaboration-wiring.patch`, against `main` at `e018a17`: `/collab/*` routing and guest tokens in `core/server`, the relay in `core/bin/main.ml` and the sandbox, the schema additions, the kernel's `wrong_channel`, the new events in `Board.elm` and `core/widgets/rows.ml`, Yjs in `x-editor` (an `undo` compartment in `editor.js`), the overlay on `x-canvas`, `x-people` and follow in `Main.elm`, `x-watchers` in `Queue.elm`, `wss://` in `connect.js`, the npm packages, and the decision and dev notes. `shell/src/Protocol.elm` is left out: the build regenerates it. Apply it with `git apply docs/collaboration-wiring.patch`, then `npm install`, `dune build`, `npm run kit`, `dune build`.
 
 ## Libraries
 

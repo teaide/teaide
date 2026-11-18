@@ -1,0 +1,888 @@
+diff --git a/core/bin/dune b/core/bin/dune
+index 9028ec6..84c4897 100644
+--- a/core/bin/dune
++++ b/core/bin/dune
+@@ -1,4 +1,4 @@
+ (executable
+  (name main)
+  (public_name teaide)
+- (libraries protocol log server kernel workspace widgets integration maker telemetry lwt lwt.unix unix))
++ (libraries protocol log collab server kernel workspace widgets integration maker telemetry lwt lwt.unix unix))
+diff --git a/core/bin/main.ml b/core/bin/main.ml
+index fbc7eef..ed43af1 100644
+--- a/core/bin/main.ml
++++ b/core/bin/main.ml
+@@ -34,6 +34,28 @@ let () =
+       let root_dir = project in
+       let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
+       let kernel = Kernel.create log (Workspace.at project) ~session in
++      let collab =
++        Collab.Relay.create ~log ~session ~dir:root_dir
++          {
++            owner =
++              Option.value
++                (List.find_map
++                   (fun variable ->
++                     Option.bind (Sys.getenv_opt variable) (fun text ->
++                         Result.to_option (Collab.Person.Name.of_string text)))
++                   [ "TEAIDE_NAME"; "USER"; "LOGNAME" ])
++                ~default:(Result.get_ok (Collab.Person.Name.of_string "owner"));
++            remote =
++              Option.map
++                (fun text ->
++                  match Collab.Origin.parse text with
++                  | Ok remote -> remote
++                  | Error (`Origin _) ->
++                      prerr_endline ("teaide: TEAIDE_ORIGIN must be a bare https:// origin, not " ^ text);
++                      exit 1)
++                (Sys.getenv_opt "TEAIDE_ORIGIN");
++          }
++      in
+       let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
+       let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
+       let elsewhere =
+@@ -62,7 +84,8 @@ let () =
+       in
+       Lwt_main.run
+         (Lwt.bind
+-           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log { handle = Kernel.handle kernel elsewhere })
++           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab
++              { handle = Kernel.handle kernel elsewhere })
+            (fun started ->
+              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
+              Integration.Hub.serving hub ~origin:started.origin;
+diff --git a/core/kernel/kernel.ml b/core/kernel/kernel.ml
+index a37f2b2..28769b7 100644
+--- a/core/kernel/kernel.ml
++++ b/core/kernel/kernel.ml
+@@ -79,6 +79,10 @@ let handle t elsewhere ~reply (command : Protocol.command) =
+   | Input_submit { text } -> elsewhere.input_submit ~text ~reply
+   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply
+   | Widget_create_from_bus { name; source } -> elsewhere.widget_create_from_bus ~name ~source ~reply
++  | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ ->
++      problem
++        (Wrong_channel
++           { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
+   | Diff_accept { diff } -> (
+       match diff_state diff with
+       | Open (Protocol.By_agent _, _) -> append (Diff_accepted { diff })
+diff --git a/core/server/dune b/core/server/dune
+index 829fa07..e9cee0c 100644
+--- a/core/server/dune
++++ b/core/server/dune
+@@ -1,4 +1,4 @@
+ (library
+  (name server)
+  (public_name teaide.server)
+- (libraries protocol log telemetry yojson lwt lwt.unix digestif.c base64 eqaf))
++ (libraries protocol log collab telemetry yojson lwt lwt.unix digestif.c base64 eqaf))
+diff --git a/core/server/server.ml b/core/server/server.ml
+index c56888e..95e7f75 100644
+--- a/core/server/server.ml
++++ b/core/server/server.ml
+@@ -101,7 +101,8 @@ module Upgrade : sig
+   type t = private { accept : string }
+   type refusal = Not_websocket | Wrong_origin | Wrong_token
+ 
+-  val admit : origin:string -> token:Token.t -> Request.t -> (t, [> `Upgrade of refusal ]) result
++  val admit :
++    origin:(string -> string option) -> token:(string -> unit option) -> Request.t -> (t, [> `Upgrade of refusal ]) result
+ end = struct
+   type t = { accept : string }
+   type refusal = Not_websocket | Wrong_origin | Wrong_token
+@@ -111,8 +112,8 @@ end = struct
+     match
+       ( request.path,
+         header "sec-websocket-key",
+-        Option.bind (header "origin") (fun sent -> if sent = origin then Some sent else None),
+-        Option.bind (List.assoc_opt "token" request.query) (Token.matches token) )
++        Option.bind (header "origin") origin,
++        Option.bind (List.assoc_opt "token" request.query) token )
+     with
+     | "/ws", Some key, Some _, Some _ ->
+         Ok
+@@ -181,8 +182,9 @@ end = struct
+   let close = "\x88\x00"
+ end
+ 
+-let start ?callback ~root ~log commands =
++let start ?callback ~root ~log ?collab commands =
+   let token = Token.fresh () in
++  Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
+   let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+   Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
+   Lwt.bind (Lwt_unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, 0))) (fun () ->
+@@ -193,6 +195,16 @@ let start ?callback ~root ~log commands =
+         | Unix.ADDR_UNIX _ -> 0
+       in
+       let origin = Printf.sprintf "http://127.0.0.1:%d" port in
++      let origins sent =
++        Option.fold collab
++          ~none:(if sent = origin then Some sent else None)
++          ~some:(fun relay -> Collab.Relay.origin relay ~local:origin sent)
++      in
++      let tokens candidate =
++        Option.fold collab
++          ~none:(Option.map ignore (Token.matches token candidate))
++          ~some:(fun relay -> Option.map ignore (Collab.Relay.person relay candidate))
++      in
+       let respond output status headers body =
+         Lwt_io.write output
+           (Printf.sprintf "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" status
+@@ -306,9 +318,17 @@ let start ?callback ~root ~log commands =
+                       in
+                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
+                   | Some request -> (
+-                      match Upgrade.admit ~origin ~token request with
+-                      | Ok upgrade -> stream input output upgrade
+-                      | Error (`Upgrade Upgrade.Not_websocket) -> (
++                      match
++                        ( Option.bind collab (fun relay ->
++                              if String.starts_with ~prefix:"/collab/" request.path then Some relay else None),
++                          Upgrade.admit ~origin:origins ~token:tokens request )
++                      with
++                      | Some relay, _ ->
++                          Collab.Relay.serve relay ~local:origin
++                            { path = request.path; query = request.query; headers = request.headers }
++                            input output
++                      | None, Ok upgrade -> stream input output upgrade
++                      | None, Error (`Upgrade Upgrade.Not_websocket) -> (
+                           match (request.path, callback) with
+                           | "/oauth/callback", Some answered ->
+                               Lwt.bind
+@@ -318,7 +338,7 @@ let start ?callback ~root ~log commands =
+                                        page))
+                                 (fun () -> Lwt_io.flush output)
+                           | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
+-                      | Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
++                      | None, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
+                           Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
+               (fun _ -> Lwt.return_unit))
+           (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
+diff --git a/core/server/server.mli b/core/server/server.mli
+index 63d6f20..7ff1f2b 100644
+--- a/core/server/server.mli
++++ b/core/server/server.mli
+@@ -6,5 +6,11 @@ type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.comm
+ (** [origin] is where the core listens, such as [http://127.0.0.1:52817]. *)
+ type started = { url : string; origin : string; stopped : unit Lwt.t }
+ 
++(** With [collab], [/collab/*] goes to the relay, and invited people and its remote origin may open [/ws]. *)
+ val start :
+-  ?callback:((string * string) list -> string Lwt.t) -> root:string -> log:Log.t -> commands -> started Lwt.t
++  ?callback:((string * string) list -> string Lwt.t) ->
++  root:string ->
++  log:Log.t ->
++  ?collab:Collab.Relay.t ->
++  commands ->
++  started Lwt.t
+diff --git a/core/widgets/rows.ml b/core/widgets/rows.ml
+index 2961eac..874dc96 100644
+--- a/core/widgets/rows.ml
++++ b/core/widgets/rows.ml
+@@ -40,7 +40,9 @@ let fold events =
+     | Decision_asked { decision = Decision_id key; agent = Agent_id agent; question; _ } ->
+         { folded with waiting = folded.waiting @ [ { key; agent; title = question; kind = `Question } ] }
+     | Decision_answered { decision = Decision_id key; _ } -> settled key
+-    | Widget_installed _ | Widget_failed _ | Widget_tree _ | Widget_patch _ -> folded
++    | Widget_installed _ | Widget_failed _ | Widget_tree _ | Widget_patch _ | Person_invited _ | Comment_added _
++    | Thread_resolved _ ->
++        folded
+   in
+   List.fold_left settle { goals = []; agents = []; waiting = [] } events
+ 
+diff --git a/docs/decisions.md b/docs/decisions.md
+index cc7e0c5..a0cc8dc 100644
+--- a/docs/decisions.md
++++ b/docs/decisions.md
+@@ -314,3 +314,9 @@ The author confirmed the move to phase 1. Done: everything that does not depend
+   - A card that has not scrolled into view reserves a static block: offscreen skeleton animations cost about 30 ms of main-thread time per 400 ms.
+   - Problems and infos are toasts whose kind and timeout follow the problem. Widget failures are error notifications inside the widget's card.
+ - **What we apply from each Carbon guidance page:** `docs/design.md`. Before/after screenshots are in `docs/design/`.
++
++## 2026-11-18 · Collaboration (phase 7, ahead of order)
++- **Several people in one session**, details in `docs/collaboration.md`. Presence, live cursors on the canvas and in the editor, co-editing of the file portal, comments, follow mode, who-is-looking in the queue.
++- **Yjs, y-protocols awareness, y-websocket's client and y-codemirror.next** (all MIT). The core is a relay and a store at `/collab/<doc>`: an append-only update log per document in `.teaide/collab/`, replayed to newcomers. No CRDT in OCaml.
++- **People and comments are logged events** (`person.invited`, `comment.added`, `thread.resolved`) that travel over `/collab/feed`, where the token tells who the author is. Failures are `problem` cases.
++- **The listener stays on 127.0.0.1.** Guests reach it through an SSH tunnel or Tailscale; `TEAIDE_ORIGIN` opts one HTTPS origin in for Tailscale Serve.
+diff --git a/docs/dev.md b/docs/dev.md
+index 172c564..c5e374c 100644
+--- a/docs/dev.md
++++ b/docs/dev.md
+@@ -20,6 +20,8 @@ End-to-end test (live events, reload, core restart):
+ cd test/e2e && npm install && node shell.mjs
+ ```
+ 
++Collaboration (two browsers on one core, see `docs/collaboration.md`): `cd test/e2e && node collab.mjs`.
++
+ The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
+ 
+ A sandbox to play with screens without teagent:
+diff --git a/elements/dune b/elements/dune
+index 12c7c52..a13141e 100644
+--- a/elements/dune
++++ b/elements/dune
+@@ -1,7 +1,7 @@
+ (melange.emit
+  (target out)
+  (alias elements)
+- (modules x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy)
++ (modules x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy collab_people collab_watchers collab_comments)
+  (preprocess
+   (pps melange.ppx))
+  (module_systems
+diff --git a/elements/js/canvas.js b/elements/js/canvas.js
+index 34cc04c..539933a 100644
+--- a/elements/js/canvas.js
++++ b/elements/js/canvas.js
+@@ -4,6 +4,7 @@ import { getAttributes, toSVG } from "@carbon/icon-helpers";
+ import zoomIn from "@carbon/icons/es/zoom--in/16.js";
+ import zoomOut from "@carbon/icons/es/zoom--out/16.js";
+ import fitToScreen from "@carbon/icons/es/fit-to-screen/16.js";
++import { attach } from "./collab-canvas.js";
+ 
+ Shape.HTML.register({
+   shape: "teaide-slot",
+@@ -116,6 +117,7 @@ export const create = (host) => {
+   }
+   board.addEventListener("wheel", () => (canvas.following = false), { passive: true });
+   board.addEventListener("mousedown", () => (canvas.following = false));
++  attach(canvas);
+   return canvas;
+ };
+ 
+diff --git a/elements/js/editor.js b/elements/js/editor.js
+index 341366e..6be62ae 100644
+--- a/elements/js/editor.js
++++ b/elements/js/editor.js
+@@ -32,6 +32,7 @@ export const languageOf = (path, language) => {
+ export const create = (parent, onSave, onChange) => {
+   const editable = new Compartment();
+   const language = new Compartment();
++  const undo = new Compartment();
+   const view = new EditorView({
+     parent,
+     root: parent.getRootNode(),
+@@ -39,21 +40,21 @@ export const create = (parent, onSave, onChange) => {
+       doc: "",
+       extensions: [
+         lineNumbers(),
+-        history(),
++        undo.of([history(), keymap.of(historyKeymap)]),
+         drawSelection(),
+         highlightActiveLine(),
+         syntaxHighlighting(oneDarkHighlightStyle),
+         look,
+         language.of([]),
+         editable.of([EditorState.readOnly.of(true), EditorView.editable.of(false)]),
+-        keymap.of([{ key: "Mod-s", preventDefault: true, run: (v) => (onSave(v.state.doc.toString()), true) }, indentWithTab, ...defaultKeymap, ...historyKeymap]),
++        keymap.of([{ key: "Mod-s", preventDefault: true, run: (v) => (onSave(v.state.doc.toString()), true) }, indentWithTab, ...defaultKeymap]),
+         EditorView.updateListener.of((update) => {
+           if (update.docChanged && update.transactions.some((t) => t.isUserEvent("input") || t.isUserEvent("delete") || t.isUserEvent("undo") || t.isUserEvent("redo"))) onChange(update.state.doc.toString());
+         }),
+       ],
+     }),
+   });
+-  return { view, editable, language };
++  return { view, editable, language, undo };
+ };
+ 
+ export const open = (editor, path, text, language) => {
+diff --git a/elements/x_editor.ml b/elements/x_editor.ml
+index e0a61f8..00066c7 100644
+--- a/elements/x_editor.ml
++++ b/elements/x_editor.ml
+@@ -17,7 +17,10 @@ external emit : host -> string -> string -> unit = "emit" [@@mel.module "@teaide
+ external create : host -> (string -> unit) -> (string -> unit) -> editor = "create"
+ [@@mel.module "@teaide/facades/editor"]
+ 
+-external open_file : editor -> string -> string -> string -> unit = "open" [@@mel.module "@teaide/facades/editor"]
++external show : editor -> string -> string -> string -> string -> unit = "show"
++[@@mel.module "@teaide/facades/collab-editor"]
++
++external release : editor -> unit = "release" [@@mel.module "@teaide/facades/collab-editor"]
+ external read : editor -> unit = "read" [@@mel.module "@teaide/facades/editor"]
+ external edit : editor -> unit = "edit" [@@mel.module "@teaide/facades/editor"]
+ external destroy : editor -> unit = "destroy" [@@mel.module "@teaide/facades/editor"]
+@@ -77,7 +80,7 @@ let () =
+       in
+       let apply_mode editor (mode : Mode.t) = match mode with Reading -> read editor | Editing -> edit editor in
+       let apply_file editor =
+-        Option.iter (fun ({ path; text; language; _ } : Doc.t) -> open_file editor path text language)
++        Option.iter (fun ({ path; text; version; language } : Doc.t) -> show editor path text version language)
+       in
+       {
+         connected =
+@@ -96,6 +99,7 @@ let () =
+             match !state with
+             | Detached _ -> ()
+             | Attached { editor; shown } ->
++                release editor;
+                 destroy editor;
+                 state := Detached shown);
+         doc =
+diff --git a/protocol/schema/schema.ml b/protocol/schema/schema.ml
+index 039c992..6d688bc 100644
+--- a/protocol/schema/schema.ml
++++ b/protocol/schema/schema.ml
+@@ -50,7 +50,7 @@ let protocol =
+     }
+   in
+   {
+-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget" ];
++    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment" ];
+     records =
+       [ { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] } ];
+     variants =
+@@ -63,6 +63,23 @@ let protocol =
+               { tag = "person"; constructor = "by_person"; carries = Bare };
+             ];
+         };
++        { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
++        {
++          name = "target";
++          cases =
++            [
++              {
++                tag = "file";
++                constructor = "in_file";
++                carries =
++                  Fields
++                    ( field "path" String,
++                      [ field "room" String; field "anchor" String; field "head" String; field "quote" String ] );
++              };
++              { tag = "widget"; constructor = "on_widget"; carries = Fields (field "widget" (Id "widget"), []) };
++              { tag = "node"; constructor = "on_node"; carries = Fields (field "node" String, []) };
++            ];
++        };
+         {
+           name = "fault";
+           cases =
+@@ -152,6 +169,17 @@ let protocol =
+               case "widget_unwritable" [ field "widget" (Id "widget") ];
+               case "tool_unknown" [ field "integration" String; field "tool" String ];
+               case "source_unknown" [ field "source" String ];
++              case "wrong_channel" [ field "kind" String ];
++              case "comment_empty" [];
++              case "comment_too_long" [ field "length" Int ];
++              case "thread_not_found" [ field "thread" (Id "comment") ];
++              case "thread_closed" [ field "thread" (Id "comment") ];
++              case "room_invalid" [ field "room" String ];
++              case "target_invalid" [ field "target" String ];
++              case "name_empty" [];
++              case "name_too_long" [ field "name" String ];
++              case "name_not_text" [ field "name" String ];
++              case "owner_only" [];
+             ];
+         };
+         {
+@@ -231,6 +259,23 @@ let protocol =
+           kind = "widget.patch";
+           fields = [ field "widget" (Id "widget"); field "version" Int; field "edits" Json ];
+         };
++        {
++          kind = "person.invited";
++          fields =
++            [ field "person" (Id "person"); field "name" String; field "colour" String; field "role" (Variant "role") ];
++        };
++        {
++          kind = "comment.added";
++          fields =
++            [
++              field "comment" (Id "comment");
++              field "thread" (Option (Id "comment"));
++              field "target" (Variant "target");
++              field "author" (Id "person");
++              field "text" String;
++            ];
++        };
++        { kind = "thread.resolved"; fields = [ field "thread" (Id "comment"); field "by" (Id "person") ] };
+       ];
+     commands =
+       [
+@@ -269,6 +314,22 @@ let protocol =
+             ];
+         };
+         { kind = "widget.create_from_bus"; fields = [ field "name" (Option String); field "source" String ] };
++        {
++          kind = "comment.on_file";
++          fields =
++            [
++              field "room" String;
++              field "anchor" String;
++              field "head" String;
++              field "quote" String;
++              field "text" String;
++            ];
++        };
++        { kind = "comment.on_widget"; fields = [ field "widget" (Id "widget"); field "text" String ] };
++        { kind = "comment.on_node"; fields = [ field "node" String; field "text" String ] };
++        { kind = "comment.reply"; fields = [ field "thread" (Id "comment"); field "text" String ] };
++        { kind = "thread.resolve"; fields = [ field "thread" (Id "comment") ] };
++        { kind = "person.invite"; fields = [ field "name" String ] };
+       ];
+     replies =
+       [
+@@ -281,5 +342,14 @@ let protocol =
+         };
+         { kind = "tool.answered"; fields = [ field "call" String; field "result" Json ] };
+         { kind = "tool.refused"; fields = [ field "call" String; field "problem" (Variant "problem") ] };
++        {
++          kind = "person.admitted";
++          fields =
++            [ field "person" (Id "person"); field "name" String; field "colour" String; field "role" (Variant "role") ];
++        };
++        {
++          kind = "invite.minted";
++          fields = [ field "person" (Id "person"); field "name" String; field "link" String ];
++        };
+       ];
+   }
+diff --git a/shell/kit/kit.js b/shell/kit/kit.js
+index 014f373..61788b2 100644
+--- a/shell/kit/kit.js
++++ b/shell/kit/kit.js
+@@ -55,3 +55,6 @@ import "../../_build/default/elements/out/elements/x_chart.mjs";
+ import "../../_build/default/elements/out/elements/x_icon.mjs";
+ import "../../_build/default/elements/out/elements/x_controlled.mjs";
+ import "../../_build/default/elements/out/elements/x_lazy.mjs";
++import "../../_build/default/elements/out/elements/collab_people.mjs";
++import "../../_build/default/elements/out/elements/collab_watchers.mjs";
++import "../../_build/default/elements/out/elements/collab_comments.mjs";
+diff --git a/shell/package-lock.json b/shell/package-lock.json
+index e26d3b6..69b0947 100644
+--- a/shell/package-lock.json
++++ b/shell/package-lock.json
+@@ -29,7 +29,12 @@
+         "@opentelemetry/sdk-trace-base": "2.8.0",
+         "@opentelemetry/sdk-trace-web": "2.8.0",
+         "esbuild": "0.28.2",
+-        "sass": "1.107.1"
++        "lib0": "0.2.119",
++        "sass": "1.107.1",
++        "y-codemirror.next": "0.3.6",
++        "y-protocols": "1.0.7",
++        "y-websocket": "3.1.0",
++        "yjs": "13.6.33"
+       }
+     },
+     "node_modules/@antv/x6": {
+@@ -2467,6 +2472,37 @@
+         "node": ">=0.10.0"
+       }
+     },
++    "node_modules/isomorphic.js": {
++      "version": "0.2.5",
++      "resolved": "https://registry.npmjs.org/isomorphic.js/-/isomorphic.js-0.2.5.tgz",
++      "integrity": "sha512-PIeMbHqMt4DnUP3MA/Flc0HElYjMXArsw1qwJZcm9sqR8mq3l8NYizFMty0pWwE/tzIGH3EKK5+jes5mAr85yw==",
++      "license": "MIT",
++      "funding": {
++        "type": "GitHub Sponsors ❤",
++        "url": "https://github.com/sponsors/dmonad"
++      }
++    },
++    "node_modules/lib0": {
++      "version": "0.2.119",
++      "resolved": "https://registry.npmjs.org/lib0/-/lib0-0.2.119.tgz",
++      "integrity": "sha512-vh+TiejVy8Xm+hCdnRfn9BthGNvNUZdEXltNjVZL3TzRIKP3s1lnQh8pWd/Q0wCgY0FPAGVVjFF4ZiHUV3LFgA==",
++      "license": "MIT",
++      "dependencies": {
++        "isomorphic.js": "^0.2.4"
++      },
++      "bin": {
++        "0ecdsa-generate-keypair": "bin/0ecdsa-generate-keypair.js",
++        "0gentesthtml": "bin/gentesthtml.js",
++        "0serve": "bin/0serve.js"
++      },
++      "engines": {
++        "node": ">=16"
++      },
++      "funding": {
++        "type": "GitHub Sponsors ❤",
++        "url": "https://github.com/sponsors/dmonad"
++      }
++    },
+     "node_modules/lit": {
+       "version": "3.3.3",
+       "resolved": "https://registry.npmjs.org/lit/-/lit-3.3.3.tgz",
+@@ -2710,6 +2746,82 @@
+       "resolved": "https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz",
+       "integrity": "sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==",
+       "license": "MIT"
++    },
++    "node_modules/y-codemirror.next": {
++      "version": "0.3.6",
++      "resolved": "https://registry.npmjs.org/y-codemirror.next/-/y-codemirror.next-0.3.6.tgz",
++      "integrity": "sha512-GnmVXhTe+UtoFbbaSdwhq6gdAQZdIY9az0Xj6HR2J4PO6Yw4w3xaaSssU+6T72WhXAI0wf9FbuY2s0Ms+WrexA==",
++      "license": "MIT",
++      "dependencies": {
++        "lib0": "^0.2.42"
++      },
++      "funding": {
++        "type": "GitHub Sponsors ❤",
++        "url": "https://github.com/sponsors/dmonad"
++      },
++      "peerDependencies": {
++        "@codemirror/state": "^6.0.0",
++        "@codemirror/view": "^6.0.0",
++        "yjs": "^13.5.6"
++      }
++    },
++    "node_modules/y-protocols": {
++      "version": "1.0.7",
++      "resolved": "https://registry.npmjs.org/y-protocols/-/y-protocols-1.0.7.tgz",
++      "integrity": "sha512-YSVsLoXxO67J6eE/nV4AtFtT3QEotZf5sK5BHxFBXso7VDUT3Tx07IfA6hsu5Q5OmBdMkQVmFZ9QOA7fikWvnw==",
++      "license": "MIT",
++      "dependencies": {
++        "lib0": "^0.2.85"
++      },
++      "engines": {
++        "node": ">=16.0.0",
++        "npm": ">=8.0.0"
++      },
++      "funding": {
++        "type": "GitHub Sponsors ❤",
++        "url": "https://github.com/sponsors/dmonad"
++      },
++      "peerDependencies": {
++        "yjs": "^13.0.0"
++      }
++    },
++    "node_modules/y-websocket": {
++      "version": "3.1.0",
++      "resolved": "https://registry.npmjs.org/y-websocket/-/y-websocket-3.1.0.tgz",
++      "integrity": "sha512-ZNzwH84Ysxv7zjpFNZHjTJvrBZgcAqMljTe+6zrWciAML9LQ18aVylyPNH9faxCXqEOV8I0JY4TGtrIHFX+Xwg==",
++      "license": "MIT",
++      "dependencies": {
++        "lib0": "^0.2.102",
++        "y-protocols": "^1.0.5"
++      },
++      "engines": {
++        "node": ">=16.0.0",
++        "npm": ">=8.0.0"
++      },
++      "funding": {
++        "type": "GitHub Sponsors ❤",
++        "url": "https://github.com/sponsors/dmonad"
++      },
++      "peerDependencies": {
++        "yjs": "^13.5.6"
++      }
++    },
++    "node_modules/yjs": {
++      "version": "13.6.33",
++      "resolved": "https://registry.npmjs.org/yjs/-/yjs-13.6.33.tgz",
++      "integrity": "sha512-q/UYvr1gOk4XII+Cu1CW2dINjYqJJFifTzogEaIARznrvX7uOlHsdTEXcnOBMuIsrCGEEKdNxi74kyMLZlKVfw==",
++      "license": "MIT",
++      "dependencies": {
++        "lib0": "^0.2.99"
++      },
++      "engines": {
++        "node": ">=16.0.0",
++        "npm": ">=8.0.0"
++      },
++      "funding": {
++        "type": "GitHub Sponsors ❤",
++        "url": "https://github.com/sponsors/dmonad"
++      }
+     }
+   }
+ }
+diff --git a/shell/package.json b/shell/package.json
+index 27a1501..52ff1b8 100644
+--- a/shell/package.json
++++ b/shell/package.json
+@@ -26,7 +26,12 @@
+     "@opentelemetry/sdk-trace-base": "2.8.0",
+     "@opentelemetry/sdk-trace-web": "2.8.0",
+     "esbuild": "0.28.2",
+-    "sass": "1.107.1"
++    "lib0": "0.2.119",
++    "sass": "1.107.1",
++    "y-codemirror.next": "0.3.6",
++    "y-protocols": "1.0.7",
++    "y-websocket": "3.1.0",
++    "yjs": "13.6.33"
+   },
+   "scripts": {
+     "kit": "sass --load-path=node_modules --no-source-map kit/theme.scss kit/theme.css && NODE_PATH=node_modules esbuild kit/kit.js --bundle --format=esm --minify --outfile=www/kit.js --alias:@teaide/facades=../elements/js --loader:.woff2=file --loader:.woff=file --asset-names=fonts/[name]-[hash]"
+diff --git a/shell/src/Board.elm b/shell/src/Board.elm
+index ede29f0..401c6a3 100644
+--- a/shell/src/Board.elm
++++ b/shell/src/Board.elm
+@@ -227,6 +227,15 @@ settle body board =
+         WidgetPatch _ ->
+             board
+ 
++        PersonInvited _ ->
++            board
++
++        CommentAdded _ ->
++            board
++
++        ThreadResolved _ ->
++            board
++
+         Unknown _ ->
+             board
+ 
+diff --git a/shell/src/Main.elm b/shell/src/Main.elm
+index b1aa644..0f4faf4 100644
+--- a/shell/src/Main.elm
++++ b/shell/src/Main.elm
+@@ -146,6 +146,7 @@ type Msg
+     | FromBoard Agents.Event
+     | Dismissed Int
+     | Pinned Pin.Msg
++    | Followed { screen : String, file : Maybe String }
+ 
+ 
+ main : Program () Model Msg
+@@ -243,6 +244,12 @@ update msg model =
+         FromSocket (Received (Replied (ToolAnswered answered))) ->
+             ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
+ 
++        FromSocket (Received (Replied (PersonAdmitted _))) ->
++            ( model, Cmd.none )
++
++        FromSocket (Received (Replied (InviteMinted _))) ->
++            ( model, Cmd.none )
++
+         FromSocket (Received (Replied (ToolRefused refused))) ->
+             ( notice (severity refused.problem) (problemText refused.problem) model, Cmd.none )
+ 
+@@ -473,6 +480,96 @@ update msg model =
+                 _ ->
+                     ( model, Cmd.none )
+ 
++        Followed followed ->
++            let
++                moved =
++                    { model
++                        | place =
++                            if followed.screen == "widgets" then
++                                OnWidgets
++
++                            else if String.startsWith "widget:" followed.screen then
++                                OnScreen (Protocol.WidgetId (String.dropLeft 7 followed.screen))
++
++                            else
++                                OnBoard
++                    }
++            in
++            case ( followed.file, model.overlay ) of
++                ( Just path, Viewing portal ) ->
++                    if portal.path == path then
++                        ( moved, Cmd.none )
++
++                    else
++                        update (Pick path) moved
++
++                ( Just path, _ ) ->
++                    update (Pick path) moved
++
++                ( Nothing, Viewing portal ) ->
++                    if portal.edits == Clean then
++                        ( { moved | overlay = Bare }, Cmd.none )
++
++                    else
++                        ( moved, Cmd.none )
++
++                ( Nothing, _ ) ->
++                    ( moved, Cmd.none )
++
++
++here : Model -> Place -> Encode.Value
++here model current =
++    let
++        item =
++            case model.overlay of
++                Reviewing position ->
++                    case List.head (List.drop (clamp 0 (max 0 (List.length (Board.queue model.board) - 1)) position) (Board.queue model.board)) of
++                        Just (Board.Question decision) ->
++                            Encode.string ("decision:" ++ Protocol.decisionIdToString decision.id)
++
++                        Just (Board.Review diff) ->
++                            Encode.string ("diff:" ++ Protocol.diffIdToString diff.id)
++
++                        Nothing ->
++                            Encode.null
++
++                _ ->
++                    Encode.null
++    in
++    Encode.object
++        [ ( "screen"
++          , Encode.string
++                (case current of
++                    OnBoard ->
++                        "board"
++
++                    OnWidgets ->
++                        "widgets"
++
++                    OnScreen widget ->
++                        "widget:" ++ widgetIdToString widget
++                )
++          )
++        , ( "file"
++          , case model.overlay of
++                Viewing portal ->
++                    Encode.string portal.path
++
++                _ ->
++                    Encode.null
++          )
++        , ( "item", item )
++        , ( "doing"
++          , Encode.string
++                (if String.isEmpty (String.trim model.note) then
++                    "looking"
++
++                 else
++                    "answering"
++                )
++          )
++        ]
++
+ 
+ notice : Severity -> String -> Model -> Model
+ notice severity text model =
+@@ -616,6 +713,39 @@ problemText problem =
+         Protocol.SourceUnknown p ->
+             "The Bus has no source " ++ p.source ++ "."
+ 
++        Protocol.WrongChannel p ->
++            "The command " ++ p.kind ++ " goes over the collaboration feed, not this socket."
++
++        Protocol.CommentEmpty ->
++            "The comment is empty."
++
++        Protocol.CommentTooLong p ->
++            "The comment is too long (" ++ String.fromInt p.length ++ " bytes)."
++
++        Protocol.ThreadNotFound _ ->
++            "There is no such thread."
++
++        Protocol.ThreadClosed _ ->
++            "This thread is already resolved."
++
++        Protocol.RoomInvalid p ->
++            "Not a shared file: " ++ p.room
++
++        Protocol.TargetInvalid p ->
++            "Nothing to comment on at " ++ p.target
++
++        Protocol.NameEmpty ->
++            "The name is empty."
++
++        Protocol.NameTooLong p ->
++            "The name is too long: " ++ p.name
++
++        Protocol.NameNotText p ->
++            "The name has characters that cannot be shown: " ++ p.name
++
++        Protocol.OwnerOnly ->
++            "Only the owner of the session can do that."
++
+ 
+ infoText : Protocol.Info -> String
+ infoText info =
+@@ -979,7 +1109,17 @@ view model =
+                     []
+                 ]
+             , Html.div [ class "header-actions" ]
+-                [ globalAction "Find a file (Space)" "search/20" [ id "find-action", Html.Events.onClick (Pressing Find) ] []
++                [ Html.node "x-people"
++                    [ id "people"
++                    , property "here" (here model current)
++                    , Html.Events.on "people-follow"
++                        (Decode.map2 (\screen file -> Followed { screen = screen, file = file })
++                            (Decode.at [ "detail", "screen" ] Decode.string)
++                            (Decode.at [ "detail", "file" ] (Decode.nullable Decode.string))
++                        )
++                    ]
++                    []
++                , globalAction "Find a file (Space)" "search/20" [ id "find-action", Html.Events.onClick (Pressing Find) ] []
+                 , globalAction
+                     ("Agents: "
+                         ++ String.fromInt tally.running
+@@ -1200,6 +1340,7 @@ card all sight hosted =
+                         :: List.map
+                             (\source -> Html.div [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text source ] ])
+                             (List.filter (\source -> not (String.isEmpty source)) (List.map String.trim (String.split "," hosted.source)))
++                        ++ [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
+                     )
+                 , case sight of
+                     Seen ->
+diff --git a/shell/src/Queue.elm b/shell/src/Queue.elm
+index 1dd9ece..0429fb4 100644
+--- a/shell/src/Queue.elm
++++ b/shell/src/Queue.elm
+@@ -6,7 +6,8 @@ import Html exposing (Html)
+ import Html.Attributes exposing (attribute, class)
+ import Html.Events
+ import Modal
+-import Protocol exposing (Author(..), DecisionId, DiffId, agentIdToString)
++import Json.Encode
++import Protocol exposing (Author(..), DecisionId, DiffId, agentIdToString, decisionIdToString, diffIdToString)
+ import Widget exposing (Direction(..), Tone(..), Widget(..))
+ 
+ 
+@@ -65,6 +66,7 @@ view actions at board =
+             Modal.view { name = "queue", label = place, heading = decision.question, size = Modal.Medium, close = actions.close }
+                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                     [ Widget.view (Text Muted ("Question from " ++ author decision.agent))
++                    , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("decision:" ++ decisionIdToString decision.id)) ] []
+                     , Widget.view
+                         (Stack Row
+                             (List.map
+@@ -90,6 +92,7 @@ view actions at board =
+                                     "Your own edit"
+                             )
+                         )
++                        :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("diff:" ++ diffIdToString diff.id)) ] []
+                         :: List.map (\hunk -> Widget.view (Diff { file = hunk.file, language = "", before = hunk.before, after = hunk.after })) diff.hunks
+                         ++ [ Widget.view
+                                 (Input
+diff --git a/shell/www/connect.js b/shell/www/connect.js
+index f757663..d1ee525 100644
+--- a/shell/www/connect.js
++++ b/shell/www/connect.js
+@@ -39,7 +39,7 @@ const settled = (frame) => {
+ };
+ 
+ const open = () => {
+-  socket = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
++  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
+   socket.onopen = () => app.ports.inbound.send({ tag: "open" });
+   socket.onmessage = (message) => {
+     const frame = settled(JSON.parse(message.data));
+diff --git a/test/sandbox/dune b/test/sandbox/dune
+index 5e15c01..5272c26 100644
+--- a/test/sandbox/dune
++++ b/test/sandbox/dune
+@@ -1,3 +1,3 @@
+ (executable
+  (name sandbox)
+- (libraries protocol log server kernel workspace widgets integration maker telemetry lwt lwt.unix))
++ (libraries protocol log collab server kernel workspace widgets integration maker telemetry lwt lwt.unix))
+diff --git a/test/sandbox/sandbox.ml b/test/sandbox/sandbox.ml
+index 5205cdb..932bc19 100644
+--- a/test/sandbox/sandbox.ml
++++ b/test/sandbox/sandbox.ml
+@@ -197,7 +197,13 @@ let () =
+         }
+       in
+       Lwt_main.run
+-        (Lwt.bind (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log { handle = Kernel.handle kernel elsewhere }) (fun started ->
++        (Lwt.bind
++           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log
++              ~collab:
++                (Collab.Relay.create ~log ~session ~dir:project
++                   { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
++              { handle = Kernel.handle kernel elsewhere })
++           (fun started ->
+              Printf.printf "%s\n%!" started.url;
+              Integration.Hub.serving hub ~origin:started.origin;
+              Lwt.async (fun () -> Widgets.Host.run host);
