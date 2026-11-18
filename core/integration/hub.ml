@@ -129,6 +129,14 @@ let relinked t entry link =
   incr t.generation;
   Lwt_condition.broadcast t.signal ()
 
+let called client ~integration ~tool ~cause arguments =
+  let attributes = [ ("teaide.integration", `String integration); ("teaide.tool", `String tool) ] in
+  Telemetry.Span.lwt ~measure:{ histogram = Integration_call; attributes } Nested
+    ("integration.call " ^ integration ^ "." ^ tool)
+    (("teaide.cause", `String cause) :: attributes)
+    (fun span ->
+      Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Safe.to_string (json_of_error error))) (Client.call client tool arguments))
+
 let fetch t name source =
   match List.find_opt (fun entry -> entry.config.name = source.integration) t.entries with
   | Some { link = Ready { service = Mcp { client; _ }; _ }; _ } ->
@@ -151,7 +159,7 @@ let fetch t name source =
             Hashtbl.replace t.cache name value;
             Lwt_condition.broadcast t.signal ()
           end)
-        (Client.call client source.tool source.arguments)
+        (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
   | Some _ | None -> Lwt.return_unit
 
 let configured t =
@@ -389,7 +397,7 @@ let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
                     (List.of_seq (Hashtbl.to_seq t.wanted)))
           | _, (Some { access = Reads; _ } | None) -> ());
           result)
-        (Client.call client tool arguments)
+        (called client ~integration ~tool ~cause:"call" arguments)
   | Some { link = Needs_auth { login; _ } | Authorizing { login; _ }; _ } ->
       Lwt.return_error (`Hub (Needs_login { integration; url = Oauth.url login }))
   | Some { link = Needs_secrets variables; _ } -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))

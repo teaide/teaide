@@ -48,6 +48,7 @@ let () =
     | _ -> failwith "usage: sandbox PROJECT SHELL_ROOT [--drip WIDGETS]"
   in
   Random.init 7;
+  ignore (Telemetry.start ~project ~service:Telemetry.Core);
   Array.iter
     (fun (hunk : Protocol.hunk) ->
       let file = Filename.concat project hunk.file in

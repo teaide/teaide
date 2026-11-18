@@ -7,6 +7,7 @@ type fault =
   | Unknown_tool of string
 
 let serve ~name tools =
+  Traced.start ~server:name;
   let respond id result = print_endline (Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("id", id); result ])) in
   let failed id fault =
     let number, message, code, about =
@@ -63,7 +64,7 @@ let serve ~name tools =
         | Some tool ->
             respond id
               ( "result",
-                match tool.run arguments with
+                match Traced.call ~server:name ~tool:tool.name params (fun () -> tool.run arguments) with
                 | Ok structured ->
                     `Assoc
                       [ ("content", content (Yojson.Safe.to_string structured)); ("structuredContent", structured); ("isError", `Bool false) ]

@@ -29,6 +29,18 @@ let name = function
   | Anthropic { model; _ } -> model
 
 let answer t ~system prompt =
+  Telemetry.Span.lwt Entry "model.answer" [ ("teaide.model", `String (name t)) ] @@ fun span ->
+  Lwt.map
+    (Telemetry.Span.outcome span (function
+      | `Model (fault : Protocol.model_fault) -> (
+          match fault with
+          | Command_exited { command; code } -> Printf.sprintf "command_exited %s %d" command code
+          | Command_killed { command; signal } -> Printf.sprintf "command_killed %s %d" command signal
+          | Request_failed { report } -> "request_failed " ^ report
+          | Answer_garbled { report } -> "answer_garbled " ^ report
+          | Api_refused { code; message } -> "api_refused " ^ code ^ " " ^ message)
+      | _ -> ""))
+  @@
   match t with
   | Command { command; args } ->
       let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in

@@ -105,6 +105,31 @@
       "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile."
     },
     {
+      "name": "telemetry",
+      "title": "Telemetry",
+      "category": "Monitoring",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "telemetry"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "telemetry"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "docs/observability.md",
+      "license": "built in",
+      "verified": true,
+      "notes": "Built in: traces, logs and metrics of this project's TeaIDE processes, from .teaide/telemetry."
+    },
+    {
       "name": "slack",
       "title": "Slack",
       "category": "Chat",

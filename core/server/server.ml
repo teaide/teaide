@@ -22,9 +22,13 @@ end = struct
   let matches t candidate = if Eqaf.equal t candidate then Some t else None
 end
 
-(** A GET request line and its headers, names lowercased. *)
+(** A GET or POST request line and its headers, names lowercased. *)
 module Request : sig
+  (** What a request does: fetch, or post a body. *)
+  type verb = Get | Post of string
+
   type t = private {
+    verb : verb;
     path : string;
     query : (string * string) list;
     headers : (string * string) list;
@@ -32,7 +36,10 @@ module Request : sig
 
   val read : Lwt_io.input_channel -> t option Lwt.t
 end = struct
+  type verb = Get | Post of string
+
   type t = {
+    verb : verb;
     path : string;
     query : (string * string) list;
     headers : (string * string) list;
@@ -61,21 +68,31 @@ end = struct
     in
     Lwt.bind (Lwt_io.read_line_opt input) (fun line ->
         match Option.map (fun line -> String.split_on_char ' ' (String.trim line)) line with
-        | Some [ "GET"; target; _ ] ->
-            Lwt.map
-              (Option.map (fun headers ->
-                   let path, query =
-                     Option.fold ~none:(target, "")
-                       ~some:(fun pair -> pair)
-                       (split '?' target)
-                   in
-                   {
-                     path;
-                     query =
-                       String.split_on_char '&' query |> List.filter_map (split '=');
-                     headers;
-                   }))
-              (headers [] 0)
+        | Some [ ("GET" | "POST") as method_; target; _ ] ->
+            Lwt.bind (headers [] 0) (function
+              | None -> Lwt.return_none
+              | Some headers -> (
+                  let path, query =
+                    Option.fold ~none:(target, "")
+                      ~some:(fun pair -> pair)
+                      (split '?' target)
+                  in
+                  let request verb =
+                    Some
+                      {
+                        verb;
+                        path;
+                        query =
+                          String.split_on_char '&' query |> List.filter_map (split '=');
+                        headers;
+                      }
+                  in
+                  match (method_, Option.bind (List.assoc_opt "content-length" headers) int_of_string_opt) with
+                  | "POST", Some length when length >= 0 && length <= 16 * 1024 * 1024 ->
+                      let body = Bytes.create length in
+                      Lwt.map (fun () -> request (Post (Bytes.to_string body))) (Lwt_io.read_into_exactly input body 0 length)
+                  | "POST", _ -> Lwt.return_none
+                  | _ -> Lwt.return (request Get)))
         | Some _ | None -> Lwt.return_none)
 end
 
@@ -209,7 +226,11 @@ let start ?callback ~root ~log commands =
         | exception Sys_error _ -> respond output "404 Not Found" [] ""
       in
       let stream input output (upgrade : Upgrade.t) =
-        let send text = Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output in
+        let send text =
+          Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "out") ];
+          Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
+          Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output
+        in
         let inbound frame = send (Yojson.Safe.to_string (Protocol.inbound_to_json frame)) in
         let rec feed seq =
           Lwt.bind (Log.after log seq) (fun events ->
@@ -222,17 +243,29 @@ let start ?callback ~root ~log commands =
             | Frame.Close -> Lwt.return_unit
             | Frame.Ignored -> listen ()
             | Frame.Text text ->
+                Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "in") ];
+                Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "in") ];
                 let handled =
-                  match Protocol.command_of_json (Yojson.Safe.from_string text) with
-                  | Ok (Protocol.Log_since { seq }) ->
-                      Lwt.cancel !feeding;
-                      feeding := feed seq;
-                      Lwt.return_unit
-                  | Ok command -> commands.handle ~reply:(fun reply -> inbound (Protocol.Replied reply)) command
-                  | Error (`Protocol fault) ->
-                      inbound (Protocol.Replied (Problem { problem = Command_unreadable { fault } }))
+                  match Yojson.Safe.from_string text with
                   | exception Yojson.Json_error report ->
                       inbound (Protocol.Replied (Problem { problem = Command_not_json { report } }))
+                  | json -> (
+                      match Protocol.command_of_json json with
+                      | Ok (Protocol.Log_since { seq }) ->
+                          Lwt.cancel !feeding;
+                          feeding := feed seq;
+                          Lwt.return_unit
+                      | Ok command ->
+                          let kind = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "kind" json)) in
+                          Telemetry.Span.lwt
+                            (Option.fold ~none:Telemetry.Span.Entry
+                               ~some:(fun context -> Telemetry.Span.Remote context)
+                               (Option.bind Yojson.Safe.Util.(to_string_option (member "traceparent" json)) Telemetry.Context.of_traceparent))
+                            ("command " ^ kind)
+                            [ ("teaide.command", `String kind) ]
+                            (fun _ -> commands.handle ~reply:(fun reply -> inbound (Protocol.Replied reply)) command)
+                      | Error (`Protocol fault) ->
+                          inbound (Protocol.Replied (Problem { problem = Command_unreadable { fault } })))
                 in
                 Lwt.bind handled listen)
         in
@@ -257,6 +290,21 @@ let start ?callback ~root ~log commands =
               (fun () ->
                 Lwt.bind (Request.read input) (function
                   | None -> Lwt.return_unit
+                  | Some ({ verb = Post body; path = "/v1/traces"; _ } as request) ->
+                      let status =
+                        match
+                          ( Option.bind (List.assoc_opt "token" request.query) (Token.matches token),
+                            List.assoc_opt "origin" request.headers )
+                        with
+                        | None, _ -> "403 Forbidden"
+                        | Some _, Some sent when sent <> origin -> "403 Forbidden"
+                        | Some _, (Some _ | None) -> (
+                            match Telemetry.Browser.received body with
+                            | Ok () -> "200 OK"
+                            | Error (`Browser Telemetry.Browser.Not_recording) -> "202 Accepted"
+                            | Error (`Browser (Telemetry.Browser.Not_json | Not_traces)) -> "400 Bad Request")
+                      in
+                      Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
                   | Some request -> (
                       match Upgrade.admit ~origin ~token request with
                       | Ok upgrade -> stream input output upgrade

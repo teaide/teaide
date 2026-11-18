@@ -184,6 +184,15 @@ let pump t ~deadline =
 let rec drain t deadline = match pump t ~deadline with `Timeout | `Closed _ -> () | `Response _ | `Handled -> drain t deadline
 
 let request ?(seconds = 30.) t meth params =
+  Telemetry.Span.run Nested ("lsp.request " ^ meth) [ ("lsp.method", `String meth); ("teaide.lsp.server", `String t.name) ] @@ fun span ->
+  Telemetry.Span.outcome span (function
+    | `Session (Stopped _) -> "stopped"
+    | `Session (Unstartable _) -> "unstartable"
+    | `Session (Refused { message; _ }) -> "refused " ^ message
+    | `Session (Silent _) -> "silent"
+    | `Session (Unready _) -> "unready"
+    | _ -> "")
+  @@
   let id = t.next in
   t.next <- id + 1;
   drain t 0.;

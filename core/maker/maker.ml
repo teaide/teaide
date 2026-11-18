@@ -72,6 +72,7 @@ let ask log ~project ~reply wish =
     Lwt.pick [ watch seen; Lwt.map (fun () -> Silent) (Lwt_unix.sleep (Float.of_int patience)) ]
   in
   let rec attempt model number prompt =
+    Telemetry.Span.lwt Entry "maker.attempt" [ ("teaide.attempt", `Int number) ] @@ fun _ ->
     Lwt.bind (Model.answer model ~system prompt) (function
       | Error (`Model fault) -> problem (Model_failed { fault })
       | Ok answer -> (
