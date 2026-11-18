@@ -334,6 +334,7 @@ let protocol =
         { kind = "person.invite"; fields = [ field "name" String ] };
         { kind = "source.watch"; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
+        { kind = "editor.focused"; fields = [ field "path" (Option String) ] };
       ];
     replies =
       [

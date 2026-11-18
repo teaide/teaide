@@ -1,5 +1,6 @@
 module Widget exposing
     ( Branch
+    , Change(..)
     , Chart(..)
     , Check
     , Color(..)
@@ -7,6 +8,7 @@ module Widget exposing
     , Edge
     , Empty(..)
     , Entry
+    , FileTree
     , Fold(..)
     , Icon(..)
     , Lane
@@ -41,10 +43,13 @@ module Widget exposing
     , column
     , columns
     , comboBox
+    , changed
     , controlledToggle
+    , copy
     , dashboard
     , date
     , details
+    , dangerDialog
     , dialog
     , diff
     , dropdown
@@ -52,10 +57,13 @@ module Widget exposing
     , editor
     , embed
     , emptyState
+    , excerpt
     , externalLink
     , feed
     , field
     , file
+    , fileTree
+    , findInFiles
     , folder
     , form
     , gauge
@@ -89,6 +97,8 @@ module Widget exposing
     , preview
     , progress
     , radio
+    , replaceInFiles
+    , replacedExcerpt
     , screen
     , search
     , searchable
@@ -112,6 +122,7 @@ module Widget exposing
     , terminalNew
     , text
     , textArea
+    , textInput
     , tile
     , timeline
     , timelineWith
@@ -259,10 +270,53 @@ type Mark
     | AtKey String String
 
 
-{-| A node of a tree view; built with `branch`, `folder` or `file`.
+{-| A node of a tree view; built with `branch`, `folder` or `file`, and marked with `changed`.
 -}
 type Branch
-    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold }
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold, change : Change }
+
+
+{-| What source control says of a tree entry: a coloured letter after its name (M, A, U, D, R, C); a folder with changes inside takes the colour alone.
+-}
+type Change
+    = Unchanged
+    | Modified
+    | Added
+    | Untracked
+    | Deleted
+    | Renamed
+    | Conflicted
+    | Inside
+
+
+{-| Whether a dialog's action can be undone; a destructive one confirms with Carbon's danger button.
+-}
+type Stakes
+    = Safe
+    | Destructive
+
+
+{-| What a line excerpt shows of its match: the match found, or the match struck through and what replaces it.
+-}
+type Swap
+    = Kept
+    | Swapped String
+
+
+{-| A tree of project files the person works in: the selected entry, the entry whose name is being typed (`naming`, its label is the text to start from), folds that `onFold` reports, and entries dragged onto others.
+-}
+type alias FileTree msg =
+    { label : String
+    , branches : List Branch
+    , selected : Maybe String
+    , naming : Maybe String
+    , onSelect : String -> msg
+    , onFold : Fold -> String -> msg
+    , onName : String -> msg
+    , onCancel : msg
+    , onDrag : String -> msg
+    , onDrop : String -> msg
+    }
 
 
 {-| Whether a tree node shows its children from the start.
@@ -401,7 +455,7 @@ type Widget msg
     | Form (List (Widget msg))
     | Toolbar (List (Widget msg))
     | Timeline (List Moment)
-    | Modal { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
+    | Modal { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg, stakes : Stakes }
     | Glyph Icon
     | ExternalLink { label : String, url : String }
     | Editable { path : String, language : String, text : String, onChange : String -> msg, onSave : String -> msg }
@@ -411,6 +465,18 @@ type Widget msg
     | Preview { url : String, title : String }
       -- A real terminal (x-terminal): tabs, split, find, clear with Cmd+K, copy and paste; tabs survive a reload.
     | Terminal Attach
+      -- A file tree with selection, naming in place, folds the widget keeps and drag and drop.
+    | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg }
+      -- A line of text around one match, the match marked.
+    | Excerpt { before : String, match : String, after : String, swap : Swap }
+      -- A text input that reports every edit.
+    | TextInput { label : String, placeholder : String, onInput : String -> msg }
+      -- The project's find-in-files query; ⌘⇧F and the palette's Find in files focus it.
+    | FindInFiles { placeholder : String, onInput : String -> msg }
+      -- The project's replace-in-files text; the palette's Replace in files focuses it.
+    | ReplaceInFiles { placeholder : String, onInput : String -> msg }
+      -- Carbon's copy button: puts the text on the clipboard.
+    | Copy { label : String, text : String }
 
 
 panel : String -> List (Widget msg) -> Widget msg
@@ -660,22 +726,79 @@ tree name branches toMsg =
 
 branch : String -> String -> List Branch -> Branch
 branch id name children =
-    Branch { id = id, label = name, icon = Nothing, children = children, fold = Collapsed }
+    Branch { id = id, label = name, icon = Nothing, children = children, fold = Collapsed, change = Unchanged }
 
 
 folder : String -> String -> List Branch -> Branch
 folder id name children =
-    Branch { id = id, label = name, icon = Just FolderIcon, children = children, fold = Collapsed }
+    Branch { id = id, label = name, icon = Just FolderIcon, children = children, fold = Collapsed, change = Unchanged }
 
 
 file : String -> String -> Branch
 file id name =
-    Branch { id = id, label = name, icon = Just DocumentIcon, children = [], fold = Collapsed }
+    Branch { id = id, label = name, icon = Just DocumentIcon, children = [], fold = Collapsed, change = Unchanged }
 
 
 iconBranch : Icon -> Fold -> String -> String -> List Branch -> Branch
 iconBranch shape fold id name children =
-    Branch { id = id, label = name, icon = Just shape, children = children, fold = fold }
+    Branch { id = id, label = name, icon = Just shape, children = children, fold = fold, change = Unchanged }
+
+
+changed : Change -> Branch -> Branch
+changed change (Branch node) =
+    Branch { node | change = change }
+
+
+fileTree : FileTree msg -> Widget msg
+fileTree spec =
+    Files
+        { label = spec.label
+        , branches = spec.branches
+        , selected = spec.selected
+        , naming = spec.naming
+        , onSelect = spec.onSelect
+        , onFold =
+            \value ->
+                if String.startsWith "Expanded " value then
+                    spec.onFold Expanded (String.dropLeft 9 value)
+
+                else
+                    spec.onFold Collapsed (String.dropLeft 10 value)
+        , onName = spec.onName
+        , onCancel = spec.onCancel
+        , onDrag = spec.onDrag
+        , onDrop = spec.onDrop
+        }
+
+
+excerpt : String -> String -> String -> Widget msg
+excerpt before found after =
+    Excerpt { before = before, match = found, after = after, swap = Kept }
+
+
+replacedExcerpt : String -> String -> String -> String -> Widget msg
+replacedExcerpt before found replacement after =
+    Excerpt { before = before, match = found, after = after, swap = Swapped replacement }
+
+
+textInput : String -> String -> (String -> msg) -> Widget msg
+textInput name placeholder toMsg =
+    TextInput { label = name, placeholder = placeholder, onInput = toMsg }
+
+
+findInFiles : String -> (String -> msg) -> Widget msg
+findInFiles placeholder toMsg =
+    FindInFiles { placeholder = placeholder, onInput = toMsg }
+
+
+replaceInFiles : String -> (String -> msg) -> Widget msg
+replaceInFiles placeholder toMsg =
+    ReplaceInFiles { placeholder = placeholder, onInput = toMsg }
+
+
+copy : String -> String -> Widget msg
+copy name value =
+    Copy { label = name, text = value }
 
 
 pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg
@@ -974,6 +1097,20 @@ dialog spec =
         , confirm = spec.confirm
         , onConfirm = spec.onConfirm
         , onClose = spec.onClose
+        , stakes = Safe
+        }
+
+
+dangerDialog : Dialog msg -> Widget msg
+dangerDialog spec =
+    Modal
+        { title = spec.title
+        , open = spec.open
+        , body = spec.body
+        , confirm = spec.confirm
+        , onConfirm = spec.onConfirm
+        , onClose = spec.onClose
+        , stakes = Destructive
         }
 
 

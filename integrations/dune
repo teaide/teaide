@@ -5,7 +5,7 @@
  (foreign_stubs
   (language c)
   (names pty_stubs))
- (libraries yojson unix str threads.posix teaide.telemetry))
+ (libraries yojson unix str re threads.posix teaide.telemetry))
 
 (rule
  (targets catalog_json.ml)

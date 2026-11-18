@@ -81,6 +81,7 @@ let () =
               Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
           auto_view = Widgets.Host.view host;
+          editor_focused = Widgets.Host.focus host;
         }
       in
       Lwt_main.run

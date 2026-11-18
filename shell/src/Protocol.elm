@@ -738,6 +738,7 @@ type Command
     | PersonInvite { name : String }
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
+    | EditorFocused { path : Maybe String }
 
 type Reply
     = Problem { problem : Problem }
@@ -1052,4 +1053,9 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "auto.view" )
                 , ( "payload", Encode.object [ ( "call", Encode.string payload.call ), ( "value", payload.value ) ] )
+                ]
+        EditorFocused payload ->
+            Encode.object
+                [ ( "kind", Encode.string "editor.focused" )
+                , ( "payload", Encode.object [ ( "path", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.path)) ) ] )
                 ]

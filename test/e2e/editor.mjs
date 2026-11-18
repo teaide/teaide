@@ -383,12 +383,10 @@ const bigAt = await bigPainted;
 check("a 2,000-line file opens", bigAt !== null && (await page.evaluate(() => document.querySelector('#code .code-editor[data-path="lib/generated.ts"] .cm-content').cmTile.root.view.state.doc.lines)) >= 2000);
 budget("opening a 2,000-line file, Enter to painted", bigAt !== null ? bigAt - pressed : null, 100);
 
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
-await page.locator("#w-Search").scrollIntoViewIfNeeded();
-await page.locator("#w-Search cds-search input").fill("twMerge(");
-await page.locator("#w-Search cds-search input").press("Enter");
-await settled(() => /lib\/utils\.ts:\d+/.test(document.querySelector("#w-Search")?.innerText ?? ""), null, 15000);
-await page.locator("#w-Search cds-link", { hasText: "lib/utils.ts" }).first().click();
+await page.locator("cds-side-nav-link", { hasText: "Search" }).click();
+await page.locator("#find-in-files input").fill("twMerge(");
+await settled(() => /lib\/utils\.ts/.test(document.querySelector("#screen")?.innerText ?? ""), null, 15000);
+await page.locator("#screen cds-link", { hasText: "lib/utils.ts" }).first().click();
 check("a search hit opens its file in the Code screen", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000));
 
 await page.locator("cds-side-nav-link", { hasText: "Incident" }).click().catch(() => {});
@@ -412,9 +410,9 @@ if (shown) await changed.click();
 check("Open on a changed file in the Changes widget opens it", shown && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000)), await activeTab());
 
 await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
-await page.waitForSelector("#w-Search", { timeout: 10000 });
+await page.waitForSelector("#w-Explorer", { timeout: 10000 });
 await page.evaluate(() =>
-  document.querySelector("#w-Search").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path: "./lib/generated.ts", line: 1500, column: 3 }, bubbles: true, composed: true })),
+  document.querySelector("#w-Explorer").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path: "./lib/generated.ts", line: 1500, column: 3 }, bubbles: true, composed: true })),
 );
 const terminalLink = await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "lib/generated.ts", null, 10000);
 const linkedLine = await page.evaluate(() => {

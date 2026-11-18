@@ -146,6 +146,19 @@ Guidance: [tabs](https://carbondesignsystem.com/components/tabs/usage/), [conten
 - [x] **Debugger and git in the editor.** Breakpoints are 10 px `support-error` dots in their own gutter (hollow when unbound or pending, square when conditional); the paused line has a `support-warning` tint and arrow; the condition prompt is a `cds-text-input`. Change marks are 3 px bars in `support-success` (added) and `support-info` (modified), a `support-error` wedge for deleted lines; the inline hunk is a `layer-02` block with `sm` ghost Stage and danger-ghost Revert. Blame is `text-secondary` after the line. While paused, the page header adds a "Paused at" tag and ghost Continue, Step over, Step into, Step out and Stop.
 - [x] **Inside the editor**, tooltips, the completion list, lint marks and the find panel use Carbon tokens (layer-02, support colours for diagnostics, IBM Plex Mono); the rename prompt and the find panel are `cds-text-input`s and ghost `cds-button`s.
 
+### Workspace views: Search, Explorer, Timeline
+Guidance: [search](https://carbondesignsystem.com/components/search/usage/), [tree view](https://carbondesignsystem.com/components/tree-view/usage/), [modal](https://carbondesignsystem.com/components/modal/usage/) (danger variant), [copy button](https://carbondesignsystem.com/components/copy-button/usage/), [overflow menu](https://carbondesignsystem.com/components/overflow-menu/usage/), [color](https://carbondesignsystem.com/elements/color/usage/)
+
+- [x] **Search is a screen with a page header**: the summary ("12 results in 3 files") as the description, Replace all (primary) and Clear results (ghost) as page actions. The query is a `md` `cds-search`; Match case, Whole word and Regular expression are `cds-checkbox`es in a row; the replacement is a `md` `cds-text-input`; include and exclude are `sm` labelled text inputs side by side.
+- [x] **Results per file**: the path as a link, the count as a gray `sm` tag, an overflow menu (Replace in file, Dismiss file); then a condensed structured list, one row per match: the line number as a link, the excerpt in `code-01`, `sm` ghost Replace and Dismiss.
+- [x] **Matches use tokens only**: a match on `$highlight`; a replacement shows the match struck through on `support-error` and the new text on `support-success`, both in `text-inverse`.
+- [x] **Empty and failed searches**: `clabs-empty-state` "No results"; a broken expression or glob is an error inline notification; Replace all asks in a small modal.
+- [x] **The Explorer is a `sm` `cds-tree-view`** with `New file` and `New folder` as ghost buttons, an overflow menu (Rename, Delete, Reveal active file, Collapse all) and two `sm` `cds-copy-button`s (path, relative path) with their tooltips.
+- [x] **Git status on tree entries is colour plus a letter**, never colour alone: M and R in `support-warning`, A and U in `support-success`, D and C in `support-error`, the letter in `label-01` at the row's end; a folder with changes inside takes the warning colour.
+- [x] **Naming in place** is a `sm` `cds-text-input` in the node's row; a drop target gets a 1 px `focus` outline.
+- [x] **Delete is Carbon's danger modal**: `cds-modal` with `danger` and `alert`, the confirm button `kind="danger"`, Cancel secondary.
+- [x] **The Timeline** is a structured list (commit subject as a link, author and date in secondary text, the hash as inline code) over the picked commit's diff in `x-diff`.
+
 ### Canvases (agents board, screen canvases)
 Guidance: Carbon has no canvas component; X6 renders the canvas, and everything on it is Carbon (see `decisions.md`).
 

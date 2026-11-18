@@ -17,3 +17,6 @@ val event :
 val watch : t -> sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 
 val view : t -> call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
+
+(** The Code screen's active file changed: widgets following [Teaide.activeFileFeed] get it. *)
+val focus : t -> path:string option -> unit Lwt.t

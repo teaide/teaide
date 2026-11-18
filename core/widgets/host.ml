@@ -29,6 +29,8 @@ type t = {
   watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
   watcher : int ref;
   viewer : (Interp.t, Protocol.widget_failure) result Lazy.t;  (** The program that draws any value with [Auto.view]. *)
+  active : Yojson.Safe.t ref;  (** The Code screen's active file as a shell last reported it, as [{path}]. *)
+  focused : unit Lwt_condition.t;  (** Signalled when [active] changes. *)
 }
 
 (** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
@@ -49,14 +51,20 @@ let create log ~hub ~project ~session =
            ~source:
              (String.concat "\n"
                 [
-                  "module Teaide exposing (createWidget, openFile)";
+                  "module Teaide exposing (activeFileFeed, createWidget, openFile)";
                   "";
-                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed.";
+                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed. activeFileFeed follows the file open in the Code screen as { path }, path null when none is.";
                   "-}";
                   "";
                   "import Agent exposing (Task)";
                   "import Json.Decode as Decode";
                   "import Json.Encode as Encode";
+                  "import Live";
+                  "";
+                  "";
+                  "activeFileFeed : (Decode.Value -> msg) -> Sub msg";
+                  "activeFileFeed toMsg =";
+                  "    Live.listen \"teaide.active_file\" toMsg";
                   "";
                   "";
                   "createWidget : Encode.Value -> Task String Decode.Value";
@@ -76,6 +84,8 @@ let create log ~hub ~project ~session =
              ]);
     brief = List.fold_left Filename.concat project [ ".teaide"; "brief.md" ];
     session;
+    active = ref (`Assoc [ ("path", `Null) ]);
+    focused = Lwt_condition.create ();
     entries = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
     watchers = Hashtbl.create 4;
@@ -136,6 +146,7 @@ let bus (t : t) = { rows = Rows.sources (Log.since t.log 0); host = t; audience 
 
 let data bus source =
   match List.assoc_opt source bus.rows with
+  | _ when source = "teaide.active_file" -> Some !(bus.host.active)
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
@@ -437,7 +448,9 @@ let run (t : t) =
     Integration.Hub.generation t.hub
   in
   let rec loop seen generation =
-    Lwt.bind (Lwt.pick [ Lwt.map ignore (Log.after t.log seen); Integration.Hub.changed t.hub; Lwt_unix.sleep 0.7 ]) (fun () ->
+    Lwt.bind
+      (Lwt.pick [ Lwt.map ignore (Log.after t.log seen); Integration.Hub.changed t.hub; Lwt_condition.wait t.focused; Lwt_unix.sleep 0.7 ])
+      (fun () ->
         let now = Log.last t.log and generation = briefed generation in
         Lwt.bind
           (Lwt_mutex.with_lock t.lock (fun () ->
@@ -555,3 +568,8 @@ let view t ~call ~value ~reply =
            ~ok:(fun tree -> Protocol.Auto_viewed { call; tree })
            ~error:(fun failure -> Protocol.Problem { problem = View_failed { call; failure } })
            drawn))
+
+let focus t ~path =
+  t.active := `Assoc [ ("path", Option.fold ~none:`Null ~some:(fun path -> `String path) path) ];
+  Lwt_condition.broadcast t.focused ();
+  Lwt.return_unit

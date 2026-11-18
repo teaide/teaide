@@ -157,6 +157,7 @@ let () =
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);
           auto_view = (fun ~call:_ ~value:_ -> unrouted);
+          editor_focused = (fun ~path:_ -> Lwt.return_unit);
         }
       in
       let answered command =
