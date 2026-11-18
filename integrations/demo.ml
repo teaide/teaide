@@ -1,37 +1,5 @@
-let slack () =
-  let channels =
-    [
-      ("C01", "kaiten-dev", "Kaiten development. Release 2.4 ships Friday");
-      ("C02", "design", "Mockups, reviews, onboarding");
-      ("C03", "incidents", "Prod is on fire? Post here");
-    ]
-  in
-  let history =
-    Hashtbl.of_seq
-      (List.to_seq
-         [
-           ( "C01",
-             [
-               ("09:12", "Anya", "Morning! Reminder: release 2.4 ships Friday, code freeze Thursday at 18:00", 2, [ "👍 4" ]);
-               ("09:40", "Igor", "KAI-104 (SBP payments) is almost done, waiting for a review on PR #212", 1, []);
-               ("10:05", "Oleg", "Cart crashes on staging when the address is empty, filed KAI-111", 3, [ "👀 2" ]);
-               ("10:31", "Misha", "Fixing iOS push notifications, will pick up KAI-108 after lunch", 0, []);
-               ("11:02", "Igor", "Sentry keeps throwing TypeError in checkout.ts. Is it the same bug as KAI-111?", 2, []);
-               ("11:15", "Anya", "Let's decide at standup what we cut from 2.4. KAI-109 is in question", 5, [ "🙏 3" ]);
-             ] );
-           ( "C02",
-             [
-               ("10:00", "Lena", "New onboarding screens are in Miro, board \"Onboarding: user journey\"", 1, [ "🔥 3" ]);
-               ("10:20", "Anya", "Do we really need the address step before the catalog?", 2, []);
-               ("10:44", "Lena", "Yes, we can't show restaurants without an address. But we could auto-detect it", 0, []);
-             ] );
-           ( "C03",
-             [
-               ("08:55", "Sentry", "🔴 TypeError: Cannot read properties of undefined (reading 'street') — checkout.ts:88, 312 events", 4, []);
-               ("09:03", "Igor", "Looking. Seems like an empty address after the profile migration", 0, [ "👀 1" ]);
-             ] );
-         ])
-  in
+let slack { World.Slack.channels; history } =
+  let history = Hashtbl.of_seq (List.to_seq history) in
   let message (time, user, text, replies, reactions) =
     `Assoc
       [
@@ -100,22 +68,9 @@ let slack () =
     };
   ]
 
-let jira () =
-  let issues =
-    ref
-      [
-        ("KAI-101", "Story", "Restaurant catalog: cuisine filter", "Done", "Igor", "Medium", 5);
-        ("KAI-104", "Story", "SBP payments", "In Review", "Igor", "High", 8);
-        ("KAI-105", "Story", "Onboarding: new screens", "In Progress", "Lena", "High", 5);
-        ("KAI-107", "Task", "Onboarding funnel analytics", "To Do", "Anya", "Medium", 3);
-        ("KAI-108", "Bug", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "High", 3);
-        ("KAI-109", "Story", "One-tap reorder", "To Do", "Misha", "Low", 5);
-        ("KAI-111", "Bug", "Cart crashes when the address is empty", "To Do", "Igor", "Critical", 2);
-        ("KAI-112", "Task", "Address auto-detection", "To Do", "Lena", "Medium", 3);
-        ("KAI-113", "Bug", "Double charge on payment retry", "Testing", "Oleg", "Critical", 3);
-      ]
-  in
-  let issue (key, kind, summary, status, assignee, priority, points) =
+let jira { World.Jira.issues } =
+  let issues = ref issues in
+  let issue (key, kind, summary, status, assignee, priority, points, _) =
     `Assoc
       [
         ("key", `String key);
@@ -127,7 +82,7 @@ let jira () =
         ("points", `Int points);
       ]
   in
-  let found key = List.find_opt (fun (k, _, _, _, _, _, _) -> k = key) !issues in
+  let found key = List.find_opt (fun (k, _, _, _, _, _, _, _) -> k = key) !issues in
   [
     {
       Tool.name = "searchJiraIssuesUsingJql";
@@ -152,7 +107,7 @@ let jira () =
                in
                go 0 0 [])
           in
-          let keeps (_, kind, _, status, assignee, _, _) =
+          let keeps (_, kind, _, status, assignee, _, _, _) =
             List.for_all
               (fun (field, value) ->
                 match field with
@@ -168,15 +123,15 @@ let jira () =
       name = "getJiraIssue";
       about = "One issue with its description.";
       access = Tool.Reads;
-      fields = [ Tool.required "issueIdOrKey" `String "Key, e.g. KAI-104" ];
+      fields = [ Tool.required "issueIdOrKey" `String "Issue key" ];
       run =
         (fun arguments ->
           Result.bind (Tool.given arguments "issueIdOrKey") (fun key ->
               Option.to_result ~none:(Tool.unknown "issue" (`String key))
                 (Option.map
-                   (fun found ->
+                   (fun ((_, _, _, _, _, _, _, description) as found) ->
                      match issue found with
-                     | `Assoc fields -> `Assoc (fields @ [ ("description", `String "Issue description from the demo Jira.") ])
+                     | `Assoc fields -> `Assoc (fields @ [ ("description", `String description) ])
                      | other -> other)
                    (found key))));
     };
@@ -191,35 +146,16 @@ let jira () =
               Result.bind (Tool.given arguments "status") (fun status ->
                   Option.to_result ~none:(Tool.unknown "issue" (`String key))
                     (Option.map
-                       (fun (k, kind, summary, _, assignee, priority, points) ->
-                         let moved = (k, kind, summary, status, assignee, priority, points) in
-                         issues := List.map (fun ((k', _, _, _, _, _, _) as i) -> if k' = key then moved else i) !issues;
+                       (fun (k, kind, summary, _, assignee, priority, points, description) ->
+                         let moved = (k, kind, summary, status, assignee, priority, points, description) in
+                         issues := List.map (fun ((k', _, _, _, _, _, _, _) as i) -> if k' = key then moved else i) !issues;
                          issue moved)
                        (found key)))));
     };
   ]
 
-let miro () =
-  let boards = [ ("B1", "Sprint 13 retro"); ("B2", "Onboarding: user journey") ] in
-  let items =
-    ref
-      [
-        ("B1", "f1", "frame", "What went well", "gray", 0, 0, 300, 420, "");
-        ("B1", "f2", "frame", "What slowed us down", "gray", 340, 0, 300, 420, "");
-        ("B1", "f3", "frame", "Action items", "gray", 680, 0, 300, 420, "");
-        ("B1", "s1", "sticky", "Shipped the catalog fast", "green", 20, 60, 120, 90, "f1");
-        ("B1", "s2", "sticky", "Reviews got faster", "green", 160, 60, 120, 90, "f1");
-        ("B1", "s3", "sticky", "Staging went down 3 times", "red", 360, 60, 120, 90, "f2");
-        ("B1", "s4", "sticky", "SBP requirements kept changing", "red", 500, 60, 120, 90, "f2");
-        ("B1", "s5", "sticky", "Staging monitoring: Igor", "yellow", 700, 60, 120, 90, "f3");
-        ("B1", "s6", "sticky", "Freeze one day before release", "yellow", 840, 60, 120, 90, "f3");
-        ("B2", "o1", "sticky", "Welcome", "blue", 0, 0, 140, 90, "");
-        ("B2", "o2", "sticky", "Address", "blue", 180, 0, 140, 90, "");
-        ("B2", "o3", "sticky", "Catalog", "blue", 360, 0, 140, 90, "");
-        ("B2", "o4", "sticky", "First order", "blue", 540, 0, 140, 90, "");
-        ("B2", "o5", "sticky", "Auto-detect address? (KAI-112)", "yellow", 180, 130, 140, 90, "");
-      ]
-  in
+let miro { World.Miro.boards; items } =
+  let items = ref items in
   let item (_, id, kind, text, color, x, y, width, height, parent) =
     `Assoc
       [
@@ -246,7 +182,7 @@ let miro () =
       name = "board_list_items";
       about = "Stickies, frames and text on a board, with coordinates.";
       access = Tool.Reads;
-      fields = [ Tool.required "board_id" `String "Board id, e.g. B1" ];
+      fields = [ Tool.required "board_id" `String "Board id" ];
       run =
         (fun arguments ->
           Result.map
@@ -292,19 +228,11 @@ let miro () =
     };
   ]
 
-let github () =
-  let pulls =
-    [
-      (212, "SBP: payments and refunds", "Igor", "open", "passing", "1 approval, waiting for a second", "KAI-104");
-      (215, "Onboarding: screens 1–3", "Lena", "open", "failing", "no reviews", "KAI-105");
-      (216, "Fix push notifications on iOS 18", "Misha", "draft", "pending", "draft", "KAI-108");
-      (209, "Cuisine filter", "Igor", "merged", "passing", "merged", "KAI-101");
-    ]
-  in
+let github { World.Github.repository; pulls } =
   [
     {
       Tool.name = "list_pull_requests";
-      about = "Pull requests in the kaiten/app repository.";
+      about = "Pull requests in the " ^ repository ^ " repository.";
       access = Tool.Reads;
       fields = [ Tool.optional "state" `String "open, merged or all" ];
       run =
@@ -335,15 +263,7 @@ let github () =
     };
   ]
 
-let calendar () =
-  let events =
-    [
-      ("10:00", "10:15", "Kaiten standup", "Anya, Igor, Lena, Misha, Oleg", "Zoom");
-      ("12:00", "13:00", "Onboarding review", "Lena, Anya", "Wasabi meeting room");
-      ("15:00", "15:30", "2.5 grooming", "Anya, Igor, Misha", "Zoom");
-      ("17:30", "18:00", "Release 2.4 go/no-go", "Everyone", "Zoom");
-    ]
-  in
+let calendar { World.Calendar.events } =
   [
     {
       Tool.name = "list_events";
@@ -365,52 +285,53 @@ let calendar () =
     };
   ]
 
-let sentry () =
-  let issues =
+let sentry { World.Sentry.project; issues; frames } =
+  let summary (id, title, culprit, count, users, level, seen) =
     [
-      ("S-881", "TypeError: Cannot read properties of undefined (reading 'street')", "checkout.ts:88", 312, 140, "error", "5 min ago");
-      ("S-874", "PaymentTimeout: SBP gateway 504", "payments/sbp.ts:41", 48, 31, "error", "1 h ago");
-      ("S-860", "Push token is not registered", "ios/PushService.swift:120", 1290, 610, "warning", "3 min ago");
+      ("id", `String id);
+      ("title", `String title);
+      ("culprit", `String culprit);
+      ("count", `Int count);
+      ("users", `Int users);
+      ("level", `String level);
+      ("lastSeen", `String seen);
     ]
   in
   [
     {
       Tool.name = "search_issues";
-      about = "Unresolved errors in the kaiten project over the last day.";
+      about = "Unresolved errors in the " ^ project ^ " project over the last day.";
       access = Tool.Reads;
       fields = [];
+      run = (fun _ -> Ok (`Assoc [ ("issues", `List (List.map (fun issue -> `Assoc (summary issue)) issues)) ]));
+    };
+    {
+      name = "get_issue_details";
+      about = "One error with its stack trace, innermost frame first.";
+      access = Tool.Reads;
+      fields = [ Tool.required "issueId" `String "Issue id" ];
       run =
-        (fun _ ->
-          Ok
-            (`Assoc
-               [
-                 ( "issues",
-                   `List
-                     (List.map
-                        (fun (id, title, culprit, count, users, level, seen) ->
-                          `Assoc
-                            [
-                              ("id", `String id);
-                              ("title", `String title);
-                              ("culprit", `String culprit);
-                              ("count", `Int count);
-                              ("users", `Int users);
-                              ("level", `String level);
-                              ("lastSeen", `String seen);
-                            ])
-                        issues) );
-               ]));
+        (fun arguments ->
+          Result.bind (Tool.given arguments "issueId") (fun id ->
+              Option.to_result ~none:(Tool.unknown "issue" (`String id))
+                (Option.map
+                   (fun issue ->
+                     `Assoc
+                       (summary issue
+                       @ [
+                           ( "stacktrace",
+                             `List
+                               (List.map
+                                  (fun (file, name, line, column, code) ->
+                                    `Assoc
+                                      [ ("filename", `String file); ("function", `String name); ("lineno", `Int line); ("colno", `Int column); ("context", `String code) ])
+                                  (Option.value ~default:[] (List.assoc_opt id frames))) );
+                         ]))
+                   (List.find_opt (fun (i, _, _, _, _, _, _) -> i = id) issues))));
     };
   ]
 
-let notion () =
-  let pages =
-    [
-      ("N1", "Release 2.4 checklist", "Anya", "yesterday", "Freeze Thursday 18:00. Go/no-go Friday 17:30. Release owner: Igor.");
-      ("N2", "Onboarding: research", "Lena", "3 days ago", "8 of 12 users drop off at the address step. Hypothesis: auto-detection.");
-      ("N3", "Prod on-call rota", "Igor", "a week ago", "Week 47: Igor, week 48: Misha.");
-    ]
-  in
+let notion { World.Notion.pages } =
   let page (id, title, author, updated, _) = `Assoc [ ("id", `String id); ("title", `String title); ("author", `String author); ("updated", `String updated) ] in
   [
     {
@@ -441,4 +362,15 @@ let notion () =
                    (fun ((_, _, _, _, text) as p) -> match page p with `Assoc fields -> `Assoc (fields @ [ ("text", `String text) ]) | other -> other)
                    (List.find_opt (fun (i, _, _, _, _) -> i = id) pages))));
     };
+  ]
+
+let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
+  [
+    ("slack", fun () -> slack world.World.slack);
+    ("jira", fun () -> jira world.World.jira);
+    ("miro", fun () -> miro world.World.miro);
+    ("github", fun () -> github world.World.github);
+    ("calendar", fun () -> calendar world.World.calendar);
+    ("sentry", fun () -> sentry world.World.sentry);
+    ("notion", fun () -> notion world.World.notion);
   ]

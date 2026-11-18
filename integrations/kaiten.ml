@@ -1,0 +1,857 @@
+let world =
+  {
+    World.slack =
+      {
+        World.Slack.channels =
+          [
+            ("C01", "kaiten-dev", "Kaiten development. Release 2.4 ships Friday");
+            ("C02", "design", "Mockups, reviews, onboarding");
+            ("C03", "incidents", "Prod is on fire? Post here");
+          ];
+        history =
+          [
+            ( "C01",
+              [
+                ("09:12", "Anya", "Morning! Reminder: release 2.4 ships Friday, code freeze Thursday at 18:00", 2, [ "👍 4" ]);
+                ("09:40", "Igor", "KAI-104 (SBP payments) is almost done, waiting for a review on PR #212", 1, []);
+                ("10:05", "Oleg", "Cart crashes on staging when the address is empty, filed KAI-111", 3, [ "👀 2" ]);
+                ("10:31", "Misha", "Fixing iOS push notifications, will pick up KAI-108 after lunch", 0, []);
+                ("11:02", "Igor", "Sentry keeps throwing TypeError in checkout.ts. Is it the same bug as KAI-111?", 2, []);
+                ("11:15", "Anya", "Let's decide at standup what we cut from 2.4. KAI-109 is in question", 5, [ "🙏 3" ]);
+              ] );
+            ( "C02",
+              [
+                ("10:00", "Lena", "New onboarding screens are in Miro, board \"Onboarding: user journey\"", 1, [ "🔥 3" ]);
+                ("10:20", "Anya", "Do we really need the address step before the catalog?", 2, []);
+                ("10:44", "Lena", "Yes, we can't show restaurants without an address. But we could auto-detect it", 0, []);
+              ] );
+            ( "C03",
+              [
+                ("08:55", "Sentry", "🔴 TypeError: Cannot read properties of undefined (reading 'street') — checkout.ts:88, 312 events", 4, []);
+                ("09:03", "Igor", "Looking. Seems like an empty address after the profile migration", 0, [ "👀 1" ]);
+              ] );
+          ];
+      };
+    jira =
+      {
+        World.Jira.issues =
+          [
+            ("KAI-101", "Story", "Restaurant catalog: cuisine filter", "Done", "Igor", "Medium", 5, "Filter the catalog by cuisine on the restaurants screen. Merged in PR #209.");
+            ("KAI-104", "Story", "SBP payments", "In Review", "Igor", "High", 8, "Pay with SBP via a deeplink to the bank, refunds through the bank API. PR #212.");
+            ("KAI-105", "Story", "Onboarding: new screens", "In Progress", "Lena", "High", 5, "Welcome → Address → Catalog → First order, from the Figma file \"Kaiten — Onboarding 2.4\".");
+            ("KAI-107", "Task", "Onboarding funnel analytics", "To Do", "Anya", "Medium", 3, "PostHog events for every onboarding step, to see where people drop off.");
+            ("KAI-108", "Bug", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "High", 3, "APNs tokens don't register since iOS 18. Sentry S-860.");
+            ("KAI-109", "Story", "One-tap reorder", "To Do", "Misha", "Low", 5, "A Reorder button in the order history. Candidate to move to 2.5.");
+            ("KAI-111", "Bug", "Cart crashes when the address is empty", "To Do", "Igor", "Critical", 2, "checkout.ts:88 reads address.street when the address is null after the profile migration. Sentry S-881.");
+            ("KAI-112", "Task", "Address auto-detection", "To Do", "Lena", "Medium", 3, "Fill in the address from geolocation at the address step; design the location-denied screen.");
+            ("KAI-113", "Bug", "Double charge on payment retry", "Testing", "Oleg", "Critical", 3, "Retrying a failed payment captures the order twice. Stripe shows the duplicate for order #1049.");
+          ];
+      };
+    miro =
+      {
+        World.Miro.boards = [ ("B1", "Sprint 13 retro"); ("B2", "Onboarding: user journey") ];
+        items =
+          [
+            ("B1", "f1", "frame", "What went well", "gray", 0, 0, 300, 420, "");
+            ("B1", "f2", "frame", "What slowed us down", "gray", 340, 0, 300, 420, "");
+            ("B1", "f3", "frame", "Action items", "gray", 680, 0, 300, 420, "");
+            ("B1", "s1", "sticky", "Shipped the catalog fast", "green", 20, 60, 120, 90, "f1");
+            ("B1", "s2", "sticky", "Reviews got faster", "green", 160, 60, 120, 90, "f1");
+            ("B1", "s3", "sticky", "Staging went down 3 times", "red", 360, 60, 120, 90, "f2");
+            ("B1", "s4", "sticky", "SBP requirements kept changing", "red", 500, 60, 120, 90, "f2");
+            ("B1", "s5", "sticky", "Staging monitoring: Igor", "yellow", 700, 60, 120, 90, "f3");
+            ("B1", "s6", "sticky", "Freeze one day before release", "yellow", 840, 60, 120, 90, "f3");
+            ("B2", "o1", "sticky", "Welcome", "blue", 0, 0, 140, 90, "");
+            ("B2", "o2", "sticky", "Address", "blue", 180, 0, 140, 90, "");
+            ("B2", "o3", "sticky", "Catalog", "blue", 360, 0, 140, 90, "");
+            ("B2", "o4", "sticky", "First order", "blue", 540, 0, 140, 90, "");
+            ("B2", "o5", "sticky", "Auto-detect address? (KAI-112)", "yellow", 180, 130, 140, 90, "");
+          ];
+      };
+    github =
+      {
+        World.Github.repository = "kaiten/app";
+        pulls =
+          [
+            (212, "SBP: payments and refunds", "Igor", "open", "passing", "1 approval, waiting for a second", "KAI-104");
+            (215, "Onboarding: screens 1–3", "Lena", "open", "failing", "no reviews", "KAI-105");
+            (216, "Fix push notifications on iOS 18", "Misha", "draft", "pending", "draft", "KAI-108");
+            (209, "Cuisine filter", "Igor", "merged", "passing", "merged", "KAI-101");
+          ];
+      };
+    calendar =
+      {
+        World.Calendar.events =
+          [
+            ("10:00", "10:15", "Kaiten standup", "Anya, Igor, Lena, Misha, Oleg", "Zoom");
+            ("12:00", "13:00", "Onboarding review", "Lena, Anya", "Wasabi meeting room");
+            ("15:00", "15:30", "2.5 grooming", "Anya, Igor, Misha", "Zoom");
+            ("17:30", "18:00", "Release 2.4 go/no-go", "Everyone", "Zoom");
+          ];
+      };
+    sentry =
+      {
+        World.Sentry.project = "kaiten";
+        issues =
+          [
+            ("S-881", "TypeError: Cannot read properties of undefined (reading 'street')", "checkout.ts:88", 312, 140, "error", "5 min ago");
+            ("S-874", "PaymentTimeout: SBP gateway 504", "payments/sbp.ts:41", 48, 31, "error", "1 h ago");
+            ("S-860", "Push token is not registered", "ios/PushService.swift:120", 1290, 610, "warning", "3 min ago");
+          ];
+        frames =
+          [
+            ( "S-881",
+              [
+                ("src/checkout.ts", "buildDelivery", 88, 31, "const street = order.address.street.trim()");
+                ("src/checkout.ts", "placeOrder", 142, 12, "const delivery = buildDelivery(order)");
+                ("src/routes/checkout.ts", "handler", 27, 5, "return placeOrder(await readOrder(req))");
+              ] );
+            ( "S-874",
+              [
+                ("payments/sbp.ts", "createQr", 41, 11, "const qr = await gateway.post(\"/qr\", { order, amount })");
+                ("payments/index.ts", "pay", 63, 9, "return method === \"sbp\" ? createQr(order) : chargeCard(order)");
+              ] );
+            ( "S-860",
+              [
+                ("ios/PushService.swift", "register(token:)", 120, 9, "try await api.registerToken(token, platform: .ios)");
+                ("ios/AppDelegate.swift", "application(_:didRegisterForRemoteNotificationsWithDeviceToken:)", 54, 7, "PushService.shared.register(token: deviceToken)");
+              ] );
+          ];
+      };
+    notion =
+      {
+        World.Notion.pages =
+          [
+            ("N1", "Release 2.4 checklist", "Anya", "yesterday", "Freeze Thursday 18:00. Go/no-go Friday 17:30. Release owner: Igor.");
+            ("N2", "Onboarding: research", "Lena", "3 days ago", "8 of 12 users drop off at the address step. Hypothesis: auto-detection.");
+            ("N3", "Prod on-call rota", "Igor", "a week ago", "Week 47: Igor, week 48: Misha.");
+          ];
+      };
+    linear =
+      {
+        World.Linear.issues =
+          [
+            ("MOB-31", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "Urgent", "Release 2.4", "KAI-108", "Since the move to iOS 18, APNs tokens don't register. Sentry S-860, 1290 events.");
+            ("MOB-32", "Renew the APNs certificate", "Done", "Misha", "High", "Release 2.4", "KAI-108", "The old certificate expires December 1. Reissued, the key is in the vault.");
+            ("MOB-34", "Onboarding screens in the app", "In Progress", "Misha", "High", "Release 2.4", "KAI-105", "Build from Lena's mockups in Figma \"Kaiten — Onboarding 2.4\", screens 1–4.");
+            ("MOB-35", "Address step: block Next while the field is empty", "To Do", "Misha", "Urgent", "Release 2.4", "KAI-111", "Client-side guard against an empty address while Igor fixes checkout.ts:88.");
+            ("MOB-36", "SBP button on the payment screen", "In Review", "Misha", "High", "Release 2.4", "KAI-104", "Hand off to the bank via deeplink and return to kaiten://pay/result.");
+            ("MOB-37", "Geolocation for address auto-detection", "Backlog", "Lena", "Medium", "Release 2.5", "KAI-112", "Ask for location permission at the address step. Needs a denied-permission screen.");
+            ("MOB-38", "Reorder from history", "Backlog", "Misha", "Low", "Release 2.5", "KAI-109", "Moved out of 2.4 as decided at standup.");
+            ("MOB-39", "Smoke test of the 2.4 build in TestFlight", "To Do", "Oleg", "High", "Release 2.4", "KAI-113", "Run the Airtable checklist, especially the payment retry.");
+          ];
+      };
+    asana =
+      {
+        World.Asana.projects = [ ("1201", "Launch 2.4"); ("1202", "Partners: SBP onboarding") ];
+        tasks =
+          [
+            ("8801", "\"What's new in 2.4\" copy for the stores", "In Progress", "Anya", "2026-11-19", "1201", "SBP, new onboarding, iOS push fix (KAI-108).");
+            ("8802", "Store screenshots of the new onboarding", "To Do", "Lena", "2026-11-19", "1201", "Take the final screens from Figma after the onboarding review.");
+            ("8803", "\"Pay with SBP\" push campaign", "To Do", "Anya", "2026-11-21", "1201", "Only after the iOS push fix (KAI-108), otherwise half won't get it.");
+            ("8804", "Promo code for the first SBP order", "Done", "Anya", "2026-11-17", "1201", "Code KAITEN-SBP, 200 ₽ off, until the end of the year.");
+            ("8805", "Train support: double charges and refunds", "In Progress", "Oleg", "2026-11-20", "1201", "Script in Confluence, related bug KAI-113.");
+            ("8806", "Email restaurants about the SBP launch", "In Progress", "Anya", "2026-11-20", "1202", "Recipients: pilot restaurants from HubSpot.");
+            ("8807", "SBP addendum with Voskhod bank", "Done", "Igor", "2026-11-14", "1202", "Signed, production merchant ID received.");
+            ("8808", "Onboard 5 pilot restaurants", "To Do", "Igor", "2026-11-25", "1202", "Vesla, Testo, Khinkali 108, Grill Bro, Bulka.");
+          ];
+      };
+    trello =
+      {
+        World.Trello.board = "Kaiten: release 2.4 checklist";
+        lists = [ ("L1", "To Do"); ("L2", "In Progress"); ("L3", "Done") ];
+        cards =
+          [
+            ("c1", "L1", "Freeze the release/2.4 branch (Thu 18:00)", "Igor", "2026-11-19", [ "Release" ]);
+            ("c2", "L2", "2.4 regression on staging", "Oleg", "2026-11-19", [ "QA" ]);
+            ("c3", "L1", "Fix KAI-111 before the freeze", "Igor", "2026-11-19", [ "Blocker" ]);
+            ("c4", "L1", "iOS build to TestFlight", "Misha", "2026-11-20", [ "iOS" ]);
+            ("c5", "L2", "Android build to internal testing", "Misha", "2026-11-20", [ "Android" ]);
+            ("c6", "L2", "Release notes 2.4 in Confluence", "Anya", "2026-11-20", [ "Docs" ]);
+            ("c7", "L1", "Release 2.4 go/no-go (17:30)", "Anya", "2026-11-18", [ "Release" ]);
+            ("c8", "L3", "Staging monitoring (retro action item)", "Igor", "2026-11-14", [ "Process" ]);
+            ("c9", "L3", "Onboarding mockups approved", "Lena", "2026-11-16", [ "Design" ]);
+          ];
+      };
+    confluence =
+      {
+        World.Confluence.spaces = [ ("KAI", "Kaiten"); ("SUP", "Support") ];
+        pages =
+          [
+            ("101", "KAI", "Release notes 2.4", "Anya", "2026-11-17", "SBP payments (KAI-104). New four-screen onboarding (KAI-105). Push notifications on iOS 18 arrive again (KAI-108). Fixed the cart crash on an empty address (KAI-111).");
+            ("102", "KAI", "SBP: integration flow and refunds", "Igor", "2026-11-12", "Client → Voskhod bank via deeplink → webhook /payments/sbp/callback → kaiten://pay/result. Refunds go through the bank API within 3 days. Gateway 504 timeouts are retried (Sentry S-874).");
+            ("103", "KAI", "Onboarding 2.4: requirements", "Lena", "2026-11-15", "Screens: Welcome → Address → Catalog → First order. 8 of 12 users drop off at the address step, so 2.5 gets auto-detection (KAI-112).");
+            ("104", "KAI", "Release 2.4 test plan", "Oleg", "2026-11-17", "Regression on staging Thursday before the freeze. Blockers: KAI-111 (cart) and KAI-113 (double charge). Cases are in Airtable \"2.4 test cases\".");
+            ("105", "KAI", "Postmortem: cart crash on an empty address", "Igor", "2026-11-18", "After the profile migration some users have address = null. checkout.ts:88 reads address.street without a check. 312 events in Sentry (S-881).");
+            ("106", "SUP", "Support script: double charge", "Oleg", "2026-11-16", "Apologize, check the payment in the admin panel, refund the second charge. Bug KAI-113 is being fixed for 2.4.");
+            ("107", "KAI", "iOS push: APNs checklist", "Misha", "2026-11-14", "New APNs certificate, token re-registration on launch, testing on iOS 18. Issue MOB-31 in Linear.");
+          ];
+      };
+    figma =
+      {
+        World.Figma.files =
+          [
+            ( "fK7onb",
+              "Kaiten — Onboarding 2.4",
+              "2026-11-17T16:40",
+              "Lena",
+              [
+                ("0:1", "Screens", [ "Welcome"; "Address"; "Address auto-detection"; "Catalog"; "First order" ]);
+                ("0:2", "Components", [ "Buttons"; "Inputs"; "Icons" ]);
+              ] );
+            ("fP4pay", "Kaiten — Payments and SBP", "2026-11-12T11:05", "Lena", [ ("0:1", "Checkout", [ "Cart"; "Empty address error"; "Payment method"; "SBP: bank handoff"; "Success" ]) ]);
+            ("fDS001", "Kaiten — Design system", "2026-11-03T09:30", "Lena", [ ("0:1", "Tokens", [ "Colors"; "Typography" ]); ("0:2", "Components", [ "Restaurant card"; "Cart" ]) ]);
+          ];
+        comments =
+          [
+            ("1", "fK7onb", "Anya", "Do we really need the address step before the catalog?", "Address", "2026-11-17T10:20", `Resolved);
+            ("2", "fK7onb", "Lena", "Added an auto-detection variant, see KAI-112", "Address auto-detection", "2026-11-17T10:44", `Open);
+            ("3", "fK7onb", "Misha", "The welcome animation is heavy for old Androids, can we use a lighter Lottie?", "Welcome", "2026-11-17T12:10", `Open);
+            ("4", "fK7onb", "Oleg", "What do we show if location access is denied?", "Address auto-detection", "2026-11-17T15:02", `Open);
+            ("5", "fP4pay", "Igor", "The bank sends us back to kaiten://pay/result, so we need a waiting screen", "SBP: bank handoff", "2026-11-11T14:30", `Open);
+            ("6", "fP4pay", "Oleg", "No state for an empty address, which is where KAI-111 comes from", "Empty address error", "2026-11-12T09:15", `Resolved);
+            ("7", "fP4pay", "Lena", "Drew the address error screen, Igor, take a look", "Empty address error", "2026-11-12T11:05", `Open);
+          ];
+      };
+    gdrive =
+      {
+        World.Gdrive.files =
+          [
+            ("d1", "Kaiten — onboarding metrics (November)", "application/vnd.google-apps.spreadsheet", "Anya", "2026-11-17T18:20", "Step,Users,Conversion\nWelcome,12400,100%\nAddress,9100,73%\nCatalog,7300,59%\nFirst order,3900,31%");
+            ("d2", "Release 2.4 rollout plan", "application/vnd.google-apps.document", "Anya", "2026-11-17T12:00", "Thu 18:00: freeze. Fri 10:00: 10% Android, 12:00: 50%, 16:00: 100% if Sentry shows no new errors. iOS after App Store review.");
+            ("d3", "SBP: Voskhod bank fees", "application/vnd.google-apps.spreadsheet", "Igor", "2026-11-10T15:45", "Type,Fee\nPayment,0.4%\nRefund,0 ₽\nPer-transaction limit,1 000 000 ₽");
+            ("d4", "Research: why users drop off at the address step", "application/vnd.google-apps.document", "Lena", "2026-11-14T11:30", "12 interviews. 8 people quit at the address: it takes long to type and they mix up the entrance. Recommendation: auto-detect from geolocation (KAI-112).");
+            ("d5", "KAI-111: cart crash logs", "text/plain", "Oleg", "2026-11-18T09:10", "TypeError: Cannot read properties of undefined (reading 'street')\n  at checkout.ts:88\nuser_id=48211 address=null after the profile migration");
+            ("d6", "Sprint 13 retro: summary", "application/vnd.google-apps.document", "Anya", "2026-11-14T17:00", "Went well: shipped the catalog fast. Slowed us down: staging went down 3 times, SBP requirements kept changing. Action items: staging monitoring, freeze one day before release.");
+            ("d7", "Kaiten — 2.5 roadmap", "application/vnd.google-apps.document", "Anya", "2026-11-16T10:00", "Address auto-detection (KAI-112), one-tap reorder (KAI-109), onboarding funnel analytics (KAI-107).");
+          ];
+      };
+    gmail =
+      {
+        World.Gmail.address = "you@kaiten.example";
+        emails =
+          [
+            ("m1", "App Store Connect <no-reply@apple.com>", "you@kaiten.example", "Kaiten 2.4 (1187): Waiting for Review", "2026-11-18 08:02", "Build 2.4 (1187) was submitted for review. Review usually takes up to 48 hours.", [ "INBOX"; "UNREAD" ]);
+            ("m2", "Voskhod Bank <sbp@voskhod-bank.example>", "you@kaiten.example", "SBP: production merchant ID issued", "2026-11-14 16:30", "The addendum is signed. Production merchant ID: MRC-KAI-0042. The test environment will be switched off on December 1.", [ "INBOX" ]);
+            ("m3", "Sentry <noreply@sentry.io>", "you@kaiten.example", "kaiten: 3 new errors this week", "2026-11-18 07:00", "TypeError in checkout.ts:88: 312 events; PaymentTimeout SBP 504: 48; Push token is not registered: 1290.", [ "INBOX"; "UNREAD" ]);
+            ("m4", "Anya <anya@kaiten.example>", "team@kaiten.example", "2.4 rollout plan", "2026-11-17 12:05", "Team, the plan is in Google Drive, \"Release 2.4 rollout plan\". Go/no-go today at 17:30, we decide on KAI-111 and KAI-113.", [ "INBOX" ]);
+            ("m5", "Artyom Li <owner@vesla-sushi.example>", "you@kaiten.example", "When will SBP payments be available?", "2026-11-17 19:40", "Our guests ask about SBP. We're ready to join the pilot and have reviewed the contract.", [ "INBOX"; "UNREAD" ]);
+            ("m6", "Figma <comments@figma.com>", "you@kaiten.example", "Oleg commented on \"Kaiten — Onboarding 2.4\"", "2026-11-17 15:02", "\"What do we show if location access is denied?\" on the frame \"Address auto-detection\".", [ "INBOX" ]);
+            ("m7", "Oleg <oleg@kaiten.example>", "team@kaiten.example", "2.4 regression: two blockers", "2026-11-18 09:30", "Failed cases: cart with an empty address (KAI-111) and payment retry (KAI-113). Everything else is green.", [ "INBOX"; "UNREAD" ]);
+            ("m8", "Zoom <no-reply@zoom.us>", "you@kaiten.example", "\"Onboarding review\" recording is ready", "2026-11-17 13:10", "The meeting recording and transcript are available in the Zoom cloud.", [ "INBOX" ]);
+          ];
+      };
+    zoom =
+      {
+        World.Zoom.meetings =
+          [
+            (85310021, "Kaiten standup", "2026-11-18T10:00", 15, "Anya", "Who is doing what, release 2.4 blockers.");
+            (85310022, "2.5 grooming", "2026-11-18T15:00", 30, "Anya", "Address auto-detection (KAI-112), reorder (KAI-109).");
+            (85310023, "Release 2.4 go/no-go", "2026-11-18T17:30", 30, "Anya", "Status of KAI-111 and KAI-113, App Store review, rollout plan.");
+            (85310024, "SBP call with Voskhod bank", "2026-11-19T11:00", 45, "Igor", "Gateway 504 timeouts, refunds, going to production.");
+            (85310025, "Onboarding demo for partner restaurants", "2026-11-20T14:00", 60, "Lena", "Show the new onboarding and SBP payments to the pilot restaurants.");
+          ];
+        recordings =
+          [
+            (85310011, "Onboarding review", "2026-11-17T12:00", 52, "The address step stays before the catalog. Auto-detection goes into 2.5 (KAI-112). Lena will draw the location-denied screen.");
+            (85310012, "Kaiten standup", "2026-11-17T10:00", 14, "Reorder (KAI-109) moves to 2.5. Igor takes KAI-111 first thing.");
+            (85310009, "Sprint 13 retro", "2026-11-14T16:00", 58, "Staging went down 3 times, Igor will set up monitoring. Freeze one day before release.");
+          ];
+      };
+    discord =
+      {
+        World.Discord.server = "Kaiten beta testers";
+        members = 1342;
+        channels = [ ("1001", "announcements", "App news"); ("1002", "bugs", "Found a bug? Post here"); ("1003", "ideas", "What Kaiten is missing") ];
+        messages =
+          [
+            ( "1001",
+              [
+                ("m11", "Anya (Kaiten)", "2.4 ships on Friday: SBP payments and a new onboarding 🎉", "2026-11-17T12:00");
+                ("m12", "Anya (Kaiten)", "Promo code KAITEN-SBP: 200 ₽ off your first SBP order", "2026-11-17T12:05");
+              ] );
+            ( "1002",
+              [
+                ("m21", "kira_m", "After the beta update the cart crashes if the address is empty 😩", "2026-11-18T09:41");
+                ("m22", "dimon_ios", "On iOS 18 order status push notifications don't arrive at all", "2026-11-18T09:55");
+                ("m23", "Oleg (Kaiten)", "Thanks! Both bugs are known: KAI-111 and KAI-108, fixing them for 2.4", "2026-11-18T10:10");
+                ("m24", "petr_r", "I was charged twice when I retried the payment, will I get the money back?", "2026-11-18T10:32");
+                ("m25", "Oleg (Kaiten)", "You will, message support in the app and we'll issue a refund", "2026-11-18T10:40");
+              ] );
+            ( "1003",
+              [
+                ("m31", "kira_m", "Detect the address from geolocation, I'm tired of typing it every time", "2026-11-16T20:14");
+                ("m32", "vasya_k", "One-tap reorder! I order the same thing every Friday", "2026-11-16T21:02");
+                ("m33", "Lena (Kaiten)", "Address auto-detection is already planned for 2.5 👀", "2026-11-17T10:00");
+              ] );
+          ];
+      };
+    telegram =
+      {
+        World.Telegram.chats = [ (-1001, "Kaiten couriers", "group", 14); (-1002, "Kaiten: release 2.4", "group", 3); (5001, "Lena", "private", 1) ];
+        messages =
+          [
+            ( -1001,
+              [
+                (1, "Dispatcher Sveta", "Folks, we expect a peak from 18 to 21 today, the SBP promo starts on Friday", "09:00");
+                (2, "Azamat (courier)", "Another order with no address, the customer isn't picking up. #48211", "09:12");
+                (3, "Dispatcher Sveta", "It's an app bug, the developers know. We cancel the order with no penalty", "09:15");
+                (4, "Denis (courier)", "Third time today the address has no entrance number", "11:40");
+                (5, "Dispatcher Sveta", "Passed it to Lena: the address step will get an entrance field and auto-detection", "11:52");
+              ] );
+            ( -1002,
+              [
+                (1, "Igor", "Reproduced KAI-111: address = null after the profile migration, fix by tonight", "10:20");
+                (2, "Misha", "TestFlight build 1187 is uploaded, push on iOS 18 works on my two devices", "11:05");
+                (3, "Oleg", "KAI-113 still reproduces on payment retry, we don't ship without it", "12:30");
+                (4, "Anya", "Ok, we decide on KAI-113 at the 17:30 go/no-go", "12:34");
+              ] );
+            (5001, [ (1, "Lena", "Updated the empty address error screen in Figma, take a look before the freeze", "11:05"); (2, "Lena", "And the location-denied screen for KAI-112", "11:07") ]);
+          ];
+      };
+    hubspot =
+      {
+        World.Hubspot.companies =
+          [
+            ("501", "Vesla Sushi", "Moscow", "Artyom Li", "Customer");
+            ("502", "Testo Pizzeria", "Kazan", "Maria Guseva", "Customer");
+            ("503", "Grill Bro Burgers", "Moscow", "Ruslan Akhmetov", "Customer");
+            ("504", "Khinkali 108", "Saint Petersburg", "Nino Gelashvili", "Lead");
+            ("505", "Lapsha-Lapsha Wok", "Novosibirsk", "Den Pak", "Customer");
+            ("506", "Bulka Bakery", "Moscow", "Olga Belova", "Opportunity");
+          ];
+        deals =
+          [
+            ("901", "Vesla: SBP pilot", "Contract sent", 120000, "501", "Anya", "2026-11-25");
+            ("902", "Testo: SBP pilot", "Negotiation", 80000, "502", "Anya", "2026-11-28");
+            ("903", "Grill Bro: SBP pilot", "Closed won", 95000, "503", "Igor", "2026-11-14");
+            ("904", "Khinkali 108: joining Kaiten", "Qualification", 150000, "504", "Anya", "2026-12-05");
+            ("905", "Lapsha-Lapsha: contract renewal", "Contract sent", 60000, "505", "Anya", "2026-11-30");
+            ("906", "Bulka: new onboarding promo", "Negotiation", 40000, "506", "Lena", "2026-12-01");
+            ("907", "Testo: delivery to new districts", "Closed lost", 70000, "502", "Anya", "2026-11-10");
+          ];
+      };
+    zendesk =
+      {
+        World.Zendesk.tickets =
+          [
+            (4101, "App crashes in the cart", "Open", "Urgent", "Kira Morozova", "Oleg", "2026-11-18T09:44", "KAI-111", "I add food to the cart, tap Checkout and the app closes. The address in my profile is empty for some reason.");
+            (4102, "Order notifications don't arrive", "Open", "High", "Dmitry Kim", "Misha", "2026-11-18T09:58", "KAI-108", "iPhone 15, iOS 18.1. Notifications are on, but nothing arrives about the order status.");
+            (4103, "Charged twice", "Pending", "Urgent", "Pyotr Romanov", "Igor", "2026-11-18T10:35", "KAI-113", "The payment failed the first time, I tapped again and was charged 1 340 ₽ twice.");
+            (4104, "Can I pay with SBP?", "Solved", "Low", "Alina Safina", "Anya", "2026-11-16T14:20", "KAI-104", "I want to pay with SBP, paying by card is inconvenient.");
+            (4105, "I have to enter my address every time", "New", "Normal", "Olga Belova", "Lena", "2026-11-17T19:05", "KAI-112", "Why can't you detect the address from geolocation? Couriers mix up the entrance.");
+            (4106, "Promo code KAITEN-SBP doesn't apply", "Open", "Normal", "Maxim Orlov", "Oleg", "2026-11-18T08:30", "", "I enter the promo code and it says \"invalid\". I pay by card.");
+            (4107, "Can't get through onboarding, Next is greyed out", "New", "High", "Sergey Volkov", "Lena", "2026-11-18T07:50", "KAI-105", "Beta version. On the second screen the Next button is disabled unless you allow location access.");
+            (4108, "The courier couldn't find the address", "Solved", "Normal", "Irina Kotova", "Oleg", "2026-11-15T21:10", "", "The order arrived an hour late, the courier couldn't find the entrance.");
+          ];
+        comments =
+          [
+            (4101, [ ("Oleg", "Thanks, we reproduced it. The fix ships in version 2.4 on Friday.") ]);
+            (4103, [ ("Igor", "We'll refund the second charge within 3 days."); ("Pyotr Romanov", "Waiting, thanks.") ]);
+            (4104, [ ("Anya", "SBP payments arrive on Friday in version 2.4!") ]);
+            (4106, [ ("Oleg", "The promo code only works when paying with SBP, please check your payment method.") ]);
+          ];
+      };
+    intercom =
+      {
+        World.Intercom.contacts =
+          [
+            ("u1", "Kira Morozova", "kira.m@mail.example", "Moscow", 23);
+            ("u2", "Dmitry Kim", "dkim@post.example", "Moscow", 41);
+            ("u3", "Pyotr Romanov", "p.romanov@inbox.example", "Kazan", 7);
+            ("u4", "Alina Safina", "alina.s@mail.example", "Kazan", 12);
+            ("u5", "Olga Belova", "belova.o@post.example", "Saint Petersburg", 58);
+            ("u6", "Sergey Volkov", "volkov.s@inbox.example", "Novosibirsk", 0);
+          ];
+        conversations =
+          [
+            ("215", "u1", "Cart crashes", "open", "2026-11-18T09:50", [ ("Kira Morozova", "The cart closes at checkout", "09:41"); ("Oleg", "It's a known bug, KAI-111, we'll fix it on Friday", "09:50") ]);
+            ("216", "u3", "Double charge", "open", "2026-11-18T10:40", [ ("Pyotr Romanov", "Charged 1 340 ₽ twice", "10:32"); ("Igor", "We'll refund the second charge within 3 days", "10:40") ]);
+            ("217", "u2", "Push notifications don't arrive", "snoozed", "2026-11-18T10:05", [ ("Dmitry Kim", "No order status notifications on iPhone", "09:58"); ("Misha", "The fix is in 2.4, we'll follow up after the release", "10:05") ]);
+            ("218", "u4", "How do I pay with SBP?", "closed", "2026-11-16T14:30", [ ("Alina Safina", "Where's the SBP button?", "14:20"); ("Anya", "It arrives in version 2.4 on Friday", "14:30") ]);
+            ("219", "u5", "Address from scratch every time", "open", "2026-11-17T19:05", [ ("Olga Belova", "Why can't you remember my address or detect it from geolocation?", "19:05") ]);
+            ("220", "u6", "Onboarding: Next doesn't respond", "open", "2026-11-18T07:55", [ ("Sergey Volkov", "Stuck on the second screen, the button is grey", "07:50"); ("Lena", "Skip location access and enter the address manually", "07:55") ]);
+          ];
+      };
+    airtable =
+      {
+        World.Airtable.base = "Kaiten: release 2.4";
+        tables =
+          [
+            ("tblTests", "2.4 test cases", [ "Case"; "Issue"; "Platform"; "Status"; "Tester" ]);
+            ("tblPilots", "SBP pilot restaurants", [ "Restaurant"; "City"; "Status"; "Owner"; "Launch" ]);
+          ];
+        records =
+          [
+            ("tblTests", "rec01", [ "SBP payment: happy path"; "KAI-104"; "iOS and Android"; "Passed"; "Oleg" ]);
+            ("tblTests", "rec02", [ "SBP: refund"; "KAI-104"; "Android"; "Passed"; "Oleg" ]);
+            ("tblTests", "rec03", [ "Payment retry doesn't charge twice"; "KAI-113"; "iOS and Android"; "Failed"; "Oleg" ]);
+            ("tblTests", "rec04", [ "Cart with an empty address"; "KAI-111"; "iOS and Android"; "Failed"; "Oleg" ]);
+            ("tblTests", "rec05", [ "Order status push on iOS 18"; "KAI-108"; "iOS"; "Blocked"; "Misha" ]);
+            ("tblTests", "rec06", [ "Onboarding: four screens"; "KAI-105"; "iOS and Android"; "In Progress"; "Oleg" ]);
+            ("tblTests", "rec07", [ "Catalog cuisine filter"; "KAI-101"; "iOS and Android"; "Passed"; "Oleg" ]);
+            ("tblPilots", "rec11", [ "Vesla Sushi"; "Moscow"; "Contract"; "Anya"; "2026-11-25" ]);
+            ("tblPilots", "rec12", [ "Testo Pizzeria"; "Kazan"; "Negotiation"; "Anya"; "2026-11-28" ]);
+            ("tblPilots", "rec13", [ "Grill Bro Burgers"; "Moscow"; "Live"; "Igor"; "2026-11-20" ]);
+            ("tblPilots", "rec14", [ "Khinkali 108"; "Saint Petersburg"; "Qualification"; "Anya"; "2026-12-05" ]);
+            ("tblPilots", "rec15", [ "Bulka Bakery"; "Moscow"; "Waiting for SBP"; "Lena"; "2026-12-01" ]);
+          ];
+      };
+    gitlab =
+      {
+        World.Gitlab.repository = "kaiten/infra";
+        merge_requests =
+          [
+            (42, "new-onboarding flag in the web config", "Misha", "opened", "infra/onboarding-flag", "KAI-105");
+            (41, "Helm: memory limits and readiness for checkout", "Igor", "opened", "infra/checkout-limits", "KAI-111");
+            (40, "Terraform: fallback SBP gateway", "Igor", "opened", "infra/sbp-fallback", "KAI-104");
+            (39, "Datadog alert on checkout error rate", "Oleg", "merged", "infra/checkout-alert", "KAI-111");
+            (38, "APNs: new push notification key", "Misha", "opened", "infra/apns-key", "KAI-108");
+            (36, "Canary rollout of 2.4 to 10% of traffic", "Igor", "merged", "infra/canary-2.4", "KAI-101");
+          ];
+        pipelines =
+          [
+            (9814, "infra/apns-key", "running", "plan", 95, "Misha", "09:40");
+            (9813, "infra/checkout-limits", "failed", "deploy-staging", 412, "Igor", "09:31");
+            (9812, "infra/onboarding-flag", "success", "deploy-staging", 380, "Misha", "09:18");
+            (9811, "infra/sbp-fallback", "success", "plan", 230, "Igor", "09:05");
+            (9810, "main", "success", "deploy-prod", 655, "Igor", "08:44");
+            (9809, "infra/checkout-alert", "success", "deploy-prod", 298, "Oleg", "08:20");
+            (9808, "infra/canary-2.4", "success", "deploy-prod", 512, "Igor", "yesterday 19:02");
+            (9807, "main", "canceled", "deploy-prod", 41, "Igor", "yesterday 18:40");
+          ];
+      };
+    vercel =
+      {
+        World.Vercel.repository = "github.com/kaiten/app";
+        deployments =
+          [
+            ("dpl_4Dj8sK", "kaiten-web", "BUILDING", "preview", "fix/ios-push", "Fix push notifications on iOS 18 (#216)", "Misha", "09:41");
+            ("dpl_6Fp1aZ", "kaiten-web", "ERROR", "preview", "feat/onboarding-screens", "Onboarding: screens 1–3 (#215)", "Lena", "09:22");
+            ("dpl_5Ek9mQ", "kaiten-web", "READY", "preview", "fix/sbp-payments", "SBP: payments and refunds (#212)", "Igor", "09:02");
+            ("dpl_7Hq2wR", "kaiten-web", "READY", "production", "main", "Release 2.4-rc3: new checkout", "Igor", "08:46");
+            ("dpl_3Ci7tY", "kaiten-web", "READY", "production", "main", "Cuisine filter (#209)", "Igor", "yesterday 18:10");
+            ("dpl_2Bh6uP", "kaiten-landing", "READY", "production", "main", "Friday promo banner", "Anya", "yesterday 12:30");
+            ("dpl_1Ag5vN", "kaiten-landing", "CANCELED", "preview", "promo-copy", "Promo copy", "Anya", "yesterday 11:05");
+          ];
+        failures =
+          [
+            ( "dpl_6Fp1aZ",
+              [
+                "src/onboarding/AddressStep.tsx(42,7): error TS2322: Type 'string | undefined' is not assignable to type 'string'.";
+                "Error: Command \"npm run build\" exited with 2";
+              ] );
+          ];
+      };
+    datadog =
+      {
+        World.Datadog.monitors =
+          [
+            (4101, "Checkout: error rate > 5%", "checkout", "sum(last_5m):errors{service:checkout} / hits{service:checkout} > 0.05", "P1", "08:56");
+            (4107, "Checkout: orders without an address", "checkout", "logs(\"reading 'street'\").index(\"*\").rollup(\"count\").last(\"5m\") > 50", "P2", "08:58");
+            (4102, "Payments: SBP p95 > 3s", "payments", "p95(last_10m):sbp.request.duration{env:prod} > 3000", "P2", "09:04");
+            (4103, "Push: APNs delivery < 90%", "push", "avg(last_15m):push.delivered{platform:ios} / push.sent{platform:ios} < 0.9", "P3", "07:40");
+            (4104, "API: 5xx > 1%", "api", "sum(last_5m):http.5xx{service:api} / http.requests{service:api} > 0.01", "P2", "yesterday 21:15");
+            (4105, "Web: LCP p75 > 2.5s", "web", "p75(last_30m):rum.lcp{service:web} > 2500", "P3", "2 days ago");
+            (4106, "Postgres: replica lag > 30s", "api", "max(last_5m):postgresql.replication_delay{env:prod} > 30", "P2", "yesterday 03:10");
+          ];
+        statuses = [ (4101, "Alert"); (4107, "Alert"); (4102, "Alert"); (4103, "Warn"); (4104, "OK"); (4105, "OK"); (4106, "OK") ];
+        metrics =
+          ( ( [ "error"; "checkout" ],
+              "sum:trace.http.request.errors{service:checkout}.as_rate() / hits * 100",
+              "%",
+              [ 0.4; 0.5; 0.4; 0.6; 0.5; 0.4; 0.5; 0.6; 0.5; 0.4; 0.7; 6.8; 8.4; 9.1; 8.7; 7.9; 8.2; 7.6; 7.1; 6.9; 7.4; 6.8; 6.5; 6.2 ] ),
+            [
+            ( [ "sbp"; "latency"; "payments"; "p95" ],
+              "p95:sbp.request.duration{env:prod}",
+              "ms",
+              [ 410.; 430.; 420.; 450.; 440.; 460.; 430.; 470.; 520.; 610.; 890.; 1400.; 2900.; 4800.; 5100.; 5000.; 4700.; 3900.; 3200.; 2600.; 2100.; 1800.; 1500.; 1300. ] );
+            ( [ "rps"; "hits"; "requests"; "api" ],
+              "sum:trace.http.request.hits{service:api}.as_rate()",
+              "req/s",
+              [ 180.; 192.; 205.; 220.; 236.; 251.; 262.; 270.; 284.; 296.; 301.; 315.; 322.; 330.; 341.; 338.; 352.; 360.; 371.; 366.; 380.; 392.; 401.; 410. ] );
+            ] );
+        logs =
+          [
+            ("09:41", "checkout", "error", "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88");
+            ("09:40", "payments", "error", "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1047");
+            ("09:38", "push", "warn", "APNs: BadDeviceToken for 212 tokens, batch=ios-7731");
+            ("09:35", "api", "info", "GET /v1/restaurants 200 84ms");
+            ("09:31", "checkout", "error", "Order 1050 rejected: delivery address is empty");
+            ("09:20", "payments", "warn", "Duplicate capture detected for order 1049 (KAI-113)");
+            ("09:06", "payments", "error", "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1044");
+            ("08:58", "checkout", "error", "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88");
+            ("08:46", "web", "info", "Deployed web 2.4.0-rc3 (dpl_7Hq2wR)");
+          ];
+      };
+    pagerduty =
+      {
+        World.Pagerduty.incidents =
+          [
+            ("Q1KAI8C3", "[Datadog] Checkout: error rate > 5%", "checkout", "high", "08:57", "Igor");
+            ("Q1KAI6F9", "[Sentry] S-881 TypeError in checkout.ts:88", "checkout", "high", "09:00", "Igor");
+            ("Q1KAI7P2", "[Datadog] Payments: SBP p95 > 3s", "payments", "high", "09:05", "Igor");
+            ("Q1KAI4B1", "[CloudWatch] RDS CPU > 80%", "api", "low", "09:16", "Igor");
+            ("Q1KAI5D4", "[Datadog] Push: APNs delivery < 90%", "push", "low", "07:41", "Misha");
+            ("Q1KAI3Z7", "Web: 5xx on /menu", "web", "high", "yesterday 21:15", "Igor");
+            ("Q1KAI2X5", "Postgres: replica lag > 30s", "api", "low", "yesterday 03:10", "Misha");
+          ];
+        statuses =
+          [
+            ("Q1KAI8C3", "triggered");
+            ("Q1KAI6F9", "triggered");
+            ("Q1KAI7P2", "acknowledged");
+            ("Q1KAI4B1", "triggered");
+            ("Q1KAI5D4", "acknowledged");
+            ("Q1KAI3Z7", "resolved");
+            ("Q1KAI2X5", "resolved");
+          ];
+        oncalls =
+          [
+            ("Kaiten: backend", 1, "Igor", "16.11 10:00", "23.11 10:00");
+            ("Kaiten: backend", 2, "Misha", "16.11 10:00", "23.11 10:00");
+            ("Kaiten: mobile", 1, "Misha", "16.11 10:00", "23.11 10:00");
+            ("Kaiten: mobile", 2, "Igor", "16.11 10:00", "23.11 10:00");
+            ("Kaiten: release QA", 1, "Oleg", "18.11 09:00", "21.11 09:00");
+            ("Kaiten: escalation", 3, "Anya", "01.11 00:00", "01.12 00:00");
+          ];
+      };
+    grafana =
+      {
+        World.Grafana.dashboards =
+          [
+            ("kaiten-checkout", "Checkout: errors and latency", "Kaiten", [ "checkout"; "sre" ]);
+            ("kaiten-payments", "Payments: SBP and cards", "Kaiten", [ "payments"; "sbp" ]);
+            ("kaiten-api", "API: RED metrics", "Kaiten", [ "api"; "sre" ]);
+            ("kaiten-push", "Push: APNs and FCM delivery", "Kaiten", [ "push"; "mobile" ]);
+            ("kaiten-release", "Release 2.4: canary", "Releases", [ "release"; "2.4" ]);
+            ("kaiten-k8s", "Prod cluster: nodes and pods", "Infrastructure", [ "kubernetes" ]);
+            ("kaiten-business", "Orders and revenue", "Business", [ "orders" ]);
+          ];
+        queries =
+          ( ([ "order" ], "sum(rate(orders_created_total[5m])) * 60", "orders/min", [ 42.; 48.; 55.; 61.; 66.; 52.; 38.; 35.; 37.; 40.; 43.; 45. ]),
+            [
+            ( [ "5xx"; "error"; "checkout" ],
+              "sum(rate(http_requests_total{service=\"checkout\",code=~\"5..\"}[5m]))",
+              "req/s",
+              [ 0.1; 0.1; 0.2; 0.1; 0.2; 3.4; 4.1; 3.8; 3.6; 3.9; 3.2; 3.0 ] );
+            ( [ "cpu" ],
+              "sum(rate(container_cpu_usage_seconds_total{pod=~\"checkout-.*\"}[5m]))",
+              "cores",
+              [ 0.8; 0.9; 1.0; 1.1; 1.2; 1.9; 2.3; 2.2; 2.1; 2.4; 2.0; 1.9 ] );
+            ] );
+        rules =
+          [
+            ("ar-checkout-5xx", "Checkout 5xx > 1 req/s", "firing", "checkout", "5m");
+            ("ar-orders-drop", "Fewer than 40 orders per minute", "firing", "api", "10m");
+            ("ar-sbp-latency", "SBP p95 > 3 s", "firing", "payments", "5m");
+            ("ar-checkout-cpu", "Checkout CPU > 2 cores", "pending", "checkout", "15m");
+            ("ar-push-backlog", "Push queue > 5000", "pending", "push", "10m");
+            ("ar-web-lcp", "Web LCP > 2.5 s", "normal", "web", "30m");
+          ];
+      };
+    kubernetes =
+      {
+        World.Kubernetes.namespace = "kaiten-prod";
+        deployments =
+          [
+            ("api", "7d9f8b6c5", "registry.kaiten.ru/api:2.4.0-rc3", "1h", 4);
+            ("checkout", "5c4b7f9d8", "registry.kaiten.ru/checkout:2.4.0-rc3", "1h", 3);
+            ("payments", "6f8d9c7b4", "registry.kaiten.ru/payments:2.3.7", "3d", 2);
+            ("push", "84b6c9d7f", "registry.kaiten.ru/push:2.3.9", "3d", 2);
+            ("web", "9b7c6d5f4", "registry.kaiten.ru/web:2.4.0-rc3", "1h", 2);
+            ("sbp-gateway", "78c5d4b9f", "registry.kaiten.ru/sbp-gateway:1.8.2", "12d", 1);
+          ];
+        troubles = [ ("checkout", 1, "CrashLoopBackOff", "0/1", 14); ("sbp-gateway", 0, "Running", "1/1", 3) ];
+        logs =
+          [
+            ( "checkout",
+              [
+                "09:41:02 INFO  POST /v1/checkout order=1050";
+                "09:41:02 ERROR TypeError: Cannot read properties of undefined (reading 'street')";
+                "09:41:02 ERROR     at buildDelivery (src/checkout.ts:88:31)";
+                "09:41:02 ERROR     at placeOrder (src/checkout.ts:142:12)";
+                "09:41:03 FATAL unhandled rejection, exiting";
+              ] );
+            ( "sbp-gateway",
+              [
+                "09:40:11 INFO  SBP createQr order=1047 amount=1340.00";
+                "09:40:41 ERROR SBP upstream 504 Gateway Timeout after 30000ms";
+                "09:40:41 WARN  retry 1/3 order=1047";
+                "09:41:11 ERROR SBP upstream 504 Gateway Timeout after 30000ms";
+              ] );
+            ( "payments",
+              [
+                "09:40:11 INFO  SBP createQr order=1047 amount=1340.00";
+                "09:40:41 ERROR SBP upstream 504 Gateway Timeout after 30000ms";
+                "09:40:41 WARN  retry 1/3 order=1047";
+                "09:41:11 ERROR SBP upstream 504 Gateway Timeout after 30000ms";
+              ] );
+            ("push", [ "09:38:20 WARN  APNs BadDeviceToken x212"; "09:38:21 INFO  FCM sent 1840, failed 3" ]);
+          ];
+        quiet = [ "09:41:00 INFO  GET /healthz 200 2ms"; "09:41:05 INFO  GET /v1/restaurants 200 84ms" ];
+      };
+    postgres =
+      {
+        World.Postgres.database = "kaiten";
+        tables =
+          [
+            ( "orders",
+              [ ("id", "integer"); ("user_id", "integer"); ("total", "integer"); ("status", "order_status"); ("payment", "payment_method"); ("created_at", "timestamp") ],
+              [
+                [ `Int 1041; `Int 3; `Int 1890; `String "delivered"; `String "card"; `String "2026-11-18 08:12" ];
+                [ `Int 1042; `Int 5; `Int 2450; `String "delivered"; `String "sbp"; `String "2026-11-18 08:20" ];
+                [ `Int 1043; `Int 1; `Int 990; `String "in_delivery"; `String "card"; `String "2026-11-18 08:41" ];
+                [ `Int 1044; `Int 7; `Int 3120; `String "failed"; `String "sbp"; `String "2026-11-18 08:57" ];
+                [ `Int 1045; `Int 2; `Int 1560; `String "failed"; `String "card"; `String "2026-11-18 08:58" ];
+                [ `Int 1046; `Int 4; `Int 2780; `String "paid"; `String "sbp"; `String "2026-11-18 09:03" ];
+                [ `Int 1047; `Int 6; `Int 1340; `String "failed"; `String "sbp"; `String "2026-11-18 09:06" ];
+                [ `Int 1048; `Int 3; `Int 2210; `String "cancelled"; `String "card"; `String "2026-11-18 09:12" ];
+                [ `Int 1049; `Int 8; `Int 4050; `String "paid"; `String "card"; `String "2026-11-18 09:20" ];
+                [ `Int 1050; `Int 2; `Int 1170; `String "failed"; `String "card"; `String "2026-11-18 09:31" ];
+              ] );
+            ( "users",
+              [ ("id", "integer"); ("name", "text"); ("city", "text"); ("platform", "platform"); ("address", "text"); ("created_at", "date") ],
+              [
+                [ `Int 1; `String "Maria Koroleva"; `String "Moscow"; `String "ios"; `String "12 Tverskaya St"; `String "2025-03-14" ];
+                [ `Int 2; `String "Dmitry Orlov"; `String "Moscow"; `String "android"; `String ""; `String "2026-11-17" ];
+                [ `Int 3; `String "Alina Safina"; `String "Kazan"; `String "ios"; `String "5 Baumana St"; `String "2024-09-02" ];
+                [ `Int 4; `String "Pavel Gromov"; `String "Saint Petersburg"; `String "web"; `String "88 Nevsky Ave"; `String "2025-06-21" ];
+                [ `Int 5; `String "Ekaterina Lis"; `String "Moscow"; `String "android"; `String "41 Leninsky Ave"; `String "2025-12-30" ];
+                [ `Int 6; `String "Timur Akhmetov"; `String "Kazan"; `String "ios"; `String "3 Pushkina St"; `String "2026-02-11" ];
+                [ `Int 7; `String "Olga Belova"; `String "Saint Petersburg"; `String "android"; `String "20 Rubinshteyna St"; `String "2026-08-05" ];
+                [ `Int 8; `String "Nikita Zuev"; `String "Moscow"; `String "web"; `String "7 Tsvetnoy Blvd"; `String "2026-10-19" ];
+              ] );
+          ];
+      };
+    stripe =
+      {
+        World.Stripe.currency = "rub";
+        available = 4_812_300_00;
+        pending = 1_244_000_00;
+        intents =
+          [
+            ("pi_3QKa1041", 189000, "Maria Koroleva", "Order #1041", "succeeded", "");
+            ("pi_3QKa1042", 245000, "Ekaterina Lis", "Order #1042", "succeeded", "");
+            ("pi_3QKa1043", 99000, "Maria Koroleva", "Order #1043", "processing", "");
+            ("pi_3QKa1044", 312000, "Olga Belova", "Order #1044", "requires_payment_method", "sbp_gateway_timeout: the SBP gateway did not respond within 30 s (504)");
+            ("pi_3QKa1046", 278000, "Pavel Gromov", "Order #1046", "succeeded", "");
+            ("pi_3QKa1047", 134000, "Timur Akhmetov", "Order #1047", "requires_payment_method", "sbp_gateway_timeout: the SBP gateway did not respond within 30 s (504)");
+            ("pi_3QKa1049", 405000, "Nikita Zuev", "Order #1049", "succeeded", "");
+            ("pi_3QKb1049", 405000, "Nikita Zuev", "Order #1049 (duplicate charge, KAI-113)", "succeeded", "");
+            ("pi_3QKa1050", 117000, "Dmitry Orlov", "Order #1050", "canceled", "");
+          ];
+      };
+    aws =
+      {
+        World.Aws.account = "kaiten-prod";
+        instances =
+          [
+            ("i-0a1f3c9e2b7d40001", "kaiten-eks-node-1", "m6i.xlarge", "eu-central-1a", 71);
+            ("i-0b2e4d0f3c8a50002", "kaiten-eks-node-2", "m6i.xlarge", "eu-central-1b", 64);
+            ("i-0c3d5e1a4d9b60003", "kaiten-eks-node-3", "m6i.xlarge", "eu-central-1c", 58);
+            ("i-0d4e6f2b5e0c70004", "kaiten-ci-runner", "c6i.2xlarge", "eu-central-1a", 37);
+            ("i-0e5f7a3c6f1d80005", "kaiten-bastion", "t3.micro", "eu-central-1a", 2);
+            ("i-0f6a8b4d7a2e90006", "kaiten-sbp-proxy-standby", "t3.small", "eu-central-1b", 0);
+          ];
+        stopped = [ "i-0f6a8b4d7a2e90006" ];
+        alarms =
+          [
+            ("kaiten-prod-checkout-5xx", "ALARM", "AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "> 50 in 5 min", "08:56");
+            ("kaiten-prod-sbp-latency", "ALARM", "Kaiten/Payments", "SbpLatencyP95", "> 3000 ms", "09:04");
+            ("kaiten-prod-rds-cpu", "ALARM", "AWS/RDS", "CPUUtilization", "> 80%", "09:15");
+            ("kaiten-prod-sqs-push-backlog", "ALARM", "AWS/SQS", "ApproximateNumberOfMessagesVisible", "> 5000", "07:40");
+            ("kaiten-prod-lambda-receipts-errors", "INSUFFICIENT_DATA", "AWS/Lambda", "Errors", "> 5", "09:30");
+          ];
+        metrics =
+          ( ([ "cpu" ], "AWS/RDS", "CPUUtilization", "Percent", [ 34.; 36.; 41.; 44.; 47.; 63.; 78.; 84.; 86.; 82.; 79.; 77. ]),
+            [
+            ([ "5xx"; "http" ], "AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "Count", [ 3.; 2.; 4.; 3.; 5.; 212.; 268.; 241.; 230.; 251.; 204.; 190. ]);
+            ( [ "queue"; "sqs"; "messages"; "push" ],
+              "AWS/SQS",
+              "ApproximateNumberOfMessagesVisible",
+              "Count",
+              [ 1200.; 2400.; 4100.; 5600.; 6300.; 6900.; 7200.; 6800.; 6100.; 5900.; 5400.; 5200. ] );
+            ] );
+      };
+    cloudflare =
+      {
+        World.Cloudflare.zones =
+          ( ("023e105f4ecef8ad9ca31a8372d0c353", "kaiten.ru", "Business", 1_840_000, 2_310),
+            [
+            ("1a2b3c4d5e6f708192a3b4c5d6e7f801", "kaiten.app", "Pro", 612_000, 410);
+            ("2b3c4d5e6f708192a3b4c5d6e7f80912", "kaitenpay.ru", "Business", 96_000, 1_120);
+            ("3c4d5e6f708192a3b4c5d6e7f8091223", "kaiten-promo.ru", "Free", 48_000, 35);
+            ("4d5e6f708192a3b4c5d6e7f809122334", "kaiten.dev", "Free", 3_200, 4);
+            ] );
+        requests = [ 9800.; 11200.; 12900.; 14100.; 15300.; 14800.; 13900.; 13600.; 14200.; 14900.; 15600.; 16100. ];
+        errors = [ 12.; 9.; 14.; 11.; 15.; 640.; 810.; 760.; 720.; 790.; 650.; 610. ];
+        workers =
+          [
+            ("geo-redirect", "kaiten.ru/*", 1_210_000, 14, "3 days ago");
+            ("menu-cache", "api.kaiten.ru/v1/restaurants*", 402_000, 2, "yesterday 18:10");
+            ("sbp-webhook-relay", "kaitenpay.ru/sbp/*", 38_000, 1_870, "09:12");
+            ("promo-ab", "kaiten-promo.ru/*", 48_000, 0, "yesterday 12:30");
+            ("onboarding-flags", "kaiten.app/onboarding*", 96_000, 31, "yesterday 17:40");
+          ];
+      };
+    actions =
+      {
+        World.Actions.repository = "kaiten/app";
+        runs =
+          [
+            (7101, "CI", "feat/onboarding-screens", Some 215, "pull_request", "Lena", 512, "09:24");
+            (7099, "CI", "fix/ios-push", Some 216, "pull_request", "Misha", 0, "09:42");
+            (7102, "iOS build", "fix/ios-push", Some 216, "pull_request", "Misha", 0, "09:43");
+            (7100, "CI", "fix/sbp-payments", Some 212, "pull_request", "Igor", 468, "09:03");
+            (7098, "Deploy prod", "main", None, "push", "Igor", 655, "08:44");
+            (7096, "CI", "main", None, "push", "Igor", 431, "08:38");
+            (7097, "E2E nightly", "main", None, "schedule", "github-actions", 1430, "03:00");
+            (7095, "CI", "feat/reorder", Some 214, "pull_request", "Misha", 96, "yesterday 16:20");
+          ];
+        run_states = [ (7101, `Failure); (7099, `In_progress); (7102, `Queued); (7100, `Success); (7098, `Success); (7096, `Success); (7097, `Failure); (7095, `Cancelled) ];
+        jobs =
+          [
+            (71011, 7101, "lint", 48); (71012, 7101, "unit", 131); (71013, 7101, "e2e", 512); (71014, 7101, "build", 204);
+            (70991, 7099, "lint", 45); (70992, 7099, "unit", 0); (70993, 7099, "e2e", 0);
+            (71021, 7102, "xcodebuild", 0);
+            (71001, 7100, "lint", 51); (71002, 7100, "unit", 140); (71003, 7100, "e2e", 468);
+            (70981, 7098, "build", 210); (70982, 7098, "deploy", 445);
+            (70971, 7097, "e2e-full", 1430);
+            (70951, 7095, "lint", 96);
+          ];
+        job_states =
+          [
+            (71011, `Success); (71012, `Success); (71013, `Failed_at "Playwright: onboarding"); (71014, `Success);
+            (70991, `Success); (70992, `In_progress); (70993, `Queued);
+            (71021, `Queued);
+            (71001, `Success); (71002, `Success); (71003, `Success);
+            (70981, `Success); (70982, `Success);
+            (70971, `Failed_at "Playwright: SBP payment");
+            (70951, `Success);
+          ];
+        failures =
+          [
+            ( "Playwright: onboarding",
+              [
+                "Running 24 tests using 4 workers";
+                "✓ catalog › filter by cuisine (2.1s)";
+                "✘ onboarding › address step is shown before catalog (30.0s)";
+                "Error: locator('[data-test=address-input]') not visible: timeout 30000ms";
+                "The new-onboarding flag is off in the test environment, so the old onboarding was shown";
+                "1 failed, 23 passed (4m 12s)";
+              ] );
+            ( "Playwright: SBP payment",
+              [ "Running Playwright: SBP payment"; "✘ payments › SBP QR is paid (30.0s)"; "Error: SBP sandbox responded 504 Gateway Timeout"; "1 failed, 61 passed" ] );
+          ];
+      };
+    launchdarkly =
+      {
+        World.Launchdarkly.project = "kaiten";
+        flags =
+          [
+            ("new-onboarding", "New onboarding: screens 1–3", "Lena", "KAI-105", "New onboarding screens with the address step before the catalog.");
+            ("checkout-v2", "New checkout 2.4", "Igor", "KAI-111", "Kill switch for the new checkout: turning it off brings back the old address form.");
+            ("sbp-payments", "SBP payments", "Igor", "KAI-104", "Show SBP among the payment methods.");
+            ("ios-push-v2", "Push notifications via the new APNs key", "Misha", "KAI-108", "Send iOS push notifications with the new key and tokens.");
+            ("address-autodetect", "Address auto-detection", "Lena", "KAI-112", "Fill in the address from geolocation at the address step.");
+            ("reorder-one-tap", "One-tap reorder", "Misha", "KAI-109", "A \"Reorder\" button in the order history.");
+          ];
+        states =
+          [
+            ("new-onboarding", (`On, 20, "yesterday 17:40"));
+            ("checkout-v2", (`On, 100, "08:46"));
+            ("sbp-payments", (`On, 50, "08:30"));
+            ("ios-push-v2", (`On, 10, "yesterday 15:05"));
+            ("address-autodetect", (`Off, 0, "3 days ago"));
+            ("reorder-one-tap", (`Off, 0, "a week ago"));
+          ];
+      };
+    posthog =
+      {
+        World.Posthog.project = "Kaiten";
+        insights =
+          [
+            ( 301,
+              "Onboarding funnel",
+              "All users over 7 days: 8 of 12 interviewees dropped off at the address step, and the data shows the same.",
+              "yesterday",
+              World.Posthog.Funnel
+                [
+                  ("Opened the app", 12400);
+                  ("Welcome screen", 11200);
+                  ("Address step", 9800);
+                  ("Catalog", 3900);
+                  ("Cart", 2100);
+                  ("Payment", 1500);
+                  ("Order placed", 1320);
+                ] );
+            ( 302,
+              "new-onboarding: path to the first order",
+              "Only users with the new-onboarding flag (20% rollout).",
+              "today 09:00",
+              World.Posthog.Funnel [ ("New onboarding shown", 2480); ("Address step", 2290); ("Catalog", 1240); ("First order", 610) ] );
+            ( 303,
+              "Orders by hour (yesterday)",
+              "Peaks at lunch and in the evening.",
+              "today 00:05",
+              World.Posthog.Trend
+                {
+                  start = (0, 0);
+                  step = 60;
+                  values = [ 12.; 6.; 3.; 2.; 2.; 4.; 18.; 46.; 88.; 120.; 140.; 210.; 380.; 420.; 300.; 190.; 170.; 260.; 520.; 640.; 590.; 410.; 220.; 90. ];
+                } );
+            ( 304,
+              "Client-side checkout errors",
+              "The checkout_error event; rising since 08:50 after the 2.4-rc3 rollout.",
+              "09:45",
+              World.Posthog.Trend { start = (8, 0); step = 10; values = [ 3.; 4.; 2.; 5.; 4.; 96.; 140.; 131.; 122.; 118.; 109.; 101. ] } );
+            ( 305,
+              "Active users now",
+              "Unique users over 10 minutes.",
+              "09:50",
+              World.Posthog.Trend { start = (8, 0); step = 10; values = [ 3100.; 3400.; 3900.; 4300.; 4800.; 4600.; 4200.; 4100.; 4300.; 4500.; 4700.; 4900. ] } );
+          ];
+      };
+    docker =
+      {
+        World.Docker.containers =
+          [
+            ("a1f3c9e2b7d4", "kaiten-api", "kaiten/api:dev", "0.0.0.0:8080->8080/tcp");
+            ("b2e4d0f3c8a5", "kaiten-checkout", "kaiten/checkout:dev", "0.0.0.0:8081->8081/tcp");
+            ("c3d5e1a4d9b6", "kaiten-payments", "kaiten/payments:dev", "0.0.0.0:8082->8082/tcp");
+            ("d4e6f2b5e0c7", "kaiten-push", "kaiten/push:dev", "0.0.0.0:8083->8083/tcp");
+            ("e5f7a3c6f1d8", "kaiten-web", "kaiten/web:dev", "0.0.0.0:3000->3000/tcp");
+            ("f6a8b4d7a2e9", "sbp-mock", "kaiten/sbp-mock:1.2", "0.0.0.0:9090->9090/tcp");
+            ("a7b9c5e8b3f0", "postgres", "postgres:16", "0.0.0.0:5432->5432/tcp");
+            ("b8c0d6f9c4a1", "redis", "redis:7-alpine", "0.0.0.0:6379->6379/tcp");
+          ];
+        states = [ ("b2e4d0f3c8a5", `Exited (1, "3 minutes ago")); ("e5f7a3c6f1d8", `Up "40 minutes") ];
+        images =
+          [
+            ("sha256:3f9a1c", "kaiten/api", "dev", "212MB", "2 hours ago");
+            ("sha256:7b2e4d", "kaiten/checkout", "dev", "188MB", "2 hours ago");
+            ("sha256:9c4f6e", "kaiten/payments", "dev", "176MB", "yesterday");
+            ("sha256:1d5a7b", "kaiten/push", "dev", "143MB", "3 days ago");
+            ("sha256:4e6b8c", "kaiten/web", "dev", "96MB", "40 minutes ago");
+            ("sha256:6f7c9d", "kaiten/sbp-mock", "1.2", "54MB", "2 weeks ago");
+            ("sha256:8a8d0e", "postgres", "16", "432MB", "a month ago");
+            ("sha256:0b9e1f", "redis", "7-alpine", "41MB", "a month ago");
+          ];
+        logs =
+          [
+            ( "kaiten-checkout",
+              [
+                "listening on :8081";
+                "POST /v1/checkout user=2 address=\"\"";
+                "TypeError: Cannot read properties of undefined (reading 'street')";
+                "    at buildDelivery (src/checkout.ts:88:31)";
+                "process exited with code 1";
+              ] );
+            ("sbp-mock", [ "sbp-mock 1.2: mode=slow, delay=30000ms (reproducing KAI-104)"; "POST /qr -> 504 after 30000ms" ]);
+            ("kaiten-push", [ "APNs sandbox: BadDeviceToken (KAI-108)"; "FCM: sent 12" ]);
+            ("postgres", [ "database system is ready to accept connections" ]);
+          ];
+        quiet = [ "listening"; "GET /healthz 200" ];
+      };
+  }

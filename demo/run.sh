@@ -1,8 +1,9 @@
 #!/bin/sh
 # Starts the demo in the sandbox, on a scratch copy of a demo project with every demo widget.
 # Usage: demo/run.sh [--project kaiten|taxonomy] [--drip] [--install]
-#   --project  kaiten (default): the fictional Kaiten app the demo integrations talk about;
-#              taxonomy: shadcn-ui/taxonomy, a real open-source Next.js full-stack app (submodule).
+#   --project  kaiten (default): the fictional Kaiten app and the Kaiten demo world;
+#              taxonomy: shadcn-ui/taxonomy, a real open-source Next.js full-stack app (submodule),
+#              with the demo world that tells its story (TEAIDE_DEMO_WORLD=taxonomy unless set).
 #   --drip     adds the widgets one by one instead of all at once.
 #   --install  installs the project's npm dependencies, so TypeScript LSP resolves imports.
 set -e
@@ -34,6 +35,7 @@ case "$project" in
     rmdir "$work"
     git clone -q "$source" "$work"
     printf '.teaide/\nwidgets/\npackage-lock.json\nsrc/report.ml\nsrc/csv.ml\nsrc/auth/\nsrc/http/\n' >> "$work/.git/info/exclude"
+    export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-taxonomy}"
     ;;
   *) echo "unknown project: $project" >&2; exit 2 ;;
 esac
