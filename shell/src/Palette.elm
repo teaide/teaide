@@ -283,80 +283,83 @@ asked query =
             []
 
 
-{-| How well a query matches a text, in order: none, or a score that grows with adjacent letters and letters at word starts.
+{-| Whether the letter before a match matched too.
 -}
-fuzzy : String -> String -> Maybe Int
-fuzzy wanted text =
-    let
-        starts previous current =
-            List.member previous [ '/', '.', '_', '-', ' ', ':', '(' ] || (Char.isLower previous && Char.isUpper current)
-
-        go streak needles previous hay =
-            case ( needles, hay ) of
-                ( [], _ ) ->
-                    Just 0
-
-                ( _, [] ) ->
-                    Nothing
-
-                ( needle :: rest, current :: more ) ->
-                    if Char.toLower needle == Char.toLower current then
-                        Maybe.map
-                            (\after ->
-                                after
-                                    + (if streak == 1 then
-                                        5
-
-                                       else
-                                        1
-                                      )
-                                    + (if starts previous current then
-                                        6
-
-                                       else
-                                        0
-                                      )
-                            )
-                            (go 1 rest current more)
-
-                    else
-                        Maybe.map (\after -> after - 1) (go 0 needles current more)
-    in
-    if String.isEmpty wanted then
-        Just 0
-
-    else
-        go 1 (String.toList (String.replace " " "" wanted)) '/' (String.toList text)
-
-
-ranked : List String -> (item -> String) -> (item -> String) -> String -> List item -> List item
-ranked recent key text wanted items =
-    let
-        recency item =
-            Maybe.withDefault 1000
-                (List.head
-                    (List.filterMap identity
-                        (List.indexedMap
-                            (\at known ->
-                                if known == key item then
-                                    Just at
-
-                                else
-                                    Nothing
-                            )
-                            recent
-                        )
-                    )
-                )
-    in
-    items
-        |> List.filterMap (\item -> Maybe.map (\points -> ( item, points )) (fuzzy wanted (text item)))
-        |> List.sortBy (\( item, points ) -> ( recency item, negate points ))
-        |> List.map Tuple.first
+type Streak
+    = Adjacent
+    | Apart
 
 
 entries : Context action -> Model -> List (Entry action)
 entries context model =
+    let
+        fuzzy wanted text =
+            let
+                starts previous current =
+                    List.member previous [ '/', '.', '_', '-', ' ', ':', '(' ] || (Char.isLower previous && Char.isUpper current)
+
+                go streak needles previous hay =
+                    case ( needles, hay ) of
+                        ( [], _ ) ->
+                            Just 0
+
+                        ( _, [] ) ->
+                            Nothing
+
+                        ( needle :: rest, current :: more ) ->
+                            if Char.toLower needle == Char.toLower current then
+                                Maybe.map
+                                    (\after ->
+                                        after
+                                            + (case streak of
+                                                Adjacent ->
+                                                    5
+
+                                                Apart ->
+                                                    1
+                                              )
+                                            + (if starts previous current then
+                                                6
+
+                                               else
+                                                0
+                                              )
+                                    )
+                                    (go Adjacent rest current more)
+
+                            else
+                                Maybe.map (\after -> after - 1) (go Apart needles current more)
+            in
+            if String.isEmpty wanted then
+                Just 0
+
+            else
+                go Adjacent (String.toList (String.replace " " "" wanted)) '/' (String.toList text)
+
+        ranked recent key text wanted items =
+            let
+                recency item =
+                    Maybe.withDefault 1000
+                        (List.head
+                            (List.filterMap identity
+                                (List.indexedMap
+                                    (\at known ->
+                                        if known == key item then
+                                            Just at
+
+                                        else
+                                            Nothing
+                                    )
+                                    recent
+                                )
+                            )
+                        )
+            in
+            items
+                |> List.filterMap (\item -> Maybe.map (\points -> ( item, points )) (fuzzy wanted (text item)))
+                |> List.sortBy (\( item, points ) -> ( recency item, negate points ))
+                |> List.map Tuple.first
+    in
     case mode model.query of
         Files wanted ->
             if model.answered == Just model.query then
@@ -510,6 +513,73 @@ settled context model =
 
 update : Context action -> Msg -> Model -> ( Model, Outcome action )
 update context msg model =
+    let
+        arguments tool answers =
+            let
+                given field =
+                    case ( field.kind, Dict.get field.name answers ) of
+                        ( Toggle, Just (Switched On) ) ->
+                            Ok (Just (Encode.bool True))
+
+                        ( Toggle, Just (Switched Off) ) ->
+                            Ok (Just (Encode.bool False))
+
+                        ( Toggle, _ ) ->
+                            Ok field.default
+
+                        ( _, Just (Written text) ) ->
+                            if String.isEmpty (String.trim text) then
+                                Ok Nothing
+
+                            else
+                                case field.kind of
+                                    Number ->
+                                        Maybe.withDefault (Err (NotNumber field.name)) (Maybe.map (\number -> Ok (Just (Encode.float number))) (String.toFloat (String.trim text)))
+
+                                    Strings ->
+                                        Ok (Just (Encode.list Encode.string (List.filter (\line -> not (String.isEmpty line)) (List.map String.trim (String.lines text)))))
+
+                                    Json ->
+                                        Result.mapError (\_ -> NotJson field.name) (Result.map Just (Decode.decodeString Decode.value text))
+
+                                    _ ->
+                                        Ok (Just (Encode.string text))
+
+                        ( _, _ ) ->
+                            Ok field.default
+
+                checked field =
+                    case ( given field, field.need ) of
+                        ( Ok Nothing, Required ) ->
+                            Err (Missing field.name)
+
+                        ( Ok value, _ ) ->
+                            Ok (Maybe.map (\found -> ( field.name, found )) value)
+
+                        ( Err gap, _ ) ->
+                            Err gap
+
+                results =
+                    List.map checked tool.form
+
+                gaps =
+                    List.filterMap
+                        (\result ->
+                            case result of
+                                Err gap ->
+                                    Just gap
+
+                                Ok _ ->
+                                    Nothing
+                        )
+                        results
+            in
+            if List.isEmpty gaps then
+                Ok (Encode.object (List.filterMap (Result.withDefault Nothing) results))
+
+            else
+                Err gaps
+    in
     case msg of
         Typed query ->
             ( { model | query = query, chosen = 0, choice = Browsing }, Stay (asked query) )
@@ -564,79 +634,373 @@ update context msg model =
                     ( model, Stay [] )
 
 
-arguments : Tool -> Dict String Answer -> Result (List Gap) Encode.Value
-arguments tool answers =
-    let
-        given field =
-            case ( field.kind, Dict.get field.name answers ) of
-                ( Toggle, Just (Switched On) ) ->
-                    Ok (Just (Encode.bool True))
-
-                ( Toggle, Just (Switched Off) ) ->
-                    Ok (Just (Encode.bool False))
-
-                ( Toggle, _ ) ->
-                    Ok field.default
-
-                ( _, Just (Written text) ) ->
-                    if String.isEmpty (String.trim text) then
-                        Ok Nothing
-
-                    else
-                        case field.kind of
-                            Number ->
-                                Maybe.withDefault (Err (NotNumber field.name)) (Maybe.map (\number -> Ok (Just (Encode.float number))) (String.toFloat (String.trim text)))
-
-                            Strings ->
-                                Ok (Just (Encode.list Encode.string (List.filter (\line -> not (String.isEmpty line)) (List.map String.trim (String.lines text)))))
-
-                            Json ->
-                                Result.mapError (\_ -> NotJson field.name) (Result.map Just (Decode.decodeString Decode.value text))
-
-                            _ ->
-                                Ok (Just (Encode.string text))
-
-                ( _, _ ) ->
-                    Ok field.default
-
-        checked field =
-            case ( given field, field.need ) of
-                ( Ok Nothing, Required ) ->
-                    Err (Missing field.name)
-
-                ( Ok value, _ ) ->
-                    Ok (Maybe.map (\found -> ( field.name, found )) value)
-
-                ( Err gap, _ ) ->
-                    Err gap
-
-        results =
-            List.map checked tool.form
-
-        gaps =
-            List.filterMap
-                (\result ->
-                    case result of
-                        Err gap ->
-                            Just gap
-
-                        Ok _ ->
-                            Nothing
-                )
-                results
-    in
-    if List.isEmpty gaps then
-        Ok (Encode.object (List.filterMap (Result.withDefault Nothing) results))
-
-    else
-        Err gaps
-
-
 view : Context action -> { close : msg, wrap : Msg -> msg } -> Model -> Html msg
 view context wiring model =
+    let
+        choosing =
+            let
+                shown =
+                    entries context model
+
+                option index entry =
+                    Html.div
+                        [ class
+                            (if index == model.chosen then
+                                "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
+
+                             else
+                                "cds--list-box__menu-item"
+                            )
+                        , attribute "role" "option"
+                        , attribute "aria-selected"
+                            (if index == model.chosen then
+                                "true"
+
+                             else
+                                "false"
+                            )
+                        , Html.Events.onClick (Picked index)
+                        ]
+                        [ Html.div [ class "cds--list-box__menu-item__option palette-option" ] (line entry) ]
+
+                tag tone text =
+                    Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ tone) ] [ Html.span [ class "cds--tag__label" ] [ Html.text text ] ]
+
+                muted text =
+                    Html.span [ class "cds--type-label-01 tone-muted palette-detail" ] [ Html.text text ]
+
+                line entry =
+                    case entry of
+                        Run command ->
+                            [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text command.name ], muted command.keys ]
+
+                        Use tool ->
+                            [ Html.span [ class "cds--type-code-02" ] [ Html.text tool.name ]
+                            , tag "outline" tool.integration
+                            , case tool.access of
+                                Reads ->
+                                    tag "green" "reads"
+
+                                Changes ->
+                                    tag "magenta" "changes"
+                            , muted tool.about
+                            ]
+
+                        Visit path ->
+                            [ Html.span [ class "cds--type-code-02" ] [ Html.text path ] ]
+
+                        Jump symbol ->
+                            [ Html.span [ class "cds--type-code-02" ] [ Html.text symbol.name ]
+                            , muted (symbol.kind ++ " · " ++ symbol.path ++ ":" ++ String.fromInt symbol.line)
+                            ]
+
+                        Reach number ->
+                            [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text ("Line " ++ String.fromInt number) ] ]
+
+                empty title =
+                    Html.node "clabs-empty-state" [ attribute "title" title, attribute "subtitle" "Try a shorter or different part of the name.", attribute "kind" "notFound", attribute "size" "sm" ] []
+            in
+            Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                [ Html.node "cds-search"
+                    [ id "file-search"
+                    , attribute "size" "md"
+                    , attribute "label-text" "Path, or > @ # : first"
+                    , attribute "placeholder" "Part of a path; > commands and tools, @ symbol in file, # workspace symbol, : line"
+                    , attribute "close-button-label-text" "Clear"
+                    , attribute "data-modal-primary-focus" ""
+                    , property "value" (Encode.string model.query)
+                    , Html.Events.on "cds-search-input" (Decode.map Typed (Decode.at [ "detail", "value" ] Decode.string))
+                    , Html.Events.preventDefaultOn "keydown"
+                        (Decode.field "key" Decode.string
+                            |> Decode.andThen
+                                (\key ->
+                                    case key of
+                                        "Enter" ->
+                                            Decode.succeed ( Submitted, True )
+
+                                        "ArrowDown" ->
+                                            Decode.succeed ( Moved 1, True )
+
+                                        "ArrowUp" ->
+                                            Decode.succeed ( Moved -1, True )
+
+                                        _ ->
+                                            Decode.fail key
+                                )
+                        )
+                    , Html.Events.on "keyup"
+                        (Decode.field "key" Decode.string
+                            |> Decode.andThen
+                                (\key ->
+                                    if key == "Escape" then
+                                        Decode.succeed Dismissed
+
+                                    else
+                                        Decode.fail key
+                                )
+                        )
+                    ]
+                    []
+                , case ( shown, mode model.query ) of
+                    ( [], Files _ ) ->
+                        if model.answered == Just model.query then
+                            empty "No matching files"
+
+                        else
+                            Html.text ""
+
+                    ( [], Workspace _ ) ->
+                        if model.answered == Just model.query then
+                            empty "No matching symbols"
+
+                        else
+                            Html.text ""
+
+                    ( [], Commands _ ) ->
+                        empty "No matching commands or tools"
+
+                    ( [], Outline _ ) ->
+                        empty "No matching symbols in the file"
+
+                    ( [], Line _ ) ->
+                        Html.text ""
+
+                    _ ->
+                        Html.div [ class "cds--list-box cds--list-box--expanded w-results palette-results" ]
+                            [ Html.div [ class "cds--list-box__menu", attribute "role" "listbox", attribute "aria-label" "Results" ] (List.indexedMap option (List.take 60 shown)) ]
+                , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "↑ ↓ to choose · Enter to open · > commands and tools · @ symbol in file · # workspace symbol · : line · Esc to close" ]
+                ]
+
+        form filling =
+            let
+                gapOf name =
+                    List.head
+                        (List.filterMap
+                            (\gap ->
+                                case gap of
+                                    Missing missing ->
+                                        if missing == name then
+                                            Just "Required"
+
+                                        else
+                                            Nothing
+
+                                    NotNumber field ->
+                                        if field == name then
+                                            Just "Not a number"
+
+                                        else
+                                            Nothing
+
+                                    NotJson field ->
+                                        if field == name then
+                                            Just "Not JSON"
+
+                                        else
+                                            Nothing
+                            )
+                            filling.gaps
+                        )
+
+                written name =
+                    case Dict.get name filling.answers of
+                        Just (Written text) ->
+                            text
+
+                        _ ->
+                            ""
+
+                shownDefault field =
+                    Maybe.withDefault ""
+                        (Maybe.map
+                            (\value ->
+                                case Decode.decodeValue Decode.string value of
+                                    Ok text ->
+                                        text
+
+                                    Err _ ->
+                                        Encode.encode 0 value
+                            )
+                            field.default
+                        )
+
+                label field =
+                    field.name
+                        ++ (case field.need of
+                                Required ->
+                                    " (required)"
+
+                                Optional ->
+                                    ""
+                           )
+
+                invalid field =
+                    Maybe.withDefault [] (Maybe.map (\text -> [ attribute "invalid" "", attribute "invalid-text" text ]) (gapOf field.name))
+
+                typed field =
+                    Html.Events.on "input" (Decode.map (\text -> Gave field.name (Written text)) (Decode.at [ "target", "value" ] Decode.string))
+
+                submitOnEnter =
+                    Html.Events.on "keydown"
+                        (Decode.field "key" Decode.string
+                            |> Decode.andThen
+                                (\key ->
+                                    if key == "Enter" then
+                                        Decode.succeed Ran
+
+                                    else
+                                        Decode.fail key
+                                )
+                        )
+
+                input field =
+                    case field.kind of
+                        Toggle ->
+                            Html.node "cds-toggle"
+                                [ attribute "label-text" (label field)
+                                , attribute "label-a" "On"
+                                , attribute "label-b" "Off"
+                                , attribute "data-field" field.name
+                                , property "toggled"
+                                    (Encode.bool
+                                        (case Dict.get field.name filling.answers of
+                                            Just (Switched On) ->
+                                                True
+
+                                            Just (Switched Off) ->
+                                                False
+
+                                            _ ->
+                                                field.default == Just (Encode.bool True)
+                                        )
+                                    )
+                                , Html.Events.on "cds-toggle-changed"
+                                    (Decode.map
+                                        (\toggled ->
+                                            Gave field.name
+                                                (Switched
+                                                    (if toggled then
+                                                        On
+
+                                                     else
+                                                        Off
+                                                    )
+                                                )
+                                        )
+                                        (Decode.at [ "detail", "toggled" ] Decode.bool)
+                                    )
+                                ]
+                                []
+
+                        Choice options ->
+                            Html.node "cds-select"
+                                ([ attribute "label-text" (label field)
+                                 , attribute "helper-text" field.about
+                                 , attribute "size" "md"
+                                 , attribute "data-field" field.name
+                                 , attribute "value" (written field.name)
+                                 , Html.Events.on "cds-select-selected" (Decode.map (\value -> Gave field.name (Written value)) (Decode.at [ "detail", "value" ] Decode.string))
+                                 ]
+                                    ++ invalid field
+                                )
+                                (Html.node "cds-select-item" [ attribute "value" "", attribute "label" "—" ] []
+                                    :: List.map (\option -> Html.node "cds-select-item" [ attribute "value" option, attribute "label" option ] []) options
+                                )
+
+                        Strings ->
+                            area field "One per line"
+
+                        Json ->
+                            area field (Maybe.withDefault "JSON" (Maybe.map (Encode.encode 0) field.default))
+
+                        Number ->
+                            Html.node "cds-text-input"
+                                ([ attribute "label" (label field)
+                                 , attribute "helper-text" field.about
+                                 , attribute "placeholder" (shownDefault field)
+                                 , attribute "type" "number"
+                                 , attribute "size" "md"
+                                 , attribute "data-field" field.name
+                                 , property "value" (Encode.string (written field.name))
+                                 , typed field
+                                 , submitOnEnter
+                                 ]
+                                    ++ invalid field
+                                )
+                                []
+
+                        Text ->
+                            Html.node "cds-text-input"
+                                ([ attribute "label" (label field)
+                                 , attribute "helper-text" field.about
+                                 , attribute "placeholder" (shownDefault field)
+                                 , attribute "size" "md"
+                                 , attribute "data-field" field.name
+                                 , property "value" (Encode.string (written field.name))
+                                 , typed field
+                                 , submitOnEnter
+                                 ]
+                                    ++ invalid field
+                                )
+                                []
+
+                area field placeholder =
+                    Html.node "cds-textarea"
+                        ([ attribute "label" (label field)
+                         , attribute "helper-text" field.about
+                         , attribute "placeholder" placeholder
+                         , attribute "rows" "3"
+                         , attribute "data-field" field.name
+                         , property "value" (Encode.string (written field.name))
+                         , typed field
+                         ]
+                            ++ invalid field
+                        )
+                        []
+            in
+            Html.div [ class "cds--stack-vertical cds--stack-scale-5 palette-form" ]
+                ([ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                    [ Html.div [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text filling.tool.integration ] ]
+                    , case filling.tool.access of
+                        Reads ->
+                            Html.div [ class "cds--tag cds--tag--sm cds--tag--green" ] [ Html.span [ class "cds--tag__label" ] [ Html.text "reads" ] ]
+
+                        Changes ->
+                            Html.div [ class "cds--tag cds--tag--sm cds--tag--magenta" ] [ Html.span [ class "cds--tag__label" ] [ Html.text "changes" ] ]
+                    ]
+                 , Html.p [ class "cds--type-body-compact-01" ] [ Html.text filling.tool.about ]
+                 ]
+                    ++ (if List.isEmpty filling.tool.form then
+                            [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "This tool takes no arguments." ] ]
+
+                        else
+                            List.map input filling.tool.form
+                       )
+                    ++ [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "Enter in a field runs the tool · Esc to close" ] ]
+                )
+
+    in
     case model.stage of
         Choosing ->
-            Html.map wiring.wrap (choosing context model) |> modal context wiring model
+            let
+                ( label, heading ) =
+                    case mode model.query of
+                        Files _ ->
+                            ( "Project files", "Go to a file" )
+
+                        Commands _ ->
+                            ( "Commands and tools", "Command palette" )
+
+                        Outline _ ->
+                            ( "Symbols in " ++ Maybe.withDefault "no open file" context.active, "Go to a symbol in the file" )
+
+                        Workspace _ ->
+                            ( "Workspace symbols", "Go to a symbol" )
+
+                        Line _ ->
+                            ( Maybe.withDefault "No open file" context.active, "Go to a line" )
+            in
+            Modal.view { name = "finder", label = label, heading = heading, size = Modal.Medium, close = wiring.close } [ Html.map wiring.wrap choosing ] []
 
         Filling filling ->
             Modal.view
@@ -645,372 +1009,3 @@ view context wiring model =
                 [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (wiring.wrap Back) ] [ Html.text "Back" ]
                 , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", id "palette-run", Html.Events.onClick (wiring.wrap Ran) ] [ Html.text "Run" ]
                 ]
-
-
-modal : Context action -> { close : msg, wrap : Msg -> msg } -> Model -> Html msg -> Html msg
-modal context wiring model body =
-    let
-        ( label, heading ) =
-            case mode model.query of
-                Files _ ->
-                    ( "Project files", "Go to a file" )
-
-                Commands _ ->
-                    ( "Commands and tools", "Command palette" )
-
-                Outline _ ->
-                    ( "Symbols in " ++ Maybe.withDefault "no open file" context.active, "Go to a symbol in the file" )
-
-                Workspace _ ->
-                    ( "Workspace symbols", "Go to a symbol" )
-
-                Line _ ->
-                    ( Maybe.withDefault "No open file" context.active, "Go to a line" )
-    in
-    Modal.view { name = "finder", label = label, heading = heading, size = Modal.Medium, close = wiring.close } [ body ] []
-
-
-choosing : Context action -> Model -> Html Msg
-choosing context model =
-    let
-        shown =
-            entries context model
-
-        option index entry =
-            Html.div
-                [ class
-                    (if index == model.chosen then
-                        "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
-
-                     else
-                        "cds--list-box__menu-item"
-                    )
-                , attribute "role" "option"
-                , attribute "aria-selected"
-                    (if index == model.chosen then
-                        "true"
-
-                     else
-                        "false"
-                    )
-                , Html.Events.onClick (Picked index)
-                ]
-                [ Html.div [ class "cds--list-box__menu-item__option palette-option" ] (line entry) ]
-
-        tag tone text =
-            Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ tone) ] [ Html.span [ class "cds--tag__label" ] [ Html.text text ] ]
-
-        muted text =
-            Html.span [ class "cds--type-label-01 tone-muted palette-detail" ] [ Html.text text ]
-
-        line entry =
-            case entry of
-                Run command ->
-                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text command.name ], muted command.keys ]
-
-                Use tool ->
-                    [ Html.span [ class "cds--type-code-02" ] [ Html.text tool.name ]
-                    , tag "outline" tool.integration
-                    , case tool.access of
-                        Reads ->
-                            tag "green" "reads"
-
-                        Changes ->
-                            tag "magenta" "changes"
-                    , muted tool.about
-                    ]
-
-                Visit path ->
-                    [ Html.span [ class "cds--type-code-02" ] [ Html.text path ] ]
-
-                Jump symbol ->
-                    [ Html.span [ class "cds--type-code-02" ] [ Html.text symbol.name ]
-                    , muted (symbol.kind ++ " · " ++ symbol.path ++ ":" ++ String.fromInt symbol.line)
-                    ]
-
-                Reach number ->
-                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text ("Line " ++ String.fromInt number) ] ]
-
-        empty title =
-            Html.node "clabs-empty-state" [ attribute "title" title, attribute "subtitle" "Try a shorter or different part of the name.", attribute "kind" "notFound", attribute "size" "sm" ] []
-    in
-    Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-        [ Html.node "cds-search"
-            [ id "file-search"
-            , attribute "size" "md"
-            , attribute "label-text" "Path, or > @ # : first"
-            , attribute "placeholder" "Part of a path; > commands and tools, @ symbol in file, # workspace symbol, : line"
-            , attribute "close-button-label-text" "Clear"
-            , attribute "data-modal-primary-focus" ""
-            , property "value" (Encode.string model.query)
-            , Html.Events.on "cds-search-input" (Decode.map Typed (Decode.at [ "detail", "value" ] Decode.string))
-            , Html.Events.preventDefaultOn "keydown"
-                (Decode.field "key" Decode.string
-                    |> Decode.andThen
-                        (\key ->
-                            case key of
-                                "Enter" ->
-                                    Decode.succeed ( Submitted, True )
-
-                                "ArrowDown" ->
-                                    Decode.succeed ( Moved 1, True )
-
-                                "ArrowUp" ->
-                                    Decode.succeed ( Moved -1, True )
-
-                                _ ->
-                                    Decode.fail key
-                        )
-                )
-            , Html.Events.on "keyup"
-                (Decode.field "key" Decode.string
-                    |> Decode.andThen
-                        (\key ->
-                            if key == "Escape" then
-                                Decode.succeed Dismissed
-
-                            else
-                                Decode.fail key
-                        )
-                )
-            ]
-            []
-        , case ( shown, mode model.query ) of
-            ( [], Files _ ) ->
-                if model.answered == Just model.query then
-                    empty "No matching files"
-
-                else
-                    Html.text ""
-
-            ( [], Workspace _ ) ->
-                if model.answered == Just model.query then
-                    empty "No matching symbols"
-
-                else
-                    Html.text ""
-
-            ( [], Commands _ ) ->
-                empty "No matching commands or tools"
-
-            ( [], Outline _ ) ->
-                empty "No matching symbols in the file"
-
-            ( [], Line _ ) ->
-                Html.text ""
-
-            _ ->
-                Html.div [ class "cds--list-box cds--list-box--expanded w-results palette-results" ]
-                    [ Html.div [ class "cds--list-box__menu", attribute "role" "listbox", attribute "aria-label" "Results" ] (List.indexedMap option (List.take 60 shown)) ]
-        , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "↑ ↓ to choose · Enter to open · > commands and tools · @ symbol in file · # workspace symbol · : line · Esc to close" ]
-        ]
-
-
-form : { tool : Tool, answers : Dict String Answer, gaps : List Gap } -> Html Msg
-form filling =
-    let
-        gapOf name =
-            List.head
-                (List.filterMap
-                    (\gap ->
-                        case gap of
-                            Missing missing ->
-                                if missing == name then
-                                    Just "Required"
-
-                                else
-                                    Nothing
-
-                            NotNumber field ->
-                                if field == name then
-                                    Just "Not a number"
-
-                                else
-                                    Nothing
-
-                            NotJson field ->
-                                if field == name then
-                                    Just "Not JSON"
-
-                                else
-                                    Nothing
-                    )
-                    filling.gaps
-                )
-
-        written name =
-            case Dict.get name filling.answers of
-                Just (Written text) ->
-                    text
-
-                _ ->
-                    ""
-
-        shownDefault field =
-            Maybe.withDefault ""
-                (Maybe.map
-                    (\value ->
-                        case Decode.decodeValue Decode.string value of
-                            Ok text ->
-                                text
-
-                            Err _ ->
-                                Encode.encode 0 value
-                    )
-                    field.default
-                )
-
-        label field =
-            field.name
-                ++ (case field.need of
-                        Required ->
-                            " (required)"
-
-                        Optional ->
-                            ""
-                   )
-
-        invalid field =
-            Maybe.withDefault [] (Maybe.map (\text -> [ attribute "invalid" "", attribute "invalid-text" text ]) (gapOf field.name))
-
-        typed field =
-            Html.Events.on "input" (Decode.map (\text -> Gave field.name (Written text)) (Decode.at [ "target", "value" ] Decode.string))
-
-        submitOnEnter =
-            Html.Events.on "keydown"
-                (Decode.field "key" Decode.string
-                    |> Decode.andThen
-                        (\key ->
-                            if key == "Enter" then
-                                Decode.succeed Ran
-
-                            else
-                                Decode.fail key
-                        )
-                )
-
-        input field =
-            case field.kind of
-                Toggle ->
-                    Html.node "cds-toggle"
-                        [ attribute "label-text" (label field)
-                        , attribute "label-a" "On"
-                        , attribute "label-b" "Off"
-                        , attribute "data-field" field.name
-                        , property "toggled"
-                            (Encode.bool
-                                (case Dict.get field.name filling.answers of
-                                    Just (Switched On) ->
-                                        True
-
-                                    Just (Switched Off) ->
-                                        False
-
-                                    _ ->
-                                        field.default == Just (Encode.bool True)
-                                )
-                            )
-                        , Html.Events.on "cds-toggle-changed"
-                            (Decode.map
-                                (\toggled ->
-                                    Gave field.name
-                                        (Switched
-                                            (if toggled then
-                                                On
-
-                                             else
-                                                Off
-                                            )
-                                        )
-                                )
-                                (Decode.at [ "detail", "toggled" ] Decode.bool)
-                            )
-                        ]
-                        []
-
-                Choice options ->
-                    Html.node "cds-select"
-                        ([ attribute "label-text" (label field)
-                         , attribute "helper-text" field.about
-                         , attribute "size" "md"
-                         , attribute "data-field" field.name
-                         , attribute "value" (written field.name)
-                         , Html.Events.on "cds-select-selected" (Decode.map (\value -> Gave field.name (Written value)) (Decode.at [ "detail", "value" ] Decode.string))
-                         ]
-                            ++ invalid field
-                        )
-                        (Html.node "cds-select-item" [ attribute "value" "", attribute "label" "—" ] []
-                            :: List.map (\option -> Html.node "cds-select-item" [ attribute "value" option, attribute "label" option ] []) options
-                        )
-
-                Strings ->
-                    area field "One per line"
-
-                Json ->
-                    area field (Maybe.withDefault "JSON" (Maybe.map (Encode.encode 0) field.default))
-
-                Number ->
-                    Html.node "cds-text-input"
-                        ([ attribute "label" (label field)
-                         , attribute "helper-text" field.about
-                         , attribute "placeholder" (shownDefault field)
-                         , attribute "type" "number"
-                         , attribute "size" "md"
-                         , attribute "data-field" field.name
-                         , property "value" (Encode.string (written field.name))
-                         , typed field
-                         , submitOnEnter
-                         ]
-                            ++ invalid field
-                        )
-                        []
-
-                Text ->
-                    Html.node "cds-text-input"
-                        ([ attribute "label" (label field)
-                         , attribute "helper-text" field.about
-                         , attribute "placeholder" (shownDefault field)
-                         , attribute "size" "md"
-                         , attribute "data-field" field.name
-                         , property "value" (Encode.string (written field.name))
-                         , typed field
-                         , submitOnEnter
-                         ]
-                            ++ invalid field
-                        )
-                        []
-
-        area field placeholder =
-            Html.node "cds-textarea"
-                ([ attribute "label" (label field)
-                 , attribute "helper-text" field.about
-                 , attribute "placeholder" placeholder
-                 , attribute "rows" "3"
-                 , attribute "data-field" field.name
-                 , property "value" (Encode.string (written field.name))
-                 , typed field
-                 ]
-                    ++ invalid field
-                )
-                []
-    in
-    Html.div [ class "cds--stack-vertical cds--stack-scale-5 palette-form" ]
-        ([ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
-            [ Html.div [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text filling.tool.integration ] ]
-            , case filling.tool.access of
-                Reads ->
-                    Html.div [ class "cds--tag cds--tag--sm cds--tag--green" ] [ Html.span [ class "cds--tag__label" ] [ Html.text "reads" ] ]
-
-                Changes ->
-                    Html.div [ class "cds--tag cds--tag--sm cds--tag--magenta" ] [ Html.span [ class "cds--tag__label" ] [ Html.text "changes" ] ]
-            ]
-         , Html.p [ class "cds--type-body-compact-01" ] [ Html.text filling.tool.about ]
-         ]
-            ++ (if List.isEmpty filling.tool.form then
-                    [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "This tool takes no arguments." ] ]
-
-                else
-                    List.map input filling.tool.form
-               )
-            ++ [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "Enter in a field runs the tool · Esc to close" ] ]
-        )

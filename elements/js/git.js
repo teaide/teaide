@@ -70,7 +70,7 @@ class Hunk extends WidgetType {
     this.act = act;
   }
   eq(other) {
-    return other.hunk.header === this.hunk.header && other.hunk.index === this.hunk.index && other.act.clean === this.act.clean;
+    return other.hunk.header === this.hunk.header && other.hunk.index === this.hunk.index && other.act.standing === this.act.standing;
   }
   toDOM() {
     const dom = document.createElement("div");
@@ -80,21 +80,24 @@ class Hunk extends WidgetType {
     const header = document.createElement("span");
     header.className = "cm-teaide-hunk-header";
     header.textContent = this.hunk.header;
-    const button = (label, kind, act, disabled) => {
+    const button = (label, kind, act, standing) => {
       const pressed = document.createElement("cds-button");
       pressed.setAttribute("kind", kind);
       pressed.setAttribute("size", "sm");
       pressed.className = `cm-teaide-hunk-${label.toLowerCase()}`;
-      if (disabled) pressed.setAttribute("disabled", "");
+      if (standing === "dirty") {
+        pressed.setAttribute("disabled", "");
+        pressed.title = "Save the file first";
+      }
       pressed.textContent = label;
       pressed.addEventListener("click", act);
       return pressed;
     };
     bar.append(
       header,
-      button("Stage", "ghost", this.act.stage, false),
-      button("Revert", "danger--ghost", this.act.revert, !this.act.clean),
-      button("Close", "ghost", this.act.close, false),
+      button("Stage", "ghost", this.act.stage, "any"),
+      button("Revert", "danger--ghost", this.act.revert, this.act.standing),
+      button("Close", "ghost", this.act.close, "any"),
     );
     const lines = document.createElement("pre");
     lines.className = "cm-teaide-hunk-lines";
@@ -190,7 +193,7 @@ export const assist = (editor, host) => {
         if (hunk === undefined) return;
         const close = () => view.dispatch({ effects: peeked.of(null) });
         const act = {
-          clean: editor.dirty !== "dirty",
+          standing: editor.dirty,
           close,
           stage: () =>
             call("git", "git_stage_hunk", { path: editor.path, index: hunk.index, header: hunk.header }).then(() => {

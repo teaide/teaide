@@ -162,12 +162,13 @@ export const assist = (editor, host) => {
     return { from: line.from + from, to: line.from + to, text: line.text.slice(from, to) };
   };
   const quietly = (promise) => promise.catch(() => null);
-  const transient = (problem) => {
+  const passing = new Set(["server_timeout", "server_unready", "server_stopped", "silent"]);
+  const code = (problem) => {
     try {
       const report = JSON.parse(problem?.report ?? "null");
-      return ["server_timeout", "server_unready", "server_stopped"].includes(report?.code) || report?.error === "silent";
+      return report?.code ?? report?.error ?? null;
     } catch {
-      return false;
+      return null;
     }
   };
 
@@ -180,7 +181,7 @@ export const assist = (editor, host) => {
     const view = context.view ?? editor.view;
     const attempt = (left) =>
       ask("lsp_completion", view, context.pos).catch((problem) =>
-        left > 0 && transient(problem) && !context.aborted ? new Promise((resolve) => setTimeout(resolve, 500)).then(() => attempt(left - 1)) : null,
+        left > 0 && passing.has(code(problem)) && !context.aborted ? new Promise((resolve) => setTimeout(resolve, 500)).then(() => attempt(left - 1)) : null,
       );
     const result = await attempt(4);
     if (context.aborted) return null;
