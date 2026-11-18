@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -87,10 +87,9 @@ import Widget exposing (Widget)
 main =
     Widget.live Bus.budget (\\budget -> Widget.text budget.tokens)
 `);
-const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
+const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],
 });
-process.on("exit", () => child.kill());
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -301,6 +300,6 @@ await page.waitForFunction(() => /tokens: \d+/.test(document.querySelector("#w-B
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 await browser.close();
-child.kill();
+stop(child);
 for (const r of results) if (r.ok) console.log(`ok    ${r.name}`);
 process.exit(results.every((r) => r.ok) ? 0 : 1);

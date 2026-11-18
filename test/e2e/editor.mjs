@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
-import { spawn, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -39,11 +40,10 @@ writeFileSync(join(project, "lib/generated.ts"), generated);
 mkdirSync(join(project, "widgets"));
 for (const file of ["20-Explorer.elm", "22-Changes.elm", "24-Search.elm", "29-Problems.elm", "50-Incident.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
 
-const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
+const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],
   env: { ...process.env, TEAIDE_DEMO_WORLD: "taxonomy" },
 });
-process.on("exit", () => child.kill());
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -406,7 +406,7 @@ check("a problem in the Problems widget opens its file", listed && (await settle
 
 await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
 await page.locator("#w-Changes").scrollIntoViewIfNeeded();
-const changed = page.locator("#w-Changes cds-table-row", { hasText: "lib/utils.ts" }).locator("cds-button", { hasText: "Open" });
+const changed = page.locator("#w-Changes cds-table-row", { hasText: "lib/utils.ts" }).locator("cds-button", { hasText: /^\s*Open\s*$/ });
 const shown = await changed.waitFor({ timeout: 20000 }).then(() => true, () => false);
 if (shown) await changed.click();
 check("Open on a changed file in the Changes widget opens it", shown && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000)), await activeTab());
@@ -538,5 +538,5 @@ check("Hide blame takes it away", await settled((selector) => !document.querySel
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
 await browser.close();
-child.kill();
+stop(child);
 process.exit(results.every((r) => r.ok) ? 0 : 1);

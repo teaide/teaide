@@ -6,6 +6,7 @@ type error =
   | Unsupported of { server : string; meth : string }  (** The server lacks the capability for this method. *)
   | No_file of string  (** No file at the path, and no text was given. *)
   | No_server_fits  (** No language server fits the project yet. *)
+  | Unknown_direction of string  (** A hierarchy direction the tool does not know. *)
   | Every_server_failed of
       [ `Tool of Tool.failure | `Files of Files.error | `Language of Lsp_language.error | `Session of Lsp_session.error | `Lsp of error ] list
 
@@ -53,7 +54,7 @@ let lsp () =
       match Lsp_language.command language with
       | Lsp_language.Absent { absence; _ } -> Error (`Language (Lsp_language.Unavailable { language; absence }))
       | Lsp_language.Found invocation -> (
-          match Lsp_session.start ~root ~name:(Lsp_language.name language) invocation with
+          match Lsp_session.start ~root ~name:(Lsp_language.name language) ~options:(Lsp_language.options language) invocation with
           | Ok started ->
               state := Running started;
               Ok started
@@ -169,7 +170,33 @@ let lsp () =
   let path = Tool.required "path" `String "Path from the project root"
   and line = Tool.required "line" `Integer "Line, from 1"
   and column = Tool.required "column" `Integer "Column in characters, from 1"
-  and text = Tool.optional "text" `String "The file's current unsaved text; without it the file on disk is read" in
+  and text = Tool.optional "text" `String "The file's current unsaved text; without it the file on disk is read"
+  and from_line = Tool.optional "fromLine" `Integer "First line to cover, from 1; the whole file by default"
+  and to_line = Tool.optional "toLine" `Integer "Last line to cover" in
+  let spanning opened arguments =
+    let lines = Array.length opened.document.Lsp_text.starts in
+    let first = max 1 (Tool.number arguments "fromLine" ~default:1) and last = min lines (Tool.number arguments "toLine" ~default:lines) in
+    `Assoc
+      [
+        ("start", Lsp_text.position opened.document { line = first; column = 1 });
+        ("end", Lsp_text.position opened.document { line = last; column = String.length (Lsp_text.line opened.document last) + 1 });
+      ]
+  in
+  let described read item =
+    let uri = Lsp_json.text (Lsp_json.member "uri" item) in
+    let start =
+      Lsp_text.place (read uri)
+        (Lsp_json.member "start" (Option.value ~default:(Lsp_json.member "range" item) (Lsp_json.present (Lsp_json.member "selectionRange" item))))
+    in
+    [
+      ("name", `String (Lsp_json.text (Lsp_json.member "name" item)));
+      ("kind", `String (named symbol_kinds (Lsp_json.member "kind" item)));
+      ("detail", `String (Lsp_json.text (Lsp_json.member "detail" item)));
+      ("path", `String (shown uri));
+      ("line", `Int start.line);
+      ("column", `Int start.column);
+    ]
+  in
   let rec failure = function
     | (`Tool _ | `Files _) as wrong -> Files.failure wrong
     | `Language error -> Lsp_language.failure error
@@ -181,6 +208,7 @@ let lsp () =
           text = Printf.sprintf "The %s language server cannot do %s" server meth;
         }
     | `Lsp (No_file path) -> { Tool.code = "no_file"; id = `String path; text = "No file " ^ path }
+    | `Lsp (Unknown_direction given) -> { Tool.code = "unknown_direction"; id = `String given; text = "No direction " ^ given }
     | `Lsp No_server_fits ->
         { Tool.code = "no_server_fits"; id = `Null; text = "No language server fits the project yet: open a file first" }
     | `Lsp (Every_server_failed errors) ->
@@ -377,7 +405,7 @@ let lsp () =
       };
       {
         name = "lsp_document_symbols";
-        about = "The file's outline: its definitions, nested.";
+        about = "The file's outline: its definitions in order, each with its depth and the range it spans.";
         access = Tool.Reads;
         fields = [ path; text ];
         run =
@@ -393,12 +421,21 @@ let lsp () =
                                 ~default:(Lsp_json.member "range" (Lsp_json.member "location" symbol))
                                 (Lsp_json.present (Lsp_json.member "selectionRange" symbol))))
                       in
+                      let finish =
+                        Lsp_text.place opened.document
+                          (Lsp_json.member "end"
+                             (Option.value
+                                ~default:(Lsp_json.member "range" (Lsp_json.member "location" symbol))
+                                (Lsp_json.present (Lsp_json.member "range" symbol))))
+                      in
                       `Assoc
                         [
                           ("name", `String (Lsp_json.text (Lsp_json.member "name" symbol)));
                           ("kind", `String (named symbol_kinds (Lsp_json.member "kind" symbol)));
                           ("line", `Int start.line);
                           ("column", `Int start.column);
+                          ("endLine", `Int finish.line);
+                          ("endColumn", `Int finish.column);
                           ("depth", `Int depth);
                         ]
                       :: List.concat_map (flatten (depth + 1)) (Lsp_json.items (Lsp_json.member "children" symbol))
@@ -517,6 +554,228 @@ let lsp () =
                        ("range", `Assoc [ ("start", position); ("end", position) ]);
                        ("context", `Assoc [ ("diagnostics", `List near); ("triggerKind", `Int 1) ]);
                      ]))));
+      };
+      {
+        name = "lsp_type_definition";
+        about = "Where the type of what stands at the position is defined.";
+        access = Tool.Reads;
+        fields = [ path; line; column; text ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind (pointed arguments) (fun (opened, _, params) ->
+                Result.map (locations opened) (ask opened.session "typeDefinitionProvider" "textDocument/typeDefinition" params))));
+      };
+      {
+        name = "lsp_implementation";
+        about = "The implementations of the interface, abstract member or type at the position.";
+        access = Tool.Reads;
+        fields = [ path; line; column; text ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind (pointed arguments) (fun (opened, _, params) ->
+                Result.map (locations opened) (ask opened.session "implementationProvider" "textDocument/implementation" params))));
+      };
+      {
+        name = "lsp_document_highlight";
+        about = "The occurrences in the file of the symbol at the position; kind is read, write or text.";
+        access = Tool.Reads;
+        fields = [ path; line; column; text ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind (pointed arguments) (fun (opened, _, params) ->
+                Result.map
+                  (fun reply ->
+                    `Assoc
+                      [
+                        ( "highlights",
+                          `List
+                            (List.map
+                               (fun highlight ->
+                                 `Assoc
+                                   (spanned opened.document (Lsp_json.member "range" highlight)
+                                   @ [
+                                       ( "kind",
+                                         `String
+                                           (match Lsp_json.number (Lsp_json.member "kind" highlight) with
+                                           | Some 2 -> "read"
+                                           | Some 3 -> "write"
+                                           | _ -> "text") );
+                                     ]))
+                               (Lsp_json.items reply)) );
+                      ])
+                  (ask opened.session "documentHighlightProvider" "textDocument/documentHighlight" params))));
+      };
+      {
+        name = "lsp_inlay_hints";
+        about =
+          "Hints the language server shows inside the code, inferred types and parameter names, each at the place it goes; kind is type, \
+           parameter or other.";
+        access = Tool.Reads;
+        fields = [ path; text; from_line; to_line ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind (touch arguments) (fun opened ->
+                Result.map
+                  (fun reply ->
+                    `Assoc
+                      [
+                        ( "hints",
+                          `List
+                            (List.map
+                               (fun hint ->
+                                 let place = Lsp_text.place opened.document (Lsp_json.member "position" hint) in
+                                 let label =
+                                   match Lsp_json.member "label" hint with
+                                   | `List parts -> String.concat "" (List.map (fun part -> Lsp_json.text (Lsp_json.member "value" part)) parts)
+                                   | given -> Lsp_json.text given
+                                 in
+                                 let padded key = match Lsp_json.member key hint with `Bool true -> " " | _ -> "" in
+                                 `Assoc
+                                   [
+                                     ("line", `Int place.line);
+                                     ("column", `Int place.column);
+                                     ("label", `String (padded "paddingLeft" ^ label ^ padded "paddingRight"));
+                                     ( "kind",
+                                       `String
+                                         (match Lsp_json.number (Lsp_json.member "kind" hint) with
+                                         | Some 1 -> "type"
+                                         | Some 2 -> "parameter"
+                                         | _ -> "other") );
+                                   ])
+                               (Lsp_json.items reply)) );
+                      ])
+                  (ask opened.session "inlayHintProvider" "textDocument/inlayHint" [ identified opened; ("range", spanning opened arguments) ]))));
+      };
+      {
+        name = "lsp_semantic_tokens";
+        about =
+          "What the language server knows each name to be, for highlighting: its type (class, function, parameter, property…) and \
+           modifiers (readonly, declaration…), with its line and columns.";
+        access = Tool.Reads;
+        fields = [ path; text; from_line; to_line ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind (touch arguments) (fun opened ->
+                let provider = Lsp_json.member "semanticTokensProvider" opened.session.capabilities in
+                let legend key = Array.of_list (List.map Lsp_json.text (Lsp_json.items (Lsp_json.member key (Lsp_json.member "legend" provider)))) in
+                let types = legend "tokenTypes" and modifiers = legend "tokenModifiers" in
+                let first = Tool.number arguments "fromLine" ~default:1 and last = Tool.number arguments "toLine" ~default:max_int in
+                Result.map
+                  (fun reply ->
+                    let rec decoded row character found = function
+                      | delta_line :: delta_start :: length :: kind :: bits :: rest ->
+                          let row = row + delta_line in
+                          let character = if delta_line = 0 then character + delta_start else delta_start in
+                          let at offset = Lsp_text.place opened.document (`Assoc [ ("line", `Int row); ("character", `Int offset) ]) in
+                          decoded row character
+                            (if row + 1 < first || row + 1 > last then found
+                             else
+                               `Assoc
+                                 [
+                                   ("line", `Int (row + 1));
+                                   ("column", `Int (at character).column);
+                                   ("endColumn", `Int (at (character + length)).column);
+                                   ("type", `String (if kind >= 0 && kind < Array.length types then types.(kind) else ""));
+                                   ( "modifiers",
+                                     `List
+                                       (List.filter_map
+                                          (fun index -> if bits land (1 lsl index) <> 0 then Some (`String modifiers.(index)) else None)
+                                          (List.init (Array.length modifiers) Fun.id)) );
+                                 ]
+                               :: found)
+                            rest
+                      | _ -> List.rev found
+                    in
+                    `Assoc [ ("tokens", `List (decoded 0 0 [] (List.filter_map Lsp_json.number (Lsp_json.items (Lsp_json.member "data" reply))))) ])
+                  (match Lsp_json.member "range" provider with
+                  | `Bool true | `Assoc _ ->
+                      ask opened.session "semanticTokensProvider" "textDocument/semanticTokens/range"
+                        [ identified opened; ("range", spanning opened arguments) ]
+                  | _ -> ask opened.session "semanticTokensProvider" "textDocument/semanticTokens/full" [ identified opened ]))));
+      };
+      {
+        name = "lsp_call_hierarchy";
+        about =
+          "The function at the position and its callers (incoming, the default) or the functions it calls (outgoing), each with where it \
+           is defined and where the calls are.";
+        access = Tool.Reads;
+        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "incoming"; "outgoing" ]) "incoming or outgoing"; text ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind
+              (match Tool.text arguments "direction" with
+              | None | Some "incoming" -> Ok `Incoming
+              | Some "outgoing" -> Ok `Outgoing
+              | Some other -> Error (`Lsp (Unknown_direction other)))
+              (fun direction ->
+                Result.bind (pointed arguments) (fun (opened, _, params) ->
+                    Result.bind (ask opened.session "callHierarchyProvider" "textDocument/prepareCallHierarchy" params) (fun prepared ->
+                        let read = reader opened.session in
+                        Option.fold
+                          ~none:(Ok (`Assoc [ ("item", `Null); ("calls", `List []) ]))
+                          ~some:(fun item ->
+                            let meth, side =
+                              match direction with
+                              | `Incoming -> ("callHierarchy/incomingCalls", "from")
+                              | `Outgoing -> ("callHierarchy/outgoingCalls", "to")
+                            in
+                            Result.map
+                              (fun reply ->
+                                `Assoc
+                                  [
+                                    ("item", `Assoc (described read item));
+                                    ( "calls",
+                                      `List
+                                        (List.map
+                                           (fun call ->
+                                             let other = Lsp_json.member side call in
+                                             let file =
+                                               read (Lsp_json.text (Lsp_json.member "uri" (match direction with `Incoming -> other | `Outgoing -> item)))
+                                             in
+                                             `Assoc
+                                               (described read other
+                                               @ [
+                                                   ( "at",
+                                                     `List
+                                                       (List.map
+                                                          (fun range ->
+                                                            let start = Lsp_text.place file (Lsp_json.member "start" range) in
+                                                            `Assoc [ ("line", `Int start.line); ("column", `Int start.column) ])
+                                                          (Lsp_json.items (Lsp_json.member "fromRanges" call))) );
+                                                 ]))
+                                           (Lsp_json.items reply)) );
+                                  ])
+                              (Lsp_session.request opened.session meth (`Assoc [ ("item", item) ])))
+                          (List.nth_opt (Lsp_json.items prepared) 0))))));
+      };
+      {
+        name = "lsp_type_hierarchy";
+        about = "The type at the position and its supertypes (the default) or subtypes, each with where it is defined.";
+        access = Tool.Reads;
+        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "supertypes"; "subtypes" ]) "supertypes or subtypes"; text ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind
+              (match Tool.text arguments "direction" with
+              | None | Some "supertypes" -> Ok "typeHierarchy/supertypes"
+              | Some "subtypes" -> Ok "typeHierarchy/subtypes"
+              | Some other -> Error (`Lsp (Unknown_direction other)))
+              (fun meth ->
+                Result.bind (pointed arguments) (fun (opened, _, params) ->
+                    Result.bind (ask opened.session "typeHierarchyProvider" "textDocument/prepareTypeHierarchy" params) (fun prepared ->
+                        let read = reader opened.session in
+                        Option.fold
+                          ~none:(Ok (`Assoc [ ("item", `Null); ("types", `List []) ]))
+                          ~some:(fun item ->
+                            Result.map
+                              (fun reply ->
+                                `Assoc
+                                  [
+                                    ("item", `Assoc (described read item));
+                                    ("types", `List (List.map (fun other -> `Assoc (described read other)) (Lsp_json.items reply)));
+                                  ])
+                              (Lsp_session.request opened.session meth (`Assoc [ ("item", item) ])))
+                          (List.nth_opt (Lsp_json.items prepared) 0))))));
       };
       {
         name = "lsp_status";

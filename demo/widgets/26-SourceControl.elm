@@ -158,6 +158,7 @@ type Msg
     | Ran Action (Result String Decode.Value)
     | Compose
     | Open String Int
+    | OpenChanges String Side
     | Opened (Result String Decode.Value)
 
 
@@ -218,6 +219,27 @@ update msg (Model model) =
         Open path line ->
             ( Model model
             , Live.attempt Opened (Teaide.openFile (Encode.object [ ( "path", Encode.string path ), ( "line", Encode.int line ) ]))
+            )
+
+        OpenChanges path side ->
+            ( Model model
+            , Live.attempt Opened
+                (Teaide.openFile
+                    (Encode.object
+                        [ ( "path", Encode.string path )
+                        , ( "changes"
+                          , Encode.string
+                                (case side of
+                                    Unstaged ->
+                                        "index"
+
+                                    _ ->
+                                        "head"
+                                )
+                          )
+                        ]
+                    )
+                )
             )
 
         Opened _ ->
@@ -843,6 +865,7 @@ view (Model model) =
                                         ""
                                    )
                             )
+                        , Widget.button "Open changes" (OpenChanges path side)
                         , Widget.tabs
                             [ ( "Hunks"
                               , case model.hunks of

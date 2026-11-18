@@ -62,6 +62,26 @@ let of_path path =
   | "" -> Error (`Language (Unsuffixed path))
   | extension -> Error (`Language (Unserved extension))
 
+let options = function
+  | Typescript ->
+      `Assoc
+        [
+          ( "preferences",
+            `Assoc
+              [
+                ("includeInlayParameterNameHints", `String "literals");
+                ("includeInlayParameterNameHintsWhenArgumentMatchesName", `Bool false);
+                ("includeInlayFunctionParameterTypeHints", `Bool true);
+                ("includeInlayVariableTypeHints", `Bool true);
+                ("includeInlayVariableTypeHintsWhenTypeMatchesName", `Bool false);
+                ("includeInlayPropertyDeclarationTypeHints", `Bool true);
+                ("includeInlayFunctionLikeReturnTypeHints", `Bool true);
+                ("includeInlayEnumMemberValueHints", `Bool true);
+              ] );
+        ]
+  | Ocaml -> `Assoc [ ("inlayHints", `Assoc [ ("hintLetBindings", `Bool true); ("hintPatternVariables", `Bool false) ]) ]
+  | Python | Clang | Elm -> `Null
+
 let markers = function
   | Ocaml -> [ "dune-project"; "dune" ]
   | Typescript -> [ "tsconfig.json"; "jsconfig.json"; "package.json" ]

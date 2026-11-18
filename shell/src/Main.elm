@@ -85,6 +85,7 @@ type Hotkey
     | Summon String
     | OpenCurrentFile
     | StartEditing
+    | Arrange Code.Grouping
 
 
 {-| Whether a key came with Shift held.
@@ -99,6 +100,9 @@ type Shift
 type Action
     = Navigate Place
     | Order Code.Order
+    | Arranged Code.Grouping
+    | Changes Code.Against
+    | DiffLayout
     | Blame
     | Problems
     | Terminal
@@ -364,7 +368,24 @@ update msg model =
                                 )
 
         FromSocket (Received (Replied (EditorOpen opening))) ->
-            update (OpenFile opening.path opening.line opening.column) model
+            case opening.changes of
+                Nothing ->
+                    update (OpenFile opening.path opening.line opening.column) model
+
+                Just baseline ->
+                    let
+                        ( code, commands ) =
+                            Code.openChanges opening.path
+                                (case baseline of
+                                    Protocol.Head ->
+                                        Code.Head
+
+                                    Protocol.Index ->
+                                        Code.Index
+                                )
+                                model.code
+                    in
+                    ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
 
         OpenFile path line column ->
             let
@@ -519,6 +540,9 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        Pressing (Arrange grouping) ->
+            perform (Arranged grouping) model
+
         Pressing StartEditing ->
             case model.overlay of
                 Viewing portal ->
@@ -562,6 +586,9 @@ update msg model =
 
                 Code.FindSymbols ->
                     summoned "#" { model | code = code }
+
+                Code.FindFiles folder ->
+                    summoned folder { model | code = code }
 
         Folded key fold ->
             ( { model | folds = Dict.insert key fold model.folds }, Cmd.none )
@@ -741,6 +768,24 @@ perform action model =
         Order order ->
             ( { model | code = Code.ordered order model.code, place = OnCode }, Cmd.none )
 
+        Arranged grouping ->
+            ( { model | code = Code.grouped grouping model.code, place = OnCode }, Cmd.none )
+
+        Changes against ->
+            case Code.activePath model.code of
+                Just path ->
+                    let
+                        ( code, commands ) =
+                            Code.openChanges path against model.code
+                    in
+                    ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
+
+                Nothing ->
+                    ( notice Caution "Open a file first: its changes open beside it." model, Cmd.none )
+
+        DiffLayout ->
+            ( { model | code = Code.toggleLayout model.code, place = OnCode }, Cmd.none )
+
         Blame ->
             ( { model | code = Code.toggleBlame model.code }, Cmd.none )
 
@@ -829,6 +874,32 @@ paletteContext model =
         , command "save" "Save the file" "⌘S" (Order Code.Save)
         , command "format" "Format the document" "⇧⌥F" (Order Code.Format)
         , command "breakpoint" "Toggle a breakpoint on the current line" "F9" (Order Code.ToggleBreakpoint)
+        , command "split-right" "Split the editor right" "⌘\\" (Arranged Code.SplitRight)
+        , command "split-down" "Split the editor down" "" (Arranged Code.SplitDown)
+        , command "group-1" "Focus the first editor group" "⌘1" (Arranged (Code.FocusGroup 1))
+        , command "group-2" "Focus the second editor group" "⌘2" (Arranged (Code.FocusGroup 2))
+        , command "group-3" "Focus the third editor group" "⌘3" (Arranged (Code.FocusGroup 3))
+        , command "move-next" "Move the editor to the next group" "⌃⌘→" (Arranged Code.MoveToNext)
+        , command "move-previous" "Move the editor to the previous group" "⌃⌘←" (Arranged Code.MoveToPrevious)
+        , command "changes-head" "Open changes against HEAD" "" (Changes Code.Head)
+        , command "changes-index" "Open changes against the index" "" (Changes Code.Index)
+        , command "diff-layout" "Toggle the inline diff" "" DiffLayout
+        , command "next-occurrence" "Add the next occurrence to the selection" "⌘D" (Order Code.NextOccurrence)
+        , command "all-occurrences" "Select all occurrences" "⌘⇧L" (Order Code.AllOccurrences)
+        , command "cursor-above" "Add a cursor above" "⌥⌘↑" (Order Code.CursorAbove)
+        , command "cursor-below" "Add a cursor below" "⌥⌘↓" (Order Code.CursorBelow)
+        , command "matching-bracket" "Go to the matching bracket" "⇧⌘\\" (Order Code.MatchingBracket)
+        , command "fold-all" "Fold all" "⌘K ⌘0" (Order Code.FoldAll)
+        , command "unfold-all" "Unfold all" "⌘K ⌘J" (Order Code.UnfoldAll)
+        , command "type-definition" "Go to type definition" "" (Order Code.TypeDefinition)
+        , command "implementation" "Go to implementations" "⌘F12" (Order Code.Implementation)
+        , command "peek-definition" "Peek definition" "⌥F12" (Order Code.PeekDefinition)
+        , command "peek-references" "Peek references" "⇧⌥F12" (Order Code.PeekReferences)
+        , command "callers" "Show call hierarchy: callers" "⇧⌥H" (Order Code.ShowCallers)
+        , command "callees" "Show call hierarchy: calls" "" (Order Code.ShowCallees)
+        , command "supertypes" "Show type hierarchy: supertypes" "" (Order Code.ShowSupertypes)
+        , command "subtypes" "Show type hierarchy: subtypes" "" (Order Code.ShowSubtypes)
+        , command "inlay-hints" "Toggle inlay hints" "" (Order Code.InlayHints)
         , command "blame" "Toggle inline blame" "" Blame
         , command "problems" "Show problems" "" Problems
         , command "terminal" "Toggle the terminal" "" Terminal
@@ -1276,6 +1347,18 @@ hotkey overlay =
 
                     ( Bare, "t", ( Command, _ ) ) ->
                         plain (Summon "#")
+
+                    ( Bare, "\\", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Arrange Code.SplitRight)
+
+                    ( Bare, "1", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Arrange (Code.FocusGroup 1))
+
+                    ( Bare, "2", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Arrange (Code.FocusGroup 2))
+
+                    ( Bare, "3", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Arrange (Code.FocusGroup 3))
 
                     ( Bare, " ", ( Plain, _ ) ) ->
                         plain (Summon "")

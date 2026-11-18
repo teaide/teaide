@@ -14,6 +14,7 @@ type instance = {
   command : (Js.Json.t -> unit[@u]);
   debug : (Js.Json.t -> unit[@u]);
   blame : (Js.Json.t -> unit[@u]);
+  diff : (Js.Json.t -> unit[@u]);
 }
 
 external define : string -> string array -> (host -> instance) -> unit = "define"
@@ -21,8 +22,11 @@ external define : string -> string array -> (host -> instance) -> unit = "define
 
 external emit : host -> string -> string -> unit = "emit" [@@mel.module "@teaide/facades/define"]
 
-external create : host -> (string -> unit) -> (string -> unit) -> (string -> unit) -> editor = "create"
+external create : host -> (string -> unit) -> (string -> unit) -> (string -> unit) -> (string -> unit) -> editor = "create"
 [@@mel.module "@teaide/facades/editor"]
+
+external compare : editor -> host -> string -> string -> unit = "compare" [@@mel.module "@teaide/facades/diff"]
+external uncompare : editor -> unit = "uncompare" [@@mel.module "@teaide/facades/diff"]
 
 external show : editor -> string -> string -> string -> string -> unit = "show"
 [@@mel.module "@teaide/facades/collab-editor"]
@@ -97,6 +101,27 @@ end = struct
     match Js.Json.decodeString json with Some "on" -> Shown | Some _ | None -> Hidden
 end
 
+(** Whether the element compares the file with a committed or staged version, which one, and side by side or inline. *)
+module Diff : sig
+  type base = Head | Index
+  type layout = Split | Inline
+  type t = Plain | Against of base * layout
+
+  val of_json : Js.Json.t -> t
+end = struct
+  type base = Head | Index
+  type layout = Split | Inline
+  type t = Plain | Against of base * layout
+
+  let of_json json =
+    Option.value ~default:Plain
+      (Option.bind (Js.Json.decodeObject json) (fun fields ->
+           let text name = Option.bind (Js.Dict.get fields name) Js.Json.decodeString in
+           Option.map
+             (fun base -> Against (base, match text "layout" with Some "inline" -> Inline | Some _ | None -> Split))
+             (match text "against" with Some "head" -> Some Head | Some "index" -> Some Index | Some _ | None -> None)))
+end
+
 (** A request the shell makes once per stamp, so that asking for the same thing again does it again. *)
 module Stamped : sig
   type 'a t
@@ -130,12 +155,13 @@ type shown = {
   command : string Stamped.t option;
   marks : Js.Json.t option;  (** The debugger's breakpoints and paused line in this file. *)
   blame : Blame.t;
+  diff : Diff.t;
 }
 
 type state = Detached of shown | Attached of { editor : editor; shown : shown }
 
 let () =
-  define "x-editor" [| "doc"; "mode"; "assist"; "reveal"; "edits"; "base"; "command"; "debug"; "blame" |] (fun host ->
+  define "x-editor" [| "doc"; "mode"; "assist"; "reveal"; "edits"; "base"; "command"; "debug"; "blame"; "diff" |] (fun host ->
       let state =
         ref
           (Detached
@@ -149,6 +175,7 @@ let () =
                command = None;
                marks = None;
                blame = Blame.Hidden;
+               diff = Diff.Plain;
              })
       in
       let pending = ref None in
@@ -173,6 +200,12 @@ let () =
             Option.iter (mark editor) shown.marks;
             apply_blame editor shown.blame
       in
+      let apply_diff editor (diff : Diff.t) =
+        match diff with
+        | Plain -> uncompare editor
+        | Against (base, layout) ->
+            compare editor host (match base with Head -> "head" | Index -> "index") (match layout with Split -> "split" | Inline -> "inline")
+      in
       let apply_file editor =
         Option.iter (fun ({ path; text; version; language } : Doc.t) -> show editor path text version language)
       in
@@ -191,9 +224,14 @@ let () =
             | Attached _ -> ()
             | Detached shown ->
                 let editor =
-                  create host (fun text -> emit host "editor-save" text) changed (fun dirty -> emit host "editor-dirty" dirty)
+                  create host
+                    (fun text -> emit host "editor-save" text)
+                    changed
+                    (fun dirty -> emit host "editor-dirty" dirty)
+                    (fun line -> emit host "editor-cursor" line)
                 in
                 apply_file editor shown.file;
+                apply_diff editor shown.diff;
                 apply_mode editor shown.mode;
                 apply_assist editor shown;
                 apply_reveal editor shown.reveal;
@@ -210,7 +248,10 @@ let () =
           (fun [@u] json ->
             let file = Doc.of_json json in
             attached (fun editor shown ->
-                if Option.is_none (Option.bind shown.file (fun before -> Option.bind file (Doc.same before))) then apply_file editor file);
+                if Option.is_none (Option.bind shown.file (fun before -> Option.bind file (Doc.same before))) then begin
+                  apply_file editor file;
+                  apply_diff editor shown.diff
+                end);
             updated (fun shown -> { shown with file }));
         mode =
           (fun [@u] json ->
@@ -268,4 +309,9 @@ let () =
             let blame = Blame.of_json json in
             attached (fun editor _ -> apply_blame editor blame);
             updated (fun shown -> { shown with blame }));
+        diff =
+          (fun [@u] json ->
+            let diff = Diff.of_json json in
+            attached (fun editor shown -> if shown.diff <> diff then apply_diff editor diff);
+            updated (fun shown -> { shown with diff }));
       })

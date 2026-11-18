@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
-import { spawn, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { existsSync, mkdirSync, cpSync, rmSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -39,8 +40,7 @@ const spawned = () =>
     .filter((line) => /dapDebugServer|next dev|next-router-worker|next-render-worker/.test(line));
 const before = new Set(spawned().map((line) => line.trim().split(" ")[0]));
 mkdirSync(join(project, "widgets"), { recursive: true });
-const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
-process.on("exit", () => child.kill());
+const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -107,7 +107,7 @@ await answer("debug_continue");
 check("the request completes after continue (403 without a session)", (await request) === 403);
 check("debug_stop ends the session", (await answer("debug_stop")).state === "ended");
 await browser.close();
-child.kill();
+stop(child);
 await new Promise((r) => setTimeout(r, 4000));
 const left = spawned().filter((line) => !before.has(line.trim().split(" ")[0]));
 check("no next dev process outlives the session", left.length === 0, JSON.stringify(left));

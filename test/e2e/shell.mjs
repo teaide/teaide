@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,8 +12,7 @@ const results = [];
 const check = (name, ok, detail = "") => results.push({ name, ok, detail });
 
 const launch = (exe, args) => {
-  const child = spawn(exe, args, { stdio: ["ignore", "pipe", "inherit"] });
-  process.on("exit", () => child.kill());
+  const child = start(exe, args, { stdio: ["ignore", "pipe", "inherit"] });
   const lines = createInterface({ input: child.stdout });
   const url = new Promise((r) => lines.once("line", r));
   const done = new Promise((r) => lines.on("line", (line) => line === "script done" && r()));
@@ -66,7 +65,7 @@ await page.waitForSelector(".node.goal");
 await page.waitForTimeout(300);
 check("reload restores the same canvas from the log", JSON.stringify(await snapshot(page)) === JSON.stringify(finished));
 
-live.child.kill();
+stop(live.child);
 await page.waitForSelector('#connection[aria-label="Connection to the core lost"]', { timeout: 5000 });
 check("lost core is shown with sign and word", (await page.evaluate(() => document.querySelector("#connection x-icon")?.glyph)) === "warning--alt/20");
 
@@ -95,7 +94,7 @@ check("socket with a wrong token is refused", bad === "refused", bad);
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
 check("no page errors", errors.filter((e) => !e.includes("WebSocket")).length === 0, JSON.stringify(errors));
 
-core.child.kill();
+stop(core.child);
 await browser.close();
 for (const r of results) console.log(`${r.ok ? "ok  " : "FAIL"}  ${r.name}${r.ok || !r.detail ? "" : " — " + r.detail}`);
 process.exit(results.every((r) => r.ok) ? 0 : 1);

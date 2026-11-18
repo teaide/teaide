@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, cpSync, existsSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -38,8 +39,7 @@ writeFileSync(
 copyFileSync(join(root, "demo/widgets/40-TestExplorer.elm"), join(project, "widgets/TestExplorer.elm"));
 copyFileSync(join(root, "demo/widgets/41-TestTrends.elm"), join(project, "widgets/TestTrends.elm"));
 
-const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
-process.on("exit", () => child.kill());
+const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -212,7 +212,7 @@ if (shots) await page.locator("#w-TestTrends").screenshot({ path: join(shots, "t
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 await browser.close();
-child.kill();
+stop(child);
 await new Promise((done) => setTimeout(done, 1500));
 const leftover = spawnSync("pgrep", ["-f", project]).stdout.toString().trim();
 check("no test process outlives the core", leftover === "", leftover);

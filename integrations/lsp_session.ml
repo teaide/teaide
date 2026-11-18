@@ -165,7 +165,7 @@ let stop t =
   (try ignore (Unix.waitpid [ Unix.WNOHANG ] t.pid) with Unix.Unix_error _ -> ());
   try Sys.remove t.log with Sys_error _ -> ()
 
-let start ~root ~name (invocation : Lsp_language.invocation) =
+let start ~root ~name ~options (invocation : Lsp_language.invocation) =
   let log = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-lsp-%s-%d.log" name (Unix.getpid ())) in
   match
     let server_reads, client_writes = Unix.pipe ~cloexec:true () and client_reads, server_writes = Unix.pipe ~cloexec:true () in
@@ -286,6 +286,20 @@ let start ~root ~name (invocation : Lsp_language.invocation) =
               "references": {},
               "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
               "formatting": {},
+              "typeDefinition": {"linkSupport": true},
+              "implementation": {"linkSupport": true},
+              "documentHighlight": {},
+              "callHierarchy": {},
+              "typeHierarchy": {},
+              "inlayHint": {},
+              "semanticTokens": {
+                "requests": {"range": true, "full": true},
+                "tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"],
+                "tokenModifiers": ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"],
+                "formats": ["relative"],
+                "overlappingTokenSupport": false,
+                "multilineTokenSupport": false
+              },
               "rename": {"prepareSupport": false},
               "codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports"]}}}
             }
@@ -294,14 +308,15 @@ let start ~root ~name (invocation : Lsp_language.invocation) =
       match
         request ~seconds:120. t "initialize"
           (`Assoc
-             [
-               ("processId", `Int (Unix.getpid ()));
+             ([
+                ("processId", `Int (Unix.getpid ()));
                ("clientInfo", `Assoc [ ("name", `String "teaide"); ("version", `String "0.1") ]);
                ("rootPath", `String root);
                ("rootUri", `String uri);
                ("workspaceFolders", `List [ `Assoc [ ("uri", `String uri); ("name", `String (Filename.basename root)) ] ]);
                ("capabilities", capabilities);
-             ])
+              ]
+             @ Option.to_list (Option.map (fun given -> ("initializationOptions", given)) (Lsp_json.present options))))
       with
       | Ok reply ->
           t.capabilities <- Lsp_json.member "capabilities" reply;

@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -34,11 +34,10 @@ const attempt = (name, promise, detail = async () => "") =>
   );
 
 const launch = () => {
-  const child = spawn(join(build, "core/bin/main.exe"), [project, "--shell", www], {
+  const child = start(join(build, "core/bin/main.exe"), [project, "--shell", www], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, TEAIDE_NAME: "Owen" },
   });
-  process.on("exit", () => child.kill());
   const url = new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
   return { child, url };
 };
@@ -215,7 +214,7 @@ await attempt(
 );
 await b.keyboard.press("Escape");
 
-core.child.kill();
+stop(core.child);
 await a.waitForSelector('#connection[aria-label="нет связи с ядром"], #connection[aria-label*="lost" i]', { timeout: 5000 }).catch(() => {});
 core = launch();
 const restarted = await core.url;
@@ -242,7 +241,7 @@ check("a collab socket with a wrong token is refused", refused === "refused", re
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 
-core.child.kill();
+stop(core.child);
 await browser.close();
 const failed = results.filter((r) => !r.ok);
 console.log(`${results.length - failed.length}/${results.length} passed`);

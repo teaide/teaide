@@ -96,7 +96,7 @@ class Hunk extends WidgetType {
     bar.append(
       header,
       button("Stage", "ghost", this.act.stage, "any"),
-      button("Revert", "danger--ghost", this.act.revert, this.act.standing),
+      button("Revert", "danger-ghost", this.act.revert, this.act.standing),
       button("Close", "ghost", this.act.close, "any"),
     );
     const lines = document.createElement("pre");

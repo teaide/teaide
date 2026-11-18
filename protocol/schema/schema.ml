@@ -64,6 +64,7 @@ let protocol =
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
+        { name = "baseline"; cases = [ case "head" []; case "index" [] ] };
         {
           name = "target";
           cases =
@@ -353,7 +354,8 @@ let protocol =
         };
         {
           kind = "editor.open";
-          fields = [ field "path" String; field "line" (Option Int); field "column" (Option Int) ];
+          fields =
+            [ field "path" String; field "line" (Option Int); field "column" (Option Int); field "changes" (Option (Variant "baseline")) ];
         };
         {
           kind = "invite.minted";

@@ -292,10 +292,37 @@ export const assist = (editor, host) => {
   const definition = (view, position) => {
     quietly(ask("lsp_definition", view, position)).then((result) => {
       const target = result?.locations?.[0];
-      if (target === undefined) return;
-      if (target.path === editor.path) reveal(editor, target.line, target.column);
-      else emit("editor-open", { path: target.path, line: target.line, column: target.column });
+      if (target !== undefined) went(target);
     });
+    return true;
+  };
+
+  const went = (target) => {
+    if (target.path === editor.path) reveal(editor, target.line, target.column);
+    else emit("editor-open", { path: target.path, line: target.line, column: target.column });
+  };
+
+  const navigate = (tool, title) => (view) => {
+    quietly(ask(tool, view, view.state.selection.main.head)).then((result) => {
+      const found = result?.locations ?? [];
+      if (found.length === 1) went(found[0]);
+      else if (found.length > 1) editor.peek(title, found);
+    });
+    return true;
+  };
+
+  const peeking = (tool, title) => (view) => {
+    quietly(ask(tool, view, view.state.selection.main.head)).then((result) => editor.peek(title, result?.locations ?? []));
+    return true;
+  };
+
+  const hierarchy = (tool, family, direction) => (view) => {
+    const position = view.state.selection.main.head;
+    const place = { path: editor.path, ...placeOf(view.state.doc, position), family, direction };
+    ask(tool, view, position, { direction }).then(
+      (result) => emit("editor-hierarchy", { ...place, result }),
+      (problem) => emit("editor-hierarchy", { ...place, problem: code(problem) ?? "failed" }),
+    );
     return true;
   };
 
@@ -378,6 +405,14 @@ export const assist = (editor, host) => {
   });
 
   editor.commands.format = () => format(editor.view);
+  editor.commands.typeDefinition = () => navigate("lsp_type_definition", "Type definition")(editor.view);
+  editor.commands.implementation = () => navigate("lsp_implementation", "Implementations")(editor.view);
+  editor.commands.peekDefinition = () => peeking("lsp_definition", "Definition")(editor.view);
+  editor.commands.peekReferences = () => peeking("lsp_references", "References")(editor.view);
+  editor.commands.callers = () => hierarchy("lsp_call_hierarchy", "calls", "incoming")(editor.view);
+  editor.commands.callees = () => hierarchy("lsp_call_hierarchy", "calls", "outgoing")(editor.view);
+  editor.commands.supertypes = () => hierarchy("lsp_type_hierarchy", "types", "supertypes")(editor.view);
+  editor.commands.subtypes = () => hierarchy("lsp_type_hierarchy", "types", "subtypes")(editor.view);
 
   const rename = (view) => {
     const found = wordAt(view, view.state.selection.main.head);
@@ -403,9 +438,11 @@ export const assist = (editor, host) => {
         return false;
       },
       keydown(event, view) {
-        if (event.code !== "KeyF" || !event.shiftKey || !event.altKey || event.metaKey || event.ctrlKey) return false;
+        if (!event.shiftKey || !event.altKey || event.metaKey || event.ctrlKey) return false;
+        const chosen = { KeyF: format, KeyH: hierarchy("lsp_call_hierarchy", "calls", "incoming") }[event.code];
+        if (chosen === undefined) return false;
         event.preventDefault();
-        return format(view);
+        return chosen(view);
       },
       mousedown(event, view) {
         if (event.button !== 0 || !(event.metaKey || event.ctrlKey)) return false;
@@ -420,6 +457,9 @@ export const assist = (editor, host) => {
       keymap.of([
         { key: "F12", run: (view) => definition(view, view.state.selection.main.head) },
         { key: "Shift-F12", run: references },
+        { key: "Alt-F12", run: peeking("lsp_definition", "Definition") },
+        { key: "Shift-Alt-F12", run: peeking("lsp_references", "References") },
+        { key: "Mod-F12", run: navigate("lsp_implementation", "Implementations") },
         { key: "F2", run: rename },
         { key: "Mod-.", run: actions },
         { key: "Mod-Shift-Space", run: (view) => (signature(view), true) },

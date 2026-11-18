@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -23,8 +23,7 @@ for (const file of demo) copyFileSync(join(root, "demo/widgets", file), join(pro
 copyFileSync(join(here, "widgets/Counter.elm"), join(project, "widgets/Counter.elm"));
 const expected = demo.length + 1;
 
-const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
-process.on("exit", () => child.kill());
+const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -117,5 +116,5 @@ check("the pressed widget redraws", /count: 1/.test(await page.evaluate(() => do
 check("one widget update (button press round-trip) < 50 ms of main-thread work", press < 50, `${press} ms`);
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 await browser.close();
-child.kill();
+stop(child);
 process.exit(results.every((r) => r.ok) ? 0 : 1);

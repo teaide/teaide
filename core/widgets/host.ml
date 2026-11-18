@@ -51,7 +51,7 @@ let create log ~hub ~project ~session =
                 [
                   "module Teaide exposing (createWidget, openFile)";
                   "";
-                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed.";
+                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional), changes (optional: \"head\" or \"index\", to compare the file with its last commit or its staged version) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed, or with malformed.";
                   "-}";
                   "";
                   "import Agent exposing (Task)";
@@ -156,16 +156,23 @@ let ran bus program task =
            else if name = "teaide.open_file" then
              let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
              let number key = Yojson.Safe.Util.(to_int_option (member key json)) in
+             let changes =
+               match Yojson.Safe.Util.member "changes" json with
+               | `Null -> Some None
+               | `String "head" -> Some (Some Protocol.Head)
+               | `String "index" -> Some (Some Protocol.Index)
+               | _ -> None
+             in
              Option.fold
                ~none:(Lwt.return_error (Value.V_string "malformed"))
-               ~some:(fun path ->
+               ~some:(fun (path, changes) ->
                  match bus.audience with
                  | Nobody -> Lwt.return_error (Value.V_string "unattended")
                  | Person reply ->
                      Lwt.map
                        (fun () -> Ok (Value.V_json (`Assoc [ ("path", `String path) ])))
-                       (reply (Protocol.Editor_open { path; line = number "line"; column = number "column" })))
-               Yojson.Safe.Util.(to_string_option (member "path" json))
+                       (reply (Protocol.Editor_open { path; line = number "line"; column = number "column"; changes })))
+               (Option.bind Yojson.Safe.Util.(to_string_option (member "path" json)) (fun path -> Option.map (fun changes -> (path, changes)) changes))
            else if name = "teaide.create_widget" then
              let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
              Lwt.return

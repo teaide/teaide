@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
-import { spawn, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -41,8 +42,7 @@ const spawned = () =>
     .split("\n")
     .filter((line) => line.includes(project) || line.includes("dapDebugServer"));
 const before = new Set(spawned().map((line) => line.trim().split(" ")[0]));
-const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
-process.on("exit", () => child.kill());
+const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -274,7 +274,7 @@ if (shots) await page.screenshot({ path: join(shots, "debug-ended.png") });
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 await browser.close();
-child.kill();
+stop(child);
 await new Promise((r) => setTimeout(r, 4000));
 const left = spawned().filter((line) => !before.has(line.trim().split(" ")[0]));
 check("no adapter or debuggee outlives the core", left.length === 0, JSON.stringify(left));

@@ -112,6 +112,26 @@ roleDecoder =
                         Decode.fail ("unknown role " ++ tag)
             )
 
+type Baseline
+    = Head
+    | Index
+
+baselineDecoder : Decode.Decoder Baseline
+baselineDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "head" ->
+                        Decode.succeed Head
+
+                    "index" ->
+                        Decode.succeed Index
+
+                    _ ->
+                        Decode.fail ("unknown baseline " ++ tag)
+            )
+
 type Target
     = InFile { path : String, room : String, anchor : String, head : String, quote : String }
     | OnWidget { widget : WidgetId }
@@ -747,7 +767,7 @@ type Reply
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, problem : Problem }
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
-    | EditorOpen { path : String, line : Maybe Int, column : Maybe Int }
+    | EditorOpen { path : String, line : Maybe Int, column : Maybe Int, changes : Maybe Baseline }
     | InviteMinted { person : PersonId, name : String, link : String }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
@@ -921,11 +941,12 @@ replyDecoder kind =
                 (Decode.field "colour" Decode.string)
                 (Decode.field "role" roleDecoder)
         "editor.open" ->
-            Decode.map3
-                (\path line column -> EditorOpen { path = path, line = line, column = column })
+            Decode.map4
+                (\path line column changes -> EditorOpen { path = path, line = line, column = column, changes = changes })
                 (Decode.field "path" Decode.string)
                 (Decode.field "line" (Decode.nullable Decode.int))
                 (Decode.field "column" (Decode.nullable Decode.int))
+                (Decode.field "changes" (Decode.nullable baselineDecoder))
         "invite.minted" ->
             Decode.map3
                 (\person name link -> InviteMinted { person = person, name = name, link = link })

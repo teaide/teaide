@@ -51,6 +51,7 @@ type Msg
     | GotDiff Decode.Value
     | Picked String
     | Open String
+    | OpenChanges String
     | Opened (Result String Decode.Value)
 
 
@@ -181,6 +182,9 @@ update msg model =
         Open path ->
             ( model, Live.attempt Opened (Teaide.openFile (Encode.object [ ( "path", Encode.string path ) ])) )
 
+        OpenChanges path ->
+            ( model, Live.attempt Opened (Teaide.openFile (Encode.object [ ( "path", Encode.string path ), ( "changes", Encode.string "head" ) ])) )
+
         Opened _ ->
             ( model, Cmd.none )
 
@@ -231,8 +235,11 @@ view model =
                                         Deleted ->
                                             Widget.none
 
-                                        _ ->
+                                        Untracked ->
                                             Widget.button "Open" (Open file.path)
+
+                                        _ ->
+                                            Widget.line [ Widget.button "Open" (Open file.path), Widget.button "Open changes" (OpenChanges file.path) ]
                                     ]
                                 )
                                 changed

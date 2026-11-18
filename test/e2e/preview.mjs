@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { start, stop } from "./harness.mjs";
 import { createServer } from "node:net";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,11 +38,10 @@ writeFileSync(
 );
 copyFileSync(join(root, "demo/widgets/70-DevServer.elm"), join(project, "widgets/DevServer.elm"));
 copyFileSync(join(root, "demo/widgets/71-Preview.elm"), join(project, "widgets/Preview.elm"));
-const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
+const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],
   env: { ...process.env, npm_config_update_notifier: "false" },
 });
-process.on("exit", () => child.kill());
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -195,6 +194,6 @@ check("stopping a stopped process is refused with a typed code", again.kind === 
 check("no requests outside the core origin and the previewed origin", foreign.length === 0, JSON.stringify(foreign));
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 await browser.close();
-child.kill();
+stop(child);
 for (const r of results) if (r.ok) console.log(`ok    ${r.name}`);
 process.exit(results.every((r) => r.ok) ? 0 : 1);

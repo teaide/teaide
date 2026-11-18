@@ -154,6 +154,7 @@ export const join = (name) => {
   const known = rooms.get(name);
   if (known) {
     known.users += 1;
+    clearTimeout(known.closing);
     return known;
   }
   const doc = new Y.Doc();
@@ -170,9 +171,13 @@ export const join = (name) => {
 export const leave = (room) => {
   room.users -= 1;
   if (room.users > 0) return;
-  rooms.delete(room.name);
-  room.provider.destroy();
-  room.doc.destroy();
+  clearTimeout(room.closing);
+  room.closing = setTimeout(() => {
+    if (room.users > 0 || rooms.get(room.name) !== room) return;
+    rooms.delete(room.name);
+    room.provider.destroy();
+    room.doc.destroy();
+  }, 1000);
 };
 
 if (token !== "") connect(250, "unheard");

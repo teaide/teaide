@@ -28,6 +28,10 @@ The Code screen and the editor's speed budgets (needs the taxonomy submodule; th
 
 The terminal (runs your login shell): `cd test/e2e && node terminal.mjs`. It prints the measured keystroke latency.
 
+The editor workbench (groups, breadcrumbs, sticky scroll, multiple cursors, folding, peek, the call and type hierarchies, inlay hints, semantic tokens, the diff editor, opening changes from widgets; taxonomy like `editor.mjs`): `cd test/e2e && node workbench.mjs`.
+
+Every e2e test starts its sandbox or core in a process group of its own (`test/e2e/harness.mjs`) and, when it exits, ends that group only, so tests run side by side and next to a running demo without killing each other.
+
 Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
 
 The command palette (commands, tools with their forms and Auto results, files, `@` and `:`; run with the opam environment so the OCaml server answers `@`): `cd test/e2e && node palette.mjs`.

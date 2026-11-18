@@ -1,4 +1,4 @@
-module Code exposing (Effect(..), Model, Msg, Order(..), Position, activePath, answered, empty, open, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, unopenable, update, view)
+module Code exposing (Against(..), Effect(..), Grouping(..), Model, Msg, Order(..), Position, activePath, answered, empty, grouped, open, openChanges, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, toggleLayout, unopenable, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -44,8 +44,10 @@ type alias Problem =
     { line : Int, column : Int, severity : Severity, message : String }
 
 
+{-| A definition of the outline and the lines it spans.
+-}
 type alias Symbol =
-    { name : String, kind : String, line : Int, column : Int, depth : Int }
+    { name : String, kind : String, line : Int, column : Int, endLine : Int, depth : Int }
 
 
 {-| A symbol of the outline with the symbols inside it.
@@ -70,25 +72,54 @@ type Saving
     | Reloading
 
 
-{-| An open file: the text it was opened with (the editor's document), the version writes go against, the requests the editor takes once, and the debugger's marks in it.
+{-| An open file, shared by every tab that shows it: the text it was opened with (the editors' document), the version writes go against, and the debugger's marks in it.
 -}
 type alias Contents =
     { doc : Encode.Value
     , base : String
     , saving : Saving
-    , reveal : Encode.Value
-    , edits : Encode.Value
-    , command : Encode.Value
     , marks : Encode.Value
     }
 
 
-{-| Something the person asked of the active editor from the command palette.
+type Buffer
+    = Opening
+    | Unopenable String
+    | Open Contents
+
+
+{-| Something the person asked of the focused editor from the command palette.
 -}
 type Order
     = Save
     | Format
     | ToggleBreakpoint
+    | NextOccurrence
+    | AllOccurrences
+    | CursorAbove
+    | CursorBelow
+    | MatchingBracket
+    | FoldAll
+    | UnfoldAll
+    | TypeDefinition
+    | Implementation
+    | PeekDefinition
+    | PeekReferences
+    | ShowCallers
+    | ShowCallees
+    | ShowSupertypes
+    | ShowSubtypes
+    | InlayHints
+
+
+{-| A change to the editor groups.
+-}
+type Grouping
+    = SplitRight
+    | SplitDown
+    | FocusGroup Int
+    | MoveToNext
+    | MoveToPrevious
 
 
 {-| Whether editors show who last changed the current line.
@@ -98,14 +129,67 @@ type Blame
     | Hidden
 
 
-type Buffer
-    = Opening (Maybe Position)
-    | Unopenable String
-    | Open Contents
+{-| The version of a file a changes tab compares it with.
+-}
+type Against
+    = Head
+    | Index
 
 
+{-| How a changes tab draws the comparison.
+-}
+type Presentation
+    = SideBySide
+    | Inline
+
+
+{-| What a tab shows of its file.
+-}
+type Showing
+    = AsText
+    | AsChanges Against Presentation
+
+
+{-| A tab of a group, and the requests its editor takes once.
+-}
 type alias Tab =
-    { path : String, buffer : Buffer }
+    { path : String
+    , showing : Showing
+    , reveal : Encode.Value
+    , command : Encode.Value
+    , edits : Encode.Value
+    }
+
+
+{-| A group's tabs and the one it shows.
+-}
+type Tabs
+    = Tabs (List Tab) Tab (List Tab)
+
+
+type alias Group =
+    { id : Int, tabs : Tabs }
+
+
+{-| How editor groups share the screen.
+-}
+type Arrangement
+    = Beside
+    | Below
+
+
+{-| The editor groups and the focused one, in screen order.
+-}
+type Workbench
+    = Blank
+    | Laid { arrangement : Arrangement, before : List Group, focused : Group, after : List Group }
+
+
+{-| Whether a group is the focused one, or an editor the one its group shows.
+-}
+type Visibility
+    = Visible
+    | Concealed
 
 
 {-| What the side pane shows.
@@ -114,6 +198,40 @@ type Pane
     = Outline
     | References
     | Problems
+    | Hierarchy
+
+
+{-| Which way a hierarchy goes from its root.
+-}
+type Direction
+    = Incoming
+    | Outgoing
+    | Supertypes
+    | Subtypes
+
+
+type alias Item =
+    { name : String, kind : String, detail : String, path : String, line : Int, column : Int }
+
+
+{-| A hierarchy entry and what is known of the entries under it.
+-}
+type Node
+    = Node Item Branches
+
+
+type Branches
+    = Unasked
+    | Asking
+    | Grown (List Node)
+
+
+{-| The call or type hierarchy of the side pane; a serial tells a fresh one from answers about an older one.
+-}
+type Tree
+    = Unrooted
+    | Unavailable { direction : Direction, problem : String }
+    | Rooted { serial : Int, direction : Direction, root : Node }
 
 
 {-| A modal the Code screen asks something in.
@@ -130,15 +248,18 @@ type Call
     = Saved { path : String, text : String }
     | Edited String
     | Stepped
+    | Expanded Int (List Int)
 
 
 type alias Model =
-    { tabs : List Tab
-    , active : Maybe String
+    { workbench : Workbench
+    , buffers : Dict String Buffer
+    , cursors : Dict String Int
     , pane : Pane
     , problems : Dict String (List Problem)
     , symbols : Dict String (List Symbol)
     , references : Maybe { symbol : String, locations : List Location }
+    , tree : Tree
     , dialog : Dialog
     , calls : Dict String Call
     , stamp : Int
@@ -149,24 +270,31 @@ type alias Model =
 
 
 type Msg
-    = Selected String
-    | Closed String
+    = Selected Int String
+    | Closed Int String
+    | Focused Int
     | Dirtied String Saving
     | SaveAsked String String
     | Went String (Maybe Position)
+    | Moved Int String Int
     | Diagnosed String (List Problem)
     | Outlined String (List Symbol)
     | Referred String (List Location)
+    | Planted Tree
+    | Unfolded (List Int)
     | RenameAsked String String (List Edit)
     | ActionsAsked (List Action)
     | Applied (List Edit)
     | Dismissed
-    | Showing Pane
+    | Switched Pane
+    | Presented Int String Presentation
+    | Browsed String
     | Overwrite String
     | Reload String
     | AskedSymbols
     | Stepping Debugging.Move
     | Blaming
+    | Arranging Grouping
 
 
 {-| What the Code screen asks of the rest of the shell.
@@ -174,16 +302,19 @@ type Msg
 type Effect
     = Commands (List Command)
     | FindSymbols
+    | FindFiles String
 
 
 empty : Model
 empty =
-    { tabs = []
-    , active = Nothing
+    { workbench = Blank
+    , buffers = Dict.empty
+    , cursors = Dict.empty
     , pane = Outline
     , problems = Dict.empty
     , symbols = Dict.empty
     , references = Nothing
+    , tree = Unrooted
     , dialog = Quiet
     , calls = Dict.empty
     , stamp = 0
@@ -193,113 +324,223 @@ empty =
     }
 
 
+tabKey : Tab -> String
+tabKey tab =
+    case tab.showing of
+        AsText ->
+            tab.path
+
+        AsChanges Head _ ->
+            "head:" ++ tab.path
+
+        AsChanges Index _ ->
+            "index:" ++ tab.path
+
+
+tabList : Tabs -> List Tab
+tabList (Tabs before current after) =
+    before ++ current :: after
+
+
+groupList : Model -> List Group
+groupList model =
+    case model.workbench of
+        Blank ->
+            []
+
+        Laid laid ->
+            laid.before ++ laid.focused :: laid.after
+
+
 activePath : Model -> Maybe String
 activePath model =
-    model.active
+    case model.workbench of
+        Blank ->
+            Nothing
+
+        Laid laid ->
+            let
+                (Tabs _ now _) =
+                    laid.focused.tabs
+            in
+            Just now.path
+
+
+mapGroups : (Group -> Group) -> Model -> Model
+mapGroups change model =
+    case model.workbench of
+        Blank ->
+            model
+
+        Laid laid ->
+            { model | workbench = Laid { laid | before = List.map change laid.before, focused = change laid.focused, after = List.map change laid.after } }
+
+
+mapTabs : (Tab -> Tab) -> Tabs -> Tabs
+mapTabs change (Tabs before current after) =
+    Tabs (List.map change before) (change current) (List.map change after)
+
+
+picked : String -> Tabs -> Maybe Tabs
+picked key tabs =
+    let
+        split before rest =
+            case rest of
+                [] ->
+                    Nothing
+
+                tab :: after ->
+                    if tabKey tab == key then
+                        Just (Tabs (List.reverse before) tab after)
+
+                    else
+                        split (tab :: before) after
+    in
+    split [] (tabList tabs)
+
+
+dropped : String -> Tabs -> Maybe Tabs
+dropped key (Tabs before shown after) =
+    if tabKey shown == key then
+        case ( after, List.reverse before ) of
+            ( next :: rest, _ ) ->
+                Just (Tabs before next rest)
+
+            ( [], previous :: earlier ) ->
+                Just (Tabs (List.reverse earlier) previous [])
+
+            ( [], [] ) ->
+                Nothing
+
+    else
+        Just (Tabs (List.filter (\tab -> tabKey tab /= key) before) shown (List.filter (\tab -> tabKey tab /= key) after))
+
+
+fresh : String -> Showing -> Tab
+fresh path showing =
+    { path = path, showing = showing, reveal = Encode.null, command = Encode.null, edits = Encode.null }
+
+
+shown : Tab -> (Tab -> Tab) -> Model -> Model
+shown tab change model =
+    let
+        key =
+            tabKey tab
+    in
+    case model.workbench of
+        Blank ->
+            { model | workbench = Laid { arrangement = Beside, before = [], focused = { id = model.stamp, tabs = Tabs [] (change tab) [] }, after = [] }, stamp = model.stamp + 1 }
+
+        Laid laid ->
+            let
+                focused =
+                    laid.focused
+
+                tabs =
+                    case picked key focused.tabs of
+                        Just (Tabs before found after) ->
+                            Tabs before (change found) after
+
+                        Nothing ->
+                            let
+                                (Tabs before now after) =
+                                    focused.tabs
+                            in
+                            Tabs (before ++ [ now ]) (change tab) after
+            in
+            { model | workbench = Laid { laid | focused = { focused | tabs = tabs } } }
+
+
+buffered : String -> Model -> ( Model, List Command )
+buffered path model =
+    if Dict.member path model.buffers then
+        ( model, [] )
+
+    else
+        ( { model | buffers = Dict.insert path Opening model.buffers }, [ FileOpen { path = path } ] )
 
 
 open : String -> Maybe Position -> Model -> ( Model, List Command )
 open path position model =
     let
         stamped =
-            { model | active = Just path, stamp = model.stamp + 1 }
-    in
-    case List.filter (\tab -> tab.path == path) model.tabs of
-        tab :: _ ->
-            ( retab path
-                (case ( tab.buffer, position ) of
-                    ( Open contents, Just at ) ->
-                        Open { contents | reveal = revealed stamped.stamp at }
+            { model | stamp = model.stamp + 1 }
 
-                    ( Opening _, Just _ ) ->
-                        Opening position
-
-                    ( buffer, _ ) ->
-                        buffer
+        reveal tab =
+            Maybe.withDefault tab
+                (Maybe.map
+                    (\at -> { tab | reveal = Encode.object [ ( "stamp", Encode.int stamped.stamp ), ( "line", Encode.int at.line ), ( "column", Encode.int at.column ) ] })
+                    position
                 )
-                stamped
-            , []
-            )
+    in
+    buffered path (shown (fresh path AsText) reveal stamped)
 
-        [] ->
-            ( { stamped | tabs = stamped.tabs ++ [ { path = path, buffer = Opening position } ] }, [ FileOpen { path = path } ] )
+
+openChanges : String -> Against -> Model -> ( Model, List Command )
+openChanges path against model =
+    buffered path (shown (fresh path (AsChanges against SideBySide)) identity model)
 
 
 opened : { path : String, text : String, version : String } -> Model -> Model
 opened file model =
     let
-        contents reveal =
-            { doc = Encode.object [ ( "path", Encode.string file.path ), ( "text", Encode.string file.text ), ( "version", Encode.string file.version ), ( "language", Encode.string "" ) ]
-            , base = file.version
-            , saving = Clean
-            , reveal = reveal
-            , edits = Encode.null
-            , command = Encode.null
-            , marks = Debugging.marks file.path model.debugging model.breakpoints
-            }
-
-        stamped =
-            { model | stamp = model.stamp + 1 }
+        contents =
+            Open
+                { doc = Encode.object [ ( "path", Encode.string file.path ), ( "text", Encode.string file.text ), ( "version", Encode.string file.version ), ( "language", Encode.string "" ) ]
+                , base = file.version
+                , saving = Clean
+                , marks = Debugging.marks file.path model.debugging model.breakpoints
+                }
     in
-    case List.filter (\tab -> tab.path == file.path) model.tabs of
-        { buffer } :: _ ->
-            case buffer of
-                Opening position ->
-                    retab file.path (Open (contents (Maybe.withDefault Encode.null (Maybe.map (revealed stamped.stamp) position)))) stamped
+    case Dict.get file.path model.buffers of
+        Just Opening ->
+            { model | buffers = Dict.insert file.path contents model.buffers }
 
-                Open current ->
-                    case current.saving of
-                        Reloading ->
-                            retab file.path (Open (contents current.reveal)) stamped
+        Just (Open { saving }) ->
+            case saving of
+                Reloading ->
+                    { model | buffers = Dict.insert file.path contents model.buffers }
 
-                        _ ->
-                            model
-
-                Unopenable _ ->
+                _ ->
                     model
 
-        [] ->
+        _ ->
             model
 
 
 unopenable : String -> String -> Model -> Model
 unopenable path reason model =
-    case List.filter (\tab -> tab.path == path) model.tabs of
-        { buffer } :: _ ->
-            case buffer of
-                Opening _ ->
-                    retab path (Unopenable reason) model
+    case Dict.get path model.buffers of
+        Just Opening ->
+            { model | buffers = Dict.insert path (Unopenable reason) model.buffers }
 
-                _ ->
-                    model
-
-        [] ->
+        _ ->
             model
 
 
 paused : Debugging.State -> Model -> ( Model, List Command )
-paused current model =
+paused now model =
     let
         marked =
-            remarked { model | debugging = current }
+            remarked { model | debugging = now }
 
-        shown stopped =
+        reached stopped =
             if String.isEmpty stopped.path || String.startsWith "/" stopped.path || String.startsWith "<" stopped.path then
                 ( marked, [] )
 
             else
                 open stopped.path (Just { line = stopped.line, column = 1 }) marked
     in
-    case ( current, model.debugging ) of
-        ( Debugging.Stopped now, Debugging.Stopped before ) ->
-            if now.stop == before.stop && now.session == before.session then
+    case ( now, model.debugging ) of
+        ( Debugging.Stopped stopped, Debugging.Stopped before ) ->
+            if stopped.stop == before.stop && stopped.session == before.session then
                 ( marked, [] )
 
             else
-                shown now
+                reached stopped
 
-        ( Debugging.Stopped now, _ ) ->
-            shown now
+        ( Debugging.Stopped stopped, _ ) ->
+            reached stopped
 
         _ ->
             ( marked, [] )
@@ -313,25 +554,25 @@ placed breakpoints model =
 remarked : Model -> Model
 remarked model =
     { model
-        | tabs =
-            List.map
-                (\tab ->
-                    case tab.buffer of
+        | buffers =
+            Dict.map
+                (\path buffer ->
+                    case buffer of
                         Open contents ->
                             let
                                 marks =
-                                    Debugging.marks tab.path model.debugging model.breakpoints
+                                    Debugging.marks path model.debugging model.breakpoints
                             in
                             if Encode.encode 0 marks == Encode.encode 0 contents.marks then
-                                tab
+                                buffer
 
                             else
-                                { tab | buffer = Open { contents | marks = marks } }
+                                Open { contents | marks = marks }
 
                         _ ->
-                            tab
+                            buffer
                 )
-                model.tabs
+                model.buffers
     }
 
 
@@ -351,12 +592,149 @@ ordered order model =
 
                 ToggleBreakpoint ->
                     "breakpoint"
+
+                NextOccurrence ->
+                    "nextOccurrence"
+
+                AllOccurrences ->
+                    "allOccurrences"
+
+                CursorAbove ->
+                    "cursorAbove"
+
+                CursorBelow ->
+                    "cursorBelow"
+
+                MatchingBracket ->
+                    "matchingBracket"
+
+                FoldAll ->
+                    "foldAll"
+
+                UnfoldAll ->
+                    "unfoldAll"
+
+                TypeDefinition ->
+                    "typeDefinition"
+
+                Implementation ->
+                    "implementation"
+
+                PeekDefinition ->
+                    "peekDefinition"
+
+                PeekReferences ->
+                    "peekReferences"
+
+                ShowCallers ->
+                    "callers"
+
+                ShowCallees ->
+                    "callees"
+
+                ShowSupertypes ->
+                    "supertypes"
+
+                ShowSubtypes ->
+                    "subtypes"
+
+                InlayHints ->
+                    "inlayHints"
     in
-    Maybe.withDefault model
-        (Maybe.map
-            (\path -> revised path (\contents -> { contents | command = Encode.object [ ( "stamp", Encode.int stamped.stamp ), ( "name", Encode.string name ) ] }) stamped)
-            model.active
-        )
+    case stamped.workbench of
+        Blank ->
+            model
+
+        Laid laid ->
+            let
+                focused =
+                    laid.focused
+
+                (Tabs before now after) =
+                    focused.tabs
+            in
+            { stamped | workbench = Laid { laid | focused = { focused | tabs = Tabs before { now | command = Encode.object [ ( "stamp", Encode.int stamped.stamp ), ( "name", Encode.string name ) ] } after } } }
+
+
+grouped : Grouping -> Model -> Model
+grouped grouping model =
+    case model.workbench of
+        Blank ->
+            model
+
+        Laid laid ->
+            let
+                (Tabs _ now _) =
+                    laid.focused.tabs
+
+                copy =
+                    fresh now.path now.showing
+
+                split arrangement =
+                    { model
+                        | workbench = Laid { arrangement = arrangement, before = laid.before ++ [ laid.focused ], focused = { id = model.stamp, tabs = Tabs [] copy [] }, after = laid.after }
+                        , stamp = model.stamp + 1
+                    }
+
+                source =
+                    Maybe.withDefault [] (Maybe.map (\tabs -> [ { id = laid.focused.id, tabs = tabs } ]) (dropped (tabKey now) laid.focused.tabs))
+
+                withTab tab tabs =
+                    case picked (tabKey tab) tabs of
+                        Just found ->
+                            found
+
+                        Nothing ->
+                            let
+                                (Tabs before shownTab after) =
+                                    tabs
+                            in
+                            Tabs (before ++ [ shownTab ]) tab after
+            in
+            case grouping of
+                SplitRight ->
+                    split Beside
+
+                SplitDown ->
+                    split Below
+
+                FocusGroup number ->
+                    let
+                        all =
+                            groupList model
+                    in
+                    if number == List.length all + 1 then
+                        split laid.arrangement
+
+                    else
+                        case List.drop (number - 1) all of
+                            target :: later ->
+                                { model | workbench = Laid { laid | before = List.take (number - 1) all, focused = target, after = later } }
+
+                            [] ->
+                                model
+
+                MoveToNext ->
+                    case ( laid.after, source ) of
+                        ( target :: later, _ ) ->
+                            { model | workbench = Laid { laid | before = laid.before ++ source, focused = { target | tabs = withTab now target.tabs }, after = later } }
+
+                        ( [], [] ) ->
+                            model
+
+                        ( [], _ :: _ ) ->
+                            { model
+                                | workbench = Laid { laid | before = laid.before ++ source, focused = { id = model.stamp, tabs = Tabs [] now [] }, after = [] }
+                                , stamp = model.stamp + 1
+                            }
+
+                MoveToPrevious ->
+                    case List.reverse laid.before of
+                        target :: earlier ->
+                            { model | workbench = Laid { laid | before = List.reverse earlier, focused = { target | tabs = withTab now target.tabs }, after = source ++ laid.after } }
+
+                        [] ->
+                            model
 
 
 toggleBlame : Model -> Model
@@ -370,6 +748,34 @@ toggleBlame model =
                 Hidden ->
                     Shown
     }
+
+
+toggleLayout : Model -> Model
+toggleLayout model =
+    case model.workbench of
+        Blank ->
+            model
+
+        Laid laid ->
+            let
+                focused =
+                    laid.focused
+
+                (Tabs before now after) =
+                    focused.tabs
+
+                toggled =
+                    case now.showing of
+                        AsChanges against SideBySide ->
+                            { now | showing = AsChanges against Inline }
+
+                        AsChanges against Inline ->
+                            { now | showing = AsChanges against SideBySide }
+
+                        AsText ->
+                            now
+            in
+            { model | workbench = Laid { laid | focused = { focused | tabs = Tabs before toggled after } } }
 
 
 showProblems : Model -> Model
@@ -406,8 +812,51 @@ outline model =
     Maybe.withDefault []
         (Maybe.map
             (\path -> List.map (\symbol -> { name = symbol.name, kind = symbol.kind, path = path, line = symbol.line, column = symbol.column }) (Maybe.withDefault [] (Dict.get path model.symbols)))
-            model.active
+            (activePath model)
         )
+
+
+item : Decode.Decoder Item
+item =
+    Decode.map6 Item
+        (Decode.field "name" Decode.string)
+        (Decode.oneOf [ Decode.field "kind" Decode.string, Decode.succeed "" ])
+        (Decode.oneOf [ Decode.field "detail" Decode.string, Decode.succeed "" ])
+        (Decode.field "path" Decode.string)
+        (Decode.field "line" Decode.int)
+        (Decode.field "column" Decode.int)
+
+
+branches : Direction -> Decode.Decoder (List Node)
+branches direction =
+    Decode.field
+        (case direction of
+            Incoming ->
+                "calls"
+
+            Outgoing ->
+                "calls"
+
+            Supertypes ->
+                "types"
+
+            Subtypes ->
+                "types"
+        )
+        (Decode.list (Decode.map (\found -> Node found Unasked) item))
+
+
+grafted : List Int -> Branches -> Node -> Node
+grafted trail grown (Node at below) =
+    case ( trail, below ) of
+        ( [], _ ) ->
+            Node at grown
+
+        ( index :: rest, Grown nodes ) ->
+            Node at (Grown (List.indexedMap (\position node -> if position == index then grafted rest grown node else node) nodes))
+
+        ( _ :: _, _ ) ->
+            Node at below
 
 
 answered : String -> Decode.Value -> Model -> Maybe Model
@@ -432,6 +881,18 @@ answered call result model =
 
                 Stepped ->
                     settled
+
+                Expanded serial trail ->
+                    case settled.tree of
+                        Rooted rooted ->
+                            if rooted.serial == serial then
+                                { settled | tree = Rooted { rooted | root = grafted trail (Grown (Result.withDefault [] (Decode.decodeValue (branches rooted.direction) result))) rooted.root } }
+
+                            else
+                                settled
+
+                        _ ->
+                            settled
         )
         (Dict.get call model.calls)
 
@@ -456,6 +917,18 @@ refused call problem model =
 
                 ( Stepped, _ ) ->
                     settled
+
+                ( Expanded serial trail, _ ) ->
+                    case settled.tree of
+                        Rooted rooted ->
+                            if rooted.serial == serial then
+                                { settled | tree = Rooted { rooted | root = grafted trail (Grown []) rooted.root } }
+
+                            else
+                                settled
+
+                        _ ->
+                            settled
         )
         (Dict.get call model.calls)
 
@@ -463,43 +936,50 @@ refused call problem model =
 update : Msg -> Model -> ( Model, Effect )
 update msg model =
     case msg of
-        Selected path ->
-            ( { model | active = Just path }, Commands [] )
+        Selected group key ->
+            ( focus group (mapGroups (\found -> if found.id == group then { found | tabs = Maybe.withDefault found.tabs (picked key found.tabs) } else found) model), Commands [] )
 
-        Closed path ->
+        Closed group key ->
             let
-                remaining =
-                    List.filter (\tab -> tab.path /= path) model.tabs
+                closed =
+                    case model.workbench of
+                        Blank ->
+                            model
 
-                position =
-                    Maybe.withDefault 0
-                        (Tuple.second
-                            (List.foldl
-                                (\tab ( at, found ) ->
-                                    if tab.path == path then
-                                        ( at + 1, Just at )
+                        Laid laid ->
+                            let
+                                after found =
+                                    Maybe.map (\tabs -> { found | tabs = tabs }) (if found.id == group then dropped key found.tabs else Just found.tabs)
 
-                                    else
-                                        ( at + 1, found )
-                                )
-                                ( 0, Nothing )
-                                model.tabs
-                            )
-                        )
+                                before =
+                                    List.filterMap after laid.before
+
+                                later =
+                                    List.filterMap after laid.after
+                            in
+                            case ( after laid.focused, List.reverse before, later ) of
+                                ( Just focused, _, _ ) ->
+                                    { model | workbench = Laid { laid | before = before, focused = focused, after = later } }
+
+                                ( Nothing, _, next :: rest ) ->
+                                    { model | workbench = Laid { laid | before = before, focused = next, after = rest } }
+
+                                ( Nothing, previous :: earlier, [] ) ->
+                                    { model | workbench = Laid { laid | before = List.reverse earlier, focused = previous, after = [] } }
+
+                                ( Nothing, [], [] ) ->
+                                    { model | workbench = Blank }
+
+                kept =
+                    List.map .path (List.concatMap (\found -> tabList found.tabs) (groupList closed))
+
+                still path _ =
+                    List.member path kept
             in
-            ( { model
-                | tabs = remaining
-                , active =
-                    if model.active == Just path then
-                        Maybe.map .path (List.head (List.drop (max 0 (position - 1)) remaining))
+            ( { closed | buffers = Dict.filter still closed.buffers, problems = Dict.filter still closed.problems, symbols = Dict.filter still closed.symbols }, Commands [] )
 
-                    else
-                        model.active
-                , problems = Dict.remove path model.problems
-                , symbols = Dict.remove path model.symbols
-              }
-            , Commands []
-            )
+        Focused group ->
+            ( focus group model, Commands [] )
 
         Dirtied path saving ->
             ( revised path
@@ -511,6 +991,12 @@ update msg model =
                         ( Conflicted _, Dirty ) ->
                             contents
 
+                        ( Dirty, Dirty ) ->
+                            contents
+
+                        ( Clean, Clean ) ->
+                            contents
+
                         _ ->
                             { contents | saving = saving }
                 )
@@ -519,15 +1005,18 @@ update msg model =
             )
 
         SaveAsked path text ->
-            case buffered path model of
-                Just contents ->
+            case Dict.get path model.buffers of
+                Just (Open contents) ->
                     write path text contents.base { model | stamp = model.stamp + 1 }
 
-                Nothing ->
+                _ ->
                     ( model, Commands [] )
 
         Went path position ->
             Tuple.mapSecond Commands (open path position model)
+
+        Moved group key line ->
+            ( { model | cursors = Dict.insert (String.fromInt group ++ "/" ++ key) line model.cursors }, Commands [] )
 
         Diagnosed path problems ->
             ( { model | problems = Dict.insert path problems model.problems }, Commands [] )
@@ -537,6 +1026,96 @@ update msg model =
 
         Referred symbol locations ->
             ( { model | references = Just { symbol = symbol, locations = locations }, pane = References }, Commands [] )
+
+        Planted tree ->
+            ( { model
+                | tree =
+                    case tree of
+                        Rooted rooted ->
+                            Rooted { rooted | serial = model.stamp }
+
+                        _ ->
+                            tree
+                , stamp = model.stamp + 1
+                , pane = Hierarchy
+              }
+            , Commands []
+            )
+
+        Unfolded trail ->
+            let
+                nodeAt path ((Node _ below) as node) =
+                    case ( path, below ) of
+                        ( [], _ ) ->
+                            Just node
+
+                        ( index :: rest, Grown nodes ) ->
+                            Maybe.andThen (nodeAt rest) (List.head (List.drop index nodes))
+
+                        ( _ :: _, _ ) ->
+                            Nothing
+            in
+            case model.tree of
+                Rooted rooted ->
+                    case nodeAt trail rooted.root of
+                        Just (Node at Unasked) ->
+                            let
+                                call =
+                                    "code:tree:" ++ String.fromInt model.stamp
+                            in
+                            ( { model
+                                | tree = Rooted { rooted | root = grafted trail Asking rooted.root }
+                                , calls = Dict.insert call (Expanded rooted.serial trail) model.calls
+                                , stamp = model.stamp + 1
+                              }
+                            , Commands
+                                [ ToolCall
+                                    { call = call
+                                    , integration = "lsp"
+                                    , tool =
+                                        case rooted.direction of
+                                            Incoming ->
+                                                "lsp_call_hierarchy"
+
+                                            Outgoing ->
+                                                "lsp_call_hierarchy"
+
+                                            Supertypes ->
+                                                "lsp_type_hierarchy"
+
+                                            Subtypes ->
+                                                "lsp_type_hierarchy"
+                                    , arguments =
+                                        Encode.object
+                                            [ ( "path", Encode.string at.path )
+                                            , ( "line", Encode.int at.line )
+                                            , ( "column", Encode.int at.column )
+                                            , ( "direction"
+                                              , Encode.string
+                                                    (case rooted.direction of
+                                                        Incoming ->
+                                                            "incoming"
+
+                                                        Outgoing ->
+                                                            "outgoing"
+
+                                                        Supertypes ->
+                                                            "supertypes"
+
+                                                        Subtypes ->
+                                                            "subtypes"
+                                                    )
+                                              )
+                                            ]
+                                    }
+                                ]
+                            )
+
+                        _ ->
+                            ( model, Commands [] )
+
+                _ ->
+                    ( model, Commands [] )
 
         RenameAsked from to edits ->
             ( { model | dialog = Renaming { from = from, to = to, edits = edits } }, Commands [] )
@@ -569,24 +1148,27 @@ update msg model =
                         , ( "endColumn", Encode.int edit.endColumn )
                         , ( "newText", Encode.string edit.newText )
                         ]
+
+                owner path =
+                    List.head (List.filter (\found -> found.path == path) (List.concatMap (\group -> tabList group.tabs) (groupList model)))
             in
             Tuple.mapSecond Commands
                 (List.foldl
-                    (\path ( current, sent ) ->
+                    (\path ( now, sent ) ->
                         let
                             mine =
                                 Encode.list encoded (List.filter (\edit -> edit.path == path) edits)
                         in
-                        case buffered path current of
-                            Just contents ->
-                                ( revised path (\_ -> { contents | edits = Encode.object [ ( "stamp", Encode.int current.stamp ), ( "edits", mine ) ] }) current, sent )
+                        case ( Dict.get path now.buffers, owner path ) of
+                            ( Just (Open _), Just tab ) ->
+                                ( mapGroups (\group -> { group | tabs = mapTabs (\found -> if tabKey found == tabKey tab then { found | edits = Encode.object [ ( "stamp", Encode.int now.stamp ), ( "edits", mine ) ] } else found) group.tabs }) now, sent )
 
-                            Nothing ->
+                            _ ->
                                 let
                                     call =
-                                        "code:" ++ String.fromInt current.stamp ++ ":" ++ path
+                                        "code:" ++ String.fromInt now.stamp ++ ":" ++ path
                                 in
-                                ( { current | calls = Dict.insert call (Edited path) current.calls }
+                                ( { now | calls = Dict.insert call (Edited path) now.calls }
                                 , sent ++ [ ToolCall { call = call, integration = "workspace", tool = "edit_file", arguments = Encode.object [ ( "path", Encode.string path ), ( "edits", mine ) ] } ]
                                 )
                     )
@@ -597,12 +1179,40 @@ update msg model =
         Dismissed ->
             ( { model | dialog = Quiet }, Commands [] )
 
-        Showing pane ->
+        Switched pane ->
             ( { model | pane = pane }, Commands [] )
 
+        Presented group key presentation ->
+            ( mapGroups
+                (\found ->
+                    if found.id == group then
+                        { found
+                            | tabs =
+                                mapTabs
+                                    (\tab ->
+                                        case ( tabKey tab == key, tab.showing ) of
+                                            ( True, AsChanges against _ ) ->
+                                                { tab | showing = AsChanges against presentation }
+
+                                            _ ->
+                                                tab
+                                    )
+                                    found.tabs
+                        }
+
+                    else
+                        found
+                )
+                model
+            , Commands []
+            )
+
+        Browsed folder ->
+            ( model, FindFiles folder )
+
         Overwrite path ->
-            case buffered path model of
-                Just contents ->
+            case Dict.get path model.buffers of
+                Just (Open contents) ->
                     case contents.saving of
                         Conflicted conflict ->
                             write path conflict.text conflict.version { model | stamp = model.stamp + 1 }
@@ -610,7 +1220,7 @@ update msg model =
                         _ ->
                             ( model, Commands [] )
 
-                Nothing ->
+                _ ->
                     ( model, Commands [] )
 
         Reload path ->
@@ -624,6 +1234,36 @@ update msg model =
 
         Blaming ->
             ( toggleBlame model, Commands [] )
+
+        Arranging grouping ->
+            ( grouped grouping model, Commands [] )
+
+
+focus : Int -> Model -> Model
+focus group model =
+    case model.workbench of
+        Blank ->
+            model
+
+        Laid laid ->
+            let
+                split before rest =
+                    case rest of
+                        [] ->
+                            model
+
+                        found :: after ->
+                            if found.id == group then
+                                { model | workbench = Laid { laid | before = List.reverse before, focused = found, after = after } }
+
+                            else
+                                split (found :: before) after
+            in
+            if laid.focused.id == group then
+                model
+
+            else
+                split [] (laid.before ++ laid.focused :: laid.after)
 
 
 write : String -> String -> String -> Model -> ( Model, Effect )
@@ -644,53 +1284,167 @@ write path text base model =
     )
 
 
-retab : String -> Buffer -> Model -> Model
-retab path buffer model =
-    { model
-        | tabs =
-            List.map
-                (\tab ->
-                    if tab.path == path then
-                        { tab | buffer = buffer }
-
-                    else
-                        tab
-                )
-                model.tabs
-    }
-
-
-buffered : String -> Model -> Maybe Contents
-buffered path model =
-    List.head
-        (List.filterMap
-            (\tab ->
-                case ( tab.path == path, tab.buffer ) of
-                    ( True, Open contents ) ->
-                        Just contents
-
-                    _ ->
-                        Nothing
-            )
-            model.tabs
-        )
-
-
 revised : String -> (Contents -> Contents) -> Model -> Model
 revised path change model =
-    Maybe.withDefault model (Maybe.map (\contents -> retab path (Open (change contents)) model) (buffered path model))
+    case Dict.get path model.buffers of
+        Just (Open contents) ->
+            { model | buffers = Dict.insert path (Open (change contents)) model.buffers }
+
+        _ ->
+            model
 
 
-revealed : Int -> Position -> Encode.Value
-revealed stamp at =
-    Encode.object [ ( "stamp", Encode.int stamp ), ( "line", Encode.int at.line ), ( "column", Encode.int at.column ) ]
+lastPart : String -> String
+lastPart path =
+    Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
 
 
 view : Model -> Html Msg
 view model =
     let
-        active =
-            List.head (List.filter (\tab -> Just tab.path == model.active) model.tabs)
+        groupView visibility number group =
+            let
+                (Tabs _ now _) =
+                    group.tabs
+
+                tabs =
+                    tabList group.tabs
+
+                names =
+                    List.map (\tab -> lastPart tab.path) tabs
+
+                label tab =
+                    (if List.length (List.filter (\name -> name == lastPart tab.path) names) > 1 then
+                        lastPart tab.path ++ " · " ++ String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" tab.path))))
+
+                     else
+                        lastPart tab.path
+                    )
+                        ++ (case tab.showing of
+                                AsText ->
+                                    ""
+
+                                AsChanges Head _ ->
+                                    " ↔ HEAD"
+
+                                AsChanges Index _ ->
+                                    " ↔ Index"
+                           )
+
+                crumbs =
+                    let
+                        folders =
+                            List.reverse (List.drop 1 (List.reverse (String.split "/" now.path)))
+
+                        line =
+                            Maybe.withDefault 0 (Dict.get (String.fromInt group.id ++ "/" ++ tabKey now) model.cursors)
+
+                        enclosing =
+                            List.foldl
+                                (\symbol chain ->
+                                    if symbol.line <= line && line <= symbol.endLine && symbol.depth == List.length chain then
+                                        chain ++ [ symbol ]
+
+                                    else
+                                        chain
+                                )
+                                []
+                                (Maybe.withDefault [] (Dict.get now.path model.symbols))
+
+                        link text msg attributes =
+                            Html.node "cds-breadcrumb-item"
+                                []
+                                [ Html.node "cds-breadcrumb-link" (attribute "href" "#" :: Html.Events.preventDefaultOn "click" (Decode.succeed ( msg, True )) :: attributes) [ Html.text text ] ]
+                    in
+                    Html.node "cds-breadcrumb"
+                        [ class "code-crumbs", attribute "size" "sm", attribute "no-trailing-slash" "" ]
+                        (List.indexedMap (\index folder -> link folder (Browsed (String.join "/" (List.take (index + 1) folders) ++ "/")) [ class "code-crumb-folder" ]) folders
+                            ++ Html.node "cds-breadcrumb-item" [] [ Html.span [ class "code-crumb-file" ] [ Html.text (lastPart now.path) ] ]
+                            :: List.map (\symbol -> link symbol.name (Went now.path (Just { line = symbol.line, column = symbol.column })) [ class "code-crumb-symbol", attribute "data-line" (String.fromInt symbol.line) ]) enclosing
+                        )
+            in
+            Html.section
+                [ class
+                    (case visibility of
+                        Visible ->
+                            "code-group code-group-focused"
+
+                        Concealed ->
+                            "code-group"
+                    )
+                , attribute "data-group" (String.fromInt number)
+                , Html.Events.on "focusin" (Decode.succeed (Focused group.id))
+                , Html.Events.on "mousedown" (Decode.succeed (Focused group.id))
+                ]
+                [ Html.Keyed.node "cds-tabs"
+                    ([ class "code-tabs"
+                     , attribute "value" (tabKey now)
+                     , attribute "dismissable" ""
+                     , Html.Events.on "cds-tabs-selected" (Decode.map (Selected group.id) (Decode.at [ "detail", "item", "value" ] Decode.string))
+                     , Html.Events.preventDefaultOn "cds-tab-beingclosed" (Decode.map (\key -> ( Closed group.id key, True )) (Decode.at [ "target", "value" ] Decode.string))
+                     ]
+                        ++ (case visibility of
+                                Visible ->
+                                    [ id "code-tabs" ]
+
+                                Concealed ->
+                                    []
+                           )
+                    )
+                    (List.map
+                        (\tab ->
+                            ( tabKey tab
+                            , Html.node "cds-tab"
+                                [ attribute "value" (tabKey tab), attribute "title" tab.path, attribute "data-path" tab.path ]
+                                (case Dict.get tab.path model.buffers of
+                                    Just (Open contents) ->
+                                        case contents.saving of
+                                            Clean ->
+                                                [ Html.text (label tab) ]
+
+                                            _ ->
+                                                [ Widget.icon "circle--filled" [ class "code-dirty", attribute "aria-label" "Unsaved" ], Html.text (label tab) ]
+
+                                    _ ->
+                                        [ Html.text (label tab) ]
+                                )
+                            )
+                        )
+                        tabs
+                    )
+                , crumbs
+                , Html.Keyed.node "div"
+                    [ class "code-editors" ]
+                    (List.map
+                        (\tab ->
+                            ( tabKey tab
+                            , Html.Lazy.lazy5 editor
+                                model.blame
+                                (if tabKey tab == tabKey now then
+                                    Visible
+
+                                 else
+                                    Concealed
+                                )
+                                group.id
+                                tab
+                                (Maybe.withDefault Opening (Dict.get tab.path model.buffers))
+                            )
+                        )
+                        tabs
+                    )
+                ]
+
+        counted number word =
+            String.fromInt number
+                ++ " "
+                ++ word
+                ++ (if number == 1 then
+                        ""
+
+                    else
+                        "s"
+                   )
 
         counts =
             tally model
@@ -734,35 +1488,11 @@ view model =
 
                 Debugging.Idle ->
                     []
-
-        counted number word =
-            String.fromInt number
-                ++ " "
-                ++ word
-                ++ (if number == 1 then
-                        ""
-
-                    else
-                        "s"
-                   )
-
-        lastPart path =
-            Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
-
-        names =
-            List.map (\tab -> lastPart tab.path) model.tabs
-
-        label path =
-            if List.length (List.filter (\name -> name == lastPart path) names) > 1 then
-                lastPart path ++ " · " ++ String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" path))))
-
-            else
-                lastPart path
     in
     Html.div [ class "code" ]
         [ Widget.pageHeader
             { title = "Code"
-            , description = Maybe.withDefault "Files you open from the finder (Space), widgets and the language server." model.active
+            , description = Maybe.withDefault "Files you open from the finder (Space), widgets and the language server." (activePath model)
             , aside = tags
             , actions =
                 debugActions
@@ -778,55 +1508,50 @@ view model =
                        , action "code-symbols" "Go to symbol" AskedSymbols
                        ]
             }
-        , if List.isEmpty model.tabs then
-            Html.div [ class "board-empty" ]
-                [ Html.node "clabs-empty-state"
-                    [ attribute "title" "Open a file"
-                    , attribute "subtitle" "Press Space to find a file, pick one in the Explorer widget, or follow a link from a widget. ⌘T finds a symbol."
-                    , attribute "kind" "noData"
-                    , attribute "size" "lg"
+        , case model.workbench of
+            Blank ->
+                Html.div [ class "board-empty" ]
+                    [ Html.node "clabs-empty-state"
+                        [ attribute "title" "Open a file"
+                        , attribute "subtitle" "Press Space to find a file, pick one in the Explorer widget, or follow a link from a widget. ⌘T finds a symbol."
+                        , attribute "kind" "noData"
+                        , attribute "size" "lg"
+                        ]
+                        []
                     ]
-                    []
-                ]
 
-          else
-            Html.div [ class "code-main" ]
-                [ Html.Keyed.node "cds-tabs"
-                    [ id "code-tabs"
-                    , class "code-tabs"
-                    , attribute "value" (Maybe.withDefault "" model.active)
-                    , attribute "dismissable" ""
-                    , Html.Events.on "cds-tabs-selected" (Decode.map Selected (Decode.at [ "detail", "item", "value" ] Decode.string))
-                    , Html.Events.preventDefaultOn "cds-tab-beingclosed" (Decode.map (\path -> ( Closed path, True )) (Decode.at [ "target", "value" ] Decode.string))
-                    ]
-                    (List.map
-                        (\tab ->
-                            ( tab.path
-                            , Html.node "cds-tab"
-                                [ attribute "value" tab.path, attribute "title" tab.path, attribute "data-path" tab.path ]
-                                (case tab.buffer of
-                                    Open contents ->
-                                        case contents.saving of
-                                            Clean ->
-                                                [ Html.text (label tab.path) ]
+            Laid laid ->
+                Html.div [ class "code-main" ]
+                    [ Html.div [ class "code-body" ]
+                        [ Html.Keyed.node "div"
+                            [ class
+                                (case laid.arrangement of
+                                    Beside ->
+                                        "code-groups code-groups-beside"
 
-                                            _ ->
-                                                [ Widget.icon "circle--filled" [ class "code-dirty", attribute "aria-label" "Unsaved" ], Html.text (label tab.path) ]
-
-                                    _ ->
-                                        [ Html.text (label tab.path) ]
+                                    Below ->
+                                        "code-groups code-groups-below"
                                 )
+                            ]
+                            (List.indexedMap
+                                (\index found ->
+                                    ( String.fromInt found.id
+                                    , groupView
+                                        (if found.id == laid.focused.id then
+                                            Visible
+
+                                         else
+                                            Concealed
+                                        )
+                                        (index + 1)
+                                        found
+                                    )
+                                )
+                                (laid.before ++ laid.focused :: laid.after)
                             )
-                        )
-                        model.tabs
-                    )
-                , Html.div [ class "code-body" ]
-                    [ Html.Keyed.node "div"
-                        [ class "code-editors" ]
-                        (List.map (\tab -> ( tab.path, Html.Lazy.lazy3 editor model.blame (Just tab.path == model.active) tab )) model.tabs)
-                    , Html.Lazy.lazy5 side model.pane model.active model.symbols model.references model.problems
+                        , Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree
+                        ]
                     ]
-                ]
         , case model.dialog of
             Quiet ->
                 Html.text ""
@@ -876,12 +1601,12 @@ view model =
                         Html.node "cds-contained-list"
                             [ attribute "label" "Actions", attribute "size" "sm" ]
                             (List.map
-                                (\action ->
-                                    if List.isEmpty action.edits then
-                                        Html.node "cds-contained-list-item" [ attribute "disabled" "" ] [ Html.text action.title ]
+                                (\found ->
+                                    if List.isEmpty found.edits then
+                                        Html.node "cds-contained-list-item" [ attribute "disabled" "" ] [ Html.text found.title ]
 
                                     else
-                                        Html.node "cds-contained-list-item" [ attribute "clickable" "", Html.Events.onClick (Applied action.edits) ] [ Html.text action.title ]
+                                        Html.node "cds-contained-list-item" [ attribute "clickable" "", Html.Events.onClick (Applied found.edits) ] [ Html.text found.title ]
                                 )
                                 acting.actions
                             )
@@ -890,8 +1615,8 @@ view model =
         ]
 
 
-editor : Blame -> Bool -> Tab -> Html Msg
-editor blame shown tab =
+editor : Blame -> Visibility -> Int -> Tab -> Buffer -> Html Msg
+editor blame visibility group tab buffer =
     let
         edited =
             Decode.map6 Edit
@@ -901,18 +1626,39 @@ editor blame shown tab =
                 (Decode.field "endLine" Decode.int)
                 (Decode.field "endColumn" Decode.int)
                 (Decode.field "newText" Decode.string)
+
+        direction name =
+            case name of
+                "incoming" ->
+                    Decode.succeed Incoming
+
+                "outgoing" ->
+                    Decode.succeed Outgoing
+
+                "supertypes" ->
+                    Decode.succeed Supertypes
+
+                "subtypes" ->
+                    Decode.succeed Subtypes
+
+                other ->
+                    Decode.fail other
+
+        switch value name =
+            Html.node "cds-content-switcher-item" [ attribute "value" value ] [ Html.text name ]
     in
     Html.div
-        ((class "code-editor" :: attribute "data-path" tab.path :: [])
-            ++ (if shown then
-                    []
+        ((class "code-editor" :: attribute "data-path" tab.path :: attribute "data-key" (tabKey tab) :: [])
+            ++ (case visibility of
+                    Visible ->
+                        []
 
-                else
-                    [ attribute "hidden" "" ]
+                    Concealed ->
+                        [ attribute "hidden" "" ]
                )
         )
-        (case tab.buffer of
-            Opening _ ->
+        (case buffer of
+            Opening ->
                 [ Widget.view (Widget.Skeleton 12) ]
 
             Unopenable reason ->
@@ -939,16 +1685,91 @@ editor blame shown tab =
 
                     _ ->
                         Html.text ""
+                , case tab.showing of
+                    AsText ->
+                        Html.text ""
+
+                    AsChanges against presentation ->
+                        Html.div [ class "code-diff-bar" ]
+                            [ Html.span [ class "cds--type-label-01 tone-muted" ]
+                                [ Html.text
+                                    (case against of
+                                        Head ->
+                                            "Changes since the last commit (HEAD ↔ working tree). F7 and ⇧F7 move between changes."
+
+                                        Index ->
+                                            "Changes not staged yet (index ↔ working tree). F7 and ⇧F7 move between changes."
+                                    )
+                                ]
+                            , Html.node "cds-content-switcher"
+                                [ attribute "size" "sm"
+                                , class "code-diff-layout"
+                                , attribute "value"
+                                    (case presentation of
+                                        SideBySide ->
+                                            "split"
+
+                                        Inline ->
+                                            "inline"
+                                    )
+                                , Html.Events.on "cds-content-switcher-selected"
+                                    (Decode.at [ "detail", "item", "value" ] Decode.string
+                                        |> Decode.andThen
+                                            (\value ->
+                                                case value of
+                                                    "split" ->
+                                                        Decode.succeed (Presented group (tabKey tab) SideBySide)
+
+                                                    "inline" ->
+                                                        Decode.succeed (Presented group (tabKey tab) Inline)
+
+                                                    _ ->
+                                                        Decode.fail value
+                                            )
+                                    )
+                                ]
+                                [ switch "split" "Side by side", switch "inline" "Inline" ]
+                            , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "code-diff-open", Html.Events.onClick (Went tab.path Nothing) ] [ Html.text "Open file" ]
+                            ]
                 , Html.node "x-editor"
                     [ class "code-editor-surface"
                     , property "doc" contents.doc
                     , property "mode" (Encode.string "edit")
                     , property "assist" (Encode.string "language")
                     , property "base" (Encode.string contents.base)
-                    , property "reveal" contents.reveal
-                    , property "edits" contents.edits
-                    , property "command" contents.command
+                    , property "reveal" tab.reveal
+                    , property "edits" tab.edits
+                    , property "command" tab.command
                     , property "debug" contents.marks
+                    , property "diff"
+                        (case tab.showing of
+                            AsText ->
+                                Encode.null
+
+                            AsChanges against presentation ->
+                                Encode.object
+                                    [ ( "against"
+                                      , Encode.string
+                                            (case against of
+                                                Head ->
+                                                    "head"
+
+                                                Index ->
+                                                    "index"
+                                            )
+                                      )
+                                    , ( "layout"
+                                      , Encode.string
+                                            (case presentation of
+                                                SideBySide ->
+                                                    "split"
+
+                                                Inline ->
+                                                    "inline"
+                                            )
+                                      )
+                                    ]
+                        )
                     , property "blame"
                         (Encode.string
                             (case blame of
@@ -1000,6 +1821,10 @@ editor blame shown tab =
                             )
                             (Decode.field "detail" Decode.string)
                         )
+                    , Html.Events.on "editor-cursor"
+                        (Decode.field "detail" Decode.string
+                            |> Decode.andThen (\text -> Maybe.withDefault (Decode.fail text) (Maybe.map (\line -> Decode.succeed (Moved group (tabKey tab) line)) (String.toInt text)))
+                        )
                     , Html.Events.on "editor-save" (Decode.map (SaveAsked tab.path) (Decode.field "detail" Decode.string))
                     , Html.Events.on "editor-open"
                         (Decode.map3 (\path line column -> Went path (Just { line = line, column = column }))
@@ -1037,11 +1862,12 @@ editor blame shown tab =
                         (Decode.map (Outlined tab.path)
                             (Decode.at [ "detail", "symbols" ]
                                 (Decode.list
-                                    (Decode.map5 Symbol
+                                    (Decode.map6 Symbol
                                         (Decode.field "name" Decode.string)
                                         (Decode.field "kind" Decode.string)
                                         (Decode.field "line" Decode.int)
                                         (Decode.field "column" Decode.int)
+                                        (Decode.oneOf [ Decode.field "endLine" Decode.int, Decode.field "line" Decode.int ])
                                         (Decode.field "depth" Decode.int)
                                     )
                                 )
@@ -1060,6 +1886,24 @@ editor blame shown tab =
                                     )
                                 )
                             )
+                        )
+                    , Html.Events.on "editor-hierarchy"
+                        (Decode.at [ "detail", "direction" ] Decode.string
+                            |> Decode.andThen direction
+                            |> Decode.andThen
+                                (\going ->
+                                    Decode.map Planted
+                                        (Decode.oneOf
+                                            [ Decode.at [ "detail", "result" ]
+                                                (Decode.map2 (\root below -> Rooted { serial = 0, direction = going, root = Node root (Grown below) })
+                                                    (Decode.field "item" item)
+                                                    (branches going)
+                                                )
+                                            , Decode.at [ "detail", "result", "item" ] (Decode.null (Unavailable { direction = going, problem = "nothing_here" }))
+                                            , Decode.map (\problem -> Unavailable { direction = going, problem = problem }) (Decode.at [ "detail", "problem" ] Decode.string)
+                                            ]
+                                        )
+                                )
                         )
                     , Html.Events.on "editor-rename"
                         (Decode.map3 RenameAsked
@@ -1080,14 +1924,29 @@ editor blame shown tab =
                             )
                         )
                     , Html.Events.on "editor-command" (Decode.succeed AskedSymbols)
+                    , Html.Events.on "editor-arrange"
+                        (Decode.field "detail" Decode.string
+                            |> Decode.andThen
+                                (\towards ->
+                                    case towards of
+                                        "next" ->
+                                            Decode.succeed (Arranging MoveToNext)
+
+                                        "previous" ->
+                                            Decode.succeed (Arranging MoveToPrevious)
+
+                                        other ->
+                                            Decode.fail other
+                                )
+                        )
                     ]
                     []
                 ]
         )
 
 
-side : Pane -> Maybe String -> Dict String (List Symbol) -> Maybe { symbol : String, locations : List Location } -> Dict String (List Problem) -> Html Msg
-side pane active symbols references problems =
+side : Pane -> Maybe String -> Dict String (List Symbol) -> Maybe { symbol : String, locations : List Location } -> Dict String (List Problem) -> Tree -> Html Msg
+side pane active symbols references problems tree =
     let
         switch value name =
             Html.node "cds-content-switcher-item" [ attribute "value" value ] [ Html.text name ]
@@ -1133,6 +1992,42 @@ side pane active symbols references problems =
 
         whole text =
             Maybe.withDefault (Decode.fail text) (Maybe.map Decode.succeed (String.toInt text))
+
+        quiet text =
+            Html.p [ class "cds--type-helper-text-01 tone-muted code-side-empty" ] [ Html.text text ]
+
+        branch trail (Node at below) =
+            let
+                value =
+                    String.join "." (List.map String.fromInt trail)
+            in
+            ( value
+            , Html.Keyed.node "cds-tree-node"
+                ([ attribute "label" (at.name ++ "  " ++ lastPart at.path ++ ":" ++ String.fromInt at.line)
+                 , attribute "data-trail" value
+                 , attribute "data-path" at.path
+                 , attribute "data-line" (String.fromInt at.line)
+                 , attribute "data-column" (String.fromInt at.column)
+                 ]
+                    ++ (case below of
+                            Grown (_ :: _) ->
+                                [ attribute "is-expanded" "" ]
+
+                            _ ->
+                                []
+                       )
+                )
+                (case below of
+                    Unasked ->
+                        [ ( value ++ ":more", Html.node "cds-tree-node" [ attribute "label" "…", attribute "disabled" "" ] [] ) ]
+
+                    Asking ->
+                        [ ( value ++ ":asking", Html.node "cds-tree-node" [ attribute "label" "Asking the language server…", attribute "disabled" "" ] [] ) ]
+
+                    Grown nodes ->
+                        List.indexedMap (\index child -> branch (trail ++ [ index ]) child) nodes
+                )
+            )
     in
     Html.div [ class "code-side", id "code-side" ]
         [ Html.node "cds-content-switcher"
@@ -1147,6 +2042,9 @@ side pane active symbols references problems =
 
                     Problems ->
                         "problems"
+
+                    Hierarchy ->
+                        "hierarchy"
                 )
             , Html.Events.on "cds-content-switcher-selected"
                 (Decode.at [ "detail", "item", "value" ] Decode.string
@@ -1154,25 +2052,28 @@ side pane active symbols references problems =
                         (\value ->
                             case value of
                                 "outline" ->
-                                    Decode.succeed (Showing Outline)
+                                    Decode.succeed (Switched Outline)
 
                                 "references" ->
-                                    Decode.succeed (Showing References)
+                                    Decode.succeed (Switched References)
 
                                 "problems" ->
-                                    Decode.succeed (Showing Problems)
+                                    Decode.succeed (Switched Problems)
+
+                                "hierarchy" ->
+                                    Decode.succeed (Switched Hierarchy)
 
                                 _ ->
                                     Decode.fail value
                         )
                 )
             ]
-            [ switch "outline" "Outline", switch "references" "References", switch "problems" "Problems" ]
+            [ switch "outline" "Outline", switch "references" "References", switch "problems" "Problems", switch "hierarchy" "Hierarchy" ]
         , case pane of
             Outline ->
                 case Maybe.withDefault [] (Dict.get here symbols) of
                     [] ->
-                        Html.p [ class "cds--type-helper-text-01 tone-muted code-side-empty" ] [ Html.text "The outline of the open file appears here." ]
+                        quiet "The outline of the open file appears here."
 
                     found ->
                         Html.Keyed.node "cds-tree-view"
@@ -1191,7 +2092,7 @@ side pane active symbols references problems =
             References ->
                 case references of
                     Nothing ->
-                        Html.p [ class "cds--type-helper-text-01 tone-muted code-side-empty" ] [ Html.text "Shift+F12 on a name lists where it is used." ]
+                        quiet "Shift+F12 on a name lists where it is used."
 
                     Just found ->
                         Html.node "cds-contained-list"
@@ -1208,9 +2109,9 @@ side pane active symbols references problems =
                             )
 
             Problems ->
-                case List.concatMap (\( path, items ) -> List.map (\item -> ( path, item )) items) (Dict.toList problems) of
+                case List.concatMap (\( path, items ) -> List.map (\found -> ( path, found )) items) (Dict.toList problems) of
                     [] ->
-                        Html.p [ class "cds--type-helper-text-01 tone-muted code-side-empty" ] [ Html.text "No problems in the open files." ]
+                        quiet "No problems in the open files."
 
                     found ->
                         Html.node "cds-contained-list"
@@ -1249,5 +2150,78 @@ side pane active symbols references problems =
                                 )
                                 found
                             )
-        ]
 
+            Hierarchy ->
+                let
+                    heading direction =
+                        case direction of
+                            Incoming ->
+                                "Callers"
+
+                            Outgoing ->
+                                "Calls"
+
+                            Supertypes ->
+                                "Supertypes"
+
+                            Subtypes ->
+                                "Subtypes"
+                in
+                case tree of
+                    Unrooted ->
+                        quiet "⇧⌥H on a function shows who calls it; the palette also has its calls, and the supertypes and subtypes of a type."
+
+                    Unavailable unavailable ->
+                        Html.node "cds-inline-notification"
+                            [ id "code-hierarchy-problem"
+                            , attribute "kind" "info"
+                            , attribute "low-contrast" ""
+                            , attribute "hide-close-button" ""
+                            , attribute "title" (heading unavailable.direction)
+                            , attribute "subtitle"
+                                (case unavailable.problem of
+                                    "unsupported" ->
+                                        "The language server of this file cannot show this hierarchy."
+
+                                    "nothing_here" ->
+                                        "Nothing at the cursor has this hierarchy."
+
+                                    other ->
+                                        "The language server did not answer (" ++ other ++ ")."
+                                )
+                            ]
+                            []
+
+                    Rooted rooted ->
+                        let
+                            (Node at _) =
+                                rooted.root
+                        in
+                        Html.div [ class "cds--stack-vertical cds--stack-scale-3" ]
+                            [ Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text (heading rooted.direction ++ " of " ++ at.name) ]
+                            , Html.Keyed.node "cds-tree-view"
+                                [ attribute "label" (heading rooted.direction)
+                                , attribute "hide-label" ""
+                                , attribute "size" "xs"
+                                , id "code-hierarchy"
+                                , Html.Events.on "cds-tree-node-toggled"
+                                    (Decode.map2 Tuple.pair (Decode.at [ "target", "dataset", "trail" ] Decode.string) (Decode.at [ "detail", "expanded" ] Decode.bool)
+                                        |> Decode.andThen
+                                            (\( value, expanded ) ->
+                                                if expanded then
+                                                    Decode.succeed (Unfolded (List.filterMap String.toInt (String.split "." value)))
+
+                                                else
+                                                    Decode.fail value
+                                            )
+                                    )
+                                , Html.Events.on "cds-tree-node-selected"
+                                    (Decode.map3 place
+                                        (Decode.at [ "target", "dataset", "path" ] Decode.string)
+                                        (Decode.at [ "target", "dataset", "line" ] (Decode.string |> Decode.andThen whole))
+                                        (Decode.at [ "target", "dataset", "column" ] (Decode.string |> Decode.andThen whole))
+                                    )
+                                ]
+                                [ branch [] rooted.root ]
+                            ]
+        ]

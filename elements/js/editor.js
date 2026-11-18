@@ -8,11 +8,10 @@ import {
   drawSelection,
   dropCursor,
   rectangularSelection,
-  crosshairCursor,
 } from "@codemirror/view";
 import { EditorState, Compartment, StateEffect } from "@codemirror/state";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { StreamLanguage, syntaxHighlighting, foldGutter, foldKeymap, indentOnInput, bracketMatching } from "@codemirror/language";
+import { defaultKeymap, history, historyKeymap, indentWithTab, addCursorAbove, addCursorBelow, cursorMatchingBracket } from "@codemirror/commands";
+import { StreamLanguage, syntaxHighlighting, foldGutter, foldKeymap, indentOnInput, bracketMatching, foldAll, unfoldAll } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import {
   search,
@@ -26,6 +25,8 @@ import {
   replaceNext,
   replaceAll,
   closeSearchPanel,
+  selectNextOccurrence,
+  selectSelectionMatches,
 } from "@codemirror/search";
 import { oCaml } from "@codemirror/legacy-modes/mode/mllike";
 import { elm } from "@codemirror/legacy-modes/mode/elm";
@@ -35,6 +36,7 @@ import { css } from "@codemirror/lang-css";
 import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import { sticky } from "./sticky.js";
 
 const look = EditorView.theme(
   {
@@ -153,72 +155,106 @@ const finder = (view) => {
   };
 };
 
-export const create = (parent, onSave, onChange, onDirty) => {
+export const create = (parent, onSave, onChange, onDirty, onCursor) => {
   const editable = new Compartment();
   const language = new Compartment();
   const undo = new Compartment();
   const assistant = new Compartment();
-  const editor = { view: null, editable, language, undo, assistant, path: "", baseline: null, pending: null, dirty: "clean", commands: {} };
+  const differ = new Compartment();
+  const editor = { view: null, merge: null, parent, editable, language, undo, assistant, differ, path: "", baseline: null, pending: null, dirty: "clean", commands: {} };
   editor.settle = (doc) => {
     const dirty = editor.baseline !== null && !doc.eq(editor.baseline) ? "dirty" : "clean";
     if (dirty === editor.dirty) return;
     editor.dirty = dirty;
     onDirty(dirty);
   };
-  editor.view = new EditorView({
-    parent,
-    root: parent.getRootNode(),
-    state: EditorState.create({
-      doc: "",
-      extensions: [
-        lineNumbers(),
-        foldGutter(),
-        highlightActiveLineGutter(),
-        highlightSpecialChars(),
-        undo.of([history(), keymap.of(historyKeymap)]),
-        drawSelection(),
-        dropCursor(),
-        EditorState.allowMultipleSelections.of(true),
-        indentOnInput(),
-        bracketMatching(),
-        closeBrackets(),
-        rectangularSelection(),
-        crosshairCursor(),
-        highlightActiveLine(),
-        highlightSelectionMatches(),
-        search({ top: true, createPanel: finder }),
-        syntaxHighlighting(oneDarkHighlightStyle),
-        look,
-        language.of([]),
-        editable.of([EditorState.readOnly.of(true), EditorView.editable.of(false)]),
-        assistant.of([]),
-        keymap.of([
-          {
-            key: "Mod-s",
-            preventDefault: true,
-            run: () => editor.commands.save(),
-          },
-          indentWithTab,
-          ...closeBracketsKeymap,
-          ...searchKeymap,
-          ...foldKeymap,
-          ...defaultKeymap,
-        ]),
-        EditorView.updateListener.of((update) => {
-          if (!update.docChanged) return;
-          if (update.transactions.some((t) => t.isUserEvent("input") || t.isUserEvent("delete") || t.isUserEvent("undo") || t.isUserEvent("redo")))
-            onChange(update.state.doc.toString());
-          editor.settle(update.state.doc);
-        }),
-      ],
+  let cursorTimer = 0;
+  let cursorLine = 0;
+  const kept = (compartment, state, fallback) => compartment.of(state === null ? fallback : (compartment.get(state) ?? fallback));
+  editor.extensions = (state) => [
+    lineNumbers(),
+    foldGutter(),
+    highlightActiveLineGutter(),
+    highlightSpecialChars(),
+    kept(undo, state, [history(), keymap.of(historyKeymap)]),
+    drawSelection(),
+    dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
+    EditorView.clickAddsSelectionRange.of((event) => event.altKey && !event.shiftKey),
+    indentOnInput(),
+    bracketMatching(),
+    closeBrackets(),
+    rectangularSelection({ eventFilter: (event) => event.altKey && event.shiftKey }),
+    highlightActiveLine(),
+    highlightSelectionMatches(),
+    search({ top: true, createPanel: finder }),
+    syntaxHighlighting(oneDarkHighlightStyle),
+    look,
+    sticky(),
+    kept(language, state, []),
+    kept(editable, state, [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
+    kept(assistant, state, []),
+    kept(differ, state, []),
+    keymap.of([
+      {
+        key: "Mod-s",
+        preventDefault: true,
+        run: () => editor.commands.save(),
+      },
+      ...["Mod-1", "Mod-2", "Mod-3", "Mod-\\"].map((key) => ({ key, preventDefault: true, run: () => false })),
+      ...[["Ctrl-Mod-ArrowRight", "next"], ["Ctrl-Mod-ArrowLeft", "previous"]].map(([key, towards]) => ({
+        key,
+        run: () => (parent.dispatchEvent(new CustomEvent("editor-arrange", { detail: towards, bubbles: true })), true),
+      })),
+      { key: "Mod-k Mod-0", run: foldAll },
+      { key: "Mod-k Mod-j", run: unfoldAll },
+      indentWithTab,
+      ...closeBracketsKeymap,
+      ...searchKeymap,
+      ...foldKeymap,
+      ...defaultKeymap,
+    ]),
+    EditorView.updateListener.of((update) => {
+      if (update.selectionSet || update.docChanged) {
+        clearTimeout(cursorTimer);
+        cursorTimer = setTimeout(() => {
+          const line = editor.view.state.doc.lineAt(editor.view.state.selection.main.head).number;
+          if (line === cursorLine) return;
+          cursorLine = line;
+          onCursor(String(line));
+        }, 120);
+      }
+      if (!update.docChanged) return;
+      if (update.transactions.some((t) => t.isUserEvent("input") || t.isUserEvent("delete") || t.isUserEvent("undo") || t.isUserEvent("redo")))
+        onChange(update.state.doc.toString());
+      editor.settle(update.state.doc);
     }),
-  });
+  ];
+  editor.view = new EditorView({ parent, root: parent.getRootNode(), state: EditorState.create({ doc: "", extensions: editor.extensions(null) }) });
   editor.commands.save = () => {
     editor.pending = editor.view.state.doc;
     onSave(editor.view.state.doc.toString());
     return true;
   };
+  editor.commands.nextOccurrence = () => selectNextOccurrence(editor.view);
+  editor.commands.allOccurrences = () => selectSelectionMatches(editor.view);
+  editor.commands.cursorAbove = () => addCursorAbove(editor.view);
+  editor.commands.cursorBelow = () => addCursorBelow(editor.view);
+  editor.commands.matchingBracket = () => cursorMatchingBracket(editor.view);
+  editor.commands.foldAll = () => foldAll(editor.view);
+  editor.commands.unfoldAll = () => unfoldAll(editor.view);
   return editor;
+};
+
+export const rebuild = (editor, build) => {
+  const old = editor.view;
+  const focused = old.hasFocus;
+  const config = { doc: old.state.doc, selection: old.state.selection, extensions: editor.extensions(old.state) };
+  if (editor.merge === null) old.destroy();
+  else editor.merge.destroy();
+  editor.merge = null;
+  editor.view = build(config);
+  if (focused) editor.view.focus();
 };
 
 export const run = (editor, name) => editor.commands[name]?.();
