@@ -1,10 +1,11 @@
 type program = Shell | Command of string
+type device = Terminal | Pipe
 type cause = Asked | By_itself
 type state = Running | Ending | Ended of { code : int; cause : cause }
 type view = { id : string; title : string; program : program; pid : int; started : float; size : Size.t; state : state }
 type event = Output of string | Exit of int
 type watcher = int
-type error = Unstartable of Unix.error | Not_running
+type error = Unstartable of Unix.error | Not_running | Not_a_terminal
 
 (** Whether the terminal's master side is still open; only the reader closes it, once the terminal has no writer left. *)
 type master = Open of Unix.file_descr | Closed
@@ -19,6 +20,7 @@ type t = {
   id : string;
   title : string;
   program : program;
+  device : device;
   pid : int;
   started : float;
   lock : Mutex.t;
@@ -33,7 +35,9 @@ type t = {
   replay : Buffer.t;
 }
 
-external spawn : string -> string array -> string array -> string -> Size.t -> int * Unix.file_descr = "teaide_pty_spawn"
+external spawn : string -> string array -> string array -> string -> Size.t -> device -> int * Unix.file_descr
+  = "teaide_pty_spawn_bytecode" "teaide_pty_spawn_native"
+
 external resized : Unix.file_descr -> Size.t -> unit = "teaide_pty_resize"
 external members : int -> int array = "teaide_session_members"
 external guard : Unix.file_descr -> int = "teaide_session_guard"
@@ -69,7 +73,7 @@ let exit_code = function
                (Sys.sigpipe, 13); (Sys.sigalrm, 14); (Sys.sigterm, 15);
              ])
 
-let start ~id ?title ~cwd ~env size program =
+let start ~id ?title ~cwd ~env device size program =
   let replay_limit = 1024 * 1024 in
   let path, argv, named =
     match program with
@@ -90,7 +94,7 @@ let start ~id ?title ~cwd ~env size program =
          (Array.to_list (Unix.environment ()))
       @ List.map (fun (key, value) -> key ^ "=" ^ value) env)
   in
-  match spawn path argv environment cwd size with
+  match spawn path argv environment cwd size device with
   | exception Unix.Unix_error (error, _, _) -> Error (`Session (Unstartable error))
   | pid, master ->
       Guard.note `Started pid;
@@ -99,6 +103,7 @@ let start ~id ?title ~cwd ~env size program =
           id;
           title = Option.value ~default:named title;
           program;
+          device;
           pid;
           started = Unix.gettimeofday ();
           lock = Mutex.create ();
@@ -183,8 +188,7 @@ let start ~id ?title ~cwd ~env size program =
 
 let id t = t.id
 
-let state life =
-  match life with Live -> Running | Asked_to_end -> Ending | Reaped { code; cause } | Told { code; cause } -> Ended { code; cause }
+let state life = match life with Live -> Running | Asked_to_end | Reaped _ -> Ending | Told { code; cause } -> Ended { code; cause }
 
 let view t =
   Mutex.protect t.lock (fun () ->
@@ -192,9 +196,10 @@ let view t =
 
 let write t text =
   Mutex.protect t.writing (fun () ->
-      match t.master with
-      | Closed -> Error (`Session Not_running)
-      | Open master ->
+      match (t.device, t.master) with
+      | Pipe, _ -> Error (`Session Not_a_terminal)
+      | Terminal, Closed -> Error (`Session Not_running)
+      | Terminal, Open master ->
           let rec send at =
             if at >= String.length text then Ok ()
             else
@@ -207,9 +212,9 @@ let write t text =
 
 let resize t size =
   Mutex.protect t.writing (fun () ->
-      match t.master with
-      | Closed -> ()
-      | Open master ->
+      match (t.device, t.master) with
+      | Pipe, _ | Terminal, Closed -> ()
+      | Terminal, Open master ->
           (try resized master size with Unix.Unix_error _ -> ());
           Mutex.protect t.lock (fun () ->
               t.size <- size;

@@ -92,6 +92,11 @@ type Icon
     | DeleteIcon
     | SearchIcon
     | TimeIcon
+    | SuccessIcon
+    | FailureIcon
+    | RunningIcon
+    | SkippedIcon
+    | NotRunIcon
 
 
 type Empty
@@ -104,7 +109,12 @@ type Empty
 
 
 type Branch
-    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch }
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold }
+
+
+type Fold
+    = Expanded
+    | Collapsed
 
 
 {-| A titled part of tabs or an accordion, with small widgets after the title.
@@ -284,8 +294,16 @@ view widget =
 
         branchView (Branch branch) =
             Html.node "cds-tree-node"
-                [ attribute "label" branch.label, attribute "data-branch" branch.id ]
-                (Maybe.withDefault [] (Maybe.map (\shape -> [ glyph (iconName shape) ]) branch.icon)
+                ([ attribute "label" branch.label, attribute "data-branch" branch.id ]
+                    ++ (case branch.fold of
+                            Expanded ->
+                                [ attribute "is-expanded" "" ]
+
+                            Collapsed ->
+                                []
+                       )
+                )
+                (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (attribute "slot" "icon" :: iconTone shape) ]) branch.icon)
                     ++ List.map branchView branch.children
                 )
 
@@ -960,7 +978,7 @@ view widget =
                 )
 
         Glyph shape ->
-            icon (iconName shape) []
+            icon (iconName shape) (iconTone shape)
 
         ExternalLink link ->
             Html.node "cds-link" [ attribute "href" link.url, attribute "target" "_blank", attribute "rel" "noopener noreferrer" ] [ Html.text link.label ]
@@ -1344,6 +1362,11 @@ fromWire wiring path =
                 , ( "DeleteIcon", DeleteIcon )
                 , ( "SearchIcon", SearchIcon )
                 , ( "TimeIcon", TimeIcon )
+                , ( "SuccessIcon", SuccessIcon )
+                , ( "FailureIcon", FailureIcon )
+                , ( "RunningIcon", RunningIcon )
+                , ( "SkippedIcon", SkippedIcon )
+                , ( "NotRunIcon", NotRunIcon )
                 ]
 
         items steps =
@@ -1373,11 +1396,12 @@ fromWire wiring path =
 
         branchOf _ =
             at 1
-                (Decode.map4 (\id label shape branches -> Branch { id = id, label = label, icon = shape, children = branches })
+                (Decode.map5 (\id label shape branches fold -> Branch { id = id, label = label, icon = shape, children = branches, fold = fold })
                     (text "id")
                     (text "label")
                     (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
                     (Decode.field "children" (Decode.list (Decode.lazy branchOf)))
+                    (Decode.oneOf [ Decode.field "fold" (nullary [ ( "Expanded", Expanded ), ( "Collapsed", Collapsed ) ]), Decode.succeed Collapsed ])
                 )
     in
     at 0 Decode.string
@@ -1783,6 +1807,43 @@ iconName shape =
 
         TimeIcon ->
             "time"
+
+        SuccessIcon ->
+            "checkmark--filled"
+
+        FailureIcon ->
+            "error--filled"
+
+        RunningIcon ->
+            "in-progress"
+
+        SkippedIcon ->
+            "subtract--alt"
+
+        NotRunIcon ->
+            "circle-dash"
+
+
+iconTone : Icon -> List (Html.Attribute msg)
+iconTone shape =
+    case shape of
+        SuccessIcon ->
+            [ class "tone-good" ]
+
+        FailureIcon ->
+            [ class "tone-danger" ]
+
+        RunningIcon ->
+            [ class "tone-accent" ]
+
+        SkippedIcon ->
+            [ class "tone-muted" ]
+
+        NotRunIcon ->
+            [ class "tone-muted" ]
+
+        _ ->
+            []
 
 
 accessName : Access -> String

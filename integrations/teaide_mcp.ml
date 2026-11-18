@@ -12,7 +12,7 @@ let () =
         List.map
           (fun (name, tools) -> (name, (Rpc.Sequential, tools)))
           ([ ("workspace", fun () -> Files.tools root); ("git", fun () -> Git.tools root) ]
-          @ Demo.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Lsp.servers @ Telemetry_server.servers)
+          @ Demo.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Lsp.servers @ Tests.servers @ Telemetry_server.servers)
         @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) Terminal.servers
       in
       match arguments with

@@ -1,7 +1,7 @@
 (** What a tool takes, as MCP describes it with JSON Schema. *)
 type field = {
   key : string;
-  kind : [ `String | `Integer | `Boolean | `Object | `Choice of string list ];
+  kind : [ `String | `Integer | `Boolean | `Strings | `Object | `Choice of string list ];
   about : string;
   need : [ `Required | `Optional ];
 }

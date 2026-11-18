@@ -38,6 +38,8 @@ end = struct
       "trash-can";
       "search";
       "time";
+      "subtract--alt";
+      "circle-dash";
       "overflow-menu--vertical";
       "in-progress";
       "pending--filled";

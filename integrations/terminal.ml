@@ -124,7 +124,7 @@ let tasks root =
 
 let terminal_env = [ ("TERM", "xterm-256color"); ("COLORTERM", "truecolor"); ("TERM_PROGRAM", "TeaIDE") ]
 
-(** A long-running process the server owns: a named session on its own terminal, with the last lines it printed. *)
+(** A long-running process the server owns: a named session, on a terminal or a pipe, with the last lines it printed. *)
 module Process : sig
   (** What to run: the name a person knows it by, the shell command, and the port it serves on when given. *)
   type order = private { name : string; command : string; port : int option }
@@ -138,7 +138,8 @@ module Process : sig
   type view = { order : order; session : Session.view; state : state; address : string option }
 
   val order : Yojson.Safe.t -> (order, [> `Tool of Tool.failure | `Terminal of error ]) result
-  val start : root:string -> id:string -> order -> (t, [> `Session of Session.error ]) result
+  val ordered : name:string -> command:string -> (order, [> `Terminal of error ]) result
+  val start : ?lines:int -> root:string -> id:string -> Session.device -> order -> (t, [> `Session of Session.error ]) result
   val stop : t -> state
   val view : t -> view
   val tail : t -> int -> string list
@@ -242,15 +243,20 @@ end = struct
       scan `Unlabelled (List.filter (fun token -> token <> "") (String.split_on_char ' ' (String.map (function '\t' -> ' ' | c -> c) t)))
   end
 
+  let ordered ~name ~command =
+    match (String.trim name, String.trim command) with
+    | "", _ -> Error (`Terminal Empty_name)
+    | _, "" -> Error (`Terminal Empty_command)
+    | _, _ -> Ok { name; command; port = None }
+
   let order arguments =
     Result.bind (Tool.argument arguments "name") (fun name ->
         Result.bind (Tool.argument arguments "command") (fun command ->
-            match (String.trim name, String.trim command, Yojson.Safe.Util.member "port" arguments) with
-            | "", _, _ -> Error (`Terminal Empty_name)
-            | _, "", _ -> Error (`Terminal Empty_command)
-            | _, _, `Null -> Ok { name; command; port = None }
-            | _, _, `Int port when port > 0 && port < 65536 -> Ok { name; command; port = Some port }
-            | _, _, other -> Error (`Terminal (Invalid_port other))))
+            Result.bind (ordered ~name ~command) (fun order ->
+                match Yojson.Safe.Util.member "port" arguments with
+                | `Null -> Ok order
+                | `Int port when port > 0 && port < 65536 -> Ok { order with port = Some port }
+                | other -> Error (`Terminal (Invalid_port other)))))
 
   let session t = t.session
 
@@ -275,7 +281,7 @@ end = struct
         let skipped = Queue.length t.lines - max 0 count in
         List.filteri (fun i _ -> i >= skipped) (List.of_seq (Queue.to_seq t.lines)))
 
-  let start ~root ~id order =
+  let start ?(lines = 2000) ~root ~id device order =
     Result.map
       (fun session ->
         let t = { order; session; lock = Mutex.create (); pending = Buffer.create 256; heard = None; lines = Queue.create () } in
@@ -283,7 +289,7 @@ end = struct
           let line = Line.of_raw (Buffer.contents t.pending) in
           Buffer.clear t.pending;
           Queue.push (Line.to_string line) t.lines;
-          if Queue.length t.lines > 2000 then ignore (Queue.pop t.lines);
+          if Queue.length t.lines > lines then ignore (Queue.pop t.lines);
           t.heard <- (match t.heard with Some _ as heard -> heard | None -> Line.address line)
         in
         ignore
@@ -295,7 +301,7 @@ end = struct
         t)
       (Session.start ~id ~title:order.name ~cwd:root
          ~env:(terminal_env @ Option.fold ~none:[] ~some:(fun port -> [ ("PORT", string_of_int port) ]) order.port)
-         Size.default (Session.Command order.command))
+         device Size.default (Session.Command order.command))
 
   let stop t =
     ignore (Session.finish t.session ~signal:Sys.sigterm ~grace:3.);
@@ -323,6 +329,7 @@ let terminal () =
     | `Terminal (Stream_unavailable error) -> { Tool.code = "stream_unavailable"; id = `Null; text = Unix.error_message error }
     | `Session (Session.Unstartable error) -> { Tool.code = "unstartable"; id = `Null; text = Unix.error_message error }
     | `Session Session.Not_running -> { Tool.code = "session_ended"; id = `Null; text = "Session ended" }
+    | `Session Session.Not_a_terminal -> { Tool.code = "not_a_terminal"; id = `Null; text = "No terminal to type into" }
     | `Size given -> { Tool.code = "invalid_size"; id = given; text = "Invalid terminal size" }
   in
   let lock = Mutex.create () in
@@ -360,7 +367,7 @@ let terminal () =
             sessions := List.filter (fun (other, _) -> Some other <> replaced) !sessions @ [ (id, Process.session process) ]);
         let view = Process.view process in
         `Assoc [ ("name", `String order.name); ("pid", `Int view.session.pid); ("state", `String (named view.state)); ("session", `String id) ])
-      (Process.start ~root ~id order)
+      (Process.start ~root ~id Session.Terminal order)
   in
   let summary process =
     let view = Process.view process in
@@ -401,7 +408,7 @@ let terminal () =
       (fun session ->
         Mutex.protect lock (fun () -> sessions := !sessions @ [ (id, session) ]);
         session)
-      (Session.start ~id ~cwd ~env:terminal_env size program)
+      (Session.start ~id ~cwd ~env:terminal_env Session.Terminal size program)
   in
   let forgotten session = Mutex.protect lock (fun () -> sessions := List.filter (fun (_, other) -> other != session) !sessions) in
   let name_field = Tool.required "name" `String "The process name, for example \"npm: dev\"" in
@@ -573,7 +580,11 @@ let terminal () =
                  Result.bind (Tool.argument arguments "data") (fun data ->
                      Result.map
                        (fun () -> `Assoc [ ("id", `String (Session.id session)); ("bytes", `Int (String.length data)) ])
-                       (Result.map_error (fun (`Session _) -> `Terminal (Session_ended (Session.id session))) (Session.write session data))))));
+                       (Result.map_error
+                          (function
+                            | `Session Session.Not_running -> `Terminal (Session_ended (Session.id session))
+                            | `Session (Session.Unstartable _ | Session.Not_a_terminal) as other -> other)
+                          (Session.write session data))))));
     };
     {
       name = "pty_screen";

@@ -105,6 +105,31 @@
       "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile, long-running processes such as dev servers with their logs, and real terminal sessions (pty) that the IDE streams and the model can type into and read."
     },
     {
+      "name": "tests",
+      "title": "Tests",
+      "category": "Code",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "tests"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "tests"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "",
+      "license": "built in",
+      "verified": true,
+      "notes": "Built in: finds and runs the project's tests (dune tests and inline tests, Vitest, Jest, Playwright, pytest, Gradle and Maven through JUnit XML), with live results, failure diffs, run history and coverage."
+    },
+    {
       "name": "telemetry",
       "title": "Telemetry",
       "category": "Monitoring",

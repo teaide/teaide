@@ -7,6 +7,7 @@ module Widget exposing
     , Edge
     , Empty(..)
     , Entry
+    , Fold(..)
     , Icon(..)
     , Lane
     , Loading(..)
@@ -61,6 +62,7 @@ module Widget exposing
     , grid
     , heading
     , icon
+    , iconBranch
     , kanban
     , keyValue
     , keyValueWith
@@ -209,7 +211,7 @@ type Chart
     | HeatmapChart
 
 
-{-| A Carbon icon from @carbon/icons.
+{-| A Carbon icon from @carbon/icons; the status icons (success, failure, running, skipped, not run) carry their status colour.
 -}
 type Icon
     = FolderIcon
@@ -227,6 +229,11 @@ type Icon
     | DeleteIcon
     | SearchIcon
     | TimeIcon
+    | SuccessIcon
+    | FailureIcon
+    | RunningIcon
+    | SkippedIcon
+    | NotRunIcon
 
 
 {-| What an empty state says is missing.
@@ -255,7 +262,14 @@ type Mark
 {-| A node of a tree view; built with `branch`, `folder` or `file`.
 -}
 type Branch
-    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch }
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold }
+
+
+{-| Whether a tree node shows its children from the start.
+-}
+type Fold
+    = Expanded
+    | Collapsed
 
 
 {-| One data point of a chart: `group` is the series, `key` the x label.
@@ -646,17 +660,22 @@ tree name branches toMsg =
 
 branch : String -> String -> List Branch -> Branch
 branch id name children =
-    Branch { id = id, label = name, icon = Nothing, children = children }
+    Branch { id = id, label = name, icon = Nothing, children = children, fold = Collapsed }
 
 
 folder : String -> String -> List Branch -> Branch
 folder id name children =
-    Branch { id = id, label = name, icon = Just FolderIcon, children = children }
+    Branch { id = id, label = name, icon = Just FolderIcon, children = children, fold = Collapsed }
 
 
 file : String -> String -> Branch
 file id name =
-    Branch { id = id, label = name, icon = Just DocumentIcon, children = [] }
+    Branch { id = id, label = name, icon = Just DocumentIcon, children = [], fold = Collapsed }
+
+
+iconBranch : Icon -> Fold -> String -> String -> List Branch -> Branch
+iconBranch shape fold id name children =
+    Branch { id = id, label = name, icon = Just shape, children = children, fold = fold }
 
 
 pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg

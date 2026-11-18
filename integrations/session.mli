@@ -4,13 +4,17 @@
 
 type t
 
-(** What runs on the terminal: the person's login shell, or a command through [/bin/sh -c]. *)
+(** What runs: the person's login shell, or a command through [/bin/sh -c]. *)
 type program = Shell | Command of string
+
+(** What the program's stdio is: a pseudo-terminal it draws on and takes keys from, or a pipe for its output with stdin from
+    [/dev/null], for output that is parsed as text. *)
+type device = Terminal | Pipe
 
 (** Why a session ended: someone asked it to, or its program exited by itself. *)
 type cause = Asked | By_itself
 
-(** How a session stands: its program runs, it was asked to end, or it ended with an exit code. *)
+(** How a session stands: its program runs, it was asked to end or its last output still drains, or it ended with an exit code. *)
 type state = Running | Ending | Ended of { code : int; cause : cause }
 
 (** One consistent reading of a session. *)
@@ -21,10 +25,17 @@ type event = Output of string | Exit of int
 
 type watcher
 
-type error = Unstartable of Unix.error | Not_running
+type error = Unstartable of Unix.error | Not_running | Not_a_terminal
 
 val start :
-  id:string -> ?title:string -> cwd:string -> env:(string * string) list -> Size.t -> program -> (t, [> `Session of error ]) result
+  id:string ->
+  ?title:string ->
+  cwd:string ->
+  env:(string * string) list ->
+  device ->
+  Size.t ->
+  program ->
+  (t, [> `Session of error ]) result
 val id : t -> string
 val view : t -> view
 val write : t -> string -> (unit, [> `Session of error ]) result

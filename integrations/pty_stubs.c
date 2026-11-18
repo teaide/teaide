@@ -100,10 +100,60 @@ static void swept(const pid_t *sessions, int count, int signal)
   }
 }
 
-CAMLprim value teaide_pty_spawn(value program, value argv, value env, value cwd, value size)
+static value spawned(int pid, int output)
+{
+  CAMLparam0();
+  CAMLlocal1(result);
+  result = caml_alloc_tuple(2);
+  Store_field(result, 0, Val_int(pid));
+  Store_field(result, 1, Val_int(output));
+  CAMLreturn(result);
+}
+
+static value piped(value program, value argv, value env, value cwd)
+{
+  CAMLparam4(program, argv, env, cwd);
+  int ends[2];
+  if (pipe(ends) < 0) uerror("pipe", Nothing);
+  fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+  fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+  char *path = strdup(String_val(program));
+  char *dir = strdup(String_val(cwd));
+  char **arguments = copied(argv);
+  char **environment = copied(env);
+  long limit = open_limit();
+  pid_t pid = fork();
+  if (pid == 0) {
+    plain_signals();
+    setsid();
+    int null = open("/dev/null", O_RDONLY);
+    if (null < 0) _exit(126);
+    dup2(null, 0);
+    dup2(ends[1], 1);
+    dup2(ends[1], 2);
+    closed_from(3, limit, -1);
+    if (chdir(dir) < 0) _exit(126);
+    execve(path, arguments, environment);
+    _exit(127);
+  }
+  int error = errno;
+  free(path);
+  free(dir);
+  released(arguments);
+  released(environment);
+  close(ends[1]);
+  if (pid < 0) {
+    close(ends[0]);
+    unix_error(error, "fork", Nothing);
+  }
+  CAMLreturn(spawned(pid, ends[0]));
+}
+
+CAMLprim value teaide_pty_spawn_native(value program, value argv, value env, value cwd, value size, value device)
 {
   CAMLparam5(program, argv, env, cwd, size);
-  CAMLlocal1(result);
+  CAMLxparam1(device);
+  if (Int_val(device) != 0) CAMLreturn(piped(program, argv, env, cwd));
   struct winsize window;
   memset(&window, 0, sizeof window);
   window.ws_col = (unsigned short)Int_val(Field(size, 0));
@@ -158,10 +208,13 @@ CAMLprim value teaide_pty_spawn(value program, value argv, value env, value cwd,
     close(master);
     unix_error(error, "fork", Nothing);
   }
-  result = caml_alloc_tuple(2);
-  Store_field(result, 0, Val_int(pid));
-  Store_field(result, 1, Val_int(master));
-  CAMLreturn(result);
+  CAMLreturn(spawned(pid, master));
+}
+
+CAMLprim value teaide_pty_spawn_bytecode(value *argv, int argn)
+{
+  (void)argn;
+  return teaide_pty_spawn_native(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
 }
 
 CAMLprim value teaide_pty_resize(value master, value size)
