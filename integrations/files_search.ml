@@ -1,0 +1,226 @@
+(** Why a find-in-files query cannot run. *)
+type error =
+  | Empty_pattern
+  | Multiline_pattern
+  | Bad_regex of { pattern : string; report : string }  (** What Re said of the expression. *)
+  | Bad_glob of string
+  | Selection_ambiguous of string  (** A file of [only] names both [keep] and [skip]. *)
+  | Selection_malformed of int  (** The entry of [only] at this index has no path. *)
+
+(** Whether a match must stand between non-word characters. *)
+type bounds = Anywhere | Whole_word
+
+(** One piece of a replacement: text as written, or a group the match captured. *)
+type piece = Text of string | Group of int
+
+(** A query read once: the compiled pattern, which paths it covers and what it puts instead. *)
+type t = { pattern : Re.re; bounds : bounds; covered : Re.re option; skipped : Re.re option; replacement : piece list }
+
+(** One match in a file: its line number from 1, the line without its carriage return, and what matched. *)
+type hit = { number : int; line : string; group : Re.Group.t }
+
+(** Which matches of a file a replacement touches, by their index in the file. *)
+type selection = Every | Only of int list | Except of int list
+
+(** A file a replacement is limited to: the version it was previewed at, if given, and its matches. *)
+type target = { path : string; version : string option; selection : selection }
+
+(** Where a replacement goes: every file the query covers, or the listed files only. *)
+type reach = Everywhere | Listed of target list
+
+let failure (error : error) =
+  let code, id, text =
+    match error with
+    | Empty_pattern -> ("empty_pattern", `Null, "The pattern is empty")
+    | Multiline_pattern -> ("multiline_pattern", `Null, "The pattern must fit on one line")
+    | Bad_regex { pattern; report } ->
+        ("bad_regex", `Assoc [ ("pattern", `String pattern); ("report", `String report) ], "Not a regular expression: " ^ pattern)
+    | Bad_glob glob -> ("bad_glob", `String glob, "Not a glob: " ^ glob)
+    | Selection_ambiguous path -> ("selection_ambiguous", `String path, "Give keep or skip for " ^ path ^ ", not both")
+    | Selection_malformed index -> ("selection_malformed", `Int index, Printf.sprintf "Entry %d of only needs a path" index)
+  in
+  { Tool.code; id; text }
+
+let parse arguments =
+  let flag key ~set ~unset = Tool.flag arguments key ~set ~unset in
+  let globs key =
+    let alternatives glob =
+      let glob = if String.starts_with ~prefix:"./" glob then String.sub glob 2 (String.length glob - 2) else glob in
+      let glob = if String.starts_with ~prefix:"/" glob then String.sub glob 1 (String.length glob - 1) else glob in
+      let glob = if String.ends_with ~suffix:"/" glob then String.sub glob 0 (String.length glob - 1) else glob in
+      if String.contains glob '/' then [ glob; glob ^ "/**" ] else [ glob; "**/" ^ glob; glob ^ "/**"; "**/" ^ glob ^ "/**" ]
+    in
+    List.fold_right
+      (fun glob rest ->
+        Result.bind rest (fun rest ->
+            match
+              List.map
+                (Re.Glob.glob ~anchored:true ~pathname:true ~period:false ~double_asterisk:true ~expand_braces:true)
+                (alternatives glob)
+            with
+            | exception Re.Glob.Parse_error -> Error (`Search (Bad_glob glob))
+            | compiled -> Ok (compiled @ rest)))
+      (List.filter (fun glob -> glob <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" (Tool.text arguments key)))))
+      (Ok [])
+    |> Result.map (function [] -> None | some -> Some (Re.compile (Re.alt some)))
+  in
+  Result.bind (Tool.argument arguments "pattern") (fun written ->
+      let syntax : [ `Regular | `Literal ] = flag "regex" ~set:`Regular ~unset:`Literal in
+      let case : [ `Caseless | `Sensitive ] = flag "ignoreCase" ~set:`Caseless ~unset:`Sensitive in
+      let compiled =
+        match (written, syntax, case) with
+        | "", _, _ -> Error (`Search Empty_pattern)
+        | written, _, _ when String.contains written '\n' -> Error (`Search Multiline_pattern)
+        | written, `Literal, `Sensitive -> Ok (Re.str written)
+        | written, `Literal, `Caseless -> Ok (Re.no_case (Re.str written))
+        | written, `Regular, case -> (
+            match Re.Perl.re ~opts:(match case with `Caseless -> [ `Caseless ] | `Sensitive -> []) written with
+            | exception Re.Perl.Parse_error -> Error (`Search (Bad_regex { pattern = written; report = "parse_error" }))
+            | exception Re.Perl.Not_supported -> Error (`Search (Bad_regex { pattern = written; report = "not_supported" }))
+            | regex -> Ok regex)
+      in
+      let replacement =
+        let given = Option.value ~default:"" (Tool.text arguments "replacement") in
+        match syntax with
+        | `Literal -> [ Text given ]
+        | `Regular ->
+            let length = String.length given in
+            let rec read i acc =
+              if i >= length then List.rev acc
+              else
+                match (given.[i], if i + 1 < length then Some given.[i + 1] else None) with
+                | '$', Some '$' -> read (i + 2) (Text "$" :: acc)
+                | '$', Some '&' -> read (i + 2) (Group 0 :: acc)
+                | '$', Some ('0' .. '9' as digit) -> read (i + 2) (Group (Char.code digit - Char.code '0') :: acc)
+                | '\\', Some 'n' -> read (i + 2) (Text "\n" :: acc)
+                | '\\', Some 't' -> read (i + 2) (Text "\t" :: acc)
+                | '\\', Some '\\' -> read (i + 2) (Text "\\" :: acc)
+                | c, _ -> read (i + 1) (Text (String.make 1 c) :: acc)
+            in
+            read 0 []
+      in
+      Result.bind compiled (fun pattern ->
+          Result.bind (globs "include") (fun covered ->
+              Result.map
+                (fun skipped ->
+                  {
+                    pattern = Re.compile pattern;
+                    bounds = flag "wholeWord" ~set:Whole_word ~unset:Anywhere;
+                    covered;
+                    skipped;
+                    replacement;
+                  })
+                (globs "exclude"))))
+
+let scope t paths =
+  List.filter
+    (fun path ->
+      Option.fold ~none:true ~some:(fun covered -> Re.execp covered path) t.covered
+      && Option.fold ~none:true ~some:(fun skipped -> not (Re.execp skipped path)) t.skipped)
+    paths
+
+let in_line t number line =
+  let line = if String.ends_with ~suffix:"\r" line then String.sub line 0 (String.length line - 1) else line in
+  let wordy i = i >= 0 && i < String.length line && match line.[i] with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '\128' .. '\255' -> true | _ -> false in
+  List.filter_map
+    (fun group ->
+      let start, stop = Re.Group.offset group 0 in
+      match t.bounds with
+      | _ when stop = start -> None
+      | Whole_word when wordy (start - 1) || wordy stop -> None
+      | Anywhere | Whole_word -> Some { number; line; group })
+    (Re.all t.pattern line)
+
+let hits t text =
+  if not (Re.execp t.pattern text) then []
+  else List.concat (List.mapi (fun index line -> in_line t (index + 1) line) (String.split_on_char '\n' text))
+
+let replaced t hit =
+  String.concat ""
+    (List.map (function Text text -> text | Group n -> Option.value ~default:"" (Re.Group.get_opt hit.group n)) t.replacement)
+
+let rewritten t selection text =
+  let chosen index = match selection with Every -> true | Only kept -> List.mem index kept | Except skipped -> not (List.mem index skipped) in
+  let count = ref 0 and index = ref 0 in
+  let lines =
+    List.mapi
+      (fun number line ->
+        match in_line t (number + 1) line with
+        | [] -> line
+        | found ->
+            let buffer = Buffer.create (String.length line) in
+            let last =
+              List.fold_left
+                (fun from hit ->
+                  let start, stop = Re.Group.offset hit.group 0 in
+                  let at = !index in
+                  incr index;
+                  if chosen at then (
+                    incr count;
+                    Buffer.add_substring buffer hit.line from (start - from);
+                    Buffer.add_string buffer (replaced t hit);
+                    stop)
+                  else from)
+                0 found
+            in
+            Buffer.add_substring buffer line last (String.length line - last);
+            Buffer.contents buffer)
+      (String.split_on_char '\n' text)
+  in
+  (String.concat "\n" lines, !count)
+
+let reach arguments =
+  let open Yojson.Safe.Util in
+  match member "only" arguments with
+  | `List entries ->
+      Result.map
+        (fun targets -> Listed targets)
+        (List.fold_right
+           (fun (index, entry) rest ->
+             Result.bind rest (fun rest ->
+                 let numbers key = Option.map (List.filter_map to_int_option) (to_option to_list (member key entry)) in
+                 match (to_string_option (member "path" entry), numbers "keep", numbers "skip") with
+                 | None, _, _ -> Error (`Search (Selection_malformed index))
+                 | Some path, Some _, Some _ -> Error (`Search (Selection_ambiguous path))
+                 | Some path, kept, skipped ->
+                     let selection = Option.fold ~none:(Option.fold ~none:Every ~some:(fun skipped -> Except skipped) skipped) ~some:(fun kept -> Only kept) kept in
+                     Ok ({ path; version = to_string_option (member "version" entry); selection } :: rest)))
+           (List.mapi (fun index entry -> (index, entry)) entries)
+           (Ok []))
+  | _ -> Ok Everywhere
+
+let found_json index hit =
+  let start, stop = Re.Group.offset hit.group 0 in
+  let line = hit.line in
+  let starts i = i >= String.length line || Char.code line.[i] land 0xC0 <> 0x80 in
+  let rec back i = if i <= 0 || starts i then max 0 i else back (i - 1) in
+  let rec forth i = if i >= String.length line || starts i then min (String.length line) i else forth (i + 1) in
+  let characters from upto =
+    let count = ref 0 in
+    for i = from to upto - 1 do
+      if starts i then incr count
+    done;
+    !count
+  in
+  let rec behind i left = if i <= 0 || left = 0 then max 0 i else behind (back (i - 1)) (left - 1) in
+  let rec ahead i left = if i >= String.length line || left = 0 then min (String.length line) i else ahead (forth (i + 1)) (left - 1) in
+  let first =
+    let rec go i = if i < start && (line.[i] = ' ' || line.[i] = '\t') then go (i + 1) else i in
+    go 0
+  in
+  let before =
+    let from = behind start 40 in
+    if from > first then "…" ^ String.sub line from (start - from) else String.sub line first (start - first)
+  in
+  let clip from upto most =
+    let cut = ahead from most in
+    if cut < upto then String.sub line from (cut - from) ^ "…" else String.sub line from (upto - from)
+  in
+  [
+    ("index", `Int index);
+    ("line", `Int hit.number);
+    ("column", `Int (1 + characters 0 start));
+    ("before", `String before);
+    ("text", `String (clip start stop 200));
+    ("after", `String (clip stop (String.length line) 120));
+  ]

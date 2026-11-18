@@ -29,6 +29,7 @@ type elsewhere = {
   widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs in the background, like [tool_call]. *)
+  editor_focused : path:string option -> unit Lwt.t;  (** The active file of the Code screen changed. *)
 }
 
 val create : Log.t -> Workspace.t -> session:Protocol.session_id -> t

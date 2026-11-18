@@ -115,6 +115,7 @@ roleDecoder =
 type Baseline
     = Head
     | Index
+    | Commit { hash : String }
 
 baselineDecoder : Decode.Decoder Baseline
 baselineDecoder =
@@ -127,6 +128,11 @@ baselineDecoder =
 
                     "index" ->
                         Decode.succeed Index
+
+                    "commit" ->
+                        Decode.map
+                            (\hash -> Commit { hash = hash })
+                            (Decode.field "hash" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown baseline " ++ tag)
@@ -758,6 +764,7 @@ type Command
     | PersonInvite { name : String }
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
+    | EditorFocused { path : Maybe String }
 
 type Reply
     = Problem { problem : Problem }
@@ -1073,4 +1080,9 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "auto.view" )
                 , ( "payload", Encode.object [ ( "call", Encode.string payload.call ), ( "value", payload.value ) ] )
+                ]
+        EditorFocused payload ->
+            Encode.object
+                [ ( "kind", Encode.string "editor.focused" )
+                , ( "payload", Encode.object [ ( "path", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.path)) ) ] )
                 ]

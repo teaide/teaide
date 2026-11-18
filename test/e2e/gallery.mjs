@@ -58,11 +58,11 @@ const kit = [
   "cds-toggle", "cds-checkbox", "cds-select", "cds-radio-button-group", "cds-dropdown", "cds-combo-box", "cds-multi-select",
   "cds-number-input", "cds-slider", "cds-date-picker", "cds-text-input", "cds-textarea", "cds-search", "cds-overflow-menu",
   "cds-form", "x-controlled", "cds-table", "cds-contained-list", "cds-tree-view", "cds-pagination", "x-editor", "x-diff", "x-chart",
-  "x-canvas", "cds-table-toolbar", "cds-big-number", "cds-icon-indicator", "clabs-empty-state", "cds-modal", "x-icon",
+  "x-canvas", "cds-table-toolbar", "cds-big-number", "cds-icon-indicator", "clabs-empty-state", "cds-modal", "x-icon", "x-files", "cds-copy-button",
 ];
 const missing = await page.evaluate((tags) => tags.filter((tag) => !customElements.get(tag) || !document.querySelector(`#screen ${tag}`)), kit);
 check("every kit component of the gallery is defined and drawn", missing.length === 0, JSON.stringify(missing));
-const classes = [".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky"];
+const classes = [".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]"];
 const absent = await page.evaluate((list) => list.filter((selector) => !document.querySelector(`#screen ${selector}`)), classes);
 check("presentational components are Carbon CSS markup", absent.length === 0, JSON.stringify(absent));
 

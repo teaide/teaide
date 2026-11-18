@@ -64,7 +64,7 @@ let protocol =
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
-        { name = "baseline"; cases = [ case "head" []; case "index" [] ] };
+        { name = "baseline"; cases = [ case "head" []; case "index" []; case "commit" [ field "hash" String ] ] };
         {
           name = "target";
           cases =
@@ -335,6 +335,7 @@ let protocol =
         { kind = "person.invite"; fields = [ field "name" String ] };
         { kind = "source.watch"; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
+        { kind = "editor.focused"; fields = [ field "path" (Option String) ] };
       ];
     replies =
       [

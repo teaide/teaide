@@ -36,6 +36,8 @@ Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
 
 The command palette (commands, tools with their forms and Auto results, files, `@` and `:`; run with the opam environment so the OCaml server answers `@`): `cd test/e2e && node palette.mjs`.
 
+Find in files, replace, the Explorer's file operations, the Timeline and the palette's workspace commands on a taxonomy clone (needs the taxonomy submodule, no npm packages): `cd test/e2e && node workspace.mjs`.
+
 Debugging (needs `node`; the first run downloads js-debug into the cache, see below): `cd test/e2e && node debug.mjs`.
 A Next.js route under the debugger (heavy: the first run clones taxonomy with its mocks and installs about 700 MB of npm packages into `$TMPDIR/teaide-taxonomy-debug`): `cd test/e2e && node debug-next.mjs`.
 

@@ -245,6 +245,27 @@ data model =
             ]
             Selected
         , Widget.text ("branch: " ++ model.branch)
+        , Widget.fileTree
+            { label = "Workspace"
+            , branches =
+                [ Widget.changed Widget.Inside (Widget.iconBranch Widget.FolderIcon Widget.Expanded "lib" "lib" [ Widget.changed Widget.Modified (Widget.file "lib/csv.ml" "csv.ml"), Widget.changed Widget.Untracked (Widget.file "lib/new.ml" "new.ml") ])
+                , Widget.file "dune" "dune"
+                ]
+            , selected = Just "lib/csv.ml"
+            , naming = Nothing
+            , onSelect = Selected
+            , onFold = \_ path -> Selected path
+            , onName = Selected
+            , onCancel = Selected ""
+            , onDrag = Selected
+            , onDrop = Selected
+            }
+        , Widget.excerpt "let " "encode" " rows ="
+        , Widget.replacedExcerpt "let " "encode" "to_csv" " rows ="
+        , Widget.findInFiles "Find in files" Searched
+        , Widget.replaceInFiles "Replace" Searched
+        , Widget.textInput "Files to include" "src/**" Searched
+        , Widget.copy "Copy path" "lib/csv.ml"
         , Widget.pagination { page = model.page, size = 10, total = 95 } Paged
         , Widget.text ("page: " ++ String.fromInt model.page)
         , Widget.editor "src/csv.ml" "ocaml" "let encode rows =\n  String.concat \"\\n\" rows\n"
@@ -325,4 +346,5 @@ patterns model =
         , Widget.columns [ Widget.text "column 1", Widget.text "column 2" ]
         , Widget.panel "Panel" [ Widget.text "inside the panel" ]
         , Widget.dialog { title = "Dialog", open = model.dialog, body = Widget.text "Are you sure?", confirm = "Yes", onConfirm = Opened Off, onClose = Opened Off }
+        , Widget.dangerDialog { title = "Delete", open = Off, body = Widget.text "It goes to the trash.", confirm = "Delete", onConfirm = Opened Off, onClose = Opened Off }
         ]

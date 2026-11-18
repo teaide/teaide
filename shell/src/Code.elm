@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Effect(..), Grouping(..), Model, Msg, Order(..), Position, activePath, answered, empty, grouped, open, openChanges, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, toggleLayout, unopenable, update, view)
+module Code exposing (Against(..), Effect(..), Grouping(..), Model, Msg, Order(..), Position, activePath, openPaths, answered, empty, grouped, open, openChanges, openCommit, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, toggleLayout, unopenable, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -148,6 +148,15 @@ type Presentation
 type Showing
     = AsText
     | AsChanges Against Presentation
+    | AsCommit String
+
+
+{-| What a commit changed in a file, as git_compare reads it for a commit tab.
+-}
+type Comparison
+    = Comparing
+    | Compared Encode.Value
+    | Uncompared String
 
 
 {-| A tab of a group, and the requests its editor takes once.
@@ -249,11 +258,13 @@ type Call
     | Edited String
     | Stepped
     | Expanded Int (List Int)
+    | Fetched String
 
 
 type alias Model =
     { workbench : Workbench
     , buffers : Dict String Buffer
+    , comparisons : Dict String Comparison
     , cursors : Dict String Int
     , pane : Pane
     , problems : Dict String (List Problem)
@@ -309,6 +320,7 @@ empty : Model
 empty =
     { workbench = Blank
     , buffers = Dict.empty
+    , comparisons = Dict.empty
     , cursors = Dict.empty
     , pane = Outline
     , problems = Dict.empty
@@ -336,6 +348,9 @@ tabKey tab =
         AsChanges Index _ ->
             "index:" ++ tab.path
 
+        AsCommit hash ->
+            "commit:" ++ hash ++ ":" ++ tab.path
+
 
 tabList : Tabs -> List Tab
 tabList (Tabs before current after) =
@@ -350,6 +365,11 @@ groupList model =
 
         Laid laid ->
             laid.before ++ laid.focused :: laid.after
+
+
+openPaths : Model -> List String
+openPaths model =
+    List.map .path (List.concatMap (\group -> tabList group.tabs) (groupList model))
 
 
 activePath : Model -> Maybe String
@@ -479,6 +499,37 @@ open path position model =
 openChanges : String -> Against -> Model -> ( Model, List Command )
 openChanges path against model =
     buffered path (shown (fresh path (AsChanges against SideBySide)) identity model)
+
+
+openCommit : String -> String -> Model -> ( Model, List Command )
+openCommit path hash model =
+    let
+        tab =
+            fresh path (AsCommit hash)
+
+        key =
+            tabKey tab
+
+        call =
+            "code:commit:" ++ String.fromInt model.stamp
+
+        laid =
+            shown tab identity { model | stamp = model.stamp + 1 }
+    in
+    case Dict.get key model.comparisons of
+        Just (Compared _) ->
+            ( laid, [] )
+
+        _ ->
+            ( { laid | comparisons = Dict.insert key Comparing laid.comparisons, calls = Dict.insert call (Fetched key) laid.calls }
+            , [ ToolCall
+                    { call = call
+                    , integration = "git"
+                    , tool = "git_compare"
+                    , arguments = Encode.object [ ( "from", Encode.string (hash ++ "^") ), ( "to", Encode.string hash ), ( "path", Encode.string path ) ]
+                    }
+              ]
+            )
 
 
 opened : { path : String, text : String, version : String } -> Model -> Model
@@ -774,6 +825,9 @@ toggleLayout model =
 
                         AsText ->
                             now
+
+                        AsCommit _ ->
+                            now
             in
             { model | workbench = Laid { laid | focused = { focused | tabs = Tabs before toggled after } } }
 
@@ -882,6 +936,9 @@ answered call result model =
                 Stepped ->
                     settled
 
+                Fetched key ->
+                    { settled | comparisons = Dict.insert key (Compared result) settled.comparisons }
+
                 Expanded serial trail ->
                     case settled.tree of
                         Rooted rooted ->
@@ -917,6 +974,17 @@ refused call problem model =
 
                 ( Stepped, _ ) ->
                     settled
+
+                ( Fetched key, _ ) ->
+                    { settled | comparisons = Dict.insert key (Uncompared
+                                (case problem of
+                                    Protocol.ToolFailed failed ->
+                                        failed.report
+
+                                    _ ->
+                                        "unreadable"
+                                )
+                            ) settled.comparisons }
 
                 ( Expanded serial trail, _ ) ->
                     case settled.tree of
@@ -973,10 +1041,13 @@ update msg model =
                 kept =
                     List.map .path (List.concatMap (\found -> tabList found.tabs) (groupList closed))
 
+                keys =
+                    List.map tabKey (List.concatMap (\found -> tabList found.tabs) (groupList closed))
+
                 still path _ =
                     List.member path kept
             in
-            ( { closed | buffers = Dict.filter still closed.buffers, problems = Dict.filter still closed.problems, symbols = Dict.filter still closed.symbols }, Commands [] )
+            ( { closed | comparisons = Dict.filter (\key _ -> List.member key keys) closed.comparisons, buffers = Dict.filter still closed.buffers, problems = Dict.filter still closed.problems, symbols = Dict.filter still closed.symbols }, Commands [] )
 
         Focused group ->
             ( focus group model, Commands [] )
@@ -1150,7 +1221,18 @@ update msg model =
                         ]
 
                 owner path =
-                    List.head (List.filter (\found -> found.path == path) (List.concatMap (\group -> tabList group.tabs) (groupList model)))
+                    List.head
+                        (List.filter
+                            (\found ->
+                                case found.showing of
+                                    AsCommit _ ->
+                                        False
+
+                                    _ ->
+                                        found.path == path
+                            )
+                            (List.concatMap (\group -> tabList group.tabs) (groupList model))
+                        )
             in
             Tuple.mapSecond Commands
                 (List.foldl
@@ -1329,6 +1411,9 @@ view model =
 
                                 AsChanges Index _ ->
                                     " ↔ Index"
+
+                                AsCommit hash ->
+                                    " @ " ++ String.left 7 hash
                            )
 
                 crumbs =
@@ -1417,18 +1502,46 @@ view model =
                     [ class "code-editors" ]
                     (List.map
                         (\tab ->
-                            ( tabKey tab
-                            , Html.Lazy.lazy5 editor
-                                model.blame
-                                (if tabKey tab == tabKey now then
-                                    Visible
+                            let
+                                visible =
+                                    if tabKey tab == tabKey now then
+                                        Visible
 
-                                 else
-                                    Concealed
-                                )
-                                group.id
-                                tab
-                                (Maybe.withDefault Opening (Dict.get tab.path model.buffers))
+                                    else
+                                        Concealed
+                            in
+                            ( tabKey tab
+                            , case tab.showing of
+                                AsCommit hash ->
+                                    Html.div
+                                        ([ class "code-editor", attribute "data-path" tab.path, attribute "data-key" (tabKey tab) ]
+                                            ++ (case visible of
+                                                    Visible ->
+                                                        []
+
+                                                    Concealed ->
+                                                        [ attribute "hidden" "" ]
+                                               )
+                                        )
+                                        [ Html.div [ class "code-diff-bar" ]
+                                            [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text ("What commit " ++ String.left 7 hash ++ " changed in this file (its parent ↔ the commit).") ]
+                                            , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "code-diff-open", Html.Events.onClick (Went tab.path Nothing) ] [ Html.text "Open file" ]
+                                            ]
+                                        , case Dict.get (tabKey tab) model.comparisons of
+                                            Just (Compared doc) ->
+                                                Html.node "x-diff" [ class "code-editor-surface code-commit", property "doc" doc ] []
+
+                                            Just (Uncompared reason) ->
+                                                Html.node "cds-inline-notification"
+                                                    [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "The commit could not be read", attribute "subtitle" reason ]
+                                                    []
+
+                                            _ ->
+                                                Widget.view (Widget.Skeleton 12)
+                                        ]
+
+                                _ ->
+                                    Html.Lazy.lazy5 editor model.blame visible group.id tab (Maybe.withDefault Opening (Dict.get tab.path model.buffers))
                             )
                         )
                         tabs
@@ -1689,6 +1802,9 @@ editor blame visibility group tab buffer =
                     AsText ->
                         Html.text ""
 
+                    AsCommit _ ->
+                        Html.text ""
+
                     AsChanges against presentation ->
                         Html.div [ class "code-diff-bar" ]
                             [ Html.span [ class "cds--type-label-01 tone-muted" ]
@@ -1744,6 +1860,9 @@ editor blame visibility group tab buffer =
                     , property "diff"
                         (case tab.showing of
                             AsText ->
+                                Encode.null
+
+                            AsCommit _ ->
                                 Encode.null
 
                             AsChanges against presentation ->

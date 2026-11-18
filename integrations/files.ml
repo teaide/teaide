@@ -5,8 +5,6 @@ type error =
   | Git_folder of string  (** Inside [.git]. *)
   | Paths_not_strings  (** [paths] holds something other than strings. *)
   | Paths_not_list  (** [paths] is neither a list nor lines of text. *)
-  | Empty_pattern
-  | Multiline_pattern
   | Unreadable of { path : string; report : string }  (** The system's report. *)
   | Unwritable of { path : string; report : string }  (** The system's report. *)
   | Untrashable of { path : string; report : string }  (** The system's report. *)
@@ -22,6 +20,7 @@ let skipped = [ ".git"; "_build"; "node_modules"; ".teaide"; "_opam"; "dist" ]
 
 let failure = function
   | `Tool (failure : Tool.failure) -> failure
+  | `Search error -> Files_search.failure error
   | `Files error ->
       let reported path report = `Assoc [ ("path", `String path); ("report", `String report) ] in
       let code, id, text =
@@ -31,8 +30,6 @@ let failure = function
         | Git_folder path -> ("git_folder", `String path, "The .git folder cannot be changed: " ^ path)
         | Paths_not_strings -> ("paths_not_strings", `Null, "paths must hold strings")
         | Paths_not_list -> ("paths_not_list", `Null, "paths must be a list of paths")
-        | Empty_pattern -> ("empty_pattern", `Null, "The pattern is empty")
-        | Multiline_pattern -> ("multiline_pattern", `Null, "The pattern must fit on one line")
         | Unreadable { path; report } -> ("unreadable", reported path report, "Cannot read " ^ path ^ ": " ^ report)
         | Unwritable { path; report } -> ("unwritable", reported path report, "Cannot write " ^ path ^ ": " ^ report)
         | Untrashable { path; report } ->
@@ -204,41 +201,90 @@ let tools root =
     | () -> Ok (sha256 text)
   in
   let needed_path arguments key = Result.bind (Tool.argument arguments key) editable in
-  let pattern arguments =
-    Result.bind (Tool.argument arguments "pattern") (fun pattern ->
-        if pattern = "" then Error (`Files Empty_pattern)
-        else if String.contains pattern '\n' then Error (`Files Multiline_pattern)
-        else Ok pattern)
-  in
-  let substitute ~pattern ~replacement text =
-    let n = String.length pattern and buffer = Buffer.create (String.length text) in
-    let rec matches_at i j = j = n || (text.[i + j] = pattern.[j] && matches_at i (j + 1)) in
-    let rec go i count =
-      if i > String.length text - n then (
-        Buffer.add_substring buffer text i (String.length text - i);
-        count)
-      else if matches_at i 0 then (
-        Buffer.add_string buffer replacement;
-        go (i + n) (count + 1))
-      else (
-        Buffer.add_char buffer text.[i];
-        go (i + 1) count)
+  let candidates () =
+    let listed =
+      match
+        Unix.open_process_args_full "git"
+          [| "git"; "-C"; root; "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" |]
+          (Unix.environment ())
+      with
+      | exception Unix.Unix_error _ -> None
+      | (output, entry, errors) as process -> (
+          close_out entry;
+          let text = In_channel.input_all output in
+          ignore (In_channel.input_all errors);
+          match Unix.close_process_full process with
+          | Unix.WEXITED 0 -> Some (List.filter (fun path -> path <> "") (String.split_on_char '\000' text))
+          | _ -> None)
     in
-    let count = go 0 0 in
-    (Buffer.contents buffer, count)
+    Option.fold ~none:(files ())
+      ~some:(fun listed ->
+        List.sort_uniq compare
+          (List.filter (fun path -> not (List.exists (fun part -> List.mem part skipped) (String.split_on_char '/' path))) listed))
+      listed
   in
-  let replacing arguments act =
-    Result.bind (pattern arguments) (fun pattern ->
-        Result.bind (paths arguments) (fun scope ->
-            let chosen path = scope = [] || List.exists (fun prefix -> path = prefix || String.starts_with ~prefix:(prefix ^ "/") path) scope in
-            Ok
-              (act ~pattern
-                 ~replacement:(Option.value ~default:"" (Tool.text arguments "replacement"))
-                 (List.filter_map
-                    (fun path ->
-                      Option.bind (if chosen path then current path else None) (fun text ->
-                          if String.contains text '\000' then None else Some (path, text)))
-                    (files ())))))
+  let searchable path =
+    Option.bind (match Unix.stat (Filename.concat root path) with exception Unix.Unix_error _ -> None | stat -> Some stat) (fun stat ->
+        if stat.Unix.st_kind <> Unix.S_REG || stat.st_size > 4_000_000 then None
+        else Option.bind (current path) (fun text -> if String.contains text '\000' then None else Some text))
+  in
+  let within scope path = scope = [] || List.exists (fun prefix -> path = prefix || String.starts_with ~prefix:(prefix ^ "/") path) scope in
+  let paged arguments shape =
+    Result.bind (Files_search.parse arguments) (fun query ->
+        Result.map
+          (fun scope ->
+            let listed = Files_search.scope query (List.filter (within scope) (candidates ())) in
+            let limit = max 1 (Tool.number arguments "limit" ~default:500) in
+            let cursor = max 0 (Tool.number arguments "cursor" ~default:0) in
+            let started = Unix.gettimeofday () in
+            let rec go index found count = function
+              | [] -> (List.rev found, count, `Null)
+              | _ when count >= limit -> (List.rev found, count, `Int index)
+              | _ when Unix.gettimeofday () -. started > (if count > 0 then 0.04 else 0.3) -> (List.rev found, count, `Int index)
+              | path :: rest -> (
+                  match Option.map (fun text -> (text, Files_search.hits query text)) (searchable path) with
+                  | None | Some (_, []) -> go (index + 1) found count rest
+                  | Some (text, hits) -> go (index + 1) (shape query path text hits :: found) (count + List.length hits) rest)
+            in
+            let found, count, next = go cursor [] 0 (List.filteri (fun index _ -> index >= cursor) listed) in
+            `Assoc
+              [
+                ("files", `List found);
+                ("count", `Int count);
+                ("searched", `Int (match next with `Int stopped -> stopped | _ -> List.length listed));
+                ("total", `Int (List.length listed));
+                ("next", next);
+              ])
+          (paths arguments))
+  in
+  let matched query path hits extra =
+    `Assoc
+      ([
+         ("path", `String path);
+         ("count", `Int (List.length hits));
+         ( "matches",
+           `List
+             (List.filteri (fun index _ -> index < 200)
+                (List.mapi (fun index hit -> `Assoc (Files_search.found_json index hit @ extra query hit)) hits)) );
+       ])
+  in
+  let search_fields =
+    [
+      Tool.optional "regex" `Boolean "Read the pattern as a regular expression (Perl syntax without lookaround or backreferences)";
+      Tool.optional "ignoreCase" `Boolean "Match letters in either case";
+      Tool.optional "wholeWord" `Boolean "Match only where the text stands between non-word characters";
+      Tool.optional "include" `String "Globs of files to search, comma-separated (src/**, *.ts); a glob without / matches at any depth";
+      Tool.optional "exclude" `String "Globs of files to skip, comma-separated";
+    ]
+  in
+  let page_fields =
+    [
+      Tool.optional "cursor" `Integer "Where to go on: the previous answer's next; 0 by default";
+      Tool.optional "limit" `Integer "Matches in one answer, 500 by default; the answer ends at a file's end";
+    ]
+  in
+  let scope_field =
+    Tool.optional "paths" `String "Files or folders to search: a JSON array of strings or one path per line; the whole project by default"
   in
   [
     {
@@ -251,6 +297,7 @@ let tools root =
           Ok
             (`Assoc
                [
+                 ("root", `String root);
                  ( "entries",
                    `List
                      (List.map
@@ -296,36 +343,11 @@ let tools root =
     };
     {
       name = "grep";
-      about = "Lines of project files that contain the text.";
+      about =
+        "Matches of a text or regular expression in project files that git does not ignore, grouped by file, a page at a time: each match has its line, column, the text before it, the match and the text after it.";
       access = Tool.Reads;
-      fields = [ Tool.required "pattern" `String "Text to look for" ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.map
-               (fun pattern ->
-                 let contains line =
-                   let n = String.length pattern in
-                   let rec at i = i + n <= String.length line && (String.sub line i n = pattern || at (i + 1)) in
-                   n > 0 && at 0
-                 in
-                 let hits =
-                   List.concat_map
-                     (fun path ->
-                       match read path with
-                       | exception Sys_error _ -> []
-                       | text ->
-                           List.concat
-                             (List.mapi
-                                (fun index line ->
-                                  if contains line then
-                                    [ `Assoc [ ("path", `String path); ("line", `Int (index + 1)); ("text", `String (String.trim line)) ] ]
-                                  else [])
-                                (String.split_on_char '\n' text)))
-                     (files ())
-                 in
-                 `Assoc [ ("matches", `List (List.filteri (fun i _ -> i < 200) hits)) ])
-               (Tool.argument arguments "pattern")));
+      fields = (Tool.required "pattern" `String "Text to look for, on one line" :: search_fields) @ page_fields;
+      run = (fun arguments -> Result.map_error failure (paged arguments (fun query path _ hits -> matched query path hits (fun _ _ -> []))));
     };
     {
       name = "write_file";
@@ -459,67 +481,87 @@ let tools root =
     };
     {
       name = "find_replace";
-      about = "Show what replacing text in project files would change, without changing anything.";
+      about =
+        "Show what replacing a text or regular expression in project files would change, without changing anything: the matches grouped by file with each one's replacement, and each file's version for apply_replace.";
       access = Tool.Reads;
       fields =
-        [
-          Tool.required "pattern" `String "Text to look for (one line, no regular expressions)";
-          Tool.required "replacement" `String "What to put instead";
-          Tool.optional "paths" `String "Files or folders to search: a JSON array of strings or one path per line; the whole project by default";
-        ];
+        (Tool.required "pattern" `String "Text to look for, on one line"
+        :: Tool.required "replacement" `String "What to put instead; with regex, $1 to $9 and $& are the groups and the whole match"
+        :: scope_field :: search_fields)
+        @ page_fields;
       run =
         (fun arguments ->
           Result.map_error failure
-            (replacing arguments (fun ~pattern ~replacement chosen ->
-                 let hits =
-                   List.concat_map
-                     (fun (path, text) ->
-                       List.concat
-                         (List.mapi
-                            (fun index line ->
-                              match substitute ~pattern ~replacement line with
-                              | _, 0 -> []
-                              | after, count ->
-                                  [ (path, count, `Assoc [ ("path", `String path); ("line", `Int (index + 1)); ("before", `String line); ("after", `String after) ]) ])
-                            (String.split_on_char '\n' text)))
-                     chosen
-                 in
-                 `Assoc
-                   [
-                     ("hits", `List (List.filteri (fun i _ -> i < 500) (List.map (fun (_, _, hit) -> hit) hits)));
-                     ("count", `Int (List.fold_left (fun total (_, count, _) -> total + count) 0 hits));
-                     ("files", `Int (List.length (List.sort_uniq compare (List.map (fun (path, _, _) -> path) hits))));
-                   ])));
+            (paged arguments (fun query path text hits ->
+                 match matched query path hits (fun query hit -> [ ("replacement", `String (Files_search.replaced query hit)) ]) with
+                 | `Assoc fields -> `Assoc (fields @ [ ("version", `String (sha256 text)) ])
+                 | other -> other)));
     };
     {
       name = "apply_replace";
-      about = "Replace text in every matching project file.";
+      about =
+        "Replace a text or regular expression in project files: in every file the query covers, or only in the files of only, each limited to some matches by their index from find_replace and refused when its version changed.";
       access = Tool.Changes;
       fields =
-        [
-          Tool.required "pattern" `String "Text to look for (one line, no regular expressions)";
-          Tool.required "replacement" `String "What to put instead";
-          Tool.optional "paths" `String "Files or folders: a JSON array of strings or one path per line; the whole project by default";
-        ];
+        (Tool.required "pattern" `String "Text to look for, on one line"
+        :: Tool.required "replacement" `String "What to put instead; with regex, $1 to $9 and $& are the groups and the whole match"
+        :: scope_field :: search_fields)
+        @ [
+            Tool.optional "only" `Objects
+              "[{path, version?, keep?: [index], skip?: [index]}]: the files to change, at the version find_replace gave, keeping or skipping matches by index";
+          ];
       run =
         (fun arguments ->
           Result.map_error failure
-            (Result.join
-               (replacing arguments (fun ~pattern ~replacement chosen ->
-                    Result.map
-                      (fun changed ->
-                        `Assoc
-                          [
-                            ("files", `List (List.map (fun (path, count, version) -> `Assoc [ ("path", `String path); ("count", `Int count); ("version", `String version) ]) changed));
-                            ("count", `Int (List.fold_left (fun total (_, count, _) -> total + count) 0 changed));
-                          ])
-                      (List.fold_right
-                         (fun (path, text) rest ->
-                           Result.bind rest (fun rest ->
-                               match substitute ~pattern ~replacement text with
-                               | _, 0 -> Ok rest
-                               | after, count -> Result.map (fun version -> (path, count, version) :: rest) (write path after)))
-                         chosen (Ok []))))));
+            (Result.bind (Files_search.parse arguments) (fun query ->
+                 Result.bind (paths arguments) (fun scope ->
+                     Result.bind (Files_search.reach arguments) (fun reach ->
+                         let targets =
+                           match reach with
+                           | Files_search.Everywhere ->
+                               Ok
+                                 (List.map
+                                    (fun path -> { Files_search.path; version = None; selection = Every })
+                                    (Files_search.scope query (List.filter (within scope) (candidates ()))))
+                           | Listed targets ->
+                               List.fold_right
+                                 (fun (target : Files_search.target) rest ->
+                                   Result.bind rest (fun rest -> Result.map (fun path -> { target with path } :: rest) (editable target.path)))
+                                 targets (Ok [])
+                         in
+                         let planned =
+                           Result.bind targets (fun targets ->
+                               List.fold_right
+                                 (fun (target : Files_search.target) rest ->
+                                   Result.bind rest (fun rest ->
+                                       match (searchable target.path, target.version, reach) with
+                                       | None, _, Files_search.Everywhere -> Ok rest
+                                       | None, _, Listed _ -> Error (`Files (Vanished target.path))
+                                       | Some text, Some version, _ when sha256 text <> version ->
+                                           Error (`Files (Conflict { path = target.path; version = sha256 text }))
+                                       | Some text, (Some _ | None), _ -> (
+                                           match Files_search.rewritten query target.selection text with
+                                           | _, 0 -> Ok rest
+                                           | after, count -> Ok ((target.path, after, count) :: rest))))
+                                 targets (Ok []))
+                         in
+                         Result.bind planned (fun planned ->
+                             Result.map
+                               (fun changed ->
+                                 `Assoc
+                                   [
+                                     ( "files",
+                                       `List
+                                         (List.map
+                                            (fun (path, count, version) ->
+                                              `Assoc [ ("path", `String path); ("count", `Int count); ("version", `String version) ])
+                                            changed) );
+                                     ("count", `Int (List.fold_left (fun total (_, count, _) -> total + count) 0 changed));
+                                   ])
+                               (List.fold_right
+                                  (fun (path, after, count) rest ->
+                                    Result.bind rest (fun rest -> Result.map (fun version -> (path, count, version) :: rest) (write path after)))
+                                  planned (Ok []))))))));
     };
     {
       name = "file_info";

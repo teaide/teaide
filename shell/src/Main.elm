@@ -85,7 +85,7 @@ type Hotkey
     | Summon String
     | OpenCurrentFile
     | StartEditing
-    | Arrange Code.Grouping
+    | Invoke Action
 
 
 {-| Whether a key came with Shift held.
@@ -108,6 +108,15 @@ type Action
     | Terminal
     | Debug Debugging.Move
     | Prefix String
+    | InFiles Field
+    | Reopen
+
+
+{-| Which field of the find-in-files screen a command focuses.
+-}
+type Field
+    = FindField
+    | ReplaceField
 
 
 type Focus
@@ -153,6 +162,8 @@ type alias Model =
     , catalog : Decode.Value
     , tools : List Palette.Tool
     , recent : List String
+    , closed : List String
+    , focusing : Maybe { id : String, frames : Int }
     }
 
 
@@ -186,10 +197,36 @@ type Msg
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
     | ShowProblems
+    | Refocus
 
 
 main : Program () Model Msg
 main =
+    let
+        observed before ( after, command ) =
+            let
+                open =
+                    Code.openPaths after.code
+
+                closed =
+                    List.filter (\path -> not (List.member path open)) (Code.openPaths before.code)
+
+                active =
+                    Code.activePath after.code
+            in
+            if active == Code.activePath before.code && List.isEmpty closed then
+                ( after, command )
+
+            else
+                ( { after
+                    | closed = List.take 20 (closed ++ List.filter (\path -> not (List.member path open || List.member path closed)) after.closed)
+                    , recent =
+                        Maybe.withDefault after.recent
+                            (Maybe.map (\path -> List.take 30 (("file:" ++ path) :: List.filter (\known -> known /= "file:" ++ path) after.recent)) active)
+                  }
+                , Cmd.batch [ command, send (EditorFocused { path = active }) ]
+                )
+    in
     Browser.element
         { init =
             \_ ->
@@ -209,10 +246,12 @@ main =
                   , catalog = Encode.list identity []
                   , tools = []
                   , recent = []
+                  , closed = []
+                  , focusing = Nothing
                   }
                 , Cmd.none
                 )
-        , update = update
+        , update = \msg model -> observed model (update msg model)
         , view = view
         , subscriptions = subscriptions
         }
@@ -226,6 +265,7 @@ update msg model =
             , Cmd.batch
                 [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = [ "integrations", Debugging.stateSource, Debugging.breakpointsSource ] })
+                , send (EditorFocused { path = Code.activePath model.code })
                 ]
             )
 
@@ -375,15 +415,15 @@ update msg model =
                 Just baseline ->
                     let
                         ( code, commands ) =
-                            Code.openChanges opening.path
-                                (case baseline of
-                                    Protocol.Head ->
-                                        Code.Head
+                            case baseline of
+                                Protocol.Head ->
+                                    Code.openChanges opening.path Code.Head model.code
 
-                                    Protocol.Index ->
-                                        Code.Index
-                                )
-                                model.code
+                                Protocol.Index ->
+                                    Code.openChanges opening.path Code.Index model.code
+
+                                Protocol.Commit commit ->
+                                    Code.openCommit opening.path commit.hash model.code
                     in
                     ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
 
@@ -532,6 +572,9 @@ update msg model =
         Pressing (Summon prefix) ->
             summoned prefix model
 
+        Pressing (Invoke action) ->
+            perform action model
+
         Pressing OpenCurrentFile ->
             case Maybe.andThen (\diff -> List.head diff.hunks) (currentReview model) of
                 Just hunk ->
@@ -539,9 +582,6 @@ update msg model =
 
                 Nothing ->
                     ( model, Cmd.none )
-
-        Pressing (Arrange grouping) ->
-            perform (Arranged grouping) model
 
         Pressing StartEditing ->
             case model.overlay of
@@ -569,6 +609,24 @@ update msg model =
 
         ShowProblems ->
             perform Problems model
+
+        Refocus ->
+            Maybe.withDefault ( model, Cmd.none )
+                (Maybe.map
+                    (\focusing ->
+                        ( { model
+                            | focusing =
+                                if focusing.frames > 1 then
+                                    Just { focusing | frames = focusing.frames - 1 }
+
+                                else
+                                    Nothing
+                          }
+                        , focus focusing.id
+                        )
+                    )
+                    model.focusing
+                )
 
         Peek path ->
             ( { model | overlay = Viewing { path = path, file = Loading, access = ReadOnly, edits = Clean } }
@@ -829,6 +887,38 @@ perform action model =
         Prefix prefix ->
             summoned prefix model
 
+        InFiles field ->
+            case List.filter (\screen -> String.contains "[\"FindInFiles\"," (Encode.encode 0 screen.tree)) (screens model.board) of
+                first :: _ ->
+                    ( { model
+                        | place = OnScreen first.id
+                        , overlay = Bare
+                        , focusing =
+                            Just
+                                { id =
+                                    case field of
+                                        FindField ->
+                                            "find-in-files"
+
+                                        ReplaceField ->
+                                            "replace-in-files"
+                                , frames = 12
+                                }
+                      }
+                    , Cmd.none
+                    )
+
+                [] ->
+                    ( notice Caution "No screen finds in files yet: add a widget with Widget.findInFiles, such as demo/widgets/24-Search.elm." model, Cmd.none )
+
+        Reopen ->
+            case model.closed of
+                path :: rest ->
+                    update (OpenFile path Nothing Nothing) { model | closed = rest }
+
+                [] ->
+                    ( notice Caution "No closed editor to reopen." model, Cmd.none )
+
 
 {-| The widgets whose root is a screen, with their titles and trees.
 -}
@@ -903,6 +993,9 @@ paletteContext model =
         , command "blame" "Toggle inline blame" "" Blame
         , command "problems" "Show problems" "" Problems
         , command "terminal" "Toggle the terminal" "" Terminal
+        , command "find-in-files" "Find in files" "⌘⇧F" (InFiles FindField)
+        , command "replace-in-files" "Replace in files" "" (InFiles ReplaceField)
+        , command "reopen-editor" "Reopen closed editor" "⌘⇧T" Reopen
         , command "agents" "Show Agents" "" (Navigate OnBoard)
         , command "widgets" "Show Widgets" "" (Navigate OnWidgets)
         , command "code" "Show Code" "" (Navigate OnCode)
@@ -1288,7 +1381,11 @@ subscriptions model =
                 )
 
     in
-    Sub.batch [ inbound socket, Browser.Events.onKeyDown (Decode.map Pressing (hotkey model.overlay)) ]
+    Sub.batch
+        (inbound socket
+            :: Browser.Events.onKeyDown (Decode.map Pressing (hotkey model.overlay))
+            :: Maybe.withDefault [] (Maybe.map (\_ -> [ Browser.Events.onAnimationFrame (\_ -> Refocus) ]) model.focusing)
+        )
 
 
 hotkey : Overlay -> Decode.Decoder Hotkey
@@ -1345,20 +1442,26 @@ hotkey overlay =
                     ( Searching _, "p", ( Command, Unshifted ) ) ->
                         Decode.succeed (Summon "")
 
-                    ( Bare, "t", ( Command, _ ) ) ->
+                    ( Bare, "t", ( Command, Shifted ) ) ->
+                        Decode.succeed (Invoke Reopen)
+
+                    ( Bare, "t", ( Command, Unshifted ) ) ->
                         plain (Summon "#")
 
+                    ( Bare, "f", ( Command, Shifted ) ) ->
+                        Decode.succeed (Invoke (InFiles FindField))
+
                     ( Bare, "\\", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Arrange Code.SplitRight)
+                        Decode.succeed (Invoke (Arranged Code.SplitRight))
 
                     ( Bare, "1", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Arrange (Code.FocusGroup 1))
+                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 1)))
 
                     ( Bare, "2", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Arrange (Code.FocusGroup 2))
+                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 2)))
 
                     ( Bare, "3", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Arrange (Code.FocusGroup 3))
+                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 3)))
 
                     ( Bare, " ", ( Plain, _ ) ) ->
                         plain (Summon "")
