@@ -1,15 +1,54 @@
-(** The integrations the core runs: their connections, the data widgets read from them, and the
-    call modules widgets act through. *)
+(** The integrations the core runs: their connections and logins, the data widgets read from
+    them, the call modules widgets act through, and the [Integration] module that turns them on. *)
 
 type t
 
+(** Every way reaching an integration can fail, tagged by the module that failed. *)
+type error =
+  [ `Config of Config.error
+  | `Client of Client.error
+  | `Http of Http.error
+  | `Oauth of Oauth.error
+  | `Keychain of Keychain.error
+  | `Openapi of Openapi.error
+  | `Yaml of Yaml.error
+  | `Hub of problem ]
+
+(** Failures of the hub itself. *)
+and problem =
+  | Unknown_integration of string
+  | Unavailable of string  (** Not connected now. *)
+  | Needs_login of { integration : string; url : string }
+  | Needs_secrets of { integration : string; variables : string list }
+  | Not_waiting of string  (** Asked to log in to an integration that waits for no login. *)
+  | Unknown_call of string
+  | Bad_argument of string  (** The call got an argument of another shape. *)
+  | Not_built of string  (** teagent refused the generated module, with its reason. *)
+  | Not_listening  (** The core's server never said where it listens, so no login can come back. *)
+  | Not_opened of int  (** [open] exited with this code instead of opening the browser. *)
+  | Unwritable of string  (** The integrations file could not be read or written. *)
+  | Crashed of string  (** An exception, as OCaml prints it. *)
+
+(** Why a tool cannot be reached, with what was asked for. *)
+type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
+
+(** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
+type reach = { title : string; module_name : string; call : string; tool : Client.tool }
+
 val start : project:string -> path:string list -> t
 val near : string -> string list
+val serving : t -> origin:string -> unit
+val callback : t -> (string * string) list -> string Lwt.t
 val devices : t -> Device.t list
 val generation : t -> int
 val read : t -> string list -> (string * Yojson.Safe.t) list
+val keep : t -> string list -> unit
+val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing ]) result
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
+val class_of : t -> Value.tool -> Value.class_ option
 val consent : t -> string -> Device.consent
 val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
-val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t
+val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
+val problem : integration:string -> tool:string -> error -> Protocol.problem
+val json_of_error : error -> Yojson.Safe.t

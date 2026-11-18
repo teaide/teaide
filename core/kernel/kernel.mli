@@ -18,6 +18,14 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   input_submit : text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  widget_create :
+    name:string option ->
+    integration:string ->
+    tool:string ->
+    arguments:Yojson.Safe.t ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 val create : Log.t -> Workspace.t -> session:Protocol.session_id -> t

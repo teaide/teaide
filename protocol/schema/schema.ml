@@ -137,6 +137,8 @@ let protocol =
               case "widget_not_running" [ field "widget" (Id "widget") ];
               case "integration_unknown" [ field "integration" String ];
               case "integration_unavailable" [ field "integration" String ];
+              case "integration_needs_login" [ field "integration" String; field "url" String ];
+              case "integration_needs_secrets" [ field "integration" String; field "variables" (List String) ];
               case "tool_failed" [ field "integration" String; field "tool" String; field "report" String ];
               case "model_not_configured" [ field "setup" (Variant "model_setup") ];
               case "model_failed" [ field "fault" (Variant "model_fault") ];
@@ -144,6 +146,12 @@ let protocol =
               case "widget_unanswered" [ field "widget" (Id "widget"); field "seconds" Int ];
               case "widget_build_failed"
                 [ field "widget" (Id "widget"); field "attempts" Int; field "failure" (Variant "widget_failure") ];
+              case "widget_name_invalid" [ field "name" String ];
+              case "widget_name_reserved" [ field "name" String ];
+              case "widget_exists" [ field "widget" (Id "widget") ];
+              case "widget_unwritable" [ field "widget" (Id "widget") ];
+              case "tool_unknown" [ field "integration" String; field "tool" String ];
+              case "source_unknown" [ field "source" String ];
             ];
         };
         {
@@ -156,6 +164,7 @@ let protocol =
               case "widget_retrying" [ field "widget" (Id "widget"); field "attempt" Int ];
               case "widget_ready" [ field "widget" (Id "widget"); field "attempt" Int ];
               case "goal_started" [ field "goal" (Id "goal") ];
+              case "widget_created" [ field "widget" (Id "widget") ];
             ];
         };
       ];
@@ -249,6 +258,17 @@ let protocol =
           fields =
             [ field "call" String; field "integration" String; field "tool" String; field "arguments" Json ];
         };
+        {
+          kind = "widget.create";
+          fields =
+            [
+              field "name" (Option String);
+              field "integration" String;
+              field "tool" String;
+              field "arguments" Json;
+            ];
+        };
+        { kind = "widget.create_from_bus"; fields = [ field "name" (Option String); field "source" String ] };
       ];
     replies =
       [

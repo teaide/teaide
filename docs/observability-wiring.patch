@@ -1,0 +1,664 @@
+--- a/core/widgets/host.ml
++++ b/core/widgets/host.ml
+@@ -153,13 +153,34 @@
+   in
+   go 64 live tasks
+ 
++let failure_code : Protocol.widget_failure -> string = function
++  | Compile_failed _ -> "compile_failed"
++  | Name_taken -> "name_taken"
++  | Budget_exhausted -> "budget_exhausted"
++  | Crashed _ -> "crashed"
++  | Interpreter_stuck _ -> "interpreter_stuck"
++  | Undeclared { module_name; name } -> "undeclared " ^ module_name ^ "." ^ name
++  | Misshaped _ -> "misshaped"
++  | Task_failed -> "task_failed"
++  | Calls_exhausted -> "calls_exhausted"
++  | Call_blocked -> "call_blocked"
++  | Hole_reached -> "hole_reached"
++  | Endless_commands -> "endless_commands"
++  | Restless_subscriptions -> "restless_subscriptions"
++
+ let redrawn t name running =
++  let widget_attribute = ("teaide.widget", `String name) in
++  Telemetry.Span.run ~measure:{ histogram = Widget_view; attributes = [ widget_attribute ] } Nested "widget.view" [ widget_attribute ]
++  @@ fun span ->
++  Telemetry.Span.outcome span failure_code
++  @@
+   match Live.drawn running.live with
+   | Error error -> Error (failure error)
+   | Ok view ->
+       let tree = Wire.json view in
+       let widget = Protocol.Widget_id name in
+       let full version =
++        Telemetry.Metric.add Widget_trees 1 [ widget_attribute ];
+         append t (Widget_tree { widget; tree });
+         Some { tree; version; since_full = 0 }
+       in
+@@ -175,6 +196,7 @@
+                 if previous.since_full >= 50 || String.length (Yojson.Safe.to_string edits) * 2 > String.length (Yojson.Safe.to_string tree)
+                 then full version
+                 else begin
++                  Telemetry.Metric.add Widget_patches 1 [ widget_attribute ];
+                   append t (Widget_patch { widget; version; edits });
+                   Some { tree; version; since_full = previous.since_full + 1 }
+                 end)
+@@ -182,6 +204,7 @@
+       Ok { running with view = Some view; drawn }
+ 
+ let broken t name failure =
++  Telemetry.Log.write Error "widget.failed" [ ("teaide.widget", `String name); ("teaide.failure", `String (failure_code failure)) ];
+   append t (Widget_failed { widget = Widget_id name; failure });
+   Broken
+ 
+@@ -203,9 +226,18 @@
+     | None -> Lwt.return_ok running
+     | Some _ when fuel = 0 -> Lwt.return_error Protocol.Restless_subscriptions
+     | Some listening ->
+-        let* message = ran bus running.program listening.task in
+-        let* live, tasks = Lwt.return (Result.map_error failure (Live.updated running.live message)) in
+-        let* live = settled bus running.program live tasks in
++        let* live =
++          Telemetry.Span.lwt
++            ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "listen") ] }
++            (if String.starts_with ~prefix:"mcp:telemetry/" listening.source then Nested else Entry)
++            "widget.listen"
++            [ ("teaide.widget", `String name); ("teaide.source", `String listening.source) ]
++            (fun span ->
++              Lwt.map (Telemetry.Span.outcome span failure_code)
++                (let* message = ran bus running.program listening.task in
++                 let* live, tasks = Lwt.return (Result.map_error failure (Live.updated running.live message)) in
++                 settled bus running.program live tasks))
++        in
+         listened (fuel - 1)
+           {
+             running with
+@@ -223,6 +255,11 @@
+     (listened 32 running)
+ 
+ let build (t : t) name file =
++  Telemetry.Span.lwt Entry "widget.build" [ ("teaide.widget", `String name) ] @@ fun span ->
++  Lwt.map (fun built ->
++      ignore (Telemetry.Span.outcome span Fun.id (match built with Running _ -> Ok () | Broken -> Error "widget.failed"));
++      built)
++  @@
+   let main = { Value.module_name = name; name = "main" } in
+   if List.mem name (taken t) then
+     Lwt.return (broken t name Name_taken)
+@@ -355,6 +392,11 @@
+     | _ -> None
+   in
+   Lwt_mutex.with_lock t.lock (fun () ->
++      Telemetry.Span.lwt
++        ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ] }
++        Entry "widget.update"
++        [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ]
++      @@ fun _ ->
+       match (Hashtbl.find_opt t.entries name, steps) with
+       | Some ({ built = Running ({ view = Some view; _ } as running); _ } as entry), Some steps -> (
+           let arguments = Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text in
+--- a/core/widgets/dune
++++ b/core/widgets/dune
+@@ -5,6 +5,7 @@
+   protocol
+   log
+   integration
++  telemetry
+   workspace
+   lwt
+   lwt.unix
+--- a/core/integration/hub.ml
++++ b/core/integration/hub.ml
+@@ -128,6 +128,14 @@
+   entry.link <- link;
+   incr t.generation;
+   Lwt_condition.broadcast t.signal ()
++
++let called client ~integration ~tool ~cause arguments =
++  let attributes = [ ("teaide.integration", `String integration); ("teaide.tool", `String tool) ] in
++  Telemetry.Span.lwt ~measure:{ histogram = Integration_call; attributes } Nested
++    ("integration.call " ^ integration ^ "." ^ tool)
++    (("teaide.cause", `String cause) :: attributes)
++    (fun span ->
++      Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Safe.to_string (json_of_error error))) (Client.call client tool arguments))
+ 
+ let fetch t name source =
+   match List.find_opt (fun entry -> entry.config.name = source.integration) t.entries with
+@@ -151,7 +159,7 @@
+             Hashtbl.replace t.cache name value;
+             Lwt_condition.broadcast t.signal ()
+           end)
+-        (Client.call client source.tool source.arguments)
++        (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
+   | Some _ | None -> Lwt.return_unit
+ 
+ let configured t =
+@@ -389,7 +397,7 @@
+                     (List.of_seq (Hashtbl.to_seq t.wanted)))
+           | _, (Some { access = Reads; _ } | None) -> ());
+           result)
+-        (Client.call client tool arguments)
++        (called client ~integration ~tool ~cause:"call" arguments)
+   | Some { link = Needs_auth { login; _ } | Authorizing { login; _ }; _ } ->
+       Lwt.return_error (`Hub (Needs_login { integration; url = Oauth.url login }))
+   | Some { link = Needs_secrets variables; _ } -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
+--- a/core/integration/client.ml
++++ b/core/integration/client.ml
+@@ -320,7 +320,8 @@
+       | Error _ as failed -> Lwt.map (fun () -> failed) (close t))
+ 
+ let call t tool arguments =
+-  Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments) ])) (fun result ->
++  let meta = `Assoc [ ("traceparent", `String (Telemetry.Context.traceparent (Telemetry.Context.current ()))) ] in
++  Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments); ("_meta", meta) ])) (fun result ->
+       let text =
+         String.concat "\n"
+           (List.filter_map
+--- a/core/integration/dune
++++ b/core/integration/dune
+@@ -12,6 +12,7 @@
+   base64
+   eqaf
+   protocol
++  telemetry
+   teagent.api
+   teagent.tools
+   teagent.device
+--- a/core/server/server.ml
++++ b/core/server/server.ml
+@@ -22,9 +22,13 @@
+   let matches t candidate = if Eqaf.equal t candidate then Some t else None
+ end
+ 
+-(** A GET request line and its headers, names lowercased. *)
++(** A GET or POST request line and its headers, names lowercased. *)
+ module Request : sig
++  (** What a request does: fetch, or post a body. *)
++  type verb = Get | Post of string
++
+   type t = private {
++    verb : verb;
+     path : string;
+     query : (string * string) list;
+     headers : (string * string) list;
+@@ -32,7 +36,10 @@
+ 
+   val read : Lwt_io.input_channel -> t option Lwt.t
+ end = struct
++  type verb = Get | Post of string
++
+   type t = {
++    verb : verb;
+     path : string;
+     query : (string * string) list;
+     headers : (string * string) list;
+@@ -61,21 +68,31 @@
+     in
+     Lwt.bind (Lwt_io.read_line_opt input) (fun line ->
+         match Option.map (fun line -> String.split_on_char ' ' (String.trim line)) line with
+-        | Some [ "GET"; target; _ ] ->
+-            Lwt.map
+-              (Option.map (fun headers ->
+-                   let path, query =
+-                     Option.fold ~none:(target, "")
+-                       ~some:(fun pair -> pair)
+-                       (split '?' target)
+-                   in
+-                   {
+-                     path;
+-                     query =
+-                       String.split_on_char '&' query |> List.filter_map (split '=');
+-                     headers;
+-                   }))
+-              (headers [] 0)
++        | Some [ ("GET" | "POST") as method_; target; _ ] ->
++            Lwt.bind (headers [] 0) (function
++              | None -> Lwt.return_none
++              | Some headers -> (
++                  let path, query =
++                    Option.fold ~none:(target, "")
++                      ~some:(fun pair -> pair)
++                      (split '?' target)
++                  in
++                  let request verb =
++                    Some
++                      {
++                        verb;
++                        path;
++                        query =
++                          String.split_on_char '&' query |> List.filter_map (split '=');
++                        headers;
++                      }
++                  in
++                  match (method_, Option.bind (List.assoc_opt "content-length" headers) int_of_string_opt) with
++                  | "POST", Some length when length >= 0 && length <= 16 * 1024 * 1024 ->
++                      let body = Bytes.create length in
++                      Lwt.map (fun () -> request (Post (Bytes.to_string body))) (Lwt_io.read_into_exactly input body 0 length)
++                  | "POST", _ -> Lwt.return_none
++                  | _ -> Lwt.return (request Get)))
+         | Some _ | None -> Lwt.return_none)
+ end
+ 
+@@ -209,7 +226,11 @@
+         | exception Sys_error _ -> respond output "404 Not Found" [] ""
+       in
+       let stream input output (upgrade : Upgrade.t) =
+-        let send text = Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output in
++        let send text =
++          Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "out") ];
++          Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
++          Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output
++        in
+         let inbound frame = send (Yojson.Safe.to_string (Protocol.inbound_to_json frame)) in
+         let rec feed seq =
+           Lwt.bind (Log.after log seq) (fun events ->
+@@ -222,17 +243,29 @@
+             | Frame.Close -> Lwt.return_unit
+             | Frame.Ignored -> listen ()
+             | Frame.Text text ->
++                Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "in") ];
++                Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "in") ];
+                 let handled =
+-                  match Protocol.command_of_json (Yojson.Safe.from_string text) with
+-                  | Ok (Protocol.Log_since { seq }) ->
+-                      Lwt.cancel !feeding;
+-                      feeding := feed seq;
+-                      Lwt.return_unit
+-                  | Ok command -> commands.handle ~reply:(fun reply -> inbound (Protocol.Replied reply)) command
+-                  | Error (`Protocol fault) ->
+-                      inbound (Protocol.Replied (Problem { problem = Command_unreadable { fault } }))
++                  match Yojson.Safe.from_string text with
+                   | exception Yojson.Json_error report ->
+                       inbound (Protocol.Replied (Problem { problem = Command_not_json { report } }))
++                  | json -> (
++                      match Protocol.command_of_json json with
++                      | Ok (Protocol.Log_since { seq }) ->
++                          Lwt.cancel !feeding;
++                          feeding := feed seq;
++                          Lwt.return_unit
++                      | Ok command ->
++                          let kind = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "kind" json)) in
++                          Telemetry.Span.lwt
++                            (Option.fold ~none:Telemetry.Span.Entry
++                               ~some:(fun context -> Telemetry.Span.Remote context)
++                               (Option.bind Yojson.Safe.Util.(to_string_option (member "traceparent" json)) Telemetry.Context.of_traceparent))
++                            ("command " ^ kind)
++                            [ ("teaide.command", `String kind) ]
++                            (fun _ -> commands.handle ~reply:(fun reply -> inbound (Protocol.Replied reply)) command)
++                      | Error (`Protocol fault) ->
++                          inbound (Protocol.Replied (Problem { problem = Command_unreadable { fault } })))
+                 in
+                 Lwt.bind handled listen)
+         in
+@@ -257,6 +290,20 @@
+               (fun () ->
+                 Lwt.bind (Request.read input) (function
+                   | None -> Lwt.return_unit
++                  | Some ({ verb = Post body; path = "/v1/traces"; _ } as request) ->
++                      let status =
++                        match
++                          ( Option.bind (List.assoc_opt "token" request.query) (Token.matches token),
++                            List.assoc_opt "origin" request.headers )
++                        with
++                        | None, _ -> "403 Forbidden"
++                        | Some _, Some sent when sent <> origin -> "403 Forbidden"
++                        | Some _, (Some _ | None) -> (
++                            match Telemetry.Browser.received body with
++                            | Ok () -> "200 OK"
++                            | Error (`Browser (Telemetry.Browser.Not_json | Not_traces | Not_recording)) -> "400 Bad Request")
++                      in
++                      Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
+                   | Some request -> (
+                       match Upgrade.admit ~origin ~token request with
+                       | Ok upgrade -> stream input output upgrade
+--- a/core/server/dune
++++ b/core/server/dune
+@@ -1,4 +1,4 @@
+ (library
+  (name server)
+  (public_name teaide.server)
+- (libraries protocol log yojson lwt lwt.unix digestif.c base64 eqaf))
++ (libraries protocol log telemetry yojson lwt lwt.unix digestif.c base64 eqaf))
+--- a/core/bin/main.ml
++++ b/core/bin/main.ml
+@@ -12,6 +12,10 @@
+         (List.fold_left Filename.concat (Filename.dirname Sys.executable_name)
+            [ Filename.parent_dir_name; Filename.parent_dir_name; "shell"; "www" ])
+   in
++  (match Telemetry.start ~project ~service:Telemetry.Core with
++  | Ok () | Error (`Telemetry Telemetry.Started) -> ()
++  | Error (`Telemetry (Telemetry.Unwritable { path; problem })) ->
++      Printf.eprintf "teaide: telemetry is off, %s: %s\n%!" path (Unix.error_message problem));
+   match Log.open_ ~dir:project with
+   | Error (`Log (Log.Unreadable report)) ->
+       prerr_endline ("teaide: cannot open the log: " ^ report);
+--- a/core/bin/dune
++++ b/core/bin/dune
+@@ -1,4 +1,4 @@
+ (executable
+  (name main)
+  (public_name teaide)
+- (libraries protocol log server kernel workspace widgets integration maker lwt lwt.unix unix))
++ (libraries protocol log server kernel workspace widgets integration maker telemetry lwt lwt.unix unix))
+--- a/test/sandbox/sandbox.ml
++++ b/test/sandbox/sandbox.ml
+@@ -48,6 +48,7 @@
+     | _ -> failwith "usage: sandbox PROJECT SHELL_ROOT [--drip WIDGETS]"
+   in
+   Random.init 7;
++  ignore (Telemetry.start ~project ~service:Telemetry.Core);
+   Array.iter
+     (fun (hunk : Protocol.hunk) ->
+       let file = Filename.concat project hunk.file in
+--- a/test/sandbox/dune
++++ b/test/sandbox/dune
+@@ -1,3 +1,3 @@
+ (executable
+  (name sandbox)
+- (libraries protocol log server kernel workspace widgets integration maker lwt lwt.unix))
++ (libraries protocol log server kernel workspace widgets integration maker telemetry lwt lwt.unix))
+--- a/core/maker/maker.ml
++++ b/core/maker/maker.ml
+@@ -72,6 +72,7 @@
+     Lwt.pick [ watch seen; Lwt.map (fun () -> Silent) (Lwt_unix.sleep (Float.of_int patience)) ]
+   in
+   let rec attempt model number prompt =
++    Telemetry.Span.lwt Entry "maker.attempt" [ ("teaide.attempt", `Int number) ] @@ fun _ ->
+     Lwt.bind (Model.answer model ~system prompt) (function
+       | Error (`Model fault) -> problem (Model_failed { fault })
+       | Ok answer -> (
+--- a/core/maker/model.ml
++++ b/core/maker/model.ml
+@@ -29,6 +29,18 @@
+   | Anthropic { model; _ } -> model
+ 
+ let answer t ~system prompt =
++  Telemetry.Span.lwt Entry "model.answer" [ ("teaide.model", `String (name t)) ] @@ fun span ->
++  Lwt.map
++    (Telemetry.Span.outcome span (function
++      | `Model (fault : Protocol.model_fault) -> (
++          match fault with
++          | Command_exited { command; code } -> Printf.sprintf "command_exited %s %d" command code
++          | Command_killed { command; signal } -> Printf.sprintf "command_killed %s %d" command signal
++          | Request_failed { report } -> "request_failed " ^ report
++          | Answer_garbled { report } -> "answer_garbled " ^ report
++          | Api_refused { code; message } -> "api_refused " ^ code ^ " " ^ message)
++      | _ -> ""))
++  @@
+   match t with
+   | Command { command; args } ->
+       let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
+--- a/core/maker/dune
++++ b/core/maker/dune
+@@ -1,4 +1,4 @@
+ (library
+  (name maker)
+  (public_name teaide.maker)
+- (libraries protocol log yojson lwt lwt.unix unix curl))
++ (libraries protocol log telemetry yojson lwt lwt.unix unix curl))
+--- a/integrations/lsp_session.ml
++++ b/integrations/lsp_session.ml
+@@ -184,6 +184,15 @@
+ let rec drain t deadline = match pump t ~deadline with `Timeout | `Closed _ -> () | `Response _ | `Handled -> drain t deadline
+ 
+ let request ?(seconds = 30.) t meth params =
++  Telemetry.Span.run Nested ("lsp.request " ^ meth) [ ("lsp.method", `String meth); ("teaide.lsp.server", `String t.name) ] @@ fun span ->
++  Telemetry.Span.outcome span (function
++    | `Session (Stopped _) -> "stopped"
++    | `Session (Unstartable _) -> "unstartable"
++    | `Session (Refused { message; _ }) -> "refused " ^ message
++    | `Session (Silent _) -> "silent"
++    | `Session (Unready _) -> "unready"
++    | _ -> "")
++  @@
+   let id = t.next in
+   t.next <- id + 1;
+   drain t 0.;
+--- a/integrations/rpc.ml
++++ b/integrations/rpc.ml
+@@ -7,6 +7,7 @@
+   | Unknown_tool of string
+ 
+ let serve ~name tools =
++  Traced.start ~server:name;
+   let respond id result = print_endline (Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("id", id); result ])) in
+   let failed id fault =
+     let number, message, code, about =
+@@ -63,7 +64,7 @@
+         | Some tool ->
+             respond id
+               ( "result",
+-                match tool.run arguments with
++                match Traced.call ~server:name ~tool:tool.name params (fun () -> tool.run arguments) with
+                 | Ok structured ->
+                     `Assoc
+                       [ ("content", content (Yojson.Safe.to_string structured)); ("structuredContent", structured); ("isError", `Bool false) ]
+--- a/shell/kit/kit.js
++++ b/shell/kit/kit.js
+@@ -1,3 +1,4 @@
++import "@teaide/facades/telemetry.js";
+ import "@ibm/plex-sans/css/ibm-plex-sans-default.min.css";
+ import "@ibm/plex-mono/css/ibm-plex-mono-default.min.css";
+ import "@carbon/charts/styles.min.css";
+--- a/shell/package.json
++++ b/shell/package.json
+@@ -19,6 +19,12 @@
+     "@dagrejs/dagre": "3.1.3",
+     "@ibm/plex-mono": "2.5.0",
+     "@ibm/plex-sans": "1.1.0",
++    "@opentelemetry/api": "1.9.1",
++    "@opentelemetry/core": "2.8.0",
++    "@opentelemetry/exporter-trace-otlp-http": "0.219.0",
++    "@opentelemetry/resources": "2.8.0",
++    "@opentelemetry/sdk-trace-base": "2.8.0",
++    "@opentelemetry/sdk-trace-web": "2.8.0",
+     "esbuild": "0.28.2",
+     "sass": "1.107.1"
+   },
+--- a/shell/package-lock.json
++++ b/shell/package-lock.json
+@@ -22,6 +22,12 @@
+         "@dagrejs/dagre": "3.1.3",
+         "@ibm/plex-mono": "2.5.0",
+         "@ibm/plex-sans": "1.1.0",
++        "@opentelemetry/api": "1.9.1",
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/exporter-trace-otlp-http": "0.219.0",
++        "@opentelemetry/resources": "2.8.0",
++        "@opentelemetry/sdk-trace-base": "2.8.0",
++        "@opentelemetry/sdk-trace-web": "2.8.0",
+         "esbuild": "0.28.2",
+         "sass": "1.107.1"
+       }
+@@ -985,6 +991,191 @@
+       "integrity": "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==",
+       "license": "MIT"
+     },
++    "node_modules/@opentelemetry/api": {
++      "version": "1.9.1",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/api/-/api-1.9.1.tgz",
++      "integrity": "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=8.0.0"
++      }
++    },
++    "node_modules/@opentelemetry/api-logs": {
++      "version": "0.219.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/api-logs/-/api-logs-0.219.0.tgz",
++      "integrity": "sha512-FFx7YnaYJlIjqWW/AG/yAZ0L/NEY724PipXXXQLdtZPbLwBGbUMTGL1i/esI56TWfTUXxhLfpgrnWJCG8aUJyg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api": "^1.3.0"
++      },
++      "engines": {
++        "node": ">=8.0.0"
++      }
++    },
++    "node_modules/@opentelemetry/core": {
++      "version": "2.8.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/core/-/core-2.8.0.tgz",
++      "integrity": "sha512-hd1Lfh8p545nNz+jq1Ejfz+Mn1hyLuxYn1YzTfFNrxr8urEWMNQLPf1Th8kjOH+HxwawCrtgBp8JpBUR4ZSgww==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/exporter-trace-otlp-http": {
++      "version": "0.219.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/exporter-trace-otlp-http/-/exporter-trace-otlp-http-0.219.0.tgz",
++      "integrity": "sha512-9t6SvBXXBEjOBcIzgozvBbd3jWrv3Gt3ngGhl1fhdZ/zRc7oZDVOFEqbi2zlBpW9BXhgDMKv422J0DL/3iQWfw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/otlp-exporter-base": "0.219.0",
++        "@opentelemetry/otlp-transformer": "0.219.0",
++        "@opentelemetry/resources": "2.8.0",
++        "@opentelemetry/sdk-trace-base": "2.8.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": "^1.3.0"
++      }
++    },
++    "node_modules/@opentelemetry/otlp-exporter-base": {
++      "version": "0.219.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/otlp-exporter-base/-/otlp-exporter-base-0.219.0.tgz",
++      "integrity": "sha512-zvIxQX/AZUVKDU+hCuYx+7UkiP7GRdnk1ZbFQRYzHvYp47cAWR4j3IhoPhV9KaeXEv2xdGq3IA6PnpzDmLcmSA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/otlp-transformer": "0.219.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": "^1.3.0"
++      }
++    },
++    "node_modules/@opentelemetry/otlp-transformer": {
++      "version": "0.219.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/otlp-transformer/-/otlp-transformer-0.219.0.tgz",
++      "integrity": "sha512-aaYKAyXhw9VchKZVGOopD3Gw/kPsyrX2c6IQ0AW32mTjqmZOh5Y6Gf5OYqTNqVktAeBjmFinhyFaCwW6GYK9YQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api-logs": "0.219.0",
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/resources": "2.8.0",
++        "@opentelemetry/sdk-logs": "0.219.0",
++        "@opentelemetry/sdk-metrics": "2.8.0",
++        "@opentelemetry/sdk-trace-base": "2.8.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": "^1.3.0"
++      }
++    },
++    "node_modules/@opentelemetry/resources": {
++      "version": "2.8.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/resources/-/resources-2.8.0.tgz",
++      "integrity": "sha512-qmXQ27ilDbUK/vGMqwL8D4/rhn76C+sherM4wTbjlfknR8Nvfc/hCxjRJPhkzZzUsPiNg16SA31NxMabwttRjg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-logs": {
++      "version": "0.219.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-logs/-/sdk-logs-0.219.0.tgz",
++      "integrity": "sha512-s6lTKRakaPClvKoWHRChxnXjDMkM/TQ30ff78jN6EBGf7MI7VzANE5PU3f4z9qDUudWjvZjOLHG0rBnBKYvoXA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api-logs": "0.219.0",
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/resources": "2.8.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.4.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-metrics": {
++      "version": "2.8.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-metrics/-/sdk-metrics-2.8.0.tgz",
++      "integrity": "sha512-UDBGaj6W0Rgy5rTTaoxs8gVGF/aGkAKyjurJv7se6wjRxJu7FoquTLT/vt54DZfo4crbprYfhX/SOK9+BPw1qg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/resources": "2.8.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.9.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace-base": {
++      "version": "2.8.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-trace-base/-/sdk-trace-base-2.8.0.tgz",
++      "integrity": "sha512-mhU4jp+vW0mGbFRd+GeXHvmfA4aDqWjBjLC3pE5XMpLs0IE2ryYb019Ts2AQrOq67gaTF25D91+fgvEHDZEnuQ==",
++      "deprecated": "Use @opentelemetry/sdk-trace package",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/resources": "2.8.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace-web": {
++      "version": "2.8.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-trace-web/-/sdk-trace-web-2.8.0.tgz",
++      "integrity": "sha512-P3ZM8BGJ5mwjtyfAxRyxsCyWHvaj+xahdhLoS3YiPsEyTHcWTVzx2691C8SrGkpvro3tNFCsWuNNrvM+spKODg==",
++      "deprecated": "Use @opentelemetry/sdk-trace package",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.8.0",
++        "@opentelemetry/sdk-trace-base": "2.8.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/semantic-conventions": {
++      "version": "1.45.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
++      "integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=14"
++      }
++    },
+     "node_modules/@parcel/watcher": {
+       "version": "2.6.0",
+       "resolved": "https://registry.npmjs.org/@parcel/watcher/-/watcher-2.6.0.tgz",

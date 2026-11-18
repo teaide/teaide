@@ -1,22 +1,107 @@
+type error =
+  [ `Config of Config.error
+  | `Client of Client.error
+  | `Http of Http.error
+  | `Oauth of Oauth.error
+  | `Keychain of Keychain.error
+  | `Openapi of Openapi.error
+  | `Yaml of Yaml.error
+  | `Hub of problem ]
+
+and problem =
+  | Unknown_integration of string
+  | Unavailable of string
+  | Needs_login of { integration : string; url : string }
+  | Needs_secrets of { integration : string; variables : string list }
+  | Not_waiting of string
+  | Unknown_call of string
+  | Bad_argument of string
+  | Not_built of string
+  | Not_listening
+  | Not_opened of int
+  | Unwritable of string
+  | Crashed of string
+
+(** What a connected integration offers. *)
+type service =
+  | Mcp of { client : Client.t; tools : Client.tool list }
+  | Rest of Openapi.t  (** An HTTP API from its OpenAPI description. *)
+
 (** Where one integration's connection stands. *)
 type link =
+  | Off
   | Starting
-  | Ready of { client : Client.t; tools : Client.tool list; device : Device.t }
-  | Failed of string
-  | Disabled of string
+  | Needs_secrets of string list  (** Variables set neither in the environment nor in the Keychain. *)
+  | Needs_auth of { login : Oauth.flow; server : string }  (** [server] is the MCP URL the tokens are for. *)
+  | Authorizing of { login : Oauth.flow; server : string }  (** The browser was opened at the login. *)
+  | Ready of { service : service; device : Device.t }
+  | Failed of error
 
-type entry = { config : Config.t; mutable link : link }
+(** One integration: its configuration, its link, and the attempt that may still change the link. *)
+type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int }
 
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
 
+(** Why a tool cannot be reached, with what was asked for. *)
+type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
+
+(** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
+type reach = { title : string; module_name : string; call : string; tool : Client.tool }
+
 type t = {
+  project : string;
+  path : string list;
+  file : string;
   entries : entry list;
+  control : Device.t list;
   cache : (string, Yojson.Safe.t) Hashtbl.t;
   wanted : (string, source) Hashtbl.t;
   generation : int ref;
   signal : unit Lwt_condition.t;
+  origin : string Lwt.t;
+  listening : string Lwt.u;
 }
+
+let json_of_error (error : error) =
+  let within name = function `Assoc fields -> `Assoc (("in", `String name) :: fields) | other -> other in
+  let strings names = `List (List.map (fun name -> `String name) names) in
+  match error with
+  | `Config error -> within "config" (Config.json_of_error error)
+  | `Client error -> within "client" (Client.json_of_error error)
+  | `Http error -> within "http" (Http.json_of_error error)
+  | `Oauth error -> within "oauth" (Oauth.json_of_error error)
+  | `Keychain error -> within "keychain" (Keychain.json_of_error error)
+  | `Openapi error -> within "openapi" (Openapi.json_of_error error)
+  | `Yaml error -> within "yaml" (Yaml.json_of_error error)
+  | `Hub problem ->
+      within "hub"
+        (`Assoc
+          (match problem with
+          | Unknown_integration name -> [ ("error", `String "unknown_integration"); ("integration", `String name) ]
+          | Unavailable name -> [ ("error", `String "unavailable"); ("integration", `String name) ]
+          | Needs_login { integration; url } ->
+              [ ("error", `String "needs_login"); ("integration", `String integration); ("url", `String url) ]
+          | Needs_secrets { integration; variables } ->
+              [ ("error", `String "needs_secrets"); ("integration", `String integration); ("variables", strings variables) ]
+          | Not_waiting name -> [ ("error", `String "not_waiting"); ("integration", `String name) ]
+          | Unknown_call name -> [ ("error", `String "unknown_call"); ("call", `String name) ]
+          | Bad_argument name -> [ ("error", `String "bad_argument"); ("call", `String name) ]
+          | Not_built reason -> [ ("error", `String "not_built"); ("reason", `String reason) ]
+          | Not_listening -> [ ("error", `String "not_listening") ]
+          | Not_opened code -> [ ("error", `String "not_opened"); ("code", `Int code) ]
+          | Unwritable reason -> [ ("error", `String "unwritable"); ("reason", `String reason) ]
+          | Crashed reason -> [ ("error", `String "crashed"); ("reason", `String reason) ]))
+
+let problem ~integration ~tool (error : error) : Protocol.problem =
+  match error with
+  | `Hub (Unknown_integration integration) -> Integration_unknown { integration }
+  | `Hub (Unavailable integration) -> Integration_unavailable { integration }
+  | `Hub (Needs_login { integration; url }) -> Integration_needs_login { integration; url }
+  | `Hub (Needs_secrets { integration; variables }) -> Integration_needs_secrets { integration; variables }
+  | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = text }
+  | `Client (Client.Tool_failed { error; _ }) -> Tool_failed { integration; tool; report = Yojson.Safe.to_string error }
+  | other -> Tool_failed { integration; tool; report = Yojson.Safe.to_string (json_of_error other) }
 
 let near executable =
   let rec build dir =
@@ -27,148 +112,41 @@ let near executable =
   let dir = Filename.dirname executable in
   dir :: Option.to_list (build dir)
 
-let clipped text limit =
-  if String.length text <= limit then text
-  else
-    let rec boundary i = if i > 0 && Char.code text.[i] land 0xC0 = 0x80 then boundary (i - 1) else i in
-    String.sub text 0 (boundary limit) ^ "…"
-
 let module_name name =
   String.concat "" (List.map String.capitalize_ascii (String.split_on_char '_' (String.map (fun c -> if c = '-' then '_' else c) name)))
 
 let function_name tool =
-  let words = List.filter (fun word -> word <> "") (String.split_on_char '_' (String.map (fun c -> if c = '-' || c = '.' then '_' else c) tool)) in
+  let words =
+    List.filter (fun word -> word <> "") (String.split_on_char '_' (String.map (fun c -> if c = '-' || c = '.' then '_' else c) tool))
+  in
   let joined = String.concat "" (List.mapi (fun i word -> if i = 0 then String.uncapitalize_ascii word else String.capitalize_ascii word) words) in
-  if List.mem joined [ "type"; "module"; "if"; "then"; "else"; "case"; "of"; "let"; "in"; "import"; "exposing"; "as"; "port"; "where" ] then joined ^ "_"
+  if List.mem joined [ "type"; "module"; "if"; "then"; "else"; "case"; "of"; "let"; "in"; "import"; "exposing"; "as"; "port"; "where"; "effect" ]
+  then joined ^ "_"
   else joined
 
-let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) list) =
-  let lower = String.lowercase_ascii (module_name config.name) in
-  let described ((tool : Client.tool), example) =
-    let open Yojson.Safe.Util in
-    let required = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" tool.schema))) in
-    let fields =
-      List.map
-        (fun (key, field) ->
-          Printf.sprintf "    %s : %s%s%s" key
-            (Option.value ~default:"any" (to_string_option (member "type" field)))
-            (if List.mem key required then "" else " (необязательно)")
-            (Option.fold ~none:"" ~some:(fun about -> " — " ^ about) (to_string_option (member "description" field))))
-        (Option.value ~default:[] (to_option to_assoc (member "properties" tool.schema)))
-    in
-    String.concat "\n"
-      ([ tool.about; ""; (match tool.access with Reads -> "Только читает." | Changes -> "Меняет данные: человек подтверждает вызов."); "Аргументы (Encode.object):" ]
-      @ (if fields = [] then [ "    нет" ] else fields)
-      @ Option.fold ~none:[]
-          ~some:(fun example ->
-            let text = Yojson.Safe.to_string example in
-            let cut = clipped text 900 in
-            let safe = Buffer.create (String.length cut) in
-            String.iteri
-              (fun i c ->
-                Buffer.add_char safe c;
-                if i + 1 < String.length cut && ((c = '-' && cut.[i + 1] = '}') || (c = '{' && cut.[i + 1] = '-')) then Buffer.add_char safe ' ')
-              cut;
-            [ "Пример ответа (Decode.Value):"; "    " ^ Buffer.contents safe ])
-          example)
-  in
-  let functions =
-    List.concat_map
-      (fun (((tool : Client.tool), _) as described_tool) ->
-        let name = function_name tool.name and call = lower ^ "." ^ tool.name in
-        let action =
-          Printf.sprintf "{-| %s\n-}\n%s : Encode.Value -> Task String Decode.Value\n%s arguments =\n    Elm.Kernel.Agent.call %S arguments\n"
-            (described described_tool) name name call
-        in
-        let feed =
-          Printf.sprintf
-            "{-| Живые данные %s: приходят снова, когда меняются.\n-}\n%sFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg\n%sFeed arguments toMsg =\n    Live.listen (%S ++ Encode.encode 0 arguments) toMsg\n"
-            name name name
-            ("mcp:" ^ config.name ^ "/" ^ tool.name ^ "?")
-        in
-        match tool.access with Reads -> [ (name, action); (name ^ "Feed", feed) ] | Changes -> [ (name, action) ])
-      tools
-  in
-  let source =
-    Printf.sprintf "module %s exposing (%s)\n\n{-| %s (%s): вызовы интеграции через MCP.\n-}\n\nimport Agent exposing (Task)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s"
-      (module_name config.name)
-      (String.concat ", " (List.map fst functions))
-      config.title config.category
-      (String.concat "\n\n" (List.map snd functions))
-  in
-  Device.hosted ~name:(module_name config.name) ~source
-    ~calls:
-      (List.map
-         (fun ((tool : Client.tool), _) ->
-           ( lower ^ "." ^ tool.name,
-             match tool.access with
-             | Reads -> Value.Pure
-             | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "Человек не разрешил вызов." } ))
-         tools)
-
-let parsed name =
-  match String.index_opt name ':' with
-  | Some 3 when String.sub name 0 3 = "mcp" -> (
-      let rest = String.sub name 4 (String.length name - 4) in
-      match String.index_opt rest '/' with
-      | None -> None
-      | Some slash ->
-          let integration = String.sub rest 0 slash and after = String.sub rest (slash + 1) (String.length rest - slash - 1) in
-          let tool, arguments =
-            match String.index_opt after '?' with
-            | None -> (after, `Assoc [])
-            | Some q -> (
-                ( String.sub after 0 q,
-                  match Yojson.Safe.from_string (String.sub after (q + 1) (String.length after - q - 1)) with
-                  | exception Yojson.Json_error _ -> `Assoc []
-                  | json -> json ))
-          in
-          Some { integration; tool; arguments })
-  | _ -> None
-
-let summary t =
-  `List
-    (List.map
-       (fun entry ->
-         let state, note, tools =
-           match entry.link with
-           | Starting -> ("starting", "подключается", [])
-           | Ready { tools; _ } -> ("ready", "", tools)
-           | Failed reason -> ("failed", reason, [])
-           | Disabled reason -> ("off", reason, [])
-         in
-         `Assoc
-           [
-             ("name", `String entry.config.name);
-             ("title", `String entry.config.title);
-             ("category", `String entry.config.category);
-             ("mode", `String (match entry.config.use with Demo _ -> "demo" | Live _ -> "live" | Off _ -> "off"));
-             ("state", `String state);
-             ("note", `String note);
-             ("module", `String (module_name entry.config.name));
-             ("needs", `List (List.map (fun need -> `String need) entry.config.live.needs));
-             ("reach", `String entry.config.live.reach);
-             ("docs", `String entry.config.live.docs);
-             ( "tools",
-               `List
-                 (List.map
-                    (fun (tool : Client.tool) ->
-                      `Assoc
-                        [
-                          ("name", `String tool.name);
-                          ("about", `String tool.about);
-                          ("access", `String (match tool.access with Reads -> "reads" | Changes -> "changes"));
-                        ])
-                    tools) );
-           ])
-       t.entries)
+let relinked t entry link =
+  entry.link <- link;
+  incr t.generation;
+  Lwt_condition.broadcast t.signal ()
 
 let fetch t name source =
   match List.find_opt (fun entry -> entry.config.name = source.integration) t.entries with
-  | Some { link = Ready { client; _ }; _ } ->
+  | Some { link = Ready { service = Mcp { client; _ }; _ }; _ } ->
       Lwt.map
         (fun result ->
-          let value = Result.fold ~ok:Fun.id ~error:(fun reason -> `Assoc [ ("error", `String reason) ]) result in
+          let value =
+            Result.fold ~ok:Fun.id
+              ~error:(fun error ->
+                `Assoc
+                  [
+                    ( "error",
+                      match error with
+                      | `Client (Client.Tool_failed { error = `Null; text }) -> `String text
+                      | `Client (Client.Tool_failed { error; _ }) -> error
+                      | other -> json_of_error other );
+                  ])
+              result
+          in
           if Hashtbl.find_opt t.cache name <> Some value then begin
             Hashtbl.replace t.cache name value;
             Lwt_condition.broadcast t.signal ()
@@ -176,94 +154,442 @@ let fetch t name source =
         (Client.call client source.tool source.arguments)
   | Some _ | None -> Lwt.return_unit
 
+let configured t =
+  match Yojson.Safe.from_file t.file with
+  | exception (Sys_error _ | Yojson.Json_error _) -> Lwt.return []
+  | json ->
+      let environment name =
+        Option.fold
+          ~none:(match name with "WORKSPACE_DIR" -> Some t.project | _ -> None)
+          ~some:Option.some
+          (Option.bind (Sys.getenv_opt name) (function "" -> None | value -> Some value))
+      in
+      let unset =
+        List.sort_uniq compare
+          (List.concat_map
+             (fun (config : Config.t) ->
+               match config.use with
+               | Demo (Error (`Config (Unset_variables names))) | Live (Error (`Config (Unset_variables names))) -> names
+               | Demo (Ok (Http { credential = Unset name; _ } | Sse { credential = Unset name; _ }))
+               | Live (Ok (Http { credential = Unset name; _ } | Sse { credential = Unset name; _ })) ->
+                   [ name ]
+               | Demo _ | Live _ | Off -> [])
+             (Result.value ~default:[] (Config.parse ~lookup:environment json)))
+      in
+      Lwt.map
+        (fun found ->
+          Result.value ~default:[]
+            (Config.parse
+               ~lookup:(fun name -> Option.fold ~none:(Option.join (List.assoc_opt name found)) ~some:Option.some (environment name))
+               json))
+        (Lwt_list.map_s
+           (fun name -> Lwt.map (fun found -> (name, Result.value ~default:None found)) (Keychain.find ("secret:" ^ name)))
+           unset)
+
+let connect t entry =
+  let clipped text limit =
+    if String.length text <= limit then text
+    else
+      let rec boundary i = if i > 0 && Char.code text.[i] land 0xC0 = 0x80 then boundary (i - 1) else i in
+      String.sub text 0 (boundary limit) ^ "…"
+  in
+  let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) list) =
+    let lower = String.lowercase_ascii (module_name config.name) in
+    let described ((tool : Client.tool), example) =
+      let open Yojson.Safe.Util in
+      let required = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" tool.schema))) in
+      let fields =
+        List.map
+          (fun (key, field) ->
+            Printf.sprintf "    %s : %s%s%s" key
+              (Option.value ~default:"any" (to_string_option (member "type" field)))
+              (if List.mem key required then "" else " (optional)")
+              (Option.fold ~none:"" ~some:(fun about -> " - " ^ about) (to_string_option (member "description" field))))
+          (match tool.schema with `Assoc _ -> Option.value ~default:[] (to_option to_assoc (member "properties" tool.schema)) | _ -> [])
+      in
+      String.concat "\n"
+        ([
+           tool.about;
+           "";
+           (match tool.access with Reads -> "Only reads." | Changes -> "Changes data: a person confirms the call.");
+           "Arguments (Encode.object):";
+         ]
+        @ (match fields with [] -> [ "    none" ] | _ :: _ -> fields)
+        @ Option.fold ~none:[]
+            ~some:(fun example ->
+              let cut = clipped (Yojson.Safe.to_string example) 900 in
+              let safe = Buffer.create (String.length cut) in
+              String.iteri
+                (fun i c ->
+                  Buffer.add_char safe c;
+                  if i + 1 < String.length cut && ((c = '-' && cut.[i + 1] = '}') || (c = '{' && cut.[i + 1] = '-')) then Buffer.add_char safe ' ')
+                cut;
+              [ "Example answer (Decode.Value):"; "    " ^ Buffer.contents safe ])
+            example)
+    in
+    let functions =
+      List.concat_map
+        (fun (((tool : Client.tool), _) as described_tool) ->
+          let name = function_name tool.name and call = lower ^ "." ^ tool.name in
+          let action =
+            Printf.sprintf "{-| %s\n-}\n%s : Encode.Value -> Task String Decode.Value\n%s arguments =\n    Elm.Kernel.Agent.call %S arguments\n"
+              (described described_tool) name name call
+          in
+          let feed =
+            Printf.sprintf
+              "{-| Live data of %s: it arrives again whenever it changes.\n-}\n%sFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg\n%sFeed arguments toMsg =\n    Live.listen (%S ++ Encode.encode 0 arguments) toMsg\n"
+              name name name
+              ("mcp:" ^ config.name ^ "/" ^ tool.name ^ "?")
+          in
+          match tool.access with Reads -> [ (name, action); (name ^ "Feed", feed) ] | Changes -> [ (name, action) ])
+        tools
+    in
+    Device.hosted ~name:(module_name config.name)
+      ~source:
+        (Printf.sprintf
+           "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s"
+           (module_name config.name)
+           (String.concat ", " (List.map fst functions))
+           config.title config.category
+           (String.concat "\n\n" (List.map snd functions)))
+      ~calls:
+        (List.map
+           (fun ((tool : Client.tool), _) ->
+             ( lower ^ "." ^ tool.name,
+               match tool.access with
+               | Reads -> Value.Pure
+               | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "The person did not allow the call." } ))
+           tools)
+  in
+  entry.attempt <- entry.attempt + 1;
+  let attempt = entry.attempt and config = entry.config in
+  let settle link =
+    match (entry.attempt = attempt, link) with
+    | true, link -> relinked t entry link
+    | false, Ready { service = Mcp { client; _ }; _ } -> Lwt.async (fun () -> Client.close client)
+    | false, _ -> ()
+  in
+  let opened endpoint =
+    Lwt_result.bind (Client.connect endpoint) (fun (client, tools) ->
+        let rec shortened json =
+          match json with
+          | `List items -> `List (List.map shortened (List.filteri (fun i _ -> i < 2) items))
+          | `Assoc fields -> `Assoc (List.map (fun (key, value) -> (key, shortened value)) fields)
+          | `String text -> `String (clipped text 80)
+          | other -> other
+        in
+        let sampled (tool : Client.tool) =
+          match (tool.access, tool.schema) with
+          | Reads, `Assoc fields when (match List.assoc_opt "required" fields with None | Some (`List []) -> true | Some _ -> false) ->
+              Lwt.map (fun result -> (tool, Option.map shortened (Result.to_option result))) (Client.call client tool.name (`Assoc []))
+          | _ -> Lwt.return (tool, None)
+        in
+        Lwt.bind (Lwt_list.map_p sampled tools) (fun sampled ->
+            match generated config sampled with
+            | Ok device -> Lwt.return_ok (Ready { service = Mcp { client; tools }; device })
+            | Error reason -> Lwt.map (fun () -> Error (`Hub (Not_built reason))) (Client.close client)))
+  in
+  let remote endpoint server (credential : Config.credential) =
+    let anonymous () = opened (endpoint None) in
+    match credential with
+    | Anonymous -> anonymous ()
+    | Bearer token -> opened (endpoint (Some token))
+    | Unset variable ->
+        Lwt.map
+          (function Error (`Client (Client.Unauthorized _ | Client.Forbidden)) -> Ok (Needs_secrets [ variable ]) | other -> other)
+          (anonymous ())
+    | Oauth client ->
+        let account = "oauth:" ^ server in
+        let login challenge =
+          Lwt_result.bind (Oauth.discover ~resource:server challenge) (fun discovery ->
+              Lwt.bind
+                (Lwt.pick [ Lwt.map Result.ok t.origin; Lwt.map (fun () -> Error (`Hub Not_listening)) (Lwt_unix.sleep 15.) ])
+                (function
+                  | Error _ as failed -> Lwt.return failed
+                  | Ok origin ->
+                      Lwt_result.map
+                        (fun login -> Needs_auth { login; server })
+                        (Oauth.authorize discovery client ~redirect:(origin ^ "/oauth/callback"))))
+        in
+        let rec tried grant renewal =
+          Lwt.bind (opened (endpoint (Option.bind grant (Oauth.access ~now:(Unix.gettimeofday ()))))) (function
+            | Error (`Client (Client.Unauthorized challenge)) -> (
+                match (Option.bind grant Oauth.refreshed, renewal) with
+                | Some refreshing, `Renewable ->
+                    Lwt.bind refreshing (function
+                      | Ok fresh ->
+                          Lwt.bind (Keychain.store account (Yojson.Safe.to_string (Oauth.json_of_grant fresh))) (fun _ ->
+                              tried (Some fresh) `Final)
+                      | Error _ -> login challenge)
+                | (Some _ | None), (`Renewable | `Final) -> login challenge)
+            | other -> Lwt.return other)
+        in
+        Lwt.bind (Keychain.find account) (fun found ->
+            tried
+              (Option.bind (Result.value ~default:None found) (fun text ->
+                   match Yojson.Safe.from_string text with exception Yojson.Json_error _ -> None | json -> Oauth.grant_of_json json))
+              `Renewable)
+  in
+  let linked (transport : Config.transport) =
+    match transport with
+    | Stdio { command; args; env } -> opened (Client.Process { command; args; env; cwd = t.project; path = t.path })
+    | Http { url; credential } -> remote (fun bearer -> Client.Streamable { url; bearer }) url credential
+    | Sse { url; credential } -> remote (fun bearer -> Client.Events { url; bearer }) url credential
+    | Openapi { spec; base; token } ->
+        Lwt_result.map
+          (fun api -> Ready { service = Rest api; device = Openapi.device api })
+          (Openapi.load ~integration:config.name ~name:(module_name config.name) ~spec ~base ~token)
+  in
+  Lwt.catch
+    (fun () ->
+      Lwt.map
+        (fun result -> settle (Result.fold ~ok:Fun.id ~error:(fun error -> Failed error) result))
+        (match config.use with
+        | Off -> Lwt.return_ok Off
+        | Demo (Error (`Config (Unset_variables names))) | Live (Error (`Config (Unset_variables names))) ->
+            Lwt.return_ok (Needs_secrets names)
+        | Demo (Error error) | Live (Error error) -> Lwt.return_error (error :> error)
+        | Demo (Ok transport) | Live (Ok transport) -> linked transport))
+    (fun exn -> Lwt.return (settle (Failed (`Hub (Crashed (Printexc.to_string exn))))))
+
+let restart t entry =
+  (match entry.link with
+  | Ready { service = Mcp { client; _ }; _ } -> Lwt.async (fun () -> Client.close client)
+  | Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> ());
+  relinked t entry Starting;
+  Lwt.async (fun () -> connect t entry)
+
+let reload t =
+  Lwt.map
+    (fun configs ->
+      List.iter
+        (fun entry ->
+          Option.iter
+            (fun (config : Config.t) ->
+              if config <> entry.config then begin
+                entry.config <- config;
+                restart t entry
+              end)
+            (List.find_opt (fun (config : Config.t) -> config.name = entry.config.name) configs))
+        t.entries)
+    (configured t)
+
+let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
+  match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
+  | None -> Lwt.return_error (`Hub (Unknown_integration integration))
+  | Some ({ link = Ready { service = Mcp { client; tools }; _ }; _ } as entry) ->
+      Lwt.map
+        (fun result ->
+          (match (result, List.find_opt (fun (known : Client.tool) -> known.name = tool) tools) with
+          | Error (`Client (Client.Unauthorized _)), _ -> restart t entry
+          | _, Some { access = Changes; _ } ->
+              Lwt.async (fun () ->
+                  Lwt_list.iter_p
+                    (fun (name, (source : source)) -> if source.integration = integration then fetch t name source else Lwt.return_unit)
+                    (List.of_seq (Hashtbl.to_seq t.wanted)))
+          | _, (Some { access = Reads; _ } | None) -> ());
+          result)
+        (Client.call client tool arguments)
+  | Some { link = Needs_auth { login; _ } | Authorizing { login; _ }; _ } ->
+      Lwt.return_error (`Hub (Needs_login { integration; url = Oauth.url login }))
+  | Some { link = Needs_secrets variables; _ } -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
+  | Some { link = Ready { service = Rest _; _ } | Off | Starting | Failed _; _ } -> Lwt.return_error (`Hub (Unavailable integration))
+
 let start ~project ~path =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  Lwt_preemptive.set_bounds (0, 32);
   let file = List.fold_left Filename.concat project [ ".teaide"; "integrations.json" ] in
-  let catalog () =
-    List.find_map
-      (fun dir ->
-        let program = Filename.concat dir "teaide-mcp" in
-        if Sys.file_exists program then
-          let channel = Unix.open_process_args_in program [| program; "catalog" |] in
-          let text = In_channel.input_all channel in
-          ignore (Unix.close_process_in channel);
-          Some text
-        else None)
-      path
-  in
   if not (Sys.file_exists file) then
     Option.iter
       (fun text ->
         if not (Sys.file_exists (Filename.dirname file)) then Sys.mkdir (Filename.dirname file) 0o755;
         Out_channel.with_open_bin file (fun channel -> output_string channel text))
-      (catalog ());
+      (List.find_map
+         (fun dir ->
+           let program = Filename.concat dir "teaide-mcp" in
+           if Sys.file_exists program then begin
+             let channel = Unix.open_process_args_in program [| program; "catalog" |] in
+             let text = In_channel.input_all channel in
+             ignore (Unix.close_process_in channel);
+             Some text
+           end
+           else None)
+         path);
+  let origin, listening = Lwt.wait () in
   let configs =
     match Yojson.Safe.from_file file with
     | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | json -> Result.value ~default:[] (Config.parse json)
+    | json -> Result.value ~default:[] (Config.parse ~lookup:(fun _ -> None) json)
   in
   let t =
     {
+      project;
+      path;
+      file;
       entries =
-        List.map (fun (config : Config.t) -> { config; link = (match config.use with Off reason -> Disabled reason | Demo _ | Live _ -> Starting) }) configs;
+        List.map (fun (config : Config.t) -> { config; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0 }) configs;
+      control =
+        Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
+          (Device.hosted ~name:"Integration"
+             ~source:
+               "module Integration exposing (Use(..), set, connect, remember)\n\n\
+                {-| The project's integrations: switching them between demo, live and off, signing in to them, and keeping their secrets in the Keychain.\n\
+                -}\n\n\
+                import Agent exposing (Task)\n\n\n\
+                {-| Which server an integration runs: the demo double, the real one, or none.\n\
+                -}\n\
+                type Use\n    = Demo\n    | Live\n    | Off\n\n\n\
+                set : String -> Use -> Task String ()\n\
+                set name use =\n\
+               \    Elm.Kernel.Agent.call \"integration.set\"\n\
+               \        { name = name\n\
+               \        , use =\n\
+               \            case use of\n\
+               \                Demo ->\n                    \"demo\"\n\n\
+               \                Live ->\n                    \"live\"\n\n\
+               \                Off ->\n                    \"off\"\n\
+               \        }\n\n\n\
+                connect : String -> Task String ()\n\
+                connect name =\n\
+               \    Elm.Kernel.Agent.call \"integration.connect\" name\n\n\n\
+                remember : String -> String -> Task String ()\n\
+                remember variable value =\n\
+               \    Elm.Kernel.Agent.call \"integration.secret\" { name = variable, value = value }\n"
+             ~calls:[ ("integration.set", Value.Pure); ("integration.connect", Value.Pure); ("integration.secret", Value.Pure) ]);
       cache = Hashtbl.create 32;
       wanted = Hashtbl.create 32;
       generation = ref 0;
       signal = Lwt_condition.create ();
+      origin;
+      listening;
     }
   in
-  let settle entry link =
-    entry.link <- link;
-    incr t.generation;
-    Lwt_condition.broadcast t.signal ()
-  in
-  List.iter
-    (fun entry ->
-      match entry.config.use with
-      | Off _ -> ()
-      | Demo transport | Live transport ->
-          Lwt.async (fun () ->
-              Lwt.catch
-                (fun () ->
-                  Lwt.bind (Client.connect ~cwd:project ~path transport)
-                    (function
-                      | Error reason -> Lwt.return (settle entry (Failed reason))
-                      | Ok (client, tools) ->
-                          let rec shortened json =
-                            match json with
-                            | `List items -> `List (List.map shortened (List.filteri (fun i _ -> i < 2) items))
-                            | `Assoc fields -> `Assoc (List.map (fun (key, value) -> (key, shortened value)) fields)
-                            | `String text -> `String (clipped text 80)
-                            | other -> other
-                          in
-                          let sampled (tool : Client.tool) =
-                            let open Yojson.Safe.Util in
-                            match (tool.access, member "required" tool.schema) with
-                            | Reads, (`Null | `List []) ->
-                                Lwt.map (fun result -> (tool, Option.map shortened (Result.to_option result))) (Client.call client tool.name (`Assoc []))
-                            | _ -> Lwt.return (tool, None)
-                          in
-                          Lwt.map
-                            (fun sampled ->
-                              match generated entry.config sampled with
-                              | Ok device -> settle entry (Ready { client; tools; device })
-                              | Error reason -> settle entry (Failed ("модуль не собран: " ^ reason)))
-                            (Lwt_list.map_p sampled tools)))
-                (fun error -> Lwt.return (settle entry (Failed (Printexc.to_string error))))))
-    t.entries;
+  Lwt.async (fun () ->
+      Lwt.map
+        (fun configs ->
+          List.iter
+            (fun entry ->
+              Option.iter
+                (fun (config : Config.t) -> entry.config <- config)
+                (List.find_opt (fun (config : Config.t) -> config.name = entry.config.name) configs);
+              Lwt.async (fun () -> connect t entry))
+            t.entries)
+        (configured t));
   let rec refresh () =
     Lwt.bind (Lwt_unix.sleep 3.) (fun () ->
-        Lwt.bind
-          (Lwt_list.iter_p (fun (name, source) -> fetch t name source) (List.of_seq (Hashtbl.to_seq t.wanted)))
-          refresh)
+        Lwt.bind (Lwt_list.iter_p (fun (name, source) -> fetch t name source) (List.of_seq (Hashtbl.to_seq t.wanted))) refresh)
   in
   Lwt.async refresh;
   t
 
-let devices t = List.filter_map (fun entry -> match entry.link with Ready { device; _ } -> Some device | _ -> None) t.entries
+let serving t ~origin = match Lwt.state t.origin with Lwt.Sleep -> Lwt.wakeup_later t.listening origin | Lwt.Return _ | Lwt.Fail _ -> ()
+
+let callback t query =
+  let escaped text =
+    String.concat ""
+      (List.map
+         (function '<' -> "&lt;" | '>' -> "&gt;" | '&' -> "&amp;" | '"' -> "&quot;" | c -> String.make 1 c)
+         (List.of_seq (String.to_seq text)))
+  in
+  let page text =
+    "<!doctype html><meta charset=\"utf-8\"><title>TeaIDE</title><body style=\"font: 16px system-ui; margin: 3em\"><p>"
+    ^ escaped text ^ "</p></body>"
+  in
+  match
+    List.find_map
+      (fun entry ->
+        match entry.link with
+        | Needs_auth { login; server } | Authorizing { login; server } ->
+            Option.map (fun answer -> (entry, server, answer)) (Oauth.answered login query)
+        | Off | Starting | Needs_secrets _ | Ready _ | Failed _ -> None)
+      t.entries
+  with
+  | None -> Lwt.return (page "This sign-in belongs to no integration that is waiting for one.")
+  | Some (entry, server, answer) ->
+      Lwt.map
+        (function
+          | Ok () ->
+              restart t entry;
+              page (entry.config.title ^ " is connected to TeaIDE. You can close this tab.")
+          | Error error ->
+              relinked t entry (Failed error);
+              page (entry.config.title ^ " was not connected: " ^ Yojson.Safe.to_string (json_of_error error)))
+        (Lwt_result.bind (Oauth.finish answer) (fun grant ->
+             Keychain.store ("oauth:" ^ server) (Yojson.Safe.to_string (Oauth.json_of_grant grant))))
+
+let devices t =
+  t.control @ List.filter_map (fun entry -> match entry.link with Ready { device; _ } -> Some device | _ -> None) t.entries
+
 let generation t = !(t.generation)
 
 let read t names =
+  let parsed name =
+    match String.index_opt name ':' with
+    | Some 3 when String.sub name 0 3 = "mcp" ->
+        let rest = String.sub name 4 (String.length name - 4) in
+        Option.map
+          (fun slash ->
+            let integration = String.sub rest 0 slash and after = String.sub rest (slash + 1) (String.length rest - slash - 1) in
+            let tool, arguments =
+              Option.fold ~none:(after, `Assoc [])
+                ~some:(fun q ->
+                  ( String.sub after 0 q,
+                    match Yojson.Safe.from_string (String.sub after (q + 1) (String.length after - q - 1)) with
+                    | exception Yojson.Json_error _ -> `Assoc []
+                    | json -> json ))
+                (String.index_opt after '?')
+            in
+            { integration; tool; arguments })
+          (String.index_opt rest '/')
+    | _ -> None
+  in
+  let summary t =
+    `List
+      (List.map
+         (fun entry ->
+           let url login = [ ("url", `String (Oauth.url login)) ] in
+           let tag name fields = `Assoc (("tag", `String name) :: fields) in
+           `Assoc
+             [
+               ("name", `String entry.config.name);
+               ("title", `String entry.config.title);
+               ("category", `String entry.config.category);
+               ("mode", `String (match entry.config.use with Demo _ -> "demo" | Live _ -> "live" | Off -> "off"));
+               ( "modes",
+                 `List (List.map (fun side -> `String (match side with `Demo -> "demo" | `Live -> "live")) entry.config.sides @ [ `String "off" ]) );
+               ( "link",
+                 match entry.link with
+                 | Off -> tag "off" []
+                 | Starting -> tag "starting" []
+                 | Needs_secrets names -> tag "needs_secrets" [ ("variables", `List (List.map (fun name -> `String name) names)) ]
+                 | Needs_auth { login; _ } -> tag "needs_auth" (url login)
+                 | Authorizing { login; _ } -> tag "authorizing" (url login)
+                 | Ready _ -> tag "ready" []
+                 | Failed error -> tag "failed" [ ("error", json_of_error error) ] );
+               ("module", `String (module_name entry.config.name));
+               ("needs", `List (List.map (fun need -> `String need) entry.config.live.needs));
+               ("reach", `String entry.config.live.reach);
+               ("docs", `String entry.config.live.docs);
+               ( "tools",
+                 `List
+                   (List.map
+                      (fun (name, about, access) -> `Assoc [ ("name", `String name); ("about", `String about); ("access", `String access) ])
+                      (match entry.link with
+                      | Ready { service = Mcp { tools; _ }; _ } ->
+                          List.map
+                            (fun (tool : Client.tool) -> (tool.name, tool.about, match tool.access with Reads -> "reads" | Changes -> "changes"))
+                            tools
+                      | Ready { service = Rest api; _ } ->
+                          List.map
+                            (fun (operation : Api.operation) ->
+                              ( operation.key,
+                                operation.summary,
+                                match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes" ))
+                            (Api.operations (Openapi.api api))
+                      | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> [])) );
+             ])
+         t.entries)
+  in
   ("integrations", summary t)
   :: List.filter_map
        (fun name ->
@@ -277,48 +603,104 @@ let read t names =
            (parsed name))
        names
 
-let call t ~integration ~tool arguments =
+let keep t names =
+  Hashtbl.filter_map_inplace (fun name source -> if List.mem name names then Some source else None) t.wanted;
+  Hashtbl.filter_map_inplace (fun name value -> if Hashtbl.mem t.wanted name then Some value else None) t.cache
+
+let tool t ~integration ~tool =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
-  | None -> Lwt.return_error ("Нет интеграции " ^ integration)
-  | Some { link = Ready { client; tools; _ }; _ } ->
-      Lwt.map
-        (fun result ->
-          (match List.find_opt (fun (known : Client.tool) -> known.name = tool) tools with
-          | Some { access = Changes; _ } ->
-              Lwt.async (fun () ->
-                  Lwt_list.iter_p
-                    (fun (name, (source : source)) -> if source.integration = integration then fetch t name source else Lwt.return_unit)
-                    (List.of_seq (Hashtbl.to_seq t.wanted)))
-          | Some { access = Reads; _ } | None -> ());
-          result)
-        (Client.call client tool arguments)
-  | Some { config; _ } -> Lwt.return_error (config.title ^ " сейчас не подключена.")
+  | None -> Error (`Hub (No_integration integration))
+  | Some { config; link = Ready { service = Mcp { tools; _ }; _ }; _ } ->
+      Option.to_result ~none:(`Hub (No_tool { integration; tool }))
+        (Option.map
+           (fun (found : Client.tool) ->
+             { title = config.title; module_name = module_name config.name; call = function_name found.name; tool = found })
+           (List.find_opt (fun (known : Client.tool) -> known.name = tool) tools))
+  | Some { link = Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _; _ } ->
+      Error (`Hub (Not_connected integration))
 
 let answer t ~name argument =
-  match String.index_opt name '.' with
-  | None -> None
-  | Some dot ->
-      let lower = String.sub name 0 dot and tool = String.sub name (dot + 1) (String.length name - dot - 1) in
-      Option.map
-        (fun entry ->
-          let arguments = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Assoc [] in
-          Lwt.map
-            (Result.fold ~ok:(fun json -> Ok (Value.V_json json)) ~error:(fun reason -> Error (Value.V_string reason)))
-            (call t ~integration:entry.config.name ~tool arguments))
-        (List.find_opt (fun entry -> String.lowercase_ascii (module_name entry.config.name) = lower) t.entries)
+  let plain = snd (Value.plain argument) in
+  let refused (error : error) = Value.V_string (Yojson.Safe.to_string (json_of_error error)) in
+  let done_ task = Some (Lwt.map (Result.fold ~ok:(fun () -> Ok Value.V_unit) ~error:(fun error -> Error (refused error))) task) in
+  let text key = match plain with Value.V_record fields -> ( match List.assoc_opt key fields with Some (Value.V_string text) -> Some text | _ -> None) | _ -> None in
+  let entry name = List.find_opt (fun entry -> entry.config.name = name) t.entries in
+  match (name, plain) with
+  | "integration.set", _ ->
+      done_
+        (match (text "name", Option.map Config.choice (text "use")) with
+        | Some integration, Some (Ok choice) -> (
+            match Yojson.Safe.from_file t.file with
+            | exception (Sys_error reason | Yojson.Json_error reason) -> Lwt.return_error (`Hub (Unwritable reason))
+            | json ->
+                Result.fold
+                  ~error:(fun error -> Lwt.return_error (error :> error))
+                  ~ok:(fun json ->
+                    match
+                      Out_channel.with_open_bin t.file (fun channel ->
+                          output_string channel (Yojson.Safe.pretty_to_string json ^ "\n"))
+                    with
+                    | () -> Lwt.map Result.ok (reload t)
+                    | exception Sys_error reason -> Lwt.return_error (`Hub (Unwritable reason)))
+                  (Config.chosen ~name:integration choice json))
+        | Some _, Some (Error error) -> Lwt.return_error (error :> error)
+        | _, (Some _ | None) -> Lwt.return_error (`Hub (Bad_argument name)))
+  | "integration.connect", Value.V_string integration ->
+      done_
+        (match entry integration with
+        | None -> Lwt.return_error (`Hub (Unknown_integration integration))
+        | Some ({ link = Needs_auth { login; server } | Authorizing { login; server }; _ } as entry) ->
+            Lwt.map
+              (function
+                | Unix.WEXITED 0 ->
+                    relinked t entry (Authorizing { login; server });
+                    Ok ()
+                | Unix.WEXITED code | Unix.WSIGNALED code | Unix.WSTOPPED code -> Error (`Hub (Not_opened code)))
+              (Lwt_process.exec ("open", [| "open"; Oauth.url login |]))
+        | Some _ -> Lwt.return_error (`Hub (Not_waiting integration)))
+  | "integration.connect", _ -> done_ (Lwt.return_error (`Hub (Bad_argument name)))
+  | "integration.secret", _ ->
+      done_
+        (match (text "name", text "value") with
+        | Some variable, Some value -> Lwt_result.bind (Keychain.store ("secret:" ^ variable) value) (fun () -> Lwt.map Result.ok (reload t))
+        | _ -> Lwt.return_error (`Hub (Bad_argument name)))
+  | _ when String.starts_with ~prefix:"api." name ->
+      List.find_map
+        (fun entry -> match entry.link with Ready { service = Rest api; _ } -> Openapi.answer api ~name argument | _ -> None)
+        t.entries
+  | _ ->
+      Option.bind (String.index_opt name '.') (fun dot ->
+          let lower = String.sub name 0 dot and tool = String.sub name (dot + 1) (String.length name - dot - 1) in
+          Option.map
+            (fun entry ->
+              let arguments = match plain with Value.V_json json -> json | _ -> `Assoc [] in
+              Lwt.map
+                (Result.fold ~ok:(fun json -> Ok (Value.V_json json)) ~error:(fun error -> Error (refused error)))
+                (call t ~integration:entry.config.name ~tool arguments))
+            (List.find_opt (fun entry -> String.lowercase_ascii (module_name entry.config.name) = lower) t.entries))
+
+let class_of t (tool : Value.tool) =
+  match tool with
+  | Call { name; _ } ->
+      List.find_map
+        (fun entry -> match entry.link with Ready { service = Rest api; _ } -> Openapi.class_of api ~name | _ -> None)
+        t.entries
+  | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> None
 
 let consent t question =
-  match String.index_opt question ':' with
-  | None -> Device.Declines
-  | Some colon -> (
+  Option.fold ~none:Device.Declines
+    ~some:(fun colon ->
       match List.find_opt (fun entry -> entry.config.name = String.sub question 0 colon) t.entries with
       | Some { config = { use = Demo _; _ }; _ } -> Device.Agrees
       | Some _ | None -> Device.Declines)
+    (String.index_opt question ':')
 
 let changed t = Lwt_condition.wait t.signal
 
 let connected t =
   let rec wait () =
-    if List.exists (fun entry -> entry.link = Starting) t.entries then Lwt.bind (Lwt_condition.wait t.signal) wait else Lwt.return_unit
+    if List.exists (fun entry -> match entry.link with Starting -> true | _ -> false) t.entries then
+      Lwt.bind (Lwt_condition.wait t.signal) wait
+    else Lwt.return_unit
   in
   Lwt.pick [ wait (); Lwt_unix.sleep 10. ]

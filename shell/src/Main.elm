@@ -13,6 +13,7 @@ import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Finder exposing (Finder)
+import Pin
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), DecisionId, DiffId, Inbound(..), Reply(..), WidgetId, widgetIdToString)
 import Queue
@@ -99,6 +100,7 @@ type alias Model =
     , notices : List String
     , revealed : List WidgetId
     , embedding : List WidgetId
+    , pins : Pin.Pins
     }
 
 
@@ -125,6 +127,7 @@ type Msg
     | Go Place
     | Revealed WidgetId
     | ShowStaged
+    | Pinned Pin.Msg
 
 
 main : Program () Model Msg
@@ -141,6 +144,7 @@ main =
                   , notices = []
                   , revealed = []
                   , embedding = []
+                  , pins = Pin.empty
                   }
                 , Cmd.none
                 )
@@ -217,8 +221,8 @@ update msg model =
         FromSocket (Received (Replied (Info reply))) ->
             ( notice (infoText reply.info) model, Cmd.none )
 
-        FromSocket (Received (Replied (ToolAnswered _))) ->
-            ( model, Cmd.none )
+        FromSocket (Received (Replied (ToolAnswered answered))) ->
+            ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
             ( notice (problemText refused.problem) model, Cmd.none )
@@ -265,7 +269,19 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | draft = "" }, send (InputSubmit { text = String.trim model.draft }) )
+                case Pin.asked (String.trim model.draft) model.pins of
+                    Just ( pins, command ) ->
+                        ( { model | draft = "", pins = pins }, send command )
+
+                    Nothing ->
+                        ( { model | draft = "" }, send (InputSubmit { text = String.trim model.draft }) )
+
+        Pinned pinning ->
+            let
+                ( pins, command ) =
+                    Pin.update pinning model.pins
+            in
+            ( { model | pins = pins }, Maybe.withDefault Cmd.none (Maybe.map send command) )
 
         OpenQueue position ->
             ( { model | overlay = Reviewing position, note = "" }, Cmd.none )
@@ -496,6 +512,12 @@ problemText problem =
         Protocol.IntegrationUnavailable p ->
             p.integration ++ " is not connected."
 
+        Protocol.IntegrationNeedsLogin p ->
+            p.integration ++ " needs you to sign in: open Integrations and press Connect."
+
+        Protocol.IntegrationNeedsSecrets p ->
+            p.integration ++ " needs " ++ String.join ", " p.variables ++ ": set them in Integrations."
+
         Protocol.ToolFailed p ->
             p.integration ++ "." ++ p.tool ++ ": " ++ p.report
 
@@ -513,6 +535,24 @@ problemText problem =
 
         Protocol.WidgetBuildFailed p ->
             widget p.widget ++ " did not build in " ++ String.fromInt p.attempts ++ " attempts, the error is on the canvas."
+
+        Protocol.WidgetNameInvalid p ->
+            "A widget name starts with a capital letter and has only letters, numbers and underscores: " ++ p.name
+
+        Protocol.WidgetNameReserved p ->
+            "The name " ++ p.name ++ " belongs to a library or an integration module."
+
+        Protocol.WidgetExists p ->
+            widget p.widget ++ " already exists."
+
+        Protocol.WidgetUnwritable p ->
+            widget p.widget ++ " could not be written to the widgets folder."
+
+        Protocol.ToolUnknown p ->
+            p.integration ++ " has no tool " ++ p.tool ++ "."
+
+        Protocol.SourceUnknown p ->
+            "The Bus has no source " ++ p.source ++ "."
 
 
 infoText : Protocol.Info -> String
@@ -535,6 +575,9 @@ infoText info =
 
         Protocol.GoalStarted _ ->
             "A goal was created."
+
+        Protocol.WidgetCreated p ->
+            "The widget " ++ widgetIdToString p.widget ++ " was created."
 
 
 failureText : Protocol.WidgetFailure -> String
@@ -970,6 +1013,7 @@ view model =
                     Bare ->
                         []
                )
+            ++ List.map (Html.map Pinned) (Pin.view model.pins)
         )
 
 

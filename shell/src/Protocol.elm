@@ -294,12 +294,20 @@ type Problem
     | WidgetNotRunning { widget : WidgetId }
     | IntegrationUnknown { integration : String }
     | IntegrationUnavailable { integration : String }
+    | IntegrationNeedsLogin { integration : String, url : String }
+    | IntegrationNeedsSecrets { integration : String, variables : List String }
     | ToolFailed { integration : String, tool : String, report : String }
     | ModelNotConfigured { setup : ModelSetup }
     | ModelFailed { fault : ModelFault }
     | ModelSentNoModule { attempts : Int }
     | WidgetUnanswered { widget : WidgetId, seconds : Int }
     | WidgetBuildFailed { widget : WidgetId, attempts : Int, failure : WidgetFailure }
+    | WidgetNameInvalid { name : String }
+    | WidgetNameReserved { name : String }
+    | WidgetExists { widget : WidgetId }
+    | WidgetUnwritable { widget : WidgetId }
+    | ToolUnknown { integration : String, tool : String }
+    | SourceUnknown { source : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -403,6 +411,18 @@ problemDecoder =
                             (\integration -> IntegrationUnavailable { integration = integration })
                             (Decode.field "integration" Decode.string)
 
+                    "integration_needs_login" ->
+                        Decode.map2
+                            (\integration url -> IntegrationNeedsLogin { integration = integration, url = url })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "url" Decode.string)
+
+                    "integration_needs_secrets" ->
+                        Decode.map2
+                            (\integration variables -> IntegrationNeedsSecrets { integration = integration, variables = variables })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "variables" (Decode.list Decode.string))
+
                     "tool_failed" ->
                         Decode.map3
                             (\integration tool report -> ToolFailed { integration = integration, tool = tool, report = report })
@@ -438,6 +458,37 @@ problemDecoder =
                             (Decode.field "attempts" Decode.int)
                             (Decode.field "failure" widgetFailureDecoder)
 
+                    "widget_name_invalid" ->
+                        Decode.map
+                            (\name -> WidgetNameInvalid { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "widget_name_reserved" ->
+                        Decode.map
+                            (\name -> WidgetNameReserved { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "widget_exists" ->
+                        Decode.map
+                            (\widget -> WidgetExists { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "widget_unwritable" ->
+                        Decode.map
+                            (\widget -> WidgetUnwritable { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "tool_unknown" ->
+                        Decode.map2
+                            (\integration tool -> ToolUnknown { integration = integration, tool = tool })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "tool" Decode.string)
+
+                    "source_unknown" ->
+                        Decode.map
+                            (\source -> SourceUnknown { source = source })
+                            (Decode.field "source" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -449,6 +500,7 @@ type Info
     | WidgetRetrying { widget : WidgetId, attempt : Int }
     | WidgetReady { widget : WidgetId, attempt : Int }
     | GoalStarted { goal : GoalId }
+    | WidgetCreated { widget : WidgetId }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -489,6 +541,11 @@ infoDecoder =
                             (\goal -> GoalStarted { goal = goal })
                             (Decode.field "goal" (Decode.map GoalId Decode.string))
 
+                    "widget_created" ->
+                        Decode.map
+                            (\widget -> WidgetCreated { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
                     _ ->
                         Decode.fail ("unknown info " ++ tag)
             )
@@ -526,6 +583,8 @@ type Command
     | FileExternal { path : String }
     | WidgetEvent { widget : WidgetId, path : Decode.Value, text : Maybe String }
     | ToolCall { call : String, integration : String, tool : String, arguments : Decode.Value }
+    | WidgetCreate { name : Maybe String, integration : String, tool : String, arguments : Decode.Value }
+    | WidgetCreateFromBus { name : Maybe String, source : String }
 
 type Reply
     = Problem { problem : Problem }
@@ -736,4 +795,14 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "tool.call" )
                 , ( "payload", Encode.object [ ( "call", Encode.string payload.call ), ( "integration", Encode.string payload.integration ), ( "tool", Encode.string payload.tool ), ( "arguments", payload.arguments ) ] )
+                ]
+        WidgetCreate payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.create" )
+                , ( "payload", Encode.object [ ( "name", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.name)) ), ( "integration", Encode.string payload.integration ), ( "tool", Encode.string payload.tool ), ( "arguments", payload.arguments ) ] )
+                ]
+        WidgetCreateFromBus payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.create_from_bus" )
+                , ( "payload", Encode.object [ ( "name", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.name)) ), ( "source", Encode.string payload.source ) ] )
                 ]
