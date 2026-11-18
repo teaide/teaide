@@ -29,7 +29,7 @@ type alias Message =
 
 type alias Model =
     { channels : Feed (List Channel)
-    , chosen : String
+    , chosen : Maybe String
     , messages : Feed (List Message)
     , outbox : Outbox
     }
@@ -47,16 +47,29 @@ type Msg
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { channels = Waiting, chosen = "C01", messages = Waiting, outbox = Quiet }, Cmd.none )
+        { init = ( { channels = Waiting, chosen = Nothing, messages = Waiting, outbox = Quiet }, Cmd.none )
         , update = update
         , view = view
         , subscriptions =
             \model ->
                 Sub.batch
-                    [ Slack.slackListChannelsFeed (Json.Encode.object []) GotChannels
-                    , Slack.slackGetChannelHistoryFeed (history model.chosen) GotMessages
-                    ]
+                    (Slack.slackListChannelsFeed (Json.Encode.object []) GotChannels
+                        :: List.map (\id -> Slack.slackGetChannelHistoryFeed (history id) GotMessages) (List.filterMap identity [ shown model ])
+                    )
         }
+
+
+shown : Model -> Maybe String
+shown model =
+    case ( model.chosen, model.channels ) of
+        ( Just id, _ ) ->
+            Just id
+
+        ( Nothing, Ready channels ) ->
+            Maybe.map .id (List.head (List.filter (\channel -> String.endsWith "-dev" channel.name) channels ++ channels))
+
+        _ ->
+            Nothing
 
 
 history : String -> Json.Encode.Value
@@ -123,26 +136,32 @@ update msg model =
                             Nothing
             in
             Maybe.withDefault ( model, Cmd.none )
-                (Maybe.map (\channel -> ( { model | chosen = channel.id, messages = Waiting }, Cmd.none )) found)
+                (Maybe.map (\channel -> ( { model | chosen = Just channel.id, messages = Waiting }, Cmd.none )) found)
 
         Post text ->
-            if String.isEmpty (String.trim text) then
-                ( model, Cmd.none )
+            case ( String.trim text, shown model ) of
+                ( "", _ ) ->
+                    ( model, Cmd.none )
 
-            else
-                ( { model | outbox = Posting text }
-                , Live.attempt Posted
-                    (Slack.slackPostMessage
-                        (Json.Encode.object
-                            [ ( "channel_id", Json.Encode.string model.chosen )
-                            , ( "text", Json.Encode.string text )
-                            ]
+                ( _, Nothing ) ->
+                    ( model, Cmd.none )
+
+                ( _, Just id ) ->
+                    ( { model | outbox = Posting text }
+                    , Live.attempt Posted
+                        (Slack.slackPostMessage
+                            (Json.Encode.object
+                                [ ( "channel_id", Json.Encode.string id )
+                                , ( "text", Json.Encode.string text )
+                                ]
+                            )
                         )
                     )
-                )
 
         Posted (Ok _) ->
-            ( { model | outbox = Quiet }, Live.attempt Reread (Slack.slackGetChannelHistory (history model.chosen)) )
+            ( { model | outbox = Quiet }
+            , Maybe.withDefault Cmd.none (Maybe.map (\id -> Live.attempt Reread (Slack.slackGetChannelHistory (history id))) (shown model))
+            )
 
         Posted (Err error) ->
             ( { model | outbox = Rejected error }, Cmd.none )
@@ -166,10 +185,10 @@ view model =
         Ready channels ->
             let
                 current =
-                    List.head (List.filter (\channel -> channel.id == model.chosen) channels)
+                    List.head (List.filter (\channel -> Just channel.id == shown model) channels)
 
                 title =
-                    Maybe.withDefault model.chosen (Maybe.map (\channel -> "#" ++ channel.name) current)
+                    Maybe.withDefault "" (Maybe.map (\channel -> "#" ++ channel.name) current)
 
                 bubble message =
                     Widget.line

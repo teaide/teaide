@@ -264,7 +264,7 @@ subscriptions model =
                 (\id branch state stage author created ->
                     { time = created
                     , origin = FromGitlab
-                    , title = "kaiten/infra #" ++ String.fromInt id ++ " · " ++ stage
+                    , title = "Pipeline #" ++ String.fromInt id ++ " · " ++ stage
                     , ref = branch
                     , author = author
                     , verdict = state id

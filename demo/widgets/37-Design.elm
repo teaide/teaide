@@ -31,6 +31,10 @@ type alias Named =
     { id : String, name : String }
 
 
+type alias File =
+    { id : String, name : String, editor : String }
+
+
 type alias Comment =
     { author : String, message : String, frame : String, created : String, thread : Thread }
 
@@ -44,11 +48,12 @@ type alias Issue =
 
 
 type alias Model =
-    { files : Feed (List Named)
+    { files : Feed (List File)
     , frames : Feed (List String)
     , comments : Feed (List Comment)
     , boards : Feed (List Named)
     , items : Feed (List Item)
+    , assigned : Feed (List String)
     , issues : Dict String Issue
     , frame : Maybe String
     , outbox : Outbox
@@ -61,6 +66,7 @@ type Msg
     | GotComments Json.Decode.Value
     | GotBoards Json.Decode.Value
     | GotItems Json.Decode.Value
+    | GotAssigned Json.Decode.Value
     | GotIssue Json.Decode.Value
     | Framed String
     | Remark String
@@ -77,6 +83,7 @@ main =
               , comments = Waiting
               , boards = Waiting
               , items = Waiting
+              , assigned = Waiting
               , issues = Dict.empty
               , frame = Nothing
               , outbox = Quiet
@@ -90,34 +97,45 @@ main =
                 Sub.batch
                     ([ Figma.getProjectFilesFeed (Json.Encode.object []) GotFiles
                      , Miro.boardListFeed (Json.Encode.object []) GotBoards
-                     , Jira.getJiraIssueFeed (Json.Encode.object [ ( "issueIdOrKey", Json.Encode.string "KAI-105" ) ]) GotIssue
-                     , Jira.getJiraIssueFeed (Json.Encode.object [ ( "issueIdOrKey", Json.Encode.string "KAI-112" ) ]) GotIssue
                      ]
                         ++ List.concatMap
                             (\file ->
                                 [ Figma.getFileFeed (fileKey file) GotFrames
                                 , Figma.getCommentsFeed (fileKey file) GotComments
+                                , Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object [ ( "jql", Json.Encode.string ("assignee = \"" ++ file.editor ++ "\"") ) ]) GotAssigned
                                 ]
                             )
-                            (onboarding model.files)
+                            (designFile model)
                         ++ List.map
                             (\board -> Miro.boardListItemsFeed (Json.Encode.object [ ( "board_id", Json.Encode.string board.id ) ]) GotItems)
-                            (onboarding model.boards)
+                            (designBoard model)
+                        ++ List.map (\key -> Jira.getJiraIssueFeed (Json.Encode.object [ ( "issueIdOrKey", Json.Encode.string key ) ]) GotIssue)
+                            (listed model.assigned)
                     )
         }
 
 
-onboarding : Feed (List Named) -> List Named
-onboarding feed =
+listed : Feed (List a) -> List a
+listed feed =
     case feed of
         Ready list ->
-            List.take 1 (List.filter (\one -> String.contains "Onboarding" one.name) list)
+            list
 
         _ ->
             []
 
 
-fileKey : Named -> Json.Encode.Value
+designFile : Model -> List File
+designFile model =
+    List.take 1 (listed model.files)
+
+
+designBoard : Model -> List Named
+designBoard model =
+    List.take 1 (List.filter (\one -> not (String.contains "retro" (String.toLower one.name))) (listed model.boards))
+
+
+fileKey : File -> Json.Encode.Value
 fileKey file =
     Json.Encode.object [ ( "file_key", Json.Encode.string file.id ) ]
 
@@ -169,7 +187,7 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         GotFiles value ->
-            ( { model | files = received (Json.Decode.field "files" (Json.Decode.list (Json.Decode.map2 Named (text "key") (text "name")))) value }
+            ( { model | files = received (Json.Decode.field "files" (Json.Decode.list (Json.Decode.map3 File (text "key") (text "name") (text "editor")))) value }
             , Cmd.none
             )
 
@@ -226,6 +244,9 @@ update msg model =
             , Cmd.none
             )
 
+        GotAssigned value ->
+            ( { model | assigned = received (Json.Decode.field "issues" (Json.Decode.list (text "key"))) value }, Cmd.none )
+
         GotIssue value ->
             ( Result.withDefault model
                 (Result.map (\issue -> { model | issues = Dict.insert issue.key issue model.issues })
@@ -241,7 +262,7 @@ update msg model =
             ( { model | frame = Just frame }, Cmd.none )
 
         Remark message ->
-            case ( String.trim message, onboarding model.files ) of
+            case ( String.trim message, designFile model ) of
                 ( "", _ ) ->
                     ( model, Cmd.none )
 
@@ -260,12 +281,12 @@ update msg model =
                     )
 
                 ( _, [] ) ->
-                    ( { model | outbox = Rejected "Onboarding file not found in Figma" }, Cmd.none )
+                    ( { model | outbox = Rejected "Design file not found in Figma" }, Cmd.none )
 
         Commented (Ok _) ->
             ( { model | outbox = Quiet }
             , Maybe.withDefault Cmd.none
-                (Maybe.map (\file -> Live.attempt Reread (Figma.getComments (fileKey file))) (List.head (onboarding model.files)))
+                (Maybe.map (\file -> Live.attempt Reread (Figma.getComments (fileKey file))) (List.head (designFile model)))
             )
 
         Commented (Err error) ->
@@ -300,8 +321,8 @@ view model =
         open =
             List.filter (\note -> note.thread == Open) notes
 
-        title feed fallback =
-            Maybe.withDefault fallback (Maybe.map .name (List.head (onboarding feed)))
+        title names fallback =
+            Maybe.withDefault fallback (List.head names)
 
         board =
             case model.items of
@@ -412,17 +433,17 @@ view model =
                 _ ->
                     []
     in
-    Widget.panel "Onboarding design"
+    Widget.panel "Design"
         ([ Widget.columns
             [ Widget.stat "Open Figma comments" (String.fromInt (List.length open))
             , Widget.stat "Miro stickies" (String.fromInt (List.length (List.filter (\item -> item.kind == "sticky") stickies)))
             , Widget.stat "Jira issues" (String.fromInt (Dict.size model.issues))
             ]
          , Widget.grid
-            [ ( 10, Widget.tile [ Widget.label ("Miro · " ++ title model.boards "onboarding board"), board ] )
-            , ( 6, Widget.column [ issue "KAI-105", issue "KAI-112" ] )
+            [ ( 10, Widget.tile [ Widget.label ("Miro · " ++ title (List.map .name (designBoard model)) "design board"), board ] )
+            , ( 6, Widget.column (List.map issue (listed model.assigned)) )
             ]
-         , Widget.label ("Figma · " ++ title model.files "onboarding file")
+         , Widget.label ("Figma · " ++ title (List.map .name (designFile model)) "design file")
          , discussion
          ]
             ++ outbox

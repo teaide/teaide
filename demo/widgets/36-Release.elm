@@ -120,13 +120,23 @@ main =
                      , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
                      , Actions.listWorkflowRunsFeed (Json.Encode.object []) GotRuns
                      , Launchdarkly.listFeatureFlagsFeed (Json.Encode.object []) GotFlags
-                     , Notion.searchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release 2.4" ) ]) GotPages
+                     , Notion.searchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release" ) ]) GotPages
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
                      ]
                         ++ List.map (\page -> Notion.fetchFeed (Json.Encode.object [ ( "id", Json.Encode.string page.id ) ]) GotChecklist)
-                            (List.take 1 (listed model.pages))
+                            (List.take 1 (checklists model))
                     )
         }
+
+
+checklists : Model -> List Page
+checklists model =
+    List.filter (\page -> String.startsWith "Release " page.title && String.endsWith " checklist" page.title) (listed model.pages)
+
+
+release : Model -> String
+release model =
+    Maybe.withDefault "Release" (Maybe.map (\page -> String.dropRight (String.length " checklist") page.title) (List.head (checklists model)))
 
 
 listed : Feed (List a) -> List a
@@ -312,7 +322,21 @@ view model =
                 (List.filter (\run -> run.branch == "main") (listed model.runs))
 
         flag =
-            List.head (List.filter (\one -> one.key == "new-onboarding") (listed model.flags))
+            List.head
+                (List.filter
+                    (\one ->
+                        case one.rollout of
+                            Serving percent ->
+                                percent < 100
+
+                            Dark ->
+                                False
+                    )
+                    (listed model.flags)
+                )
+
+        named =
+            release model
 
         items =
             case model.checklist of
@@ -381,15 +405,15 @@ view model =
                                 Blocked ("failed: " ++ String.join ", " failed)
                     )
               )
-            , ( "new-onboarding flag"
+            , ( "Rollout flag"
               , judged model.flags
                     (\_ ->
-                        Maybe.withDefault (Blocked "no flag")
+                        Maybe.withDefault (Pending "no flag in a partial rollout")
                             (Maybe.map
                                 (\one ->
                                     case one.rollout of
                                         Serving percent ->
-                                            Clear ("on for " ++ String.fromInt percent ++ "%")
+                                            Clear (one.key ++ " on for " ++ String.fromInt percent ++ "%")
 
                                         Dark ->
                                             Pending "off"
@@ -479,13 +503,13 @@ view model =
         decision =
             case ( stopped, waiting ) of
                 ( [], [] ) ->
-                    Widget.notification Widget.Success "GO: release 2.4 can ship" "All checks are green"
+                    Widget.notification Widget.Success ("GO: " ++ named ++ " can ship") "All checks are green"
 
                 ( [], _ ) ->
-                    Widget.notification Widget.Warning "Not yet: release 2.4 is not ready" (String.join " · " waiting)
+                    Widget.notification Widget.Warning ("Not yet: " ++ named ++ " is not ready") (String.join " · " waiting)
 
                 _ ->
-                    Widget.notification Widget.Error "NO-GO: release 2.4 cannot ship" (String.join " · " stopped)
+                    Widget.notification Widget.Error ("NO-GO: " ++ named ++ " cannot ship") (String.join " · " stopped)
 
         outcomeTag outcome =
             case outcome of
@@ -527,7 +551,7 @@ view model =
         done =
             List.length issues - List.length open
     in
-    Widget.panel "Release 2.4"
+    Widget.panel named
         ([ decision
          , Widget.steps (List.map (\( title, verdict ) -> ( title, step verdict )) checks)
          , Widget.columns
@@ -538,10 +562,10 @@ view model =
                     (\one ->
                         case one.rollout of
                             Serving percent ->
-                                Widget.progress ("new-onboarding · " ++ one.maintainer) percent 100
+                                Widget.progress (one.key ++ " · " ++ one.maintainer) percent 100
 
                             Dark ->
-                                Widget.progress ("new-onboarding off · " ++ one.maintainer) 0 100
+                                Widget.progress (one.key ++ " off · " ++ one.maintainer) 0 100
                     )
                     flag
                 )
@@ -596,7 +620,7 @@ view model =
                     , ( "GitHub Actions"
                       , Widget.table [ "Workflow", "Branch", "Result", "Who", "" ] (List.map runRow (listed model.runs))
                       )
-                    , ( "Notion: Release 2.4 checklist"
+                    , ( "Notion: " ++ named ++ " checklist"
                       , Widget.column
                             (List.map
                                 (\item ->

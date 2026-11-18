@@ -287,7 +287,7 @@ view model =
     Widget.screen "Flags"
         (Widget.page
             { title = "Feature flags"
-            , subtitle = "LaunchDarkly · kaiten · production"
+            , subtitle = "LaunchDarkly · production"
             , actions = []
             , body =
                 Widget.column
