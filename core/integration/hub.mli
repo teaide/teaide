@@ -35,6 +35,12 @@ type missing = No_integration of string | Not_connected of string | No_tool of {
 (** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
 type reach = { title : string; module_name : string; call : string; tool : Client.tool }
 
+(** Module names a call module never takes: Dartea's core modules and TeaIDE's widget library. *)
+val reserved : string list
+
+(** The Elm module an integration is called through: its name in CamelCase, with [Tools] after a reserved name. *)
+val module_name : string -> string
+
 val start : project:string -> path:string list -> t
 val near : string -> string list
 val serving : t -> origin:string -> unit

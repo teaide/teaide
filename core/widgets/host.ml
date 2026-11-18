@@ -89,11 +89,7 @@ let failure : [< Live.error ] -> Protocol.widget_failure = function
 let devices t = t.teaide @ Integration.Hub.devices t.hub
 
 let taken t =
-  [
-    "Bus"; "Widget"; "Feed"; "Auto"; "Live"; "Main"; "Agent"; "Basics"; "List"; "Maybe"; "Result"; "String"; "Char";
-    "Tuple"; "Dict"; "Set"; "Array"; "Platform"; "Task"; "Json"; "Debug"; "Time"; "Random"; "Http"; "Html"; "Svg";
-    "Browser"; "Url"; "Parser"; "Bitwise";
-  ]
+  Integration.Hub.reserved
   @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
 
 let made t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
@@ -355,6 +351,31 @@ let run (t : t) =
           (function (Device.Hosted _ | Device.Api _) as device -> Some ("```elm\n" ^ Device.source device ^ "```") | _ -> None)
           (devices t)
       in
+      let debugger = Integration.Hub.module_name "debug" in
+      let debugging =
+        if List.exists (function Device.Hosted hosted -> hosted.name = debugger | _ -> false) (devices t) then
+          [
+            "## Debugging";
+            String.concat debugger
+              (String.split_on_char '@'
+                 "The `debug` integration (module `@`) drives debuggers over the Debug Adapter Protocol: js-debug for Node and TypeScript, \
+                  debugpy for Python, earlybird for OCaml bytecode, lldb-dap for C, C++, Rust and Swift. Paths are relative to the project \
+                  root; lines start at 1. Set breakpoints with `@.debugSetBreakpoints {path, lines: [12, {line: 20, condition: \"total > \
+                  3\"}]}`, then start with `@.debugLaunch {program: \"src/app.js\"}` (or `{command: \"npm run dev\", language: \"node\"}`, \
+                  or `@.debugAttach {language, port}` / `{language, pid}`); it answers `{session, state}`. `@.debugStateFeed {}` follows the \
+                  latest session: `{state: idle | starting | running | stopped | ended}`; when stopped it adds `stop` (a counter of pauses), \
+                  `reason`, `thread`, `path`, `line`, `code` and `frames: [{id, name, path, line, column}]`. Read values with \
+                  `@.debugScopes {frame}` -> `{scopes: [{name, reference}]}` and `@.debugVariables {reference}` -> `{variables: [{name, \
+                  value, type, reference?}]}` (a variable with a reference expands), or `@.debugEvaluate {expression, frame?}` -> `{result, \
+                  type}`. Move with `debugContinue`, `debugStepOver`, `debugStepIn`, `debugStepOut`, `debugPause`, `debugRestart` and \
+                  `debugStop`; each answers the new state. `@.debugOutputFeed {}` is the debug console (`{lines: [{category, text}]}`) \
+                  and `@.debugBreakpointsFeed {}` lists breakpoints with `state: bound | unbound | pending`. Every call takes an optional \
+                  `session`, the latest live one by default. Failures carry codes: `adapter_missing` (with the install command), \
+                  `adapter_installing` (try again shortly), `not_stopped`, `not_running`, `no_session`, `unknown_session`. A ready panel: \
+                  `main = Auto.feed \"Debugger\" (@.debugStateFeed (Encode.object []))`.");
+          ]
+        else []
+      in
       Out_channel.with_open_bin t.brief (fun channel ->
           output_string channel
             (String.concat "\n\n"
@@ -370,8 +391,9 @@ let run (t : t) =
                   "## Auto";
                   "Start every widget from Auto, then customise it. `main = Auto.feed \"Sprint issues\" (Jira.searchJiraIssuesUsingJqlFeed (Encode.object []))` draws any source with no view to write: a list of flat objects as a table, a list of {time, value} as a line chart, an object as key-value pairs and metrics, nested objects as an accordion, status-like fields as tags, {error} as an error notification. `Auto.tool \"Outline\" [ Auto.required (Auto.text \"path\" \"src/x.ml\") ] Lsp.lspDocumentSymbolsFeed` adds a live form for the arguments (Auto.text, query, number, toggle, choice, values, json). `Auto.across \"Problems\" \"path\" [ \"src/a.ml\" ] [] Lsp.lspDiagnosticsFeed` merges one source per value of an argument. `Auto.action \"Title\" [ ... ] Jira.transitionJiraIssue` runs a changing tool by hand. `Auto.bus \"Agents\" \"agents\"` draws a Bus source. Inside your own view, `Auto.view value` draws any Decode.Value. When that is not enough, decode the fields you need and compose Widget patterns yourself.";
                   "```elm\n" ^ Library.auto ^ "```";
-                  "## Integrations";
                 ]
+               @ debugging
+               @ [ "## Integrations" ]
                @ modules)))
     end;
     Integration.Hub.generation t.hub
