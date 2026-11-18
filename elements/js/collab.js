@@ -146,7 +146,7 @@ export const follow = (person) => {
 
 export const threadsWhere = (matches) => [...session.threads.values()].filter((thread) => matches(thread.target));
 
-export const personOf = (id) => session.people.get(id) ?? { person: id, name: id, colour: "gray", role: "guest" };
+export const personOf = (id) => session.people.get(id) ?? { person: id, name: id, colour: "gray", role: { tag: "guest" } };
 
 const rooms = new Map();
 

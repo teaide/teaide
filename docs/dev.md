@@ -52,3 +52,12 @@ dune build @default                 # compiles the elements
 dune build @default                 # copies the fresh kit into _build/default/shell/www
 ```
 Running `npm run kit` before the first `dune build` bundles stale or missing elements (e.g. header icons render empty).
+
+## Demo projects
+- `demo/run.sh` opens the fictional Kaiten app (`demo/project`), which the demo integrations talk about.
+- `demo/run.sh --project taxonomy [--install]` opens `demo/projects/taxonomy`, a git submodule of
+  [shadcn-ui/taxonomy](https://github.com/shadcn-ui/taxonomy) (MIT, Next.js 13 full stack: React, Node API routes,
+  Prisma, NextAuth, Stripe). The script clones it into a scratch dir with its full history; `--install` runs
+  `npm install` so the TypeScript language server resolves imports (about 700 MB, a few minutes).
+- The sandbox's scripted agents write a few OCaml files (`src/report.ml`, `src/auth/`, `src/http/`); for taxonomy they
+  are excluded from git via `.git/info/exclude`, so the Changes widget shows only real edits.

@@ -4,6 +4,7 @@ import { el, openThreads, problemText } from "./collab-thread.js";
 const look = `
   :host { display: inline-flex; align-items: center; gap: 2px; }
   .people { display: inline-flex; align-items: center; gap: 2px; }
+  [hidden] { display: none !important; }
 `;
 
 const living = (render) => {
@@ -107,7 +108,7 @@ export const people = (host, followed) => {
       if (tag.getAttribute("aria-label") !== title) tag.setAttribute("aria-label", title);
       tag.toggleAttribute("selected", session.following === person.person);
     }
-    inviting.hidden = session.me?.role !== "owner";
+    inviting.hidden = session.me?.role?.tag !== "owner";
     const leader = present.find((person) => person.person === session.following && person.who === "other");
     stopping.hidden = leader === undefined;
     if (session.following !== null && leader === undefined) follow(session.following);
