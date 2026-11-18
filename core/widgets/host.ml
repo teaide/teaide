@@ -26,6 +26,9 @@ type t = {
   session : Protocol.session_id;
   entries : (string, entry) Hashtbl.t;
   lock : Lwt_mutex.t;
+  watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
+  watcher : int ref;
+  viewer : (Interp.t, Protocol.widget_failure) result Lazy.t;  (** The program that draws any value with [Auto.view]. *)
 }
 
 (** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
@@ -75,6 +78,41 @@ let create log ~hub ~project ~session =
     session;
     entries = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
+    watchers = Hashtbl.create 4;
+    watcher = ref 0;
+    viewer =
+      lazy
+        (Result.map
+           (Interp.load ~budget:(Each 5_000_000))
+           (Result.map_error
+              (fun report -> Protocol.Compile_failed { report })
+              (Lang.compile_modules (Lang.Calls.plugging [] Lang.Calls.pure)
+                 [
+                   ("Bus", Library.bus);
+                   ("Widget", Library.widget);
+                   ("Feed", Library.feed);
+                   ("Auto", Library.auto);
+                   ( "TeaideView",
+                     {elm|module TeaideView exposing (main)
+
+import Auto
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Live
+import Widget
+
+
+main : Live.Program Decode.Value Decode.Value (Widget.Widget Decode.Value)
+main =
+    Live.program
+        { init = ( Encode.null, Cmd.none )
+        , update = \value _ -> ( value, Cmd.none )
+        , view = Auto.view
+        , subscriptions = \_ -> Live.listen "teaide.view" identity
+        }
+|elm} );
+                 ]
+                 ~entries:[ { Value.module_name = "TeaideView"; name = "main" } ])));
   }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
@@ -414,7 +452,8 @@ let run (t : t) =
                                 ~ok:(List.fold_left (fun sources (l : Live.listening) -> l.source :: sources) sources)
                                 (Live.listening running.live)
                           | Broken -> sources)
-                        t.entries []))
+                        t.entries
+                        (List.concat (List.of_seq (Hashtbl.to_seq_values t.watchers)))))
                  (Lwt.bind (scan ()) draw)))
           (fun () -> loop now generation))
   in
@@ -459,3 +498,60 @@ let event t ~widget ~path ~text ~reply =
                       (moved t name { running with live })))
       | _, None -> problem (Widget_path_unreadable { widget })
       | _ -> problem (Widget_not_running { widget }))
+
+let watch t ~sources ~reply =
+  let number = !(t.watcher) in
+  incr t.watcher;
+  Hashtbl.replace t.watchers number sources;
+  let rec followed sent =
+    let seen = Log.last t.log in
+    let read = Integration.Hub.read t.hub sources in
+    let found =
+      match List.filter (fun source -> not (List.mem_assoc source read)) sources with
+      | [] -> read
+      | _ :: _ -> read @ Rows.sources (Log.since t.log 0)
+    in
+    let fresh =
+      List.filter_map
+        (fun source ->
+          Option.bind (List.assoc_opt source found) (function
+            | `Null -> None
+            | value when List.assoc_opt source sent = Some value -> None
+            | value -> Some (source, value)))
+        sources
+    in
+    Lwt.bind (Lwt_list.iter_s (fun (source, value) -> reply (Protocol.Source_changed { source; value })) fresh) (fun () ->
+        Lwt.bind
+          (Lwt.pick [ Integration.Hub.changed t.hub; Lwt.map ignore (Log.after t.log seen); Lwt_unix.sleep 3. ])
+          (fun () -> followed (fresh @ List.filter (fun (source, _) -> not (List.mem_assoc source fresh)) sent)))
+  in
+  Lwt.finalize
+    (fun () -> followed [])
+    (fun () ->
+      Hashtbl.remove t.watchers number;
+      Lwt.return_unit)
+
+let view t ~call ~value ~reply =
+  let open Lwt_result.Syntax in
+  let bus = { rows = [ ("teaide.view", value) ]; host = t; audience = Nobody } in
+  Lwt.bind
+    (let* program = Lwt.return (Lazy.force t.viewer) in
+     let* live, tasks = Lwt.return (Result.map_error failure (Live.started program { Value.module_name = "TeaideView"; name = "main" })) in
+     let* live = settled bus program live tasks in
+     let* listens = Lwt.return (Result.map_error failure (Live.listening live)) in
+     let* live =
+       Lwt_list.fold_left_s
+         (fun live (listening : Live.listening) ->
+           Lwt_result.bind (Lwt.return live) (fun live ->
+               let* message = ran bus program listening.task in
+               let* live, tasks = Lwt.return (Result.map_error failure (Live.updated live message)) in
+               settled bus program live tasks))
+         (Ok live) listens
+     in
+     Lwt.return (Result.map_error failure (Result.map Wire.json (Live.drawn live))))
+    (fun drawn ->
+      reply
+        (Result.fold
+           ~ok:(fun tree -> Protocol.Auto_viewed { call; tree })
+           ~error:(fun failure -> Protocol.Problem { problem = View_failed { call; failure } })
+           drawn))

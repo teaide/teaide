@@ -156,6 +156,7 @@ let () =
           input_submit = (fun ~text:_ -> unrouted);
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);
+          auto_view = (fun ~call:_ ~value:_ -> unrouted);
         }
       in
       let answered command =

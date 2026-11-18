@@ -181,6 +181,7 @@ let protocol =
               case "name_not_text" [ field "name" String ];
               case "owner_only" [];
               case "version_conflict" [ field "path" String; field "version" String ];
+              case "view_failed" [ field "call" String; field "failure" (Variant "widget_failure") ];
             ];
         };
         {
@@ -331,6 +332,8 @@ let protocol =
         { kind = "comment.reply"; fields = [ field "thread" (Id "comment"); field "text" String ] };
         { kind = "thread.resolve"; fields = [ field "thread" (Id "comment") ] };
         { kind = "person.invite"; fields = [ field "name" String ] };
+        { kind = "source.watch"; fields = [ field "sources" (List String) ] };
+        { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
       ];
     replies =
       [
@@ -356,5 +359,7 @@ let protocol =
           kind = "invite.minted";
           fields = [ field "person" (Id "person"); field "name" String; field "link" String ];
         };
+        { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
+        { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
       ];
   }

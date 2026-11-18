@@ -159,10 +159,8 @@ let written hub ~project ~taken order =
   | Tool { name; integration; tool; arguments } ->
       Result.bind (Integration.Hub.tool hub ~integration ~tool)
         (fun (reach : Integration.Hub.reach) ->
-          let open Yojson.Safe.Util in
-          let properties = Option.value ~default:[] (to_option to_assoc (member "properties" reach.tool.schema)) in
-          let needed = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" reach.tool.schema))) in
-          let given = Option.value ~default:[] (to_option to_assoc arguments) in
+          let fields = Integration.Form.of_schema reach.tool.schema in
+          let given = Option.value ~default:[] (Yojson.Safe.Util.to_option Yojson.Safe.Util.to_assoc arguments) in
           let sources =
             lazy
               (List.filter
@@ -204,43 +202,46 @@ let written hub ~project ~taken order =
             let text = if Float.is_integer value then Printf.sprintf "%.0f" value else Printf.sprintf "%.15g" value in
             if value < 0. then "(" ^ text ^ ")" else text
           in
-          let argument (key, property) =
+          let argument (field : Integration.Form.t) =
+            let key = field.name in
             let value =
-              match (Option.fold ~none:(match member "default" property with `Null -> None | found -> Some found) ~some:Option.some (List.assoc_opt key given), key) with
-              | None, "path" when List.mem key needed -> Option.map (fun file -> `String file) (List.nth_opt (Lazy.force sources) 0)
-              | value, _ -> value
+              match (Option.fold ~none:field.default ~some:Option.some (List.assoc_opt key given), key, field.need) with
+              | None, "path", Required -> Option.map (fun file -> `String file) (List.nth_opt (Lazy.force sources) 0)
+              | value, _, _ -> value
             in
             let made =
-              match (to_string_option (member "type" property), member "enum" property, value) with
-              | _, `List options, _ ->
-                  Printf.sprintf "Auto.choice %s %s %s" (elm_string key)
-                    (listed (List.map (fun option -> elm_string (shown option)) options))
+              match (field.kind, value) with
+              | Choice options, _ ->
+                  Printf.sprintf "Auto.choice %s %s %s" (elm_string key) (listed (List.map elm_string options))
                     (elm_string (Option.fold ~none:"" ~some:shown value))
-              | Some "string", _, _ when List.mem key plan.queries ->
+              | Text, _ when List.mem key plan.queries ->
                   Printf.sprintf "Auto.query %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:shown value))
-              | Some "string", _, _ -> Printf.sprintf "Auto.text %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:shown value))
-              | Some ("integer" | "number"), _, Some (`Int n) -> Printf.sprintf "Auto.number %s (Just %s)" (elm_string key) (number (float_of_int n))
-              | Some ("integer" | "number"), _, Some (`Float n) -> Printf.sprintf "Auto.number %s (Just %s)" (elm_string key) (number n)
-              | Some ("integer" | "number"), _, _ -> Printf.sprintf "Auto.number %s Nothing" (elm_string key)
-              | Some "boolean", _, Some (`Bool true) -> Printf.sprintf "Auto.toggle %s Widget.On" (elm_string key)
-              | Some "boolean", _, _ -> Printf.sprintf "Auto.toggle %s Widget.Off" (elm_string key)
-              | Some "array", _, (None | Some (`List _)) when to_string_option (member "type" (member "items" property)) = Some "string" ->
+              | Text, _ -> Printf.sprintf "Auto.text %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:shown value))
+              | Number, Some (`Int n) -> Printf.sprintf "Auto.number %s (Just %s)" (elm_string key) (number (float_of_int n))
+              | Number, Some (`Float n) -> Printf.sprintf "Auto.number %s (Just %s)" (elm_string key) (number n)
+              | Number, _ -> Printf.sprintf "Auto.number %s Nothing" (elm_string key)
+              | Toggle, Some (`Bool true) -> Printf.sprintf "Auto.toggle %s Widget.On" (elm_string key)
+              | Toggle, _ -> Printf.sprintf "Auto.toggle %s Widget.Off" (elm_string key)
+              | Strings, (None | Some (`List _)) ->
                   Printf.sprintf "Auto.values %s %s" (elm_string key)
-                    (listed (List.map (fun item -> elm_string (shown item)) (Option.fold ~none:[] ~some:to_list value)))
-              | _ -> Printf.sprintf "Auto.json %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:Yojson.Safe.to_string value))
+                    (listed (List.map (fun item -> elm_string (shown item)) (Option.fold ~none:[] ~some:Yojson.Safe.Util.to_list value)))
+              | (Strings | Json), _ ->
+                  Printf.sprintf "Auto.json %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:Yojson.Safe.to_string value))
             in
-            if List.mem key needed then "Auto.required (" ^ made ^ ")" else made
+            match field.need with Required -> "Auto.required (" ^ made ^ ")" | Optional -> made
           in
           let across = match plan.layout with Across key -> Some key | Listen | Act -> None in
           let lines =
             List.map argument
               (List.filter
-                 (fun (key, _) ->
-                   Some key <> across && not (List.mem key plan.hidden && not (List.mem_assoc key given)))
-                 properties)
+                 (fun (field : Integration.Form.t) ->
+                   Some field.name <> across && not (List.mem field.name plan.hidden && not (List.mem_assoc field.name given)))
+                 fields)
             @ List.map
                 (fun (key, value) -> Printf.sprintf "Auto.json %s %s" (elm_string key) (elm_string (Yojson.Safe.to_string value)))
-                (List.filter (fun (key, _) -> Some key <> across && not (List.mem_assoc key properties)) given)
+                (List.filter
+                   (fun (key, _) -> Some key <> across && not (List.exists (fun (field : Integration.Form.t) -> field.name = key) fields))
+                   given)
           in
           let block =
             match lines with

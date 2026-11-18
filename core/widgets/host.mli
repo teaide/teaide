@@ -13,3 +13,7 @@ val event :
   text:string option ->
   reply:(Protocol.reply -> unit Lwt.t) ->
   unit Lwt.t
+
+val watch : t -> sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
+
+val view : t -> call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t

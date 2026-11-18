@@ -1,12 +1,13 @@
 import { EditorView, hoverTooltip, keymap, showTooltip, ViewPlugin } from "@codemirror/view";
 import { StateField, StateEffect, Prec } from "@codemirror/state";
-import { autocompletion } from "@codemirror/autocomplete";
-import { linter, lintGutter, lintKeymap } from "@codemirror/lint";
+import { autocompletion, closeCompletion } from "@codemirror/autocomplete";
+import { linter, lintGutter, lintKeymap, forceLinting, forEachDiagnostic } from "@codemirror/lint";
 import { language } from "@codemirror/language";
 import { highlightCode } from "@lezer/highlight";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import { call } from "./tools.js";
 import { offsetOf, placeOf, reveal, replaced } from "./editor.js";
+import { valueAt } from "./debug.js";
 
 const look = EditorView.theme({
   ".cm-tooltip": { backgroundColor: "var(--cds-layer-02)", color: "var(--cds-text-primary)", border: "1px solid var(--cds-border-subtle-01)" },
@@ -147,7 +148,7 @@ const signatures = StateField.define({
 
 const renaming = StateEffect.define();
 
-const assist = (editor, host) => {
+export const assist = (editor, host) => {
   const emit = (name, detail) => host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true }));
   const at = (view, position, extra = {}) => ({ path: editor.path, ...placeOf(view.state.doc, position), text: view.state.doc.toString(), ...extra });
   const ask = (tool, view, position, extra) => call("lsp", tool, at(view, position, extra));
@@ -161,6 +162,14 @@ const assist = (editor, host) => {
     return { from: line.from + from, to: line.from + to, text: line.text.slice(from, to) };
   };
   const quietly = (promise) => promise.catch(() => null);
+  const transient = (problem) => {
+    try {
+      const report = JSON.parse(problem?.report ?? "null");
+      return ["server_timeout", "server_unready", "server_stopped"].includes(report?.code) || report?.error === "silent";
+    } catch {
+      return false;
+    }
+  };
 
   const completions = async (context) => {
     const typed = context.matchBefore(word);
@@ -168,8 +177,14 @@ const assist = (editor, host) => {
     if (!context.explicit && typed === null && !/[.>:/"'@<]/.test(before)) return null;
     const from = typed === null ? context.pos : typed.from;
     const prefix = (typed === null ? "" : typed.text).toLowerCase();
-    const result = await quietly(ask("lsp_completion", context.view ?? editor.view, context.pos));
-    if (result === null || context.aborted) return null;
+    const view = context.view ?? editor.view;
+    const attempt = (left) =>
+      ask("lsp_completion", view, context.pos).catch((problem) =>
+        left > 0 && transient(problem) && !context.aborted ? new Promise((resolve) => setTimeout(resolve, 500)).then(() => attempt(left - 1)) : null,
+      );
+    const result = await attempt(4);
+    if (context.aborted) return null;
+    if (result === null) return { from, options: [] };
     return {
       from,
       options: result.items.map((item, index) => ({
@@ -179,12 +194,14 @@ const assist = (editor, host) => {
         apply: item.insertText,
         boost: Math.max(-99, 50 - index),
       })),
-      validFor: (text) => /^[\w$']*$/.test(text) && text.toLowerCase().startsWith(prefix),
+      ...(result.list === "incomplete" ? {} : { validFor: (text) => /^[\w$']*$/.test(text) && text.toLowerCase().startsWith(prefix) }),
     };
   };
 
   const hover = hoverTooltip(
     async (view, position) => {
+      const value = await valueAt(view, position);
+      if (value !== null) return value;
       const result = await quietly(ask("lsp_hover", view, position));
       if (result === null || !result.contents) return null;
       const doc = view.state.doc;
@@ -218,11 +235,21 @@ const assist = (editor, host) => {
     },
   }));
 
+  const kept = (view) => {
+    const found = [];
+    forEachDiagnostic(view.state, (diagnostic, from, to) => found.push({ ...diagnostic, from, to }));
+    return found;
+  };
+
   const problems = linter(
     async (view) => {
       const doc = view.state.doc;
       const result = await quietly(call("lsp", "lsp_diagnostics", { path: editor.path, text: doc.toString() }));
-      if (result === null || view.state.doc !== doc) return [];
+      if (result === null || view.state.doc !== doc) return kept(view);
+      if (result.state === "pending") {
+        setTimeout(() => view.state.doc === doc && forceLinting(view), 500);
+        return kept(view);
+      }
       const found = result.diagnostics.map((item) => {
         const from = offsetOf(doc, item.line, item.column);
         return {
@@ -349,6 +376,8 @@ const assist = (editor, host) => {
       ),
   });
 
+  editor.commands.format = () => format(editor.view);
+
   const rename = (view) => {
     const found = wordAt(view, view.state.selection.main.head);
     if (found.text === "") return false;
@@ -358,7 +387,7 @@ const assist = (editor, host) => {
 
   return [
     look,
-    autocompletion({ override: [completions], activateOnTypingDelay: 60, icons: false }),
+    autocompletion({ override: [completions], activateOnTypingDelay: 60, icons: false, closeOnBlur: false }),
     hover,
     signatures,
     signing,
@@ -367,6 +396,11 @@ const assist = (editor, host) => {
     outline,
     prompt,
     EditorView.domEventHandlers({
+      blur(event, view) {
+        if (event.relatedTarget instanceof Node && view.dom.contains(event.relatedTarget)) return false;
+        setTimeout(() => view.hasFocus || closeCompletion(view), 10);
+        return false;
+      },
       keydown(event, view) {
         if (event.code !== "KeyF" || !event.shiftKey || !event.altKey || event.metaKey || event.ctrlKey) return false;
         event.preventDefault();
@@ -395,7 +429,3 @@ const assist = (editor, host) => {
     ),
   ];
 };
-
-export const enable = (editor, host) => editor.view.dispatch({ effects: editor.assistant.reconfigure(assist(editor, host)) });
-
-export const disable = (editor) => editor.view.dispatch({ effects: editor.assistant.reconfigure([]) });

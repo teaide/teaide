@@ -1,4 +1,4 @@
-module Code exposing (Effect(..), Model, Msg, Position, activePath, answered, empty, open, opened, refused, unopenable, update, view)
+module Code exposing (Effect(..), Model, Msg, Order(..), Position, activePath, answered, empty, open, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, unopenable, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -8,6 +8,7 @@ import Html.Keyed
 import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Debugging
 import Modal
 import Protocol exposing (Command(..))
 import Widget
@@ -69,7 +70,7 @@ type Saving
     | Reloading
 
 
-{-| An open file: the text it was opened with (the editor's document), the version writes go against, and the requests the editor takes once.
+{-| An open file: the text it was opened with (the editor's document), the version writes go against, the requests the editor takes once, and the debugger's marks in it.
 -}
 type alias Contents =
     { doc : Encode.Value
@@ -77,7 +78,24 @@ type alias Contents =
     , saving : Saving
     , reveal : Encode.Value
     , edits : Encode.Value
+    , command : Encode.Value
+    , marks : Encode.Value
     }
+
+
+{-| Something the person asked of the active editor from the command palette.
+-}
+type Order
+    = Save
+    | Format
+    | ToggleBreakpoint
+
+
+{-| Whether editors show who last changed the current line.
+-}
+type Blame
+    = Shown
+    | Hidden
 
 
 type Buffer
@@ -111,6 +129,7 @@ type Dialog
 type Call
     = Saved { path : String, text : String }
     | Edited String
+    | Stepped
 
 
 type alias Model =
@@ -123,6 +142,9 @@ type alias Model =
     , dialog : Dialog
     , calls : Dict String Call
     , stamp : Int
+    , debugging : Debugging.State
+    , breakpoints : List Debugging.Breakpoint
+    , blame : Blame
     }
 
 
@@ -143,6 +165,8 @@ type Msg
     | Overwrite String
     | Reload String
     | AskedSymbols
+    | Stepping Debugging.Move
+    | Blaming
 
 
 {-| What the Code screen asks of the rest of the shell.
@@ -163,6 +187,9 @@ empty =
     , dialog = Quiet
     , calls = Dict.empty
     , stamp = 0
+    , debugging = Debugging.Idle
+    , breakpoints = []
+    , blame = Hidden
     }
 
 
@@ -207,6 +234,8 @@ opened file model =
             , saving = Clean
             , reveal = reveal
             , edits = Encode.null
+            , command = Encode.null
+            , marks = Debugging.marks file.path model.debugging model.breakpoints
             }
 
         stamped =
@@ -248,6 +277,139 @@ unopenable path reason model =
             model
 
 
+paused : Debugging.State -> Model -> ( Model, List Command )
+paused current model =
+    let
+        marked =
+            remarked { model | debugging = current }
+
+        shown stopped =
+            if String.isEmpty stopped.path || String.startsWith "/" stopped.path || String.startsWith "<" stopped.path then
+                ( marked, [] )
+
+            else
+                open stopped.path (Just { line = stopped.line, column = 1 }) marked
+    in
+    case ( current, model.debugging ) of
+        ( Debugging.Stopped now, Debugging.Stopped before ) ->
+            if now.stop == before.stop && now.session == before.session then
+                ( marked, [] )
+
+            else
+                shown now
+
+        ( Debugging.Stopped now, _ ) ->
+            shown now
+
+        _ ->
+            ( marked, [] )
+
+
+placed : List Debugging.Breakpoint -> Model -> Model
+placed breakpoints model =
+    remarked { model | breakpoints = breakpoints }
+
+
+remarked : Model -> Model
+remarked model =
+    { model
+        | tabs =
+            List.map
+                (\tab ->
+                    case tab.buffer of
+                        Open contents ->
+                            let
+                                marks =
+                                    Debugging.marks tab.path model.debugging model.breakpoints
+                            in
+                            if Encode.encode 0 marks == Encode.encode 0 contents.marks then
+                                tab
+
+                            else
+                                { tab | buffer = Open { contents | marks = marks } }
+
+                        _ ->
+                            tab
+                )
+                model.tabs
+    }
+
+
+ordered : Order -> Model -> Model
+ordered order model =
+    let
+        stamped =
+            { model | stamp = model.stamp + 1 }
+
+        name =
+            case order of
+                Save ->
+                    "save"
+
+                Format ->
+                    "format"
+
+                ToggleBreakpoint ->
+                    "breakpoint"
+    in
+    Maybe.withDefault model
+        (Maybe.map
+            (\path -> revised path (\contents -> { contents | command = Encode.object [ ( "stamp", Encode.int stamped.stamp ), ( "name", Encode.string name ) ] }) stamped)
+            model.active
+        )
+
+
+toggleBlame : Model -> Model
+toggleBlame model =
+    { model
+        | blame =
+            case model.blame of
+                Shown ->
+                    Hidden
+
+                Hidden ->
+                    Shown
+    }
+
+
+showProblems : Model -> Model
+showProblems model =
+    { model | pane = Problems }
+
+
+step : Debugging.Move -> Model -> ( Model, List Command )
+step move model =
+    let
+        call =
+            "code:step:" ++ String.fromInt model.stamp
+    in
+    Maybe.withDefault ( model, [] )
+        (Maybe.map (\command -> ( { model | stamp = model.stamp + 1, calls = Dict.insert call Stepped model.calls }, [ command ] ))
+            (Debugging.move call move model.debugging)
+        )
+
+
+tally : Model -> { errors : Int, warnings : Int }
+tally model =
+    let
+        problems =
+            List.concat (Dict.values model.problems)
+
+        count severity =
+            List.length (List.filter (\problem -> problem.severity == severity) problems)
+    in
+    { errors = count Error, warnings = count Warning }
+
+
+outline : Model -> List { name : String, kind : String, path : String, line : Int, column : Int }
+outline model =
+    Maybe.withDefault []
+        (Maybe.map
+            (\path -> List.map (\symbol -> { name = symbol.name, kind = symbol.kind, path = path, line = symbol.line, column = symbol.column }) (Maybe.withDefault [] (Dict.get path model.symbols)))
+            model.active
+        )
+
+
 answered : String -> Decode.Value -> Model -> Maybe Model
 answered call result model =
     Maybe.map
@@ -267,6 +429,9 @@ answered call result model =
 
                 Edited _ ->
                     settled
+
+                Stepped ->
+                    Tuple.first (paused (Debugging.state result) settled)
         )
         (Dict.get call model.calls)
 
@@ -287,6 +452,9 @@ refused call problem model =
                     revised saved.path (\contents -> { contents | saving = Dirty }) settled
 
                 ( Edited _, _ ) ->
+                    settled
+
+                ( Stepped, _ ) ->
                     settled
         )
         (Dict.get call model.calls)
@@ -451,6 +619,12 @@ update msg model =
         AskedSymbols ->
             ( model, FindSymbols )
 
+        Stepping move ->
+            Tuple.mapSecond Commands (step move model)
+
+        Blaming ->
+            ( toggleBlame model, Commands [] )
+
 
 write : String -> String -> String -> Model -> ( Model, Effect )
 write path text base model =
@@ -518,11 +692,8 @@ view model =
         active =
             List.head (List.filter (\tab -> Just tab.path == model.active) model.tabs)
 
-        problems =
-            List.concat (Dict.values model.problems)
-
-        count severity =
-            List.length (List.filter (\problem -> problem.severity == severity) problems)
+        counts =
+            tally model
 
         tags =
             List.filterMap
@@ -533,7 +704,36 @@ view model =
                     else
                         Just (Widget.statusTag state (counted number word))
                 )
-                [ ( Widget.Failed, count Error, "error" ), ( Widget.NeedsYou, count Warning, "warning" ) ]
+                [ ( Widget.Failed, counts.errors, "error" ), ( Widget.NeedsYou, counts.warnings, "warning" ) ]
+                ++ (case model.debugging of
+                        Debugging.Stopped stopped ->
+                            [ Widget.statusTag Widget.NeedsYou ("Paused at " ++ stopped.path ++ ":" ++ String.fromInt stopped.line) ]
+
+                        Debugging.Running _ ->
+                            [ Widget.statusTag Widget.Running "Debugging" ]
+
+                        Debugging.Idle ->
+                            []
+                   )
+
+        action name label msg =
+            Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "md", id name, Html.Events.onClick msg ] [ Html.text label ]
+
+        debugActions =
+            case model.debugging of
+                Debugging.Stopped _ ->
+                    [ action "code-continue" "Continue" (Stepping Debugging.Continue)
+                    , action "code-step-over" "Step over" (Stepping Debugging.StepOver)
+                    , action "code-step-in" "Step into" (Stepping Debugging.StepIn)
+                    , action "code-step-out" "Step out" (Stepping Debugging.StepOut)
+                    , action "code-stop" "Stop" (Stepping Debugging.Stop)
+                    ]
+
+                Debugging.Running _ ->
+                    [ action "code-pause" "Pause" (Stepping Debugging.Pause), action "code-stop" "Stop" (Stepping Debugging.Stop) ]
+
+                Debugging.Idle ->
+                    []
 
         counted number word =
             String.fromInt number
@@ -565,7 +765,18 @@ view model =
             , description = Maybe.withDefault "Files you open from the finder (Space), widgets and the language server." model.active
             , aside = tags
             , actions =
-                [ Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "md", id "code-symbols", Html.Events.onClick AskedSymbols ] [ Html.text "Go to symbol" ] ]
+                debugActions
+                    ++ [ action "code-blame"
+                            (case model.blame of
+                                Shown ->
+                                    "Hide blame"
+
+                                Hidden ->
+                                    "Show blame"
+                            )
+                            Blaming
+                       , action "code-symbols" "Go to symbol" AskedSymbols
+                       ]
             }
         , if List.isEmpty model.tabs then
             Html.div [ class "board-empty" ]
@@ -612,7 +823,7 @@ view model =
                 , Html.div [ class "code-body" ]
                     [ Html.Keyed.node "div"
                         [ class "code-editors" ]
-                        (List.map (\tab -> ( tab.path, Html.Lazy.lazy2 editor (Just tab.path == model.active) tab )) model.tabs)
+                        (List.map (\tab -> ( tab.path, Html.Lazy.lazy3 editor model.blame (Just tab.path == model.active) tab )) model.tabs)
                     , Html.Lazy.lazy5 side model.pane model.active model.symbols model.references model.problems
                     ]
                 ]
@@ -679,8 +890,8 @@ view model =
         ]
 
 
-editor : Bool -> Tab -> Html Msg
-editor shown tab =
+editor : Blame -> Bool -> Tab -> Html Msg
+editor blame shown tab =
     let
         edited =
             Decode.map6 Edit
@@ -736,6 +947,46 @@ editor shown tab =
                     , property "base" (Encode.string contents.base)
                     , property "reveal" contents.reveal
                     , property "edits" contents.edits
+                    , property "command" contents.command
+                    , property "debug" contents.marks
+                    , property "blame"
+                        (Encode.string
+                            (case blame of
+                                Shown ->
+                                    "on"
+
+                                Hidden ->
+                                    "off"
+                            )
+                        )
+                    , Html.Events.on "editor-reload" (Decode.succeed (Reload tab.path))
+                    , Html.Events.on "editor-step"
+                        (Decode.field "detail" Decode.string
+                            |> Decode.andThen
+                                (\move ->
+                                    case move of
+                                        "continue" ->
+                                            Decode.succeed (Stepping Debugging.Continue)
+
+                                        "over" ->
+                                            Decode.succeed (Stepping Debugging.StepOver)
+
+                                        "in" ->
+                                            Decode.succeed (Stepping Debugging.StepIn)
+
+                                        "out" ->
+                                            Decode.succeed (Stepping Debugging.StepOut)
+
+                                        "pause" ->
+                                            Decode.succeed (Stepping Debugging.Pause)
+
+                                        "stop" ->
+                                            Decode.succeed (Stepping Debugging.Stop)
+
+                                        other ->
+                                            Decode.fail other
+                                )
+                        )
                     , Html.Events.on "editor-dirty"
                         (Decode.map
                             (\dirt ->

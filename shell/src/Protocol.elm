@@ -388,6 +388,7 @@ type Problem
     | NameNotText { name : String }
     | OwnerOnly
     | VersionConflict { path : String, version : String }
+    | ViewFailed { call : String, failure : WidgetFailure }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -624,6 +625,12 @@ problemDecoder =
                             (Decode.field "path" Decode.string)
                             (Decode.field "version" Decode.string)
 
+                    "view_failed" ->
+                        Decode.map2
+                            (\call failure -> ViewFailed { call = call, failure = failure })
+                            (Decode.field "call" Decode.string)
+                            (Decode.field "failure" widgetFailureDecoder)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -729,6 +736,8 @@ type Command
     | CommentReply { thread : CommentId, text : String }
     | ThreadResolve { thread : CommentId }
     | PersonInvite { name : String }
+    | SourceWatch { sources : List String }
+    | AutoView { call : String, value : Decode.Value }
 
 type Reply
     = Problem { problem : Problem }
@@ -740,6 +749,8 @@ type Reply
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
     | EditorOpen { path : String, line : Maybe Int, column : Maybe Int }
     | InviteMinted { person : PersonId, name : String, link : String }
+    | SourceChanged { source : String, value : Decode.Value }
+    | AutoViewed { call : String, tree : Decode.Value }
 
 type Inbound
     = Logged Event
@@ -921,6 +932,16 @@ replyDecoder kind =
                 (Decode.field "person" (Decode.map PersonId Decode.string))
                 (Decode.field "name" Decode.string)
                 (Decode.field "link" Decode.string)
+        "source.changed" ->
+            Decode.map2
+                (\source value -> SourceChanged { source = source, value = value })
+                (Decode.field "source" Decode.string)
+                (Decode.field "value" Decode.value)
+        "auto.viewed" ->
+            Decode.map2
+                (\call tree -> AutoViewed { call = call, tree = tree })
+                (Decode.field "call" Decode.string)
+                (Decode.field "tree" Decode.value)
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 
@@ -1021,4 +1042,14 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "person.invite" )
                 , ( "payload", Encode.object [ ( "name", Encode.string payload.name ) ] )
+                ]
+        SourceWatch payload ->
+            Encode.object
+                [ ( "kind", Encode.string "source.watch" )
+                , ( "payload", Encode.object [ ( "sources", (Encode.list (\item -> Encode.string item) payload.sources) ) ] )
+                ]
+        AutoView payload ->
+            Encode.object
+                [ ( "kind", Encode.string "auto.view" )
+                , ( "payload", Encode.object [ ( "call", Encode.string payload.call ), ( "value", payload.value ) ] )
                 ]

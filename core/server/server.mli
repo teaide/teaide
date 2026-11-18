@@ -1,7 +1,11 @@
 (** The core's only listener: shell files over HTTP and the event log over WebSocket, on 127.0.0.1. *)
 
 (** What the core does with a command other than [log.since]; [reply] reaches only the sender. *)
-type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t }
+type commands = {
+  handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
+  watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** Runs until the sender's next [source.watch] or until its socket closes. *)
+}
 
 (** [origin] is where the core listens, such as [http://127.0.0.1:52817]. *)
 type started = { url : string; origin : string; stopped : unit Lwt.t }

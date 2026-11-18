@@ -195,15 +195,23 @@ let lsp () =
     [
       {
         Tool.name = "lsp_diagnostics";
-        about = "The language server's errors and warnings for a file.";
+        about =
+          "The language server's errors and warnings for a file; state is pending, with the last ones it published, while it has not \
+           answered for this text yet.";
         access = Tool.Reads;
         fields = [ path; text ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.map
               (fun opened ->
+                let state, found =
+                  match Lsp_session.diagnostics opened.session opened.uri ~seconds:3. with
+                  | Current found -> ("fresh", found)
+                  | Earlier found -> ("pending", found)
+                in
                 `Assoc
                   [
+                    ("state", `String state);
                     ( "diagnostics",
                       `List
                         (List.map
@@ -221,7 +229,7 @@ let lsp () =
                                    ("message", `String (Lsp_json.text (Lsp_json.member "message" diagnostic)));
                                    ("source", `String (Lsp_json.text (Lsp_json.member "source" diagnostic)));
                                  ]))
-                           (Lsp_session.diagnostics opened.session opened.uri ~seconds:3.)) );
+                           found) );
                   ])
               (touch arguments)));
       };
@@ -245,7 +253,7 @@ let lsp () =
       };
       {
         name = "lsp_completion";
-        about = "Completions at the position, at most 100.";
+        about = "Completions at the position, at most 100; list is incomplete when more matched or the server wants to be asked again as you type.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
@@ -294,6 +302,11 @@ let lsp () =
                     in
                     `Assoc
                       [
+                        ( "list",
+                          `String
+                            (match (Lsp_json.member "isIncomplete" reply, List.length items > 100) with
+                            | `Bool true, _ | _, true -> "incomplete"
+                            | _, false -> "complete") );
                         ( "items",
                           `List
                             (List.filteri
@@ -479,7 +492,7 @@ let lsp () =
                       let range = Lsp_json.member "range" diagnostic in
                       fst (Lsp_text.coordinates (Lsp_json.member "start" range)) <= place.line - 1
                       && place.line - 1 <= fst (Lsp_text.coordinates (Lsp_json.member "end" range)))
-                    (Lsp_session.diagnostics opened.session opened.uri ~seconds:3.)
+                    (match Lsp_session.diagnostics opened.session opened.uri ~seconds:3. with Current found | Earlier found -> found)
                 in
                 Result.map
                   (fun reply ->

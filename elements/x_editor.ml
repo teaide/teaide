@@ -11,6 +11,9 @@ type instance = {
   reveal : (Js.Json.t -> unit[@u]);
   edits : (Js.Json.t -> unit[@u]);
   base : (Js.Json.t -> unit[@u]);
+  command : (Js.Json.t -> unit[@u]);
+  debug : (Js.Json.t -> unit[@u]);
+  blame : (Js.Json.t -> unit[@u]);
 }
 
 external define : string -> string array -> (host -> instance) -> unit = "define"
@@ -31,8 +34,11 @@ external destroy : editor -> unit = "destroy" [@@mel.module "@teaide/facades/edi
 external saved : editor -> unit = "saved" [@@mel.module "@teaide/facades/editor"]
 external move : editor -> int -> int -> unit = "reveal" [@@mel.module "@teaide/facades/editor"]
 external apply : editor -> Js.Json.t array -> unit = "apply" [@@mel.module "@teaide/facades/editor"]
-external enable : editor -> host -> unit = "enable" [@@mel.module "@teaide/facades/lsp"]
-external disable : editor -> unit = "disable" [@@mel.module "@teaide/facades/lsp"]
+external enable : editor -> host -> unit = "enable" [@@mel.module "@teaide/facades/assist"]
+external disable : editor -> unit = "disable" [@@mel.module "@teaide/facades/assist"]
+external run : editor -> string -> unit = "run" [@@mel.module "@teaide/facades/editor"]
+external mark : editor -> Js.Json.t -> unit = "mark" [@@mel.module "@teaide/facades/debug"]
+external blamed : editor -> string -> unit = "shown" [@@mel.module "@teaide/facades/git"]
 
 (** The file the element shows, as the core sent it; an empty language means by the path. *)
 module Doc : sig
@@ -79,6 +85,18 @@ end = struct
     match Js.Json.decodeString json with Some "language" -> Language | Some _ | None -> Plain
 end
 
+(** Whether the editor shows who last changed the current line. *)
+module Blame : sig
+  type t = Hidden | Shown
+
+  val of_json : Js.Json.t -> t
+end = struct
+  type t = Hidden | Shown
+
+  let of_json json =
+    match Js.Json.decodeString json with Some "on" -> Shown | Some _ | None -> Hidden
+end
+
 (** A request the shell makes once per stamp, so that asking for the same thing again does it again. *)
 module Stamped : sig
   type 'a t
@@ -109,14 +127,29 @@ type shown = {
   reveal : place Stamped.t option;
   edits : Js.Json.t array Stamped.t option;
   base : string option;
+  command : string Stamped.t option;
+  marks : Js.Json.t option;  (** The debugger's breakpoints and paused line in this file. *)
+  blame : Blame.t;
 }
 
 type state = Detached of shown | Attached of { editor : editor; shown : shown }
 
 let () =
-  define "x-editor" [| "doc"; "mode"; "assist"; "reveal"; "edits"; "base" |] (fun host ->
+  define "x-editor" [| "doc"; "mode"; "assist"; "reveal"; "edits"; "base"; "command"; "debug"; "blame" |] (fun host ->
       let state =
-        ref (Detached { file = None; mode = Mode.Reading; assist = Assist.Plain; reveal = None; edits = None; base = None })
+        ref
+          (Detached
+             {
+               file = None;
+               mode = Mode.Reading;
+               assist = Assist.Plain;
+               reveal = None;
+               edits = None;
+               base = None;
+               command = None;
+               marks = None;
+               blame = Blame.Hidden;
+             })
       in
       let pending = ref None in
       let changed text =
@@ -131,7 +164,15 @@ let () =
                400)
       in
       let apply_mode editor (mode : Mode.t) = match mode with Reading -> read editor | Editing -> edit editor in
-      let apply_assist editor (assist : Assist.t) = match assist with Plain -> disable editor | Language -> enable editor host in
+      let apply_blame editor (blame : Blame.t) = blamed editor (match blame with Shown -> "on" | Hidden -> "off") in
+      let apply_assist editor shown =
+        match shown.assist with
+        | Assist.Plain -> disable editor
+        | Language ->
+            enable editor host;
+            Option.iter (mark editor) shown.marks;
+            apply_blame editor shown.blame
+      in
       let apply_file editor =
         Option.iter (fun ({ path; text; version; language } : Doc.t) -> show editor path text version language)
       in
@@ -154,7 +195,7 @@ let () =
                 in
                 apply_file editor shown.file;
                 apply_mode editor shown.mode;
-                apply_assist editor shown.assist;
+                apply_assist editor shown;
                 apply_reveal editor shown.reveal;
                 state := Attached { editor; shown });
         disconnected =
@@ -184,7 +225,7 @@ let () =
             let assist = Assist.of_json json in
             attached (fun editor shown ->
                 match (shown.assist, assist) with
-                | Plain, Language | Language, Plain -> apply_assist editor assist
+                | Plain, Language | Language, Plain -> apply_assist editor { shown with assist }
                 | Plain, Plain | Language, Language -> ());
             updated (fun shown -> { shown with assist }));
         reveal =
@@ -211,4 +252,20 @@ let () =
                 | Some before, Some after when before <> after -> saved editor
                 | Some _, Some _ | None, _ | Some _, None -> ());
             updated (fun shown -> { shown with base }));
+        command =
+          (fun [@u] json ->
+            Option.iter
+              (fun command ->
+                attached (fun editor shown -> Option.iter (fun command -> run editor (Stamped.value command)) (Stamped.fresh shown.command command));
+                updated (fun shown -> { shown with command = Some command }))
+              (Stamped.of_json (fun fields -> Option.bind (Js.Dict.get fields "name") Js.Json.decodeString) json));
+        debug =
+          (fun [@u] json ->
+            attached (fun editor _ -> mark editor json);
+            updated (fun shown -> { shown with marks = Some json }));
+        blame =
+          (fun [@u] json ->
+            let blame = Blame.of_json json in
+            attached (fun editor _ -> apply_blame editor blame);
+            updated (fun shown -> { shown with blame }));
       })

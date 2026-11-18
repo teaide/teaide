@@ -23,6 +23,7 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -73,7 +74,7 @@ let handle t elsewhere ~reply (command : Protocol.command) =
     | Workspace.Too_large size -> problem (File_too_large { path = Workspace.Path.relative path; size })
   in
   match command with
-  | Log_since _ -> Lwt.return_unit
+  | Log_since _ | Source_watch _ -> Lwt.return_unit
   | Widget_event { widget; path; text } -> elsewhere.widget_event ~widget ~path ~text ~reply
   | Tool_call { call; integration; tool; arguments } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
@@ -81,6 +82,9 @@ let handle t elsewhere ~reply (command : Protocol.command) =
   | Input_submit { text } -> elsewhere.input_submit ~text ~reply
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply
   | Widget_create_from_bus { name; source } -> elsewhere.widget_create_from_bus ~name ~source ~reply
+  | Auto_view { call; value } ->
+      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.auto_view ~call ~value ~reply) (fun _ -> Lwt.return_unit));
+      Lwt.return_unit
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ ->
       problem
         (Wrong_channel

@@ -10,7 +10,7 @@ import {
   rectangularSelection,
   crosshairCursor,
 } from "@codemirror/view";
-import { EditorState, Compartment } from "@codemirror/state";
+import { EditorState, Compartment, StateEffect } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { StreamLanguage, syntaxHighlighting, foldGutter, foldKeymap, indentOnInput, bracketMatching } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
@@ -71,6 +71,8 @@ const languages = [
   [/\.mdx?$/, "markdown", () => markdown()],
   [/\.pyi?$/, "python", () => python()],
 ];
+
+export const stored = StateEffect.define();
 
 export const languageOf = (path, language) => {
   const found = languages.find(([pattern]) => pattern.test(path)) ?? languages.find(([, name]) => name === language);
@@ -156,7 +158,7 @@ export const create = (parent, onSave, onChange, onDirty) => {
   const language = new Compartment();
   const undo = new Compartment();
   const assistant = new Compartment();
-  const editor = { view: null, editable, language, undo, assistant, path: "", baseline: null, pending: null, dirty: "clean" };
+  const editor = { view: null, editable, language, undo, assistant, path: "", baseline: null, pending: null, dirty: "clean", commands: {} };
   editor.settle = (doc) => {
     const dirty = editor.baseline !== null && !doc.eq(editor.baseline) ? "dirty" : "clean";
     if (dirty === editor.dirty) return;
@@ -194,11 +196,7 @@ export const create = (parent, onSave, onChange, onDirty) => {
           {
             key: "Mod-s",
             preventDefault: true,
-            run: (view) => {
-              editor.pending = view.state.doc;
-              onSave(view.state.doc.toString());
-              return true;
-            },
+            run: () => editor.commands.save(),
           },
           indentWithTab,
           ...closeBracketsKeymap,
@@ -215,14 +213,21 @@ export const create = (parent, onSave, onChange, onDirty) => {
       ],
     }),
   });
+  editor.commands.save = () => {
+    editor.pending = editor.view.state.doc;
+    onSave(editor.view.state.doc.toString());
+    return true;
+  };
   return editor;
 };
+
+export const run = (editor, name) => editor.commands[name]?.();
 
 export const open = (editor, path, text, language) => {
   editor.path = path;
   editor.view.dispatch({
     changes: { from: 0, to: editor.view.state.doc.length, insert: text },
-    effects: editor.language.reconfigure(languageOf(path, language)),
+    effects: [editor.language.reconfigure(languageOf(path, language)), stored.of(null)],
   });
   editor.baseline = editor.view.state.doc;
   editor.pending = null;
@@ -244,6 +249,7 @@ export const saved = (editor) => {
   editor.pending = null;
   editor.dirty = "unknown";
   editor.settle(editor.view.state.doc);
+  editor.view.dispatch({ effects: stored.of(null) });
 };
 
 export const offsetOf = (doc, line, column) => {

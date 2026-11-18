@@ -595,35 +595,47 @@ let read t names =
                ( "tools",
                  `List
                    (List.map
-                      (fun (name, about, access) -> `Assoc [ ("name", `String name); ("about", `String about); ("access", `String access) ])
+                      (fun (name, about, access, form) ->
+                        `Assoc
+                          [
+                            ("name", `String name);
+                            ("about", `String about);
+                            ("access", `String access);
+                            ("form", `List (List.map Form.json form));
+                          ])
                       (match entry.link with
                       | Ready { service = Mcp { tools; _ }; _ } ->
                           List.map
-                            (fun (tool : Client.tool) -> (tool.name, tool.about, match tool.access with Reads -> "reads" | Changes -> "changes"))
+                            (fun (tool : Client.tool) ->
+                              ( tool.name,
+                                tool.about,
+                                (match tool.access with Reads -> "reads" | Changes -> "changes"),
+                                Form.of_schema tool.schema ))
                             tools
                       | Ready { service = Rest api; _ } ->
                           List.map
                             (fun (operation : Api.operation) ->
                               ( operation.key,
                                 operation.summary,
-                                match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes" ))
+                                (match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes"),
+                                [] ))
                             (Api.operations (Openapi.api api))
                       | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> [])) );
              ])
          t.entries)
   in
-  ("integrations", summary t)
-  :: List.filter_map
-       (fun name ->
-         Option.map
-           (fun source ->
-             if not (Hashtbl.mem t.wanted name) then begin
-               Hashtbl.replace t.wanted name source;
-               Lwt.async (fun () -> fetch t name source)
-             end;
-             (name, Option.value ~default:`Null (Hashtbl.find_opt t.cache name)))
-           (parsed name))
-       names
+  List.filter_map
+    (fun name ->
+      match (name, parsed name) with
+      | "integrations", _ -> Some (name, summary t)
+      | _, Some source ->
+          if not (Hashtbl.mem t.wanted name) then begin
+            Hashtbl.replace t.wanted name source;
+            Lwt.async (fun () -> fetch t name source)
+          end;
+          Some (name, Option.value ~default:`Null (Hashtbl.find_opt t.cache name))
+      | _, None -> None)
+    names
 
 let keep t names =
   Hashtbl.filter_map_inplace (fun name source -> if List.mem name names then Some source else None) t.wanted;

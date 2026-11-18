@@ -1,4 +1,7 @@
-type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t }
+type commands = {
+  handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
+  watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+}
 type started = { url : string; origin : string; stopped : unit Lwt.t }
 
 (** The launch secret; a socket that does not present it is refused. *)
@@ -249,7 +252,7 @@ let start ?callback ~root ~log ?collab ?pty commands =
               Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) events) (fun () ->
                   feed (seq + List.length events)))
         in
-        let feeding = ref Lwt.return_unit in
+        let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
         let rec listen () =
           Lwt.bind (Frame.read input) (function
             | Frame.Close -> Lwt.return_unit
@@ -266,6 +269,10 @@ let start ?callback ~root ~log ?collab ?pty commands =
                       | Ok (Protocol.Log_since { seq }) ->
                           Lwt.cancel !feeding;
                           feeding := feed seq;
+                          Lwt.return_unit
+                      | Ok (Protocol.Source_watch { sources }) ->
+                          Lwt.cancel !watching;
+                          watching := commands.watch ~sources ~reply:(fun reply -> inbound (Protocol.Replied reply));
                           Lwt.return_unit
                       | Ok command ->
                           let kind = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "kind" json)) in
@@ -292,6 +299,7 @@ let start ?callback ~root ~log ?collab ?pty commands =
                   (fun () -> Lwt.catch listen (fun _ -> Lwt.return_unit))
                   (fun () ->
                     Lwt.cancel !feeding;
+                    Lwt.cancel !watching;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in
       let connection fd =

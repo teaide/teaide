@@ -34,6 +34,7 @@ import notification20 from "@carbon/icons/es/notification/20.js";
 import bot20 from "@carbon/icons/es/bot/20.js";
 import meter20 from "@carbon/icons/es/meter/20.js";
 import connect20 from "@carbon/icons/es/connect/20.js";
+import errorOutline20 from "@carbon/icons/es/error--outline/20.js";
 import warningAlt20 from "@carbon/icons/es/warning--alt/20.js";
 import search20 from "@carbon/icons/es/search/20.js";
 import errorFilled20 from "@carbon/icons/es/error--filled/20.js";
@@ -77,6 +78,7 @@ const icons = {
   "bot/20": bot20,
   "meter/20": meter20,
   "connect/20": connect20,
+  "error--outline/20": errorOutline20,
   "warning--alt/20": warningAlt20,
   "search/20": search20,
   "error--filled/20": errorFilled20,

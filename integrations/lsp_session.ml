@@ -22,6 +22,9 @@ type document = { version : int; text : Lsp_text.t }
 (** Diagnostics a server published, with the text they were published for. *)
 type report = { source : string; found : Yojson.Safe.t list }
 
+(** What a server said about a document's problems: for its text now, or, while it has not answered for that text, the last it published. *)
+type published = Current of Yojson.Safe.t list | Earlier of Yojson.Safe.t list
+
 (** What a request waits for: nothing yet, or the server's answer. *)
 type awaited = Pending | Answered of (Yojson.Safe.t, string) result
 
@@ -348,10 +351,11 @@ let diagnostics t uri ~seconds =
         | Alive | Down _ -> ()
       in
       let settle = Option.fold ~none:0.4 ~some:(fun _ -> 0.) (fresh ()) in
-      Option.fold ~none:[]
+      Option.fold
+        ~none:(Earlier (Option.fold ~none:[] ~some:(fun report -> report.found) (Hashtbl.find_opt t.diagnostics uri)))
         ~some:(fun found ->
           linger (Float.min deadline (Unix.gettimeofday () +. settle));
-          Option.value ~default:found (fresh ()))
+          Current (Option.value ~default:found (fresh ())))
         (wait deadline))
 
 let sync t ~uri ~language text =

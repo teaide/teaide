@@ -80,12 +80,13 @@ let () =
             (fun ~name ~integration ~tool ~arguments ->
               Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
+          auto_view = Widgets.Host.view host;
         }
       in
       Lwt_main.run
         (Lwt.bind
            (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub)
-              { handle = Kernel.handle kernel elsewhere })
+              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host })
            (fun started ->
              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
              Integration.Hub.serving hub ~origin:started.origin;
