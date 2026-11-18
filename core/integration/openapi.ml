@@ -145,81 +145,6 @@ let load ~integration ~name ~spec ~base ~token =
             ] );
       ]
   in
-  let acyclic document =
-    let prefix = "#/components/schemas/" in
-    let target = function
-      | `String pointer when String.starts_with ~prefix pointer ->
-          Some (String.sub pointer (String.length prefix) (String.length pointer - String.length prefix))
-      | _ -> None
-    in
-    let schemas = match member "schemas" (member "components" document) with `Assoc schemas -> schemas | _ -> [] in
-    let rec targets json acc =
-      match json with
-      | `Assoc fields ->
-          List.fold_left
-            (fun acc (key, value) -> match (key, target value) with "$ref", Some name -> name :: acc | _ -> targets value acc)
-            acc fields
-      | `List items -> List.fold_left (fun acc item -> targets item acc) acc items
-      | _ -> acc
-    in
-    let edges = Hashtbl.create 64
-    and index = Hashtbl.create 64
-    and low = Hashtbl.create 64
-    and on = Hashtbl.create 64
-    and component = Hashtbl.create 64
-    and stack = ref []
-    and counter = ref 0 in
-    List.iter (fun (name, schema) -> Hashtbl.replace edges name (targets schema [])) schemas;
-    let rec visit name =
-      Hashtbl.replace index name !counter;
-      Hashtbl.replace low name !counter;
-      incr counter;
-      stack := name :: !stack;
-      Hashtbl.replace on name ();
-      List.iter
-        (fun next ->
-          match (Hashtbl.mem edges next, Hashtbl.find_opt index next, Hashtbl.mem on next) with
-          | true, None, _ ->
-              visit next;
-              Hashtbl.replace low name (min (Hashtbl.find low name) (Hashtbl.find low next))
-          | true, Some seen, true -> Hashtbl.replace low name (min (Hashtbl.find low name) seen)
-          | false, _, _ | true, Some _, false -> ())
-        (Hashtbl.find edges name);
-      if Hashtbl.find low name = Hashtbl.find index name then begin
-        let rec pop () =
-          match !stack with
-          | top :: rest ->
-              stack := rest;
-              Hashtbl.remove on top;
-              Hashtbl.replace component top name;
-              if top <> name then pop ()
-          | [] -> ()
-        in
-        pop ()
-      end
-    in
-    List.iter (fun (name, _) -> if not (Hashtbl.mem index name) then visit name) schemas;
-    let rec cut home json =
-      match json with
-      | `Assoc fields ->
-          `Assoc
-            (List.filter_map
-               (fun (key, value) ->
-                 match (key, target value) with
-                 | "$ref", Some name when Hashtbl.find_opt component name = Hashtbl.find_opt component home -> None
-                 | _ -> Some (key, cut home value))
-               fields)
-      | `List items -> `List (List.map (cut home) items)
-      | other -> other
-    in
-    let replaced key value = function
-      | `Assoc fields -> `Assoc ((key, value) :: List.remove_assoc key fields)
-      | other -> other
-    in
-    replaced "components"
-      (replaced "schemas" (`Assoc (List.map (fun (name, schema) -> (name, cut name schema)) schemas)) (member "components" document))
-      document
-  in
   let open Lwt_result.Syntax in
   let* text =
     if String.starts_with ~prefix:"https://" spec || String.starts_with ~prefix:"http://" spec then
@@ -263,7 +188,7 @@ let load ~integration ~name ~spec ~base ~token =
           (fun reason -> `Openapi (Rejected reason))
           (Api.parsed ~name ~base
              ~token:(Option.map (fun (token : Config.token) -> token.variable) token)
-             ~only:[] (acyclic document))))
+             ~only:[] document)))
 
 let api t = t.api
 let device t = Device.Api t.api
