@@ -14,7 +14,8 @@ Guidance: [header](https://carbondesignsystem.com/components/UI-shell-header/usa
   - The built-in places (Agents, Widgets) are separated from the screens by `cds-side-nav-divider`.
 - [x] **Header layout.** Name, then the command bar (`cds-search`, size lg so it matches the 48 px header), then the utility icons pushed to the right.
 - [x] **Utility icons are 20 px `cds-header-global-action`s with tooltips.** From the left:
-  - find a file (search)
+  - find a file or a command (search; Space, ⌘P, ⌘⇧P)
+  - problems in open files (`error--outline`, with a badge of errors and warnings; opens the Problems pane)
   - agents (bot, with a badge for running agents)
   - tokens (meter)
   - connection (connect, or `warning--alt` when the core is lost)
@@ -125,12 +126,13 @@ Guidance: [empty states](https://carbondesignsystem.com/patterns/empty-states-pa
   | Caution | settled or outdated items, no changes, nothing configured | warning | 8 s |
   | Error | everything else | error | never |
 
-### Modals: review queue, finder, file portal
+### Modals: review queue, command palette, file portal
 Guidance: [modal](https://carbondesignsystem.com/components/modal/usage/), [list box](https://carbondesignsystem.com/components/dropdown/usage/)
 
 - [x] **Each modal has the same parts:** a label for the context ("Review queue · 1 of 3", "Project files", "File"), the heading, then the body. Footer buttons pair secondary with primary.
 - [x] **Keyboard shortcuts are listed in helper text** at the end of the body, not inside button labels.
-- [x] **Finder results** use Carbon's list-box menu markup: the highlighted item follows ↑/↓, and each option is `role="option"`.
+- [x] **Palette results** use Carbon's list-box menu markup: the highlighted item follows ↑/↓, and each option is `role="option"`. A tool carries an outline tag for its integration and a green `reads` or magenta `changes` tag; its form is Carbon inputs (`cds-text-input`, `cds-select`, `cds-toggle`, `cds-textarea`) with the schema's description as helper text and `invalid-text` for a missing or malformed argument; the footer pairs Back with Run.
+- [x] **A tool's result** is drawn by Auto with the shell's widget renderer inside a large modal, a skeleton while it draws and `cds-inline-loading` while the tool runs.
 - [x] **The portal's mode** is a tag: "Read only" with the view icon, or "Editing" with the edit icon. Unsent edits raise a warning inline notification.
 
 ### Code screen
@@ -141,6 +143,7 @@ Guidance: [tabs](https://carbondesignsystem.com/components/tabs/usage/), [conten
 - [x] **The side pane is a small content switcher** over Outline (a `cds-tree-view`, size xs), References and Problems (contained lists with clickable items; problems carry `error--filled` and `warning--alt--filled`).
 - [x] **A save conflict is a low-contrast inline actionable notification** above the editor, with Overwrite as its action and Reload as a ghost button.
 - [x] **Rename preview and code actions are medium modals** with the files or actions as a contained list; the footer pairs Cancel with Apply.
+- [x] **Debugger and git in the editor.** Breakpoints are 10 px `support-error` dots in their own gutter (hollow when unbound or pending, square when conditional); the paused line has a `support-warning` tint and arrow; the condition prompt is a `cds-text-input`. Change marks are 3 px bars in `support-success` (added) and `support-info` (modified), a `support-error` wedge for deleted lines; the inline hunk is a `layer-02` block with `sm` ghost Stage and danger-ghost Revert. Blame is `text-secondary` after the line. While paused, the page header adds a "Paused at" tag and ghost Continue, Step over, Step into, Step out and Stop.
 - [x] **Inside the editor**, tooltips, the completion list, lint marks and the find panel use Carbon tokens (layer-02, support colours for diagnostics, IBM Plex Mono); the rename prompt and the find panel are `cds-text-input`s and ghost `cds-button`s.
 
 ### Canvases (agents board, screen canvases)
