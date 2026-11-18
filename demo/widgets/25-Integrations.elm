@@ -1,7 +1,9 @@
 module Integrations exposing (main)
 
 import Json.Decode as Decode
+import Json.Encode as Encode
 import Live
+import Teaide
 import Widget
 
 
@@ -48,20 +50,35 @@ type alias Integration =
 
 {-| The catalog as the source last sent it.
 -}
-type Model
+type Catalog
     = Waiting
     | Listed (List Integration)
     | Unlisted String
 
 
+{-| What became of the last widget made from a tool.
+-}
+type Making
+    = Idle
+    | Writing String
+    | Made String
+    | Refused String
+
+
+type alias Model =
+    { catalog : Catalog, making : Making }
+
+
 type Msg
     = Got Decode.Value
+    | Make String String
+    | Answered (Result String Decode.Value)
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( Waiting, Cmd.none )
+        { init = ( { catalog = Waiting, making = Idle }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Live.listen "integrations" Got
@@ -69,7 +86,33 @@ main =
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
-update (Got value) _ =
+update msg model =
+    case msg of
+        Got value ->
+            ( { model | catalog = catalog value }, Cmd.none )
+
+        Make integration tool ->
+            ( { model | making = Writing (integration ++ "." ++ tool) }
+            , Live.attempt Answered
+                (Teaide.createWidget
+                    (Encode.object
+                        [ ( "integration", Encode.string integration )
+                        , ( "tool", Encode.string tool )
+                        , ( "arguments", Encode.object [] )
+                        ]
+                    )
+                )
+            )
+
+        Answered (Ok answer) ->
+            ( { model | making = Made (Result.withDefault "" (Decode.decodeValue (Decode.field "widget" Decode.string) answer)) }, Cmd.none )
+
+        Answered (Err code) ->
+            ( { model | making = Refused code }, Cmd.none )
+
+
+catalog : Decode.Value -> Catalog
+catalog value =
     let
         tagged names =
             Decode.string
@@ -106,10 +149,10 @@ update (Got value) _ =
     in
     case Decode.decodeValue (Decode.list integration) value of
         Ok listed ->
-            ( Listed listed, Cmd.none )
+            Listed listed
 
         Err error ->
-            ( Unlisted (Decode.errorToString error), Cmd.none )
+            Unlisted (Decode.errorToString error)
 
 
 view : Model -> Widget.Widget Msg
@@ -166,8 +209,17 @@ view model =
                     Widget.muted "Tools appear once connected"
 
                 listed ->
-                    Widget.structuredList [ "Tool", "What it does", "Access" ]
-                        (List.map (\one -> [ Widget.code one.name, Widget.text one.about, accessTag one.access ]) listed)
+                    Widget.structuredList [ "Tool", "What it does", "Access", "" ]
+                        (List.map
+                            (\one ->
+                                [ Widget.code one.name
+                                , Widget.text one.about
+                                , accessTag one.access
+                                , Widget.tonedButton Widget.Normal "Make widget" (Make integration.name one.name)
+                                ]
+                            )
+                            listed
+                        )
 
         card integration =
             Widget.tile
@@ -199,7 +251,22 @@ view model =
                     ]
                 )
     in
-    case model of
+    let
+        making =
+            case model.making of
+                Idle ->
+                    []
+
+                Writing tool ->
+                    [ Widget.loading Widget.Active ("Making a widget from " ++ tool) ]
+
+                Made widget ->
+                    [ Widget.notification Widget.Success "Widget made" ("widgets/" ++ widget ++ ".elm draws it live; edit the file to customise it.") ]
+
+                Refused code ->
+                    [ Widget.notification Widget.Error "No widget was made" code ]
+    in
+    case model.catalog of
         Waiting ->
             Widget.panel "Integrations" [ Widget.skeleton 6 ]
 
@@ -208,20 +275,22 @@ view model =
 
         Listed integrations ->
             Widget.panel "Integrations"
-                [ Widget.line
-                    [ Widget.stat "Total" (String.fromInt (List.length integrations))
-                    , Widget.stat "Running" (String.fromInt (List.length (List.filter (\one -> one.link == Ready) integrations)))
-                    ]
-                , Widget.tabs
-                    (List.map
-                        (\category ->
-                            ( category
-                            , Widget.column (List.map card (List.filter (\one -> one.category == category) integrations))
+                (making
+                    ++ [ Widget.line
+                            [ Widget.stat "Total" (String.fromInt (List.length integrations))
+                            , Widget.stat "Running" (String.fromInt (List.length (List.filter (\one -> one.link == Ready) integrations)))
+                            ]
+                       , Widget.tabs
+                            (List.map
+                                (\category ->
+                                    ( category
+                                    , Widget.column (List.map card (List.filter (\one -> one.category == category) integrations))
+                                    )
+                                )
+                                (categories integrations)
                             )
-                        )
-                        (categories integrations)
-                    )
-                ]
+                       ]
+                )
 
         Unlisted reason ->
             Widget.panel "Integrations" [ Widget.notification Widget.Error "Could not read the catalog" reason ]

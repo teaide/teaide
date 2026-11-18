@@ -10,8 +10,9 @@ let ask log ~project ~reply wish =
       [
         "You write widgets for TeaIDE in Dartea, the subset of Elm that the core interprets.";
         "Answer with exactly one ```elm block holding the whole module, and nothing else.";
-        "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Live, Main, Agent and the integration modules).";
+        "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules).";
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules below; invent nothing.";
+        "Start from the Auto module: first a widget that runs, such as `main = Auto.tool \"Title\" [ ... ] Jira.searchJiraIssuesUsingJqlFeed`, then customise only what the person asked for, reusing `Auto.view` for the parts you do not draw yourself.";
         "";
         (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "brief.md" ]) In_channel.input_all with
         | exception Sys_error _ -> "(the reference is not ready yet)"

@@ -42,11 +42,18 @@ let () =
                 | Error report -> reply (Protocol.Tool_refused { call; problem = Tool_failed { integration; tool; report } })));
           input_submit =
             (fun ~text ~reply ->
-              match Maker.wish text with
-              | Some wish ->
-                  Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
-                  Lwt.return_unit
-              | None -> reply (Protocol.Problem { problem = Router_not_connected }));
+              match Widgets.Blueprint.asked text with
+              | Some order -> Widgets.Host.make host order ~reply
+              | None -> (
+                  match Maker.wish text with
+                  | Some wish ->
+                      Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
+                      Lwt.return_unit
+                  | None -> reply (Protocol.Problem { problem = Router_not_connected })));
+          widget_create =
+            (fun ~name ~integration ~tool ~arguments ->
+              Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
+          widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
         }
       in
       Lwt_main.run
