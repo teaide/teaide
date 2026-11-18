@@ -18,12 +18,12 @@ let goal = Protocol.Goal_id "g1"
 
 let bodies =
   [
-    Protocol.Goal_created { goal; text = "Сделай кнопку «принять» — с юникодом" };
-    Agent_spawned { agent; goal; parent = None; task = "план" };
-    Agent_spawned { agent = Agent_id "a2"; goal; parent = Some agent; task = "код" };
-    Agent_step { agent; step = 3; description = "читает main.ml" };
-    Agent_finished { agent; summary = "готово" };
-    Agent_failed { agent = Agent_id "a2"; reason = "тесты упали" };
+    Protocol.Goal_created { goal; text = "Make an «accept» button — with unicode" };
+    Agent_spawned { agent; goal; parent = None; task = "plan" };
+    Agent_spawned { agent = Agent_id "a2"; goal; parent = Some agent; task = "code" };
+    Agent_step { agent; step = 3; description = "reads main.ml" };
+    Agent_finished { agent; summary = "done" };
+    Agent_failed { agent = Agent_id "a2"; reason = "tests failed" };
     Budget_tick { agent; input_tokens = 1200; output_tokens = 340 };
   ]
 
@@ -31,7 +31,7 @@ let opened dir =
   Result.map_error
     (function
       | `Log (Log.Unreadable reason) -> "unreadable: " ^ reason
-      | `Log (Log.Corrupt { line; reason }) -> Printf.sprintf "corrupt line %d: %s" line reason)
+      | `Log (Log.Corrupt { line; _ }) -> Printf.sprintf "corrupt line %d" line)
     (Log.open_ ~dir)
 
 let () =
@@ -42,19 +42,42 @@ let () =
       expect
         (Printf.sprintf "event %d survives JSON" (at + 1))
         (Ok event)
-        (Result.map_error (fun (`Protocol reason) -> reason)
-           (Protocol.event_of_json (Yojson.Safe.from_string json))))
+        (Protocol.event_of_json (Yojson.Safe.from_string json)))
     bodies;
+  let failed =
+    {
+      Protocol.seq = 1;
+      ts = 2.5;
+      session;
+      body = Widget_failed { widget = Widget_id "Board"; failure = Undeclared { module_name = "Board"; name = "view" } };
+    }
+  in
+  expect "a widget failure survives JSON" (Ok failed) (Protocol.event_of_json (Protocol.event_to_json failed));
   List.iter
     (fun command ->
-      expect "command survives JSON" (Ok command)
-        (Result.map_error (fun (`Protocol reason) -> reason)
-           (Protocol.command_of_json (Protocol.command_to_json command))))
-    [ Protocol.Input_submit { text = "сделай X" }; Log_since { seq = 42 } ];
+      expect "command survives JSON" (Ok command) (Protocol.command_of_json (Protocol.command_to_json command)))
+    [ Protocol.Input_submit { text = "do X" }; Log_since { seq = 42 } ];
+  List.iter
+    (fun reply ->
+      expect "reply survives JSON" (Ok reply)
+        (match Protocol.inbound_to_json (Replied reply) with
+        | `Assoc [ ("reply", json) ] -> Protocol.reply_of_json json
+        | json -> Error (`Protocol (Protocol.Mismatch { expected = "reply"; got = Yojson.Safe.to_string json }))))
+    [
+      Protocol.Problem { problem = File_too_large { path = "big.bin"; size = 3_000_000 } };
+      Problem { problem = Command_unreadable { fault = Unknown_tag { variant = "author"; given = "robot" } } };
+      Problem { problem = Widget_build_failed { widget = Widget_id "Board"; attempts = 3; failure = Compile_failed { report = "TYPE MISMATCH" } } };
+      Problem { problem = Model_not_configured { setup = Key_missing { variable = "ANTHROPIC_API_KEY" } } };
+      Problem { problem = Router_not_connected };
+      Info { info = Widget_ready { widget = Widget_id "Board"; attempt = 2 } };
+      Tool_refused { call = "c1"; problem = Integration_unavailable { integration = "jira" } };
+    ];
+  expect "a payload of the wrong shape is a typed mismatch"
+    (Error (`Protocol (Protocol.Mismatch { expected = "int"; got = "\"x\"" })))
+    (Protocol.command_of_json (`Assoc [ ("kind", `String "log.since"); ("payload", `Assoc [ ("seq", `String "x") ]) ]));
   expect "unknown kind is refused"
-    (Error "unknown or malformed agent.danced")
-    (Result.map_error (fun (`Protocol reason) -> reason)
-       (Protocol.event_of_json
+    (Error (`Protocol (Protocol.Unknown_kind { kind = "agent.danced" })))
+    (Protocol.event_of_json
           (`Assoc
             [
               ("seq", `Int 1);
@@ -62,7 +85,7 @@ let () =
               ("session", `String "s");
               ("kind", `String "agent.danced");
               ("payload", `Assoc []);
-            ])));
+            ]));
   let dir = fresh_dir () in
   check "log opens empty and appends in order"
     (Result.bind (opened dir) (fun log ->
@@ -92,7 +115,7 @@ let () =
   Out_channel.with_open_bin broken_path (fun channel -> output_string channel "not json\n{}\n");
   check "a corrupt complete line stops the open"
     (match Log.open_ ~dir:broken with
-    | Error (`Log (Log.Corrupt { line = 1; _ })) -> Ok ()
+    | Error (`Log (Log.Corrupt { line = 1; damage = Log.Not_json _ })) -> Ok ()
     | Error _ -> Error "other error"
     | Ok _ -> Error "opened");
   check "after waits for the next append"
@@ -122,4 +145,53 @@ let () =
   check "a directory is not a file" (refused "src" Workspace.Path.Missing);
   check "file search matches a subsequence"
     (if Workspace.list project ~query:"sa" = [ "src/a.ml" ] then Ok () else Error "wrong list");
+  Result.iter
+    (fun log ->
+      let kernel = Kernel.create log project ~session in
+      let unrouted ~reply:_ = Lwt.return_unit in
+      let elsewhere =
+        {
+          Kernel.widget_event = (fun ~widget:_ ~path:_ ~text:_ -> unrouted);
+          tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
+          input_submit = (fun ~text:_ -> unrouted);
+          widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
+          widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);
+        }
+      in
+      let answered command =
+        let replies = ref [] in
+        Lwt_main.run
+          (Kernel.handle kernel elsewhere
+             ~reply:(fun reply ->
+               replies := reply :: !replies;
+               Lwt.return_unit)
+             command);
+        List.rev !replies
+      in
+      let edited = "let x = 2\n" in
+      let version = Workspace.version "let x = 1\n" in
+      expect "a missing file is a typed problem"
+        [ Protocol.Problem { problem = File_missing { path = "src/b.ml" } } ]
+        (answered (File_open { path = "src/b.ml" }));
+      expect "a path out of the project is a typed problem"
+        [ Protocol.Problem { problem = Path_outside { path = "../etc/passwd" } } ]
+        (answered (File_open { path = "../etc/passwd" }));
+      expect "an unknown diff is a typed problem"
+        [ Protocol.Problem { problem = Diff_not_found { diff = Diff_id "d9" } } ]
+        (answered (Diff_accept { diff = Diff_id "d9" }));
+      expect "saving the same text is no change"
+        [ Protocol.Problem { problem = No_changes { path = "src/a.ml" } } ]
+        (answered (File_save { path = "src/a.ml"; base = version; text = "let x = 1\n" }));
+      expect "saving over a changed file is refused"
+        [ Protocol.Problem { problem = File_changed { path = "src/a.ml" } } ]
+        (answered (File_save { path = "src/a.ml"; base = "stale"; text = edited }));
+      let staged = answered (File_save { path = "src/a.ml"; base = version; text = edited }) in
+      check "a manual edit is staged as a diff"
+        (match staged with
+        | [ Protocol.Info { info = Edit_staged { diff; path = "src/a.ml" } } ] -> (
+            match answered (Diff_accept { diff }) @ answered (Diff_accept { diff }) with
+            | [ Protocol.Problem { problem = Diff_settled { diff = settled } } ] when settled = diff -> Ok ()
+            | _ -> Error "accepting twice did not settle")
+        | _ -> Error "no edit_staged info"))
+    (opened root);
   if !failures > 0 then exit 1

@@ -1,6 +1,9 @@
 (** A task the project declares: how the person calls it, the shell command, and the file it came from. *)
 type task = { label : string; command : string; source : string }
 
+(** Why a terminal call failed. *)
+type error = Empty_command | Unknown_task of string
+
 let execute root ~seconds command =
   let limit = 200 * 1024 in
   let started = Unix.gettimeofday () in
@@ -48,11 +51,11 @@ let execute root ~seconds command =
                  (Sys.sigsegv, 11); (Sys.sigpipe, 13); (Sys.sigalrm, 14); (Sys.sigterm, 15);
                ])
       in
-      let code, ending_note =
+      let code, timed_out =
         match (ending, status) with
-        | `Timed_out, _ -> (124, Printf.sprintf "\n[остановлено: команда не уложилась в %d с]" seconds)
-        | `Finished, Unix.WEXITED code -> (code, "")
-        | `Finished, (Unix.WSIGNALED signal | Unix.WSTOPPED signal) -> (signalled signal, "")
+        | `Timed_out, _ -> (124, `Assoc [ ("seconds", `Int seconds) ])
+        | `Finished, Unix.WEXITED code -> (code, `Null)
+        | `Finished, (Unix.WSIGNALED signal | Unix.WSTOPPED signal) -> (signalled signal, `Null)
       in
       let raw = Buffer.contents output in
       let text = Buffer.create (String.length raw) in
@@ -63,12 +66,13 @@ let execute root ~seconds command =
           decode (i + Uchar.utf_decode_length decoded))
       in
       decode 0;
-      let cut_note = if total > limit then Printf.sprintf "\n[вывод обрезан: показаны первые 200 КБ из %d байт]" total else "" in
       `Assoc
         [
           ("exitCode", `Int code);
-          ("output", `String (Buffer.contents text ^ cut_note ^ ending_note));
+          ("output", `String (Buffer.contents text));
           ("durationMs", `Int (int_of_float ((Unix.gettimeofday () -. started) *. 1000.)));
+          ("timedOut", timed_out);
+          ("truncated", if total > limit then `Assoc [ ("shownBytes", `Int limit); ("totalBytes", `Int total) ] else `Null);
         ]
 
 let tasks root =
@@ -120,21 +124,27 @@ let tasks root =
 let terminal () =
   let root = Sys.getcwd () in
   let seconds arguments = max 1 (min 3600 (Tool.number arguments "timeout" ~default:60)) in
-  let timeout_field = Tool.optional "timeout" `Integer "Сколько секунд ждать, по умолчанию 60" in
+  let timeout_field = Tool.optional "timeout" `Integer "How many seconds to wait, 60 by default" in
+  let failure = function
+    | `Tool (failure : Tool.failure) -> failure
+    | `Terminal Empty_command -> { Tool.code = "empty_command"; id = `Null; text = "Empty command" }
+    | `Terminal (Unknown_task name) -> { Tool.code = "unknown_task"; id = `String name; text = "No task " ^ name }
+  in
   [
     {
       Tool.name = "run_command";
-      about = "Выполнить команду оболочки (/bin/sh -c) в корне проекта.";
+      about = "Run a shell command (/bin/sh -c) in the project root.";
       access = Tool.Changes;
-      fields = [ Tool.required "command" `String "Команда"; timeout_field ];
+      fields = [ Tool.required "command" `String "The command"; timeout_field ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "command") (fun command ->
-              if String.trim command = "" then Error "Пустая команда" else Ok (execute root ~seconds:(seconds arguments) command)));
+          Result.map_error failure
+            (Result.bind (Tool.argument arguments "command") (fun command ->
+                 if String.trim command = "" then Error (`Terminal Empty_command) else Ok (execute root ~seconds:(seconds arguments) command))));
     };
     {
       name = "list_tasks";
-      about = "Задачи проекта: dune build/test, скрипты npm из package.json, цели make из Makefile.";
+      about = "Project tasks: dune build/test, npm scripts from package.json, make targets from the Makefile.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -151,17 +161,17 @@ let terminal () =
     };
     {
       name = "run_task";
-      about = "Выполнить задачу проекта по имени из list_tasks.";
+      about = "Run a project task by its name from list_tasks.";
       access = Tool.Changes;
-      fields = [ Tool.required "name" `String "Имя задачи, например \"dune: build\""; timeout_field ];
+      fields = [ Tool.required "name" `String "The task name, for example \"dune: build\""; timeout_field ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "name") (fun name ->
-              Result.map
-                (fun task -> execute root ~seconds:(seconds arguments) task.command)
-                (Option.to_result ~none:("Нет задачи " ^ name) (List.find_opt (fun task -> task.label = name) (tasks root)))));
+          Result.map_error failure
+            (Result.bind (Tool.argument arguments "name") (fun name ->
+                 Result.map
+                   (fun task -> execute root ~seconds:(seconds arguments) task.command)
+                   (Option.to_result ~none:(`Terminal (Unknown_task name)) (List.find_opt (fun task -> task.label = name) (tasks root))))));
     };
   ]
 
-(** terminal server; each entry is a server name for [teaide-mcp NAME] and its tools. *)
-let servers : (string * (unit -> string Tool.t list)) list = [ ("terminal", terminal) ]
+let servers : (string * (unit -> Tool.t list)) list = [ ("terminal", terminal) ]

@@ -5,28 +5,28 @@ type t =
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
   match Yojson.Safe.from_file file with
-  | exception Sys_error _ -> Error (`Model ("нет " ^ file ^ ": модель не выбрана"))
-  | exception Yojson.Json_error reason -> Error (`Model reason)
+  | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = file }))
+  | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
   | json -> (
       let open Yojson.Safe.Util in
       let text key = to_string_option (member key json) in
       match text "provider" with
       | Some "command" ->
-          Option.to_result ~none:(`Model "нужно поле command")
+          Option.to_result ~none:(`Model Protocol.Command_missing)
             (Option.map
                (fun command -> Command { command; args = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" json))) })
                (text "command"))
       | Some "anthropic" ->
-          Option.to_result ~none:(`Model "нет ключа: переменная ANTHROPIC_API_KEY пуста")
+          Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
                (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key })
                (Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") (fun key -> if key = "" then None else Some key)))
-      | Some other -> Error (`Model ("неизвестный provider " ^ other))
-      | None -> Error (`Model "нужно поле provider: command или anthropic"))
+      | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
+      | None -> Error (`Model Protocol.Provider_missing))
 
-let describe = function
+let name = function
   | Command { command; args } -> String.concat " " (command :: args)
-  | Anthropic { model; _ } -> "Claude API, " ^ model
+  | Anthropic { model; _ } -> model
 
 let answer t ~system prompt =
   match t with
@@ -38,7 +38,9 @@ let answer t ~system prompt =
                   Lwt.map
                     (function
                       | Unix.WEXITED 0 -> Ok output
-                      | _ -> Error (`Model (command ^ " завершился с ошибкой")))
+                      | Unix.WEXITED code -> Error (`Model (Protocol.Command_exited { command; code }))
+                      | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
+                          Error (`Model (Protocol.Command_killed { command; signal })))
                     process#close)))
   | Anthropic { model; key } ->
       Lwt_preemptive.detach
@@ -64,11 +66,11 @@ let answer t ~system prompt =
                       ]));
               Curl.set_writefunction curl (fun chunk -> Buffer.add_string body chunk; String.length chunk);
               match Curl.perform curl with
-              | exception Curl.CurlException (_, _, reason) -> Error (`Model reason)
+              | exception Curl.CurlException (_, _, report) -> Error (`Model (Protocol.Request_failed { report }))
               | () -> (
                   let open Yojson.Safe.Util in
                   match Yojson.Safe.from_string (Buffer.contents body) with
-                  | exception Yojson.Json_error reason -> Error (`Model reason)
+                  | exception Yojson.Json_error report -> Error (`Model (Protocol.Answer_garbled { report }))
                   | json -> (
                       match member "error" json with
                       | `Null ->
@@ -77,5 +79,7 @@ let answer t ~system prompt =
                                (List.filter_map
                                   (fun block -> if member "type" block = `String "text" then to_string_option (member "text" block) else None)
                                   (Option.value ~default:[] (to_option to_list (member "content" json)))))
-                      | error -> Error (`Model (Option.value ~default:"ошибка API" (to_string_option (member "message" error))))))))
+                      | error ->
+                          let text key = Option.value ~default:"" (to_string_option (member key error)) in
+                          Error (`Model (Protocol.Api_refused { code = text "type"; message = text "message" }))))))
         ()

@@ -105,9 +105,10 @@ let module_ (schema : Schema.t) =
             (String.concat "\n    | "
                (List.map
                   (fun (case : Schema.case) ->
-                    Option.fold ~none:(constructor case)
-                      ~some:(fun carried -> constructor case ^ " " ^ atom carried)
-                      case.carries)
+                    match case.carries with
+                    | Bare -> constructor case
+                    | Value carried -> constructor case ^ " " ^ atom carried
+                    | Fields (first, rest) -> constructor case ^ " " ^ record (first :: rest))
                   variant.cases));
           Printf.sprintf
             "%s : Decode.Decoder %s\n%s =\n    Decode.field \"tag\" Decode.string\n        |> Decode.andThen\n            (\\tag ->\n                case tag of\n%s                    _ ->\n                        Decode.fail (\"unknown %s \" ++ tag)\n            )\n"
@@ -115,12 +116,13 @@ let module_ (schema : Schema.t) =
             (String.concat ""
                (List.map
                   (fun (case : Schema.case) ->
-                    Printf.sprintf "                    %S ->\n                        %s\n\n" case.tag
-                      (Option.fold
-                         ~none:("Decode.succeed " ^ constructor case)
-                         ~some:(fun carried ->
-                           Printf.sprintf "Decode.map %s (Decode.field \"value\" %s)" (constructor case) (decoder carried))
-                         case.carries))
+                    Printf.sprintf "                    %S ->\n%s\n" case.tag
+                      (match case.carries with
+                      | Bare -> "                        Decode.succeed " ^ constructor case ^ "\n"
+                      | Value carried ->
+                          Printf.sprintf "                        Decode.map %s (Decode.field \"value\" %s)\n"
+                            (constructor case) (decoder carried)
+                      | Fields (first, rest) -> mapped "                        " (constructor case) (first :: rest)))
                   variant.cases))
             variant.name;
         ])

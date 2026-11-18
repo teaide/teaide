@@ -1,5 +1,20 @@
-(** Whether the server process is still there to answer. *)
-type health = Alive | Exited of string
+(** Why a server process is no longer there to answer. *)
+type stop =
+  | Exited of int  (** The process exited with this code. *)
+  | Signalled of int  (** The process got this signal. *)
+  | Broke of string  (** Its pipe failed; the system's report. *)
+  | Ended  (** Its output stream ended. *)
+
+(** Whether the server process is still there to answer, and if not, why, with the last line it printed to stderr. *)
+type health = Alive | Down of { reason : stop; tail : string option }
+
+(** Why a call to a language server failed. *)
+type error =
+  | Stopped of { server : string; reason : stop; tail : string option }
+  | Unstartable of { program : string; report : string }  (** The program did not start; the system's report. *)
+  | Refused of { server : string; message : string }  (** The server answered with an error; its message. *)
+  | Silent of { server : string; meth : string; seconds : float }  (** No answer to the method in time. *)
+  | Unready of { server : string; cause : error; tail : string option }  (** Initialization failed. *)
 
 (** A document the server holds: the version last sent and its text. *)
 type document = { version : int; text : Lsp_text.t }
@@ -23,27 +38,70 @@ type t = {
   diagnostics : (string, report) Hashtbl.t;
 }
 
+let rec failure error =
+  let told = Option.fold ~none:`Null ~some:(fun line -> `String line) in
+  let after = Option.fold ~none:"" ~some:(fun line -> " (" ^ line ^ ")") in
+  match error with
+  | Stopped { server; reason; tail } ->
+      let stop, said =
+        match reason with
+        | Exited code -> (`Assoc [ ("code", `String "exited"); ("status", `Int code) ], Printf.sprintf "the process exited with code %d" code)
+        | Signalled signal -> (`Assoc [ ("code", `String "signalled"); ("signal", `Int signal) ], Printf.sprintf "the process got signal %d" signal)
+        | Broke report -> (`Assoc [ ("code", `String "broken_pipe"); ("report", `String report) ], report)
+        | Ended -> (`Assoc [ ("code", `String "stream_ended") ], "its output ended")
+      in
+      {
+        Tool.code = "server_stopped";
+        id = `Assoc [ ("server", `String server); ("reason", stop); ("tail", told tail) ];
+        text = Printf.sprintf "The %s language server stopped: %s%s" server said (after tail);
+      }
+  | Unstartable { program; report } ->
+      {
+        Tool.code = "server_unstartable";
+        id = `Assoc [ ("program", `String program); ("report", `String report) ];
+        text = Printf.sprintf "Cannot start %s: %s" program report;
+      }
+  | Refused { server; message } ->
+      {
+        Tool.code = "server_refused";
+        id = `Assoc [ ("server", `String server); ("message", `String message) ];
+        text = Printf.sprintf "The %s language server: %s" server message;
+      }
+  | Silent { server; meth; seconds } ->
+      {
+        Tool.code = "server_timeout";
+        id = `Assoc [ ("server", `String server); ("method", `String meth); ("seconds", `Float seconds) ];
+        text = Printf.sprintf "The %s language server did not answer %s in %.0f s" server meth seconds;
+      }
+  | Unready { server; cause; tail } ->
+      let inner = failure cause in
+      {
+        Tool.code = "server_unready";
+        id = `Assoc [ ("server", `String server); ("cause", Tool.coded inner); ("tail", told tail) ];
+        text = Printf.sprintf "The %s language server did not start: %s%s" server inner.text (after tail);
+      }
+
 let tail log =
   match In_channel.with_open_bin log In_channel.input_all with
-  | exception Sys_error _ -> ""
+  | exception Sys_error _ -> None
   | text ->
-      Option.fold ~none:""
-        ~some:(fun line ->
+      Option.map
+        (fun line ->
           let line = String.trim line in
-          " (" ^ (if String.length line > 300 then String.sub line 0 300 ^ "…" else line) ^ ")")
+          if String.length line > 300 then String.sub line 0 300 ^ "…" else line)
         (List.find_opt (fun line -> String.trim line <> "") (List.rev (String.split_on_char '\n' text)))
 
 let stopped t reason =
-  let why = reason ^ tail t.log in
-  t.health <- Exited why;
-  Printf.sprintf "Языковой сервер %s остановился: %s" t.name why
+  let tail = tail t.log in
+  t.health <- Down { reason; tail };
+  `Session (Stopped { server = t.name; reason; tail })
 
 let send t message =
   let body = Yojson.Safe.to_string message in
   let frame = Printf.sprintf "Content-Length: %d\r\n\r\n%s" (String.length body) body in
   match Unix.write_substring t.output frame 0 (String.length frame) with
   | _ -> Ok ()
-  | exception Unix.Unix_error (error, _, _) -> Error (stopped t (Unix.error_message error))
+  | exception Unix.Unix_error (error, _, _) -> Error (stopped t (Broke (Unix.error_message error)))
 
 let notify t meth params =
   send t
@@ -80,12 +138,12 @@ let pump t ~deadline =
     | None -> (
         match Unix.select [ t.input ] [] [] (Float.max 0. (deadline -. Unix.gettimeofday ())) with
         | exception Unix.Unix_error (Unix.EINTR, _, _) -> next ()
-        | exception Unix.Unix_error (error, _, _) -> `Closed (Unix.error_message error)
+        | exception Unix.Unix_error (error, _, _) -> `Closed (Broke (Unix.error_message error))
         | [], _, _ -> `Timeout
         | _ -> (
             match Unix.read t.input chunk 0 (Bytes.length chunk) with
-            | exception Unix.Unix_error (error, _, _) -> `Closed (Unix.error_message error)
-            | 0 -> `Closed "поток закрыт"
+            | exception Unix.Unix_error (error, _, _) -> `Closed (Broke (Unix.error_message error))
+            | 0 -> `Closed Ended
             | count ->
                 Buffer.add_subbytes t.unread chunk 0 count;
                 next ()))
@@ -135,12 +193,13 @@ let request ?(seconds = 30.) t meth params =
       let deadline = Unix.gettimeofday () +. seconds in
       let rec wait () =
         match pump t ~deadline with
-        | `Response (answered, result) when answered = id -> Result.map_error (fun reason -> Printf.sprintf "Языковой сервер %s: %s" t.name reason) result
+        | `Response (answered, result) when answered = id ->
+            Result.map_error (fun message -> `Session (Refused { server = t.name; message })) result
         | `Response _ | `Handled -> wait ()
-        | `Closed reason -> Error reason
+        | `Closed stopped -> Error stopped
         | `Timeout ->
             ignore (notify t "$/cancelRequest" (`Assoc [ ("id", `Int id) ]));
-            Error (Printf.sprintf "Языковой сервер %s не ответил на %s за %.0f с" t.name meth seconds)
+            Error (`Session (Silent { server = t.name; meth; seconds }))
       in
       wait ())
 
@@ -176,7 +235,7 @@ let start ~root ~name (invocation : Lsp_language.invocation) =
     }
   with
   | exception Unix.Unix_error (error, _, _) ->
-      Error (Printf.sprintf "Не удалось запустить %s: %s" invocation.program (Unix.error_message error))
+      Error (`Session (Unstartable { program = invocation.program; report = Unix.error_message error }))
   | t -> (
       let uri = Lsp_uri.of_path root in
       let capabilities =
@@ -219,19 +278,19 @@ let start ~root ~name (invocation : Lsp_language.invocation) =
               (fun name -> String.concat " " (Lsp_json.text name :: Option.to_list (Option.map Lsp_json.text (Lsp_json.present (Lsp_json.member "version" (Lsp_json.member "serverInfo" reply))))))
               (Lsp_json.present (Lsp_json.member "name" (Lsp_json.member "serverInfo" reply)));
           Result.map (fun () -> t) (notify t "initialized" (`Assoc []))
-      | Error reason ->
-          let why = reason ^ tail log in
+      | Error (`Session cause) ->
+          let tail = tail log in
           stop t;
-          Error why)
+          Error (`Session (Unready { server = name; cause; tail })))
 
 let health t =
   (match t.health with
-  | Exited _ -> ()
+  | Down _ -> ()
   | Alive -> (
       match Unix.waitpid [ Unix.WNOHANG ] t.pid with
       | 0, _ -> ()
-      | _, Unix.WEXITED code -> ignore (stopped t (Printf.sprintf "процесс завершился с кодом %d" code))
-      | _, (Unix.WSIGNALED signal | Unix.WSTOPPED signal) -> ignore (stopped t (Printf.sprintf "процесс получил сигнал %d" signal))
+      | _, Unix.WEXITED code -> ignore (stopped t (Exited code))
+      | _, (Unix.WSIGNALED signal | Unix.WSTOPPED signal) -> ignore (stopped t (Signalled signal))
       | exception Unix.Unix_error _ -> ()));
   t.health
 

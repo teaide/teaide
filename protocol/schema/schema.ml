@@ -18,8 +18,14 @@ type message = { kind : string; fields : field list }
 (** A named record used inside payloads. *)
 type record = { name : string; fields : field list }
 
+(** What one case of a variant carries beside its tag. *)
+type carried =
+  | Bare  (** Nothing. *)
+  | Value of ty  (** One value, under ["value"]. *)
+  | Fields of field * field list  (** An inline record, its fields beside ["tag"]. *)
+
 (** One case of a variant: its wire tag, its constructor name, and what it carries. *)
-type case = { tag : string; constructor : string; carries : ty option }
+type case = { tag : string; constructor : string; carries : carried }
 
 (** A named sum type used inside payloads. *)
 type variant = { name : string; cases : case list }
@@ -36,6 +42,13 @@ type t = {
 
 let protocol =
   let field name ty = { name; ty } in
+  let case tag fields =
+    {
+      tag;
+      constructor = tag;
+      carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest));
+    }
+  in
   {
     ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget" ];
     records =
@@ -46,22 +59,110 @@ let protocol =
           name = "author";
           cases =
             [
-              { tag = "agent"; constructor = "by_agent"; carries = Some (Id "agent") };
-              { tag = "person"; constructor = "by_person"; carries = None };
+              { tag = "agent"; constructor = "by_agent"; carries = Value (Id "agent") };
+              { tag = "person"; constructor = "by_person"; carries = Bare };
             ];
         };
         {
-          name = "widget_rejection";
+          name = "fault";
           cases =
             [
-              { tag = "name_invalid"; constructor = "name_invalid"; carries = None };
-              { tag = "name_taken"; constructor = "name_taken"; carries = None };
-              { tag = "exists"; constructor = "widget_exists"; carries = None };
-              { tag = "no_integration"; constructor = "no_integration"; carries = None };
-              { tag = "not_connected"; constructor = "not_connected"; carries = None };
-              { tag = "no_tool"; constructor = "no_tool"; carries = None };
-              { tag = "no_source"; constructor = "no_source"; carries = None };
-              { tag = "unwritable"; constructor = "unwritable"; carries = None };
+              case "unknown_kind" [ field "kind" String ];
+              case "mismatch" [ field "expected" String; field "got" String ];
+              case "unknown_tag" [ field "variant" String; field "given" String ];
+            ];
+        };
+        {
+          name = "widget_failure";
+          cases =
+            [
+              case "compile_failed" [ field "report" String ];
+              case "name_taken" [];
+              case "budget_exhausted" [];
+              case "crashed" [ field "report" String ];
+              case "interpreter_stuck" [ field "report" String ];
+              case "undeclared" [ field "module_name" String; field "name" String ];
+              case "misshaped" [ field "report" String ];
+              case "task_failed" [];
+              case "calls_exhausted" [];
+              case "call_blocked" [];
+              case "hole_reached" [];
+              case "endless_commands" [];
+              case "restless_subscriptions" [];
+            ];
+        };
+        {
+          name = "model_setup";
+          cases =
+            [
+              case "setup_missing" [ field "path" String ];
+              case "setup_unreadable" [ field "report" String ];
+              case "provider_missing" [];
+              case "provider_unknown" [ field "provider" String ];
+              case "command_missing" [];
+              case "key_missing" [ field "variable" String ];
+            ];
+        };
+        {
+          name = "model_fault";
+          cases =
+            [
+              case "command_exited" [ field "command" String; field "code" Int ];
+              case "command_killed" [ field "command" String; field "signal" Int ];
+              case "request_failed" [ field "report" String ];
+              case "answer_garbled" [ field "report" String ];
+              case "api_refused" [ field "code" String; field "message" String ];
+            ];
+        };
+        {
+          name = "problem";
+          cases =
+            [
+              case "command_not_json" [ field "report" String ];
+              case "command_unreadable" [ field "fault" (Variant "fault") ];
+              case "router_not_connected" [];
+              case "diff_not_found" [ field "diff" (Id "diff") ];
+              case "diff_settled" [ field "diff" (Id "diff") ];
+              case "diff_outdated" [ field "diff" (Id "diff"); field "path" String ];
+              case "decision_not_found" [ field "decision" (Id "decision") ];
+              case "decision_settled" [ field "decision" (Id "decision") ];
+              case "path_outside" [ field "path" String ];
+              case "file_missing" [ field "path" String ];
+              case "file_binary" [ field "path" String ];
+              case "file_too_large" [ field "path" String; field "size" Int ];
+              case "file_changed" [ field "path" String ];
+              case "no_changes" [ field "path" String ];
+              case "widget_rejected_event" [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
+              case "widget_path_unreadable" [ field "widget" (Id "widget") ];
+              case "widget_not_running" [ field "widget" (Id "widget") ];
+              case "integration_unknown" [ field "integration" String ];
+              case "integration_unavailable" [ field "integration" String ];
+              case "tool_failed" [ field "integration" String; field "tool" String; field "report" String ];
+              case "model_not_configured" [ field "setup" (Variant "model_setup") ];
+              case "model_failed" [ field "fault" (Variant "model_fault") ];
+              case "model_sent_no_module" [ field "attempts" Int ];
+              case "widget_unanswered" [ field "widget" (Id "widget"); field "seconds" Int ];
+              case "widget_build_failed"
+                [ field "widget" (Id "widget"); field "attempts" Int; field "failure" (Variant "widget_failure") ];
+              case "widget_name_invalid" [ field "name" String ];
+              case "widget_name_reserved" [ field "name" String ];
+              case "widget_exists" [ field "widget" (Id "widget") ];
+              case "widget_unwritable" [ field "widget" (Id "widget") ];
+              case "tool_unknown" [ field "integration" String; field "tool" String ];
+              case "source_unknown" [ field "source" String ];
+            ];
+        };
+        {
+          name = "info";
+          cases =
+            [
+              case "edit_staged" [ field "diff" (Id "diff"); field "path" String ];
+              case "opened_externally" [ field "path" String ];
+              case "widget_requested" [ field "model" String ];
+              case "widget_retrying" [ field "widget" (Id "widget"); field "attempt" Int ];
+              case "widget_ready" [ field "widget" (Id "widget"); field "attempt" Int ];
+              case "goal_started" [ field "goal" (Id "goal") ];
+              case "widget_created" [ field "widget" (Id "widget") ];
             ];
         };
       ];
@@ -119,7 +220,10 @@ let protocol =
           kind = "widget.installed";
           fields = [ field "widget" (Id "widget"); field "title" String; field "source" String ];
         };
-        { kind = "widget.failed"; fields = [ field "widget" (Id "widget"); field "report" String ] };
+        {
+          kind = "widget.failed";
+          fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
+        };
         { kind = "widget.tree"; fields = [ field "widget" (Id "widget"); field "tree" Json ] };
         {
           kind = "widget.patch";
@@ -166,15 +270,14 @@ let protocol =
       ];
     replies =
       [
-        { kind = "notice"; fields = [ field "text" String ] };
+        { kind = "problem"; fields = [ field "problem" (Variant "problem") ] };
+        { kind = "info"; fields = [ field "info" (Variant "info") ] };
         { kind = "file.listed"; fields = [ field "query" String; field "paths" (List String) ] };
         {
           kind = "file.opened";
           fields = [ field "path" String; field "text" String; field "version" String ];
         };
         { kind = "tool.answered"; fields = [ field "call" String; field "result" Json ] };
-        { kind = "tool.refused"; fields = [ field "call" String; field "reason" String ] };
-        { kind = "widget.created"; fields = [ field "widget" (Id "widget") ] };
-        { kind = "widget.rejected"; fields = [ field "reason" (Variant "widget_rejection") ] };
+        { kind = "tool.refused"; fields = [ field "call" String; field "problem" (Variant "problem") ] };
       ];
   }

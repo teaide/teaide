@@ -78,48 +78,462 @@ authorDecoder =
                         Decode.fail ("unknown author " ++ tag)
             )
 
-type WidgetRejection
-    = NameInvalid
-    | NameTaken
-    | WidgetExists
-    | NoIntegration
-    | NotConnected
-    | NoTool
-    | NoSource
-    | Unwritable
+type Fault
+    = UnknownKind { kind : String }
+    | Mismatch { expected : String, got : String }
+    | UnknownTag { variant : String, given : String }
 
-widgetRejectionDecoder : Decode.Decoder WidgetRejection
-widgetRejectionDecoder =
+faultDecoder : Decode.Decoder Fault
+faultDecoder =
     Decode.field "tag" Decode.string
         |> Decode.andThen
             (\tag ->
                 case tag of
-                    "name_invalid" ->
-                        Decode.succeed NameInvalid
+                    "unknown_kind" ->
+                        Decode.map
+                            (\kind -> UnknownKind { kind = kind })
+                            (Decode.field "kind" Decode.string)
+
+                    "mismatch" ->
+                        Decode.map2
+                            (\expected got -> Mismatch { expected = expected, got = got })
+                            (Decode.field "expected" Decode.string)
+                            (Decode.field "got" Decode.string)
+
+                    "unknown_tag" ->
+                        Decode.map2
+                            (\variant given -> UnknownTag { variant = variant, given = given })
+                            (Decode.field "variant" Decode.string)
+                            (Decode.field "given" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown fault " ++ tag)
+            )
+
+type WidgetFailure
+    = CompileFailed { report : String }
+    | NameTaken
+    | BudgetExhausted
+    | Crashed { report : String }
+    | InterpreterStuck { report : String }
+    | Undeclared { moduleName : String, name : String }
+    | Misshaped { report : String }
+    | TaskFailed
+    | CallsExhausted
+    | CallBlocked
+    | HoleReached
+    | EndlessCommands
+    | RestlessSubscriptions
+
+widgetFailureDecoder : Decode.Decoder WidgetFailure
+widgetFailureDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "compile_failed" ->
+                        Decode.map
+                            (\report -> CompileFailed { report = report })
+                            (Decode.field "report" Decode.string)
 
                     "name_taken" ->
                         Decode.succeed NameTaken
 
-                    "exists" ->
-                        Decode.succeed WidgetExists
+                    "budget_exhausted" ->
+                        Decode.succeed BudgetExhausted
 
-                    "no_integration" ->
-                        Decode.succeed NoIntegration
+                    "crashed" ->
+                        Decode.map
+                            (\report -> Crashed { report = report })
+                            (Decode.field "report" Decode.string)
 
-                    "not_connected" ->
-                        Decode.succeed NotConnected
+                    "interpreter_stuck" ->
+                        Decode.map
+                            (\report -> InterpreterStuck { report = report })
+                            (Decode.field "report" Decode.string)
 
-                    "no_tool" ->
-                        Decode.succeed NoTool
+                    "undeclared" ->
+                        Decode.map2
+                            (\moduleName name -> Undeclared { moduleName = moduleName, name = name })
+                            (Decode.field "module_name" Decode.string)
+                            (Decode.field "name" Decode.string)
 
-                    "no_source" ->
-                        Decode.succeed NoSource
+                    "misshaped" ->
+                        Decode.map
+                            (\report -> Misshaped { report = report })
+                            (Decode.field "report" Decode.string)
 
-                    "unwritable" ->
-                        Decode.succeed Unwritable
+                    "task_failed" ->
+                        Decode.succeed TaskFailed
+
+                    "calls_exhausted" ->
+                        Decode.succeed CallsExhausted
+
+                    "call_blocked" ->
+                        Decode.succeed CallBlocked
+
+                    "hole_reached" ->
+                        Decode.succeed HoleReached
+
+                    "endless_commands" ->
+                        Decode.succeed EndlessCommands
+
+                    "restless_subscriptions" ->
+                        Decode.succeed RestlessSubscriptions
 
                     _ ->
-                        Decode.fail ("unknown widget_rejection " ++ tag)
+                        Decode.fail ("unknown widget_failure " ++ tag)
+            )
+
+type ModelSetup
+    = SetupMissing { path : String }
+    | SetupUnreadable { report : String }
+    | ProviderMissing
+    | ProviderUnknown { provider : String }
+    | CommandMissing
+    | KeyMissing { variable : String }
+
+modelSetupDecoder : Decode.Decoder ModelSetup
+modelSetupDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "setup_missing" ->
+                        Decode.map
+                            (\path -> SetupMissing { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "setup_unreadable" ->
+                        Decode.map
+                            (\report -> SetupUnreadable { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "provider_missing" ->
+                        Decode.succeed ProviderMissing
+
+                    "provider_unknown" ->
+                        Decode.map
+                            (\provider -> ProviderUnknown { provider = provider })
+                            (Decode.field "provider" Decode.string)
+
+                    "command_missing" ->
+                        Decode.succeed CommandMissing
+
+                    "key_missing" ->
+                        Decode.map
+                            (\variable -> KeyMissing { variable = variable })
+                            (Decode.field "variable" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown model_setup " ++ tag)
+            )
+
+type ModelFault
+    = CommandExited { command : String, code : Int }
+    | CommandKilled { command : String, signal : Int }
+    | RequestFailed { report : String }
+    | AnswerGarbled { report : String }
+    | ApiRefused { code : String, message : String }
+
+modelFaultDecoder : Decode.Decoder ModelFault
+modelFaultDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "command_exited" ->
+                        Decode.map2
+                            (\command code -> CommandExited { command = command, code = code })
+                            (Decode.field "command" Decode.string)
+                            (Decode.field "code" Decode.int)
+
+                    "command_killed" ->
+                        Decode.map2
+                            (\command signal -> CommandKilled { command = command, signal = signal })
+                            (Decode.field "command" Decode.string)
+                            (Decode.field "signal" Decode.int)
+
+                    "request_failed" ->
+                        Decode.map
+                            (\report -> RequestFailed { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "answer_garbled" ->
+                        Decode.map
+                            (\report -> AnswerGarbled { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "api_refused" ->
+                        Decode.map2
+                            (\code message -> ApiRefused { code = code, message = message })
+                            (Decode.field "code" Decode.string)
+                            (Decode.field "message" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown model_fault " ++ tag)
+            )
+
+type Problem
+    = CommandNotJson { report : String }
+    | CommandUnreadable { fault : Fault }
+    | RouterNotConnected
+    | DiffNotFound { diff : DiffId }
+    | DiffSettled { diff : DiffId }
+    | DiffOutdated { diff : DiffId, path : String }
+    | DecisionNotFound { decision : DecisionId }
+    | DecisionSettled { decision : DecisionId }
+    | PathOutside { path : String }
+    | FileMissing { path : String }
+    | FileBinary { path : String }
+    | FileTooLarge { path : String, size : Int }
+    | FileChanged { path : String }
+    | NoChanges { path : String }
+    | WidgetRejectedEvent { widget : WidgetId, failure : WidgetFailure }
+    | WidgetPathUnreadable { widget : WidgetId }
+    | WidgetNotRunning { widget : WidgetId }
+    | IntegrationUnknown { integration : String }
+    | IntegrationUnavailable { integration : String }
+    | ToolFailed { integration : String, tool : String, report : String }
+    | ModelNotConfigured { setup : ModelSetup }
+    | ModelFailed { fault : ModelFault }
+    | ModelSentNoModule { attempts : Int }
+    | WidgetUnanswered { widget : WidgetId, seconds : Int }
+    | WidgetBuildFailed { widget : WidgetId, attempts : Int, failure : WidgetFailure }
+    | WidgetNameInvalid { name : String }
+    | WidgetNameReserved { name : String }
+    | WidgetExists { widget : WidgetId }
+    | WidgetUnwritable { widget : WidgetId }
+    | ToolUnknown { integration : String, tool : String }
+    | SourceUnknown { source : String }
+
+problemDecoder : Decode.Decoder Problem
+problemDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "command_not_json" ->
+                        Decode.map
+                            (\report -> CommandNotJson { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "command_unreadable" ->
+                        Decode.map
+                            (\fault -> CommandUnreadable { fault = fault })
+                            (Decode.field "fault" faultDecoder)
+
+                    "router_not_connected" ->
+                        Decode.succeed RouterNotConnected
+
+                    "diff_not_found" ->
+                        Decode.map
+                            (\diff -> DiffNotFound { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    "diff_settled" ->
+                        Decode.map
+                            (\diff -> DiffSettled { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    "diff_outdated" ->
+                        Decode.map2
+                            (\diff path -> DiffOutdated { diff = diff, path = path })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            (Decode.field "path" Decode.string)
+
+                    "decision_not_found" ->
+                        Decode.map
+                            (\decision -> DecisionNotFound { decision = decision })
+                            (Decode.field "decision" (Decode.map DecisionId Decode.string))
+
+                    "decision_settled" ->
+                        Decode.map
+                            (\decision -> DecisionSettled { decision = decision })
+                            (Decode.field "decision" (Decode.map DecisionId Decode.string))
+
+                    "path_outside" ->
+                        Decode.map
+                            (\path -> PathOutside { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "file_missing" ->
+                        Decode.map
+                            (\path -> FileMissing { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "file_binary" ->
+                        Decode.map
+                            (\path -> FileBinary { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "file_too_large" ->
+                        Decode.map2
+                            (\path size -> FileTooLarge { path = path, size = size })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "size" Decode.int)
+
+                    "file_changed" ->
+                        Decode.map
+                            (\path -> FileChanged { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "no_changes" ->
+                        Decode.map
+                            (\path -> NoChanges { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "widget_rejected_event" ->
+                        Decode.map2
+                            (\widget failure -> WidgetRejectedEvent { widget = widget, failure = failure })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            (Decode.field "failure" widgetFailureDecoder)
+
+                    "widget_path_unreadable" ->
+                        Decode.map
+                            (\widget -> WidgetPathUnreadable { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "widget_not_running" ->
+                        Decode.map
+                            (\widget -> WidgetNotRunning { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "integration_unknown" ->
+                        Decode.map
+                            (\integration -> IntegrationUnknown { integration = integration })
+                            (Decode.field "integration" Decode.string)
+
+                    "integration_unavailable" ->
+                        Decode.map
+                            (\integration -> IntegrationUnavailable { integration = integration })
+                            (Decode.field "integration" Decode.string)
+
+                    "tool_failed" ->
+                        Decode.map3
+                            (\integration tool report -> ToolFailed { integration = integration, tool = tool, report = report })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "tool" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "model_not_configured" ->
+                        Decode.map
+                            (\setup -> ModelNotConfigured { setup = setup })
+                            (Decode.field "setup" modelSetupDecoder)
+
+                    "model_failed" ->
+                        Decode.map
+                            (\fault -> ModelFailed { fault = fault })
+                            (Decode.field "fault" modelFaultDecoder)
+
+                    "model_sent_no_module" ->
+                        Decode.map
+                            (\attempts -> ModelSentNoModule { attempts = attempts })
+                            (Decode.field "attempts" Decode.int)
+
+                    "widget_unanswered" ->
+                        Decode.map2
+                            (\widget seconds -> WidgetUnanswered { widget = widget, seconds = seconds })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            (Decode.field "seconds" Decode.int)
+
+                    "widget_build_failed" ->
+                        Decode.map3
+                            (\widget attempts failure -> WidgetBuildFailed { widget = widget, attempts = attempts, failure = failure })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            (Decode.field "attempts" Decode.int)
+                            (Decode.field "failure" widgetFailureDecoder)
+
+                    "widget_name_invalid" ->
+                        Decode.map
+                            (\name -> WidgetNameInvalid { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "widget_name_reserved" ->
+                        Decode.map
+                            (\name -> WidgetNameReserved { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "widget_exists" ->
+                        Decode.map
+                            (\widget -> WidgetExists { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "widget_unwritable" ->
+                        Decode.map
+                            (\widget -> WidgetUnwritable { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "tool_unknown" ->
+                        Decode.map2
+                            (\integration tool -> ToolUnknown { integration = integration, tool = tool })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "tool" Decode.string)
+
+                    "source_unknown" ->
+                        Decode.map
+                            (\source -> SourceUnknown { source = source })
+                            (Decode.field "source" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown problem " ++ tag)
+            )
+
+type Info
+    = EditStaged { diff : DiffId, path : String }
+    | OpenedExternally { path : String }
+    | WidgetRequested { model : String }
+    | WidgetRetrying { widget : WidgetId, attempt : Int }
+    | WidgetReady { widget : WidgetId, attempt : Int }
+    | GoalStarted { goal : GoalId }
+    | WidgetCreated { widget : WidgetId }
+
+infoDecoder : Decode.Decoder Info
+infoDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "edit_staged" ->
+                        Decode.map2
+                            (\diff path -> EditStaged { diff = diff, path = path })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            (Decode.field "path" Decode.string)
+
+                    "opened_externally" ->
+                        Decode.map
+                            (\path -> OpenedExternally { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "widget_requested" ->
+                        Decode.map
+                            (\model -> WidgetRequested { model = model })
+                            (Decode.field "model" Decode.string)
+
+                    "widget_retrying" ->
+                        Decode.map2
+                            (\widget attempt -> WidgetRetrying { widget = widget, attempt = attempt })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            (Decode.field "attempt" Decode.int)
+
+                    "widget_ready" ->
+                        Decode.map2
+                            (\widget attempt -> WidgetReady { widget = widget, attempt = attempt })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            (Decode.field "attempt" Decode.int)
+
+                    "goal_started" ->
+                        Decode.map
+                            (\goal -> GoalStarted { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "widget_created" ->
+                        Decode.map
+                            (\widget -> WidgetCreated { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown info " ++ tag)
             )
 
 type alias Event =
@@ -138,7 +552,7 @@ type Body
     | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String }
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String }
-    | WidgetFailed { widget : WidgetId, report : String }
+    | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
     | WidgetTree { widget : WidgetId, tree : Decode.Value }
     | WidgetPatch { widget : WidgetId, version : Int, edits : Decode.Value }
     | Unknown String
@@ -159,13 +573,12 @@ type Command
     | WidgetCreateFromBus { name : Maybe String, source : String }
 
 type Reply
-    = Notice { text : String }
+    = Problem { problem : Problem }
+    | Info { info : Info }
     | FileListed { query : String, paths : List String }
     | FileOpened { path : String, text : String, version : String }
     | ToolAnswered { call : String, result : Decode.Value }
-    | ToolRefused { call : String, reason : String }
-    | WidgetCreated { widget : WidgetId }
-    | WidgetRejected { reason : WidgetRejection }
+    | ToolRefused { call : String, problem : Problem }
 
 type Inbound
     = Logged Event
@@ -259,9 +672,9 @@ bodyDecoder kind =
                 (Decode.field "source" Decode.string)
         "widget.failed" ->
             Decode.map2
-                (\widget report -> WidgetFailed { widget = widget, report = report })
+                (\widget failure -> WidgetFailed { widget = widget, failure = failure })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                (Decode.field "report" Decode.string)
+                (Decode.field "failure" widgetFailureDecoder)
         "widget.tree" ->
             Decode.map2
                 (\widget tree -> WidgetTree { widget = widget, tree = tree })
@@ -279,10 +692,14 @@ bodyDecoder kind =
 replyDecoder : String -> Decode.Decoder Reply
 replyDecoder kind =
     case kind of
-        "notice" ->
+        "problem" ->
             Decode.map
-                (\text -> Notice { text = text })
-                (Decode.field "text" Decode.string)
+                (\problem -> Problem { problem = problem })
+                (Decode.field "problem" problemDecoder)
+        "info" ->
+            Decode.map
+                (\info -> Info { info = info })
+                (Decode.field "info" infoDecoder)
         "file.listed" ->
             Decode.map2
                 (\query paths -> FileListed { query = query, paths = paths })
@@ -301,17 +718,9 @@ replyDecoder kind =
                 (Decode.field "result" Decode.value)
         "tool.refused" ->
             Decode.map2
-                (\call reason -> ToolRefused { call = call, reason = reason })
+                (\call problem -> ToolRefused { call = call, problem = problem })
                 (Decode.field "call" Decode.string)
-                (Decode.field "reason" Decode.string)
-        "widget.created" ->
-            Decode.map
-                (\widget -> WidgetCreated { widget = widget })
-                (Decode.field "widget" (Decode.map WidgetId Decode.string))
-        "widget.rejected" ->
-            Decode.map
-                (\reason -> WidgetRejected { reason = reason })
-                (Decode.field "reason" widgetRejectionDecoder)
+                (Decode.field "problem" problemDecoder)
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 

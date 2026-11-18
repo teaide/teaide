@@ -19,7 +19,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AgentId, Author(..), Body(..), DecisionId, DiffId, Event, GoalId, Hunk, WidgetId, agentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
+import Protocol exposing (AgentId, Author(..), Body(..), DecisionId, DiffId, Event, GoalId, Hunk, WidgetFailure, WidgetId, agentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
 
 
 type Phase
@@ -60,7 +60,7 @@ type Pending
 type Shown
     = Building
     | Drawn Decode.Value
-    | Broken String
+    | Broken WidgetFailure
 
 
 type alias Hosted =
@@ -212,7 +212,7 @@ settle body board =
                     Maybe.withDefault { id = failed.widget, title = key, source = "", shown = Building } (Dict.get key board.hosted)
             in
             { board
-                | hosted = Dict.insert key { previous | shown = Broken failed.report } board.hosted
+                | hosted = Dict.insert key { previous | shown = Broken failed.failure } board.hosted
                 , hostedOrder =
                     if Dict.member key board.hosted then
                         board.hostedOrder

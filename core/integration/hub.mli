@@ -3,8 +3,8 @@
 
 type t
 
-(** Why a tool cannot be reached. *)
-type missing = No_integration | Not_connected | No_tool
+(** Why a tool cannot be reached, with what was asked for. *)
+type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
 
 (** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
 type reach = { title : string; module_name : string; call : string; tool : Client.tool }

@@ -10,61 +10,67 @@ type layout = Listen | Across of string | Act
     queries, and the arguments left out of the form. *)
 type plan = { title : string; fallback : string; layout : layout; queries : string list; hidden : string list }
 
-let ordered (command : Protocol.command) =
-  match command with
-  | Widget_create { name; integration; tool; arguments } -> Some (Tool { name; integration; tool; arguments })
-  | Widget_create_from_bus { name; source } -> Some (Bus { name; source })
-  | Input_submit { text } -> (
-      let buffer = Buffer.create 16 in
-      let flushed words =
-        if Buffer.length buffer = 0 then words
-        else
-          let word = Buffer.contents buffer in
-          Buffer.clear buffer;
-          word :: words
-      in
-      let rec split at quoting words =
-        if at = String.length text then List.rev (flushed words)
-        else
-          match (text.[at], quoting) with
-          | '"', `Plain ->
-              Buffer.add_char buffer '"';
-              split (at + 1) `Quoted words
-          | '"', `Quoted ->
-              Buffer.add_char buffer '"';
-              split (at + 1) `Plain words
-          | '\\', `Quoted when at + 1 < String.length text ->
-              Buffer.add_char buffer '\\';
-              Buffer.add_char buffer text.[at + 1];
-              split (at + 2) `Quoted words
-          | (' ' | '\t'), `Plain -> split (at + 1) `Plain (flushed words)
-          | c, _ ->
-              Buffer.add_char buffer c;
-              split (at + 1) quoting words
-      in
-      let argument word =
-        Option.map
-          (fun at ->
-            let value = String.sub word (at + 1) (String.length word - at - 1) in
-            ( String.sub word 0 at,
-              match Yojson.Safe.from_string value with exception Yojson.Json_error _ -> `String value | json -> json ))
-          (String.index_opt word '=')
-      in
-      match split 0 `Plain [] with
-      | ("widget" | "Widget") :: "from" :: target :: rest ->
-          Some
-            (Option.fold
-               ~none:(Bus { name = None; source = target })
-               ~some:(fun dot ->
-                 Tool
-                   {
-                     name = None;
-                     integration = String.sub target 0 dot;
-                     tool = String.sub target (dot + 1) (String.length target - dot - 1);
-                     arguments = `Assoc (List.filter_map argument rest);
-                   })
-               (String.index_opt target '.'))
-      | _ -> None)
+(** Why a widget was not written, with what was asked for. *)
+type rejection =
+  | Name_invalid of string
+  | Name_reserved of string
+  | Exists of Protocol.widget_id
+  | No_source of string
+  | Unwritable of Protocol.widget_id
+
+let tool ~name ~integration ~tool arguments = Tool { name; integration; tool; arguments }
+let bus ~name ~source = Bus { name; source }
+
+let asked text =
+  let buffer = Buffer.create 16 in
+  let flushed words =
+    if Buffer.length buffer = 0 then words
+    else
+      let word = Buffer.contents buffer in
+      Buffer.clear buffer;
+      word :: words
+  in
+  let rec split at quoting words =
+    if at = String.length text then List.rev (flushed words)
+    else
+      match (text.[at], quoting) with
+      | '"', `Plain ->
+          Buffer.add_char buffer '"';
+          split (at + 1) `Quoted words
+      | '"', `Quoted ->
+          Buffer.add_char buffer '"';
+          split (at + 1) `Plain words
+      | '\\', `Quoted when at + 1 < String.length text ->
+          Buffer.add_char buffer '\\';
+          Buffer.add_char buffer text.[at + 1];
+          split (at + 2) `Quoted words
+      | (' ' | '\t'), `Plain -> split (at + 1) `Plain (flushed words)
+      | c, _ ->
+          Buffer.add_char buffer c;
+          split (at + 1) quoting words
+  in
+  let argument word =
+    Option.map
+      (fun at ->
+        let value = String.sub word (at + 1) (String.length word - at - 1) in
+        ( String.sub word 0 at,
+          match Yojson.Safe.from_string value with exception Yojson.Json_error _ -> `String value | json -> json ))
+      (String.index_opt word '=')
+  in
+  match split 0 `Plain [] with
+  | ("widget" | "Widget") :: "from" :: target :: rest ->
+      Some
+        (Option.fold
+           ~none:(Bus { name = None; source = target })
+           ~some:(fun dot ->
+             Tool
+               {
+                 name = None;
+                 integration = String.sub target 0 dot;
+                 tool = String.sub target (dot + 1) (String.length target - dot - 1);
+                 arguments = `Assoc (List.filter_map argument rest);
+               })
+           (String.index_opt target '.'))
   | _ -> None
 
 let written hub ~project ~taken order =
@@ -113,9 +119,9 @@ let written hub ~project ~taken order =
           | _ -> None
         in
         match Option.map standing identifier with
-        | None -> Error (`Blueprint Protocol.Name_invalid)
-        | Some `Taken -> Error (`Blueprint Protocol.Name_taken)
-        | Some `Exists -> Error (`Blueprint Protocol.Widget_exists)
+        | None -> Error (`Blueprint (Name_invalid wanted))
+        | Some `Taken -> Error (`Blueprint (Name_reserved wanted))
+        | Some `Exists -> Error (`Blueprint (Exists (Protocol.Widget_id wanted)))
         | Some `Free -> Ok wanted)
     | None ->
         let rec numbered n =
@@ -139,12 +145,12 @@ let written hub ~project ~taken order =
       end
     with
     | () -> Ok (Protocol.Widget_id name)
-    | exception Sys_error _ -> Error (`Blueprint Protocol.Unwritable)
+    | exception Sys_error _ -> Error (`Blueprint (Unwritable (Protocol.Widget_id name)))
   in
   match order with
   | Bus { name; source } ->
       Option.fold
-        ~none:(Error (`Blueprint Protocol.No_source))
+        ~none:(Error (`Blueprint (No_source source)))
         ~some:(fun source ->
           Result.bind
             (named name ("Bus" ^ String.capitalize_ascii source))
@@ -152,13 +158,7 @@ let written hub ~project ~taken order =
               write name [ "Auto" ] (Printf.sprintf "    Auto.bus %s %s" (elm_string (humanized source)) (elm_string source))))
         (List.find_opt (fun known -> known = source) (List.map fst (Rows.sources []) @ [ "integrations" ]))
   | Tool { name; integration; tool; arguments } ->
-      Result.bind
-        (Result.map_error
-           (function
-             | `Hub Integration.Hub.No_integration -> `Blueprint Protocol.No_integration
-             | `Hub Integration.Hub.Not_connected -> `Blueprint Protocol.Not_connected
-             | `Hub Integration.Hub.No_tool -> `Blueprint Protocol.No_tool)
-           (Integration.Hub.tool hub ~integration ~tool))
+      Result.bind (Integration.Hub.tool hub ~integration ~tool)
         (fun (reach : Integration.Hub.reach) ->
           let open Yojson.Safe.Util in
           let properties = Option.value ~default:[] (to_option to_assoc (member "properties" reach.tool.schema)) in
@@ -261,6 +261,19 @@ let written hub ~project ~taken order =
 
 let replied result =
   Result.fold
-    ~ok:(fun widget -> Protocol.Widget_created { widget })
-    ~error:(fun (`Blueprint reason) -> Protocol.Widget_rejected { reason })
+    ~ok:(fun widget -> Protocol.Info { info = Widget_created { widget } })
+    ~error:(fun error ->
+      Protocol.Problem
+        {
+          problem =
+            (match error with
+            | `Blueprint (Name_invalid name) -> Widget_name_invalid { name }
+            | `Blueprint (Name_reserved name) -> Widget_name_reserved { name }
+            | `Blueprint (Exists widget) -> Widget_exists { widget }
+            | `Blueprint (Unwritable widget) -> Widget_unwritable { widget }
+            | `Blueprint (No_source source) -> Source_unknown { source }
+            | `Hub (Integration.Hub.No_integration integration) -> Integration_unknown { integration }
+            | `Hub (Integration.Hub.Not_connected integration) -> Integration_unavailable { integration }
+            | `Hub (Integration.Hub.No_tool { integration; tool }) -> Tool_unknown { integration; tool });
+        })
     result

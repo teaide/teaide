@@ -1,15 +1,62 @@
+(** Why a workspace call failed. *)
+type error =
+  | Outside of string  (** Empty, absolute, or climbing out with [..]. *)
+  | Root of string  (** The project root itself. *)
+  | Git_folder of string  (** Inside [.git]. *)
+  | Paths_not_strings  (** [paths] holds something other than strings. *)
+  | Paths_not_list  (** [paths] is neither a list nor lines of text. *)
+  | Empty_pattern
+  | Multiline_pattern
+  | Unreadable of { path : string; report : string }  (** The system's report. *)
+  | Unwritable of { path : string; report : string }  (** The system's report. *)
+  | Untrashable of { path : string; report : string }  (** The system's report. *)
+  | Conflict of { path : string; version : string }  (** The file changed since the edit began; its current version. *)
+  | Vanished of string  (** The file to overwrite is gone. *)
+  | Exists of string
+  | Uncreatable of { path : string; report : string }  (** The system's report. *)
+  | Not_directory of string
+  | Unrenamable of { path : string; report : string }  (** The system's report. *)
+
 let skipped = [ ".git"; "_build"; "node_modules"; ".teaide"; "_opam"; "dist" ]
 
+let failure = function
+  | `Tool (failure : Tool.failure) -> failure
+  | `Files error ->
+      let reported path report = `Assoc [ ("path", `String path); ("report", `String report) ] in
+      let code, id, text =
+        match error with
+        | Outside path -> ("outside_project", `String path, "Path is outside the project: " ^ path)
+        | Root path -> ("project_root", `String path, "Path points at the project root: " ^ path)
+        | Git_folder path -> ("git_folder", `String path, "The .git folder cannot be changed: " ^ path)
+        | Paths_not_strings -> ("paths_not_strings", `Null, "paths must hold strings")
+        | Paths_not_list -> ("paths_not_list", `Null, "paths must be a list of paths")
+        | Empty_pattern -> ("empty_pattern", `Null, "The pattern is empty")
+        | Multiline_pattern -> ("multiline_pattern", `Null, "The pattern must fit on one line")
+        | Unreadable { path; report } -> ("unreadable", reported path report, "Cannot read " ^ path ^ ": " ^ report)
+        | Unwritable { path; report } -> ("unwritable", reported path report, "Cannot write " ^ path ^ ": " ^ report)
+        | Untrashable { path; report } ->
+            ("untrashable", reported path report, "Cannot move " ^ path ^ " to the trash: " ^ report)
+        | Conflict { path; version } ->
+            ( "version_conflict",
+              `Assoc [ ("path", `String path); ("version", `String version) ],
+              "Conflict: " ^ path ^ " changed after the edit began (current version " ^ version ^ ")" )
+        | Vanished path -> ("vanished", `String path, "Conflict: " ^ path ^ " no longer exists")
+        | Exists path -> ("exists", `String path, "Already exists: " ^ path)
+        | Uncreatable { path; report } -> ("uncreatable", reported path report, "Cannot create " ^ path ^ ": " ^ report)
+        | Not_directory path -> ("not_directory", `String path, "This is a file, not a folder: " ^ path)
+        | Unrenamable { path; report } -> ("unrenamable", reported path report, "Cannot rename " ^ path ^ ": " ^ report)
+      in
+      { Tool.code; id; text }
+
 let inside path =
-  if path = "" || not (Filename.is_relative path) || List.mem ".." (String.split_on_char '/' path) then
-    Error ("Путь вне проекта: " ^ path)
+  if path = "" || not (Filename.is_relative path) || List.mem ".." (String.split_on_char '/' path) then Error (`Files (Outside path))
   else Ok path
 
 let editable path =
   Result.bind (inside path) (fun path ->
       match List.filter (fun part -> part <> "" && part <> ".") (String.split_on_char '/' path) with
-      | [] -> Error ("Путь указывает на корень проекта: " ^ path)
-      | parts when List.mem ".git" parts -> Error ("Папку .git менять нельзя: " ^ path)
+      | [] -> Error (`Files (Root path))
+      | parts when List.mem ".git" parts -> Error (`Files (Git_folder path))
       | parts -> Ok (String.concat "/" parts))
 
 let paths arguments =
@@ -21,9 +68,10 @@ let paths arguments =
         List.fold_right
           (fun item rest ->
             Result.bind rest (fun rest ->
-                Option.to_result ~none:"В paths нужны строки" (Option.map (fun path -> path :: rest) (Yojson.Safe.Util.to_string_option item))))
+                Option.to_result ~none:(`Files Paths_not_strings)
+                  (Option.map (fun path -> path :: rest) (Yojson.Safe.Util.to_string_option item))))
           items (Ok [])
-    | _ -> Error "paths: нужен список путей"
+    | _ -> Error (`Files Paths_not_list)
   in
   Result.bind given (fun given ->
       List.fold_right (fun path rest -> Result.bind rest (fun rest -> Result.map (fun path -> path :: rest) (editable path))) given (Ok []))
@@ -99,8 +147,8 @@ let trash root path =
         Out_channel.output_string channel "*\n");
     Unix.rename (Filename.concat root path) (Filename.concat root target)
   with
-  | exception Sys_error reason -> Error ("Не удалось убрать в корзину " ^ path ^ ": " ^ reason)
-  | exception Unix.Unix_error (error, _, _) -> Error ("Не удалось убрать в корзину " ^ path ^ ": " ^ Unix.error_message error)
+  | exception Sys_error report -> Error (`Files (Untrashable { path; report }))
+  | exception Unix.Unix_error (error, _, _) -> Error (`Files (Untrashable { path; report = Unix.error_message error }))
   | () -> Ok target
 
 let walk root =
@@ -147,17 +195,17 @@ let tools root =
       Option.iter (Unix.chmod temporary) (match Unix.stat full with exception Unix.Unix_error _ -> None | stat -> Some stat.st_perm);
       Unix.rename temporary full
     with
-    | exception Sys_error reason -> Error ("Не удалось записать " ^ path ^ ": " ^ reason)
+    | exception Sys_error report -> Error (`Files (Unwritable { path; report }))
     | exception Unix.Unix_error (error, _, _) ->
         (try Sys.remove temporary with Sys_error _ -> ());
-        Error ("Не удалось записать " ^ path ^ ": " ^ Unix.error_message error)
+        Error (`Files (Unwritable { path; report = Unix.error_message error }))
     | () -> Ok (sha256 text)
   in
-  let needed_path arguments key = Result.bind (Tool.needed arguments key) editable in
+  let needed_path arguments key = Result.bind (Tool.argument arguments key) editable in
   let pattern arguments =
-    Result.bind (Tool.needed arguments "pattern") (fun pattern ->
-        if pattern = "" then Error "Пустой шаблон"
-        else if String.contains pattern '\n' then Error "Шаблон должен быть в одной строке"
+    Result.bind (Tool.argument arguments "pattern") (fun pattern ->
+        if pattern = "" then Error (`Files Empty_pattern)
+        else if String.contains pattern '\n' then Error (`Files Multiline_pattern)
         else Ok pattern)
   in
   let substitute ~pattern ~replacement text =
@@ -193,7 +241,7 @@ let tools root =
   [
     {
       Tool.name = "directory_tree";
-      about = "Все файлы и папки проекта по порядку, с глубиной.";
+      about = "Every file and folder of the project in order, with its depth.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -217,22 +265,23 @@ let tools root =
     };
     {
       name = "read_file";
-      about = "Текст файла проекта.";
+      about = "The text of a project file.";
       access = Tool.Reads;
-      fields = [ Tool.required "path" `String "Путь от корня проекта" ];
+      fields = [ Tool.required "path" `String "Path from the project root" ];
       run =
         (fun arguments ->
-          Result.bind (Result.bind (Tool.needed arguments "path") inside) (fun path ->
-              match read path with
-              | exception Sys_error reason -> Error reason
-              | text ->
-                  Ok (`Assoc [ ("path", `String path); ("language", `String (language path)); ("text", `String text) ])));
+          Result.map_error failure
+            (Result.bind (Result.bind (Tool.argument arguments "path") inside) (fun path ->
+                 match read path with
+                 | exception Sys_error report -> Error (`Files (Unreadable { path; report }))
+                 | text ->
+                     Ok (`Assoc [ ("path", `String path); ("language", `String (language path)); ("text", `String text) ]))));
     };
     {
       name = "search_files";
-      about = "Файлы, в имени которых по порядку есть буквы запроса.";
+      about = "Files whose name holds the letters of the query in order.";
       access = Tool.Reads;
-      fields = [ Tool.required "query" `String "Буквы имени" ];
+      fields = [ Tool.required "query" `String "Letters of the name" ];
       run =
         (fun arguments ->
           let query = String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments "query")) in
@@ -245,209 +294,219 @@ let tools root =
     };
     {
       name = "grep";
-      about = "Строки файлов проекта, в которых есть текст.";
+      about = "Lines of project files that contain the text.";
       access = Tool.Reads;
-      fields = [ Tool.required "pattern" `String "Искомый текст" ];
+      fields = [ Tool.required "pattern" `String "Text to look for" ];
       run =
         (fun arguments ->
-          Result.map
-            (fun pattern ->
-              let contains line =
-                let n = String.length pattern in
-                let rec at i = i + n <= String.length line && (String.sub line i n = pattern || at (i + 1)) in
-                n > 0 && at 0
-              in
-              let hits =
-                List.concat_map
-                  (fun path ->
-                    match read path with
-                    | exception Sys_error _ -> []
-                    | text ->
-                        List.concat
-                          (List.mapi
-                             (fun index line ->
-                               if contains line then
-                                 [ `Assoc [ ("path", `String path); ("line", `Int (index + 1)); ("text", `String (String.trim line)) ] ]
-                               else [])
-                             (String.split_on_char '\n' text)))
-                  (files ())
-              in
-              `Assoc [ ("matches", `List (List.filteri (fun i _ -> i < 200) hits)) ])
-            (Tool.needed arguments "pattern"));
+          Result.map_error failure
+            (Result.map
+               (fun pattern ->
+                 let contains line =
+                   let n = String.length pattern in
+                   let rec at i = i + n <= String.length line && (String.sub line i n = pattern || at (i + 1)) in
+                   n > 0 && at 0
+                 in
+                 let hits =
+                   List.concat_map
+                     (fun path ->
+                       match read path with
+                       | exception Sys_error _ -> []
+                       | text ->
+                           List.concat
+                             (List.mapi
+                                (fun index line ->
+                                  if contains line then
+                                    [ `Assoc [ ("path", `String path); ("line", `Int (index + 1)); ("text", `String (String.trim line)) ] ]
+                                  else [])
+                                (String.split_on_char '\n' text)))
+                     (files ())
+                 in
+                 `Assoc [ ("matches", `List (List.filteri (fun i _ -> i < 200) hits)) ])
+               (Tool.argument arguments "pattern")));
     };
     {
       name = "write_file";
-      about = "Записать текст в файл проекта целиком; base — sha256 текста, с которого начинали, чтобы не затереть чужие правки.";
+      about = "Write the whole text of a project file; base is the sha256 of the text the edit started from, so that nobody else's edits are overwritten.";
       access = Tool.Changes;
       fields =
         [
-          Tool.required "path" `String "Путь от корня проекта";
-          Tool.required "text" `String "Новый текст файла";
-          Tool.optional "base" `String "sha256 (hex) текста, с которого начиналась правка";
+          Tool.required "path" `String "Path from the project root";
+          Tool.required "text" `String "The new text of the file";
+          Tool.optional "base" `String "sha256 (hex) of the text the edit started from";
         ];
       run =
         (fun arguments ->
-          Result.bind (needed_path arguments "path") (fun path ->
-              Result.bind (Tool.needed arguments "text") (fun text ->
-                  let saved () = Result.map (fun version -> `Assoc [ ("path", `String path); ("version", `String version) ]) (write path text) in
-                  match (Tool.text arguments "base", Option.map sha256 (current path)) with
-                  | None, _ -> saved ()
-                  | Some base, Some version when version = base -> saved ()
-                  | Some _, Some version -> Error ("Конфликт: файл " ^ path ^ " изменился после начала правки (текущая версия " ^ version ^ ")")
-                  | Some _, None -> Error ("Конфликт: файла " ^ path ^ " больше нет"))));
+          Result.map_error failure
+            (Result.bind (needed_path arguments "path") (fun path ->
+                 Result.bind (Tool.argument arguments "text") (fun text ->
+                     let saved () = Result.map (fun version -> `Assoc [ ("path", `String path); ("version", `String version) ]) (write path text) in
+                     match (Tool.text arguments "base", Option.map sha256 (current path)) with
+                     | None, _ -> saved ()
+                     | Some base, Some version when version = base -> saved ()
+                     | Some _, Some version -> Error (`Files (Conflict { path; version }))
+                     | Some _, None -> Error (`Files (Vanished path))))));
     };
     {
       name = "create_file";
-      about = "Создать новый файл; уже существующий не трогает.";
+      about = "Create a new file; an existing one is left untouched.";
       access = Tool.Changes;
-      fields = [ Tool.required "path" `String "Путь от корня проекта"; Tool.optional "text" `String "Начальный текст, по умолчанию пусто" ];
+      fields = [ Tool.required "path" `String "Path from the project root"; Tool.optional "text" `String "Initial text, empty by default" ];
       run =
         (fun arguments ->
-          Result.bind (needed_path arguments "path") (fun path ->
-              let text = Option.value ~default:"" (Tool.text arguments "text") in
-              match
-                ensure_directory root (Filename.dirname path);
-                Unix.openfile (Filename.concat root path) [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] 0o644
-              with
-              | exception Unix.Unix_error (Unix.EEXIST, _, _) -> Error ("Уже существует: " ^ path)
-              | exception Unix.Unix_error (error, _, _) -> Error ("Не удалось создать " ^ path ^ ": " ^ Unix.error_message error)
-              | descriptor ->
-                  let channel = Unix.out_channel_of_descr descriptor in
-                  Out_channel.output_string channel text;
-                  Out_channel.close channel;
-                  Ok (`Assoc [ ("path", `String path); ("version", `String (sha256 text)) ])));
+          Result.map_error failure
+            (Result.bind (needed_path arguments "path") (fun path ->
+                 let text = Option.value ~default:"" (Tool.text arguments "text") in
+                 match
+                   ensure_directory root (Filename.dirname path);
+                   Unix.openfile (Filename.concat root path) [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] 0o644
+                 with
+                 | exception Unix.Unix_error (Unix.EEXIST, _, _) -> Error (`Files (Exists path))
+                 | exception Unix.Unix_error (error, _, _) -> Error (`Files (Uncreatable { path; report = Unix.error_message error }))
+                 | descriptor ->
+                     let channel = Unix.out_channel_of_descr descriptor in
+                     Out_channel.output_string channel text;
+                     Out_channel.close channel;
+                     Ok (`Assoc [ ("path", `String path); ("version", `String (sha256 text)) ]))));
     };
     {
       name = "create_directory";
-      about = "Создать папку вместе с недостающими родительскими.";
+      about = "Create a folder together with any missing parents.";
       access = Tool.Changes;
-      fields = [ Tool.required "path" `String "Путь от корня проекта" ];
+      fields = [ Tool.required "path" `String "Path from the project root" ];
       run =
         (fun arguments ->
-          Result.bind (needed_path arguments "path") (fun path ->
-              match ensure_directory root path with
-              | exception Unix.Unix_error (error, _, _) -> Error ("Не удалось создать папку " ^ path ^ ": " ^ Unix.error_message error)
-              | () when Sys.is_directory (Filename.concat root path) -> Ok (`Assoc [ ("path", `String path) ])
-              | () -> Error ("Это файл, а не папка: " ^ path)));
+          Result.map_error failure
+            (Result.bind (needed_path arguments "path") (fun path ->
+                 match ensure_directory root path with
+                 | exception Unix.Unix_error (error, _, _) -> Error (`Files (Uncreatable { path; report = Unix.error_message error }))
+                 | () when Sys.is_directory (Filename.concat root path) -> Ok (`Assoc [ ("path", `String path) ])
+                 | () -> Error (`Files (Not_directory path)))));
     };
     {
       name = "rename_path";
-      about = "Переименовать или переместить файл или папку внутри проекта.";
+      about = "Rename or move a file or folder within the project.";
       access = Tool.Changes;
-      fields = [ Tool.required "from" `String "Что переименовать"; Tool.required "to" `String "Новый путь" ];
+      fields = [ Tool.required "from" `String "What to rename"; Tool.required "to" `String "The new path" ];
       run =
         (fun arguments ->
-          Result.bind (needed_path arguments "from") (fun source ->
-              Result.bind (needed_path arguments "to") (fun target ->
-                  match Unix.lstat (Filename.concat root target) with
-                  | _ -> Error ("Уже существует: " ^ target)
-                  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> (
-                      match
-                        ensure_directory root (Filename.dirname target);
-                        Unix.rename (Filename.concat root source) (Filename.concat root target)
-                      with
-                      | exception Unix.Unix_error (error, _, _) ->
-                          Error ("Не удалось переименовать " ^ source ^ ": " ^ Unix.error_message error)
-                      | () -> Ok (`Assoc [ ("from", `String source); ("to", `String target) ]))
-                  | exception Unix.Unix_error (error, _, _) -> Error (target ^ ": " ^ Unix.error_message error))));
+          Result.map_error failure
+            (Result.bind (needed_path arguments "from") (fun source ->
+                 Result.bind (needed_path arguments "to") (fun target ->
+                     match Unix.lstat (Filename.concat root target) with
+                     | _ -> Error (`Files (Exists target))
+                     | exception Unix.Unix_error (Unix.ENOENT, _, _) -> (
+                         match
+                           ensure_directory root (Filename.dirname target);
+                           Unix.rename (Filename.concat root source) (Filename.concat root target)
+                         with
+                         | exception Unix.Unix_error (error, _, _) ->
+                             Error (`Files (Unrenamable { path = source; report = Unix.error_message error }))
+                         | () -> Ok (`Assoc [ ("from", `String source); ("to", `String target) ]))
+                     | exception Unix.Unix_error (error, _, _) ->
+                         Error (`Files (Unreadable { path = target; report = Unix.error_message error }))))));
     };
     {
       name = "delete_path";
-      about = "Убрать файл или папку в корзину .teaide/trash (не удаляет насовсем).";
+      about = "Move a file or folder to the trash in .teaide/trash (nothing is deleted for good).";
       access = Tool.Changes;
-      fields = [ Tool.required "path" `String "Путь от корня проекта" ];
+      fields = [ Tool.required "path" `String "Path from the project root" ];
       run =
         (fun arguments ->
-          Result.bind (needed_path arguments "path") (fun path ->
-              Result.map (fun target -> `Assoc [ ("path", `String path); ("trash", `String target) ]) (trash root path)));
+          Result.map_error failure
+            (Result.bind (needed_path arguments "path") (fun path ->
+                 Result.map (fun target -> `Assoc [ ("path", `String path); ("trash", `String target) ]) (trash root path))));
     };
     {
       name = "find_replace";
-      about = "Показать, что изменит замена текста в файлах проекта, ничего не меняя.";
+      about = "Show what replacing text in project files would change, without changing anything.";
       access = Tool.Reads;
       fields =
         [
-          Tool.required "pattern" `String "Искомый текст (одна строка, без регулярных выражений)";
-          Tool.required "replacement" `String "Чем заменить";
-          Tool.optional "paths" `String "Файлы или папки для поиска: JSON-массив строк или пути через перевод строки; по умолчанию весь проект";
+          Tool.required "pattern" `String "Text to look for (one line, no regular expressions)";
+          Tool.required "replacement" `String "What to put instead";
+          Tool.optional "paths" `String "Files or folders to search: a JSON array of strings or one path per line; the whole project by default";
         ];
       run =
         (fun arguments ->
-          replacing arguments (fun ~pattern ~replacement chosen ->
-              let hits =
-                List.concat_map
-                  (fun (path, text) ->
-                    List.concat
-                      (List.mapi
-                         (fun index line ->
-                           match substitute ~pattern ~replacement line with
-                           | _, 0 -> []
-                           | after, count ->
-                               [ (path, count, `Assoc [ ("path", `String path); ("line", `Int (index + 1)); ("before", `String line); ("after", `String after) ]) ])
-                         (String.split_on_char '\n' text)))
-                  chosen
-              in
-              `Assoc
-                [
-                  ("hits", `List (List.filteri (fun i _ -> i < 500) (List.map (fun (_, _, hit) -> hit) hits)));
-                  ("count", `Int (List.fold_left (fun total (_, count, _) -> total + count) 0 hits));
-                  ("files", `Int (List.length (List.sort_uniq compare (List.map (fun (path, _, _) -> path) hits))));
-                ]));
+          Result.map_error failure
+            (replacing arguments (fun ~pattern ~replacement chosen ->
+                 let hits =
+                   List.concat_map
+                     (fun (path, text) ->
+                       List.concat
+                         (List.mapi
+                            (fun index line ->
+                              match substitute ~pattern ~replacement line with
+                              | _, 0 -> []
+                              | after, count ->
+                                  [ (path, count, `Assoc [ ("path", `String path); ("line", `Int (index + 1)); ("before", `String line); ("after", `String after) ]) ])
+                            (String.split_on_char '\n' text)))
+                     chosen
+                 in
+                 `Assoc
+                   [
+                     ("hits", `List (List.filteri (fun i _ -> i < 500) (List.map (fun (_, _, hit) -> hit) hits)));
+                     ("count", `Int (List.fold_left (fun total (_, count, _) -> total + count) 0 hits));
+                     ("files", `Int (List.length (List.sort_uniq compare (List.map (fun (path, _, _) -> path) hits))));
+                   ])));
     };
     {
       name = "apply_replace";
-      about = "Заменить текст во всех подходящих файлах проекта.";
+      about = "Replace text in every matching project file.";
       access = Tool.Changes;
       fields =
         [
-          Tool.required "pattern" `String "Искомый текст (одна строка, без регулярных выражений)";
-          Tool.required "replacement" `String "Чем заменить";
-          Tool.optional "paths" `String "Файлы или папки: JSON-массив строк или пути через перевод строки; по умолчанию весь проект";
+          Tool.required "pattern" `String "Text to look for (one line, no regular expressions)";
+          Tool.required "replacement" `String "What to put instead";
+          Tool.optional "paths" `String "Files or folders: a JSON array of strings or one path per line; the whole project by default";
         ];
       run =
         (fun arguments ->
-          Result.join
-            (replacing arguments (fun ~pattern ~replacement chosen ->
-                 Result.map
-                   (fun changed ->
-                     `Assoc
-                       [
-                         ("files", `List (List.map (fun (path, count, version) -> `Assoc [ ("path", `String path); ("count", `Int count); ("version", `String version) ]) changed));
-                         ("count", `Int (List.fold_left (fun total (_, count, _) -> total + count) 0 changed));
-                       ])
-                   (List.fold_right
-                      (fun (path, text) rest ->
-                        Result.bind rest (fun rest ->
-                            match substitute ~pattern ~replacement text with
-                            | _, 0 -> Ok rest
-                            | after, count -> Result.map (fun version -> (path, count, version) :: rest) (write path after)))
-                      chosen (Ok [])))));
+          Result.map_error failure
+            (Result.join
+               (replacing arguments (fun ~pattern ~replacement chosen ->
+                    Result.map
+                      (fun changed ->
+                        `Assoc
+                          [
+                            ("files", `List (List.map (fun (path, count, version) -> `Assoc [ ("path", `String path); ("count", `Int count); ("version", `String version) ]) changed));
+                            ("count", `Int (List.fold_left (fun total (_, count, _) -> total + count) 0 changed));
+                          ])
+                      (List.fold_right
+                         (fun (path, text) rest ->
+                           Result.bind rest (fun rest ->
+                               match substitute ~pattern ~replacement text with
+                               | _, 0 -> Ok rest
+                               | after, count -> Result.map (fun version -> (path, count, version) :: rest) (write path after)))
+                         chosen (Ok []))))));
     };
     {
       name = "file_info";
-      about = "Размер, число строк, язык, время изменения и версия (sha256) файла.";
+      about = "Size, line count, language, modification time and version (sha256) of a file.";
       access = Tool.Reads;
-      fields = [ Tool.required "path" `String "Путь от корня проекта" ];
+      fields = [ Tool.required "path" `String "Path from the project root" ];
       run =
         (fun arguments ->
-          Result.bind (Result.bind (Tool.needed arguments "path") inside) (fun path ->
-              match (Unix.stat (Filename.concat root path), read path) with
-              | exception Unix.Unix_error (error, _, _) -> Error (path ^ ": " ^ Unix.error_message error)
-              | exception Sys_error reason -> Error reason
-              | stat, text ->
-                  let t = Unix.gmtime stat.st_mtime in
-                  let breaks = List.length (String.split_on_char '\n' text) - 1 in
-                  Ok
-                    (`Assoc
-                       [
-                         ("path", `String path);
-                         ("size", `Int stat.st_size);
-                         ("lines", `Int (if text = "" || String.ends_with ~suffix:"\n" text then breaks else breaks + 1));
-                         ("language", `String (language path));
-                         ( "modified",
-                           `String
-                             (Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec) );
-                         ("version", `String (sha256 text));
-                       ])));
+          Result.map_error failure
+            (Result.bind (Result.bind (Tool.argument arguments "path") inside) (fun path ->
+                 match (Unix.stat (Filename.concat root path), read path) with
+                 | exception Unix.Unix_error (error, _, _) -> Error (`Files (Unreadable { path; report = Unix.error_message error }))
+                 | exception Sys_error report -> Error (`Files (Unreadable { path; report }))
+                 | stat, text ->
+                     let t = Unix.gmtime stat.st_mtime in
+                     let breaks = List.length (String.split_on_char '\n' text) - 1 in
+                     Ok
+                       (`Assoc
+                          [
+                            ("path", `String path);
+                            ("size", `Int stat.st_size);
+                            ("lines", `Int (if text = "" || String.ends_with ~suffix:"\n" text then breaks else breaks + 1));
+                            ("language", `String (language path));
+                            ( "modified",
+                              `String
+                                (Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec) );
+                            ("version", `String (sha256 text));
+                          ]))));
     };
   ]

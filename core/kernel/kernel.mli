@@ -1,9 +1,32 @@
-(** What the core does with the human's commands, before any agent is involved. *)
+(** What the core does with the person's commands: decisions and files itself, the rest through their owners. *)
 
-val handle :
-  Log.t ->
-  Workspace.t ->
-  session:Protocol.session_id ->
-  reply:(Protocol.reply -> unit Lwt.t) ->
-  Protocol.command ->
-  unit Lwt.t
+type t
+
+(** Where the commands that the kernel does not answer itself go. *)
+type elsewhere = {
+  widget_event :
+    widget:Protocol.widget_id ->
+    path:Yojson.Safe.t ->
+    text:string option ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  tool_call :
+    call:string ->
+    integration:string ->
+    tool:string ->
+    arguments:Yojson.Safe.t ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  input_submit : text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  widget_create :
+    name:string option ->
+    integration:string ->
+    tool:string ->
+    arguments:Yojson.Safe.t ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+}
+
+val create : Log.t -> Workspace.t -> session:Protocol.session_id -> t
+val handle : t -> elsewhere -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t

@@ -102,8 +102,8 @@ let () =
                 | `Accepted -> run agent rest
                 | `Returned note ->
                     run agent
-                      (Step ("переделывает: " ^ note)
-                      :: Stage { claim = claim ^ " (после замечания)"; hunks = pick_hunks () }
+                      (Step ("reworking: " ^ note)
+                      :: Stage { claim = claim ^ " (after the note)"; hunks = pick_hunks () }
                       :: rest))
         | Ask { question; options } :: rest ->
             let decision = Protocol.Decision_id (fresh "q") in
@@ -115,7 +115,7 @@ let () =
                    | Protocol.Decision_answered answered when answered.decision = decision -> Some answered.choice
                    | _ -> None)
                  from)
-              (fun choice -> run agent (Step ("получил ответ: " ^ choice) :: rest))
+              (fun choice -> run agent (Step ("got the answer: " ^ choice) :: rest))
         | Fail reason :: _ ->
             append (Agent_failed { agent; reason });
             Lwt.return_unit
@@ -131,29 +131,28 @@ let () =
       let worker task =
         let ending =
           match Random.int 5 with
-          | 0 -> [ Step "гоняет dune test"; Fail "dune test: 2 упали" ]
+          | 0 -> [ Step "runs dune test"; Fail "dune test: 2 failed" ]
           | 1 ->
               [
                 Ask
                   {
-                    question = "«" ^ task ^ "»: менять публичную сигнатуру или добавить новую функцию рядом?";
-                    options = [ "Менять сигнатуру"; "Новая функция рядом" ];
+                    question = "\"" ^ task ^ "\": change the public signature or add a new function next to it?";
+                    options = [ "Change the signature"; "A new function next to it" ];
                   };
                 Stage { claim = task; hunks = pick_hunks () };
-                Finish "готово";
+                Finish "done";
               ]
-          | _ -> [ Stage { claim = task; hunks = pick_hunks () }; Finish "готово" ]
+          | _ -> [ Stage { claim = task; hunks = pick_hunks () }; Finish "done" ]
         in
-        Step "читает код" :: Step "пишет изменения" :: ending
+        Step "reads the code" :: Step "writes the changes" :: ending
       in
-      let goal text tasks =
-        let goal = Protocol.Goal_id (fresh "g") in
+      let goal goal text tasks =
         append (Goal_created { goal; text });
         Lwt.bind (pause 0.5 1.) (fun () ->
             let planner = Protocol.Agent_id (fresh "a") in
-            append (Agent_spawned { agent = planner; goal; parent = None; task = "Планировщик" });
+            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner" });
             Lwt.bind
-              (run planner [ Step "читает задачу"; Step "раскладывает на подзадачи" ])
+              (run planner [ Step "reads the task"; Step "splits it into subtasks" ])
               (fun () ->
                 Lwt.join
                   (List.map (fun task -> spawn goal (Some planner) task (worker task)) tasks
@@ -162,35 +161,42 @@ let () =
                         (fun () ->
                           append
                             (Agent_finished
-                               { agent = planner; summary = Printf.sprintf "%d подзадачи" (List.length tasks) }))
+                               { agent = planner; summary = Printf.sprintf "%d subtasks" (List.length tasks) }))
                         (pause 0.2 0.5);
                     ])))
       in
-      let files = Workspace.at project in
+      let kernel = Kernel.create log (Workspace.at project) ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project ~session in
-      let handle ~reply (command : Protocol.command) =
-        match Widgets.Blueprint.ordered command with
-        | Some order -> reply (Widgets.Blueprint.replied (Widgets.Host.make host order))
-        | None -> (
-            match command with
-            | Input_submit { text } -> (
-                match Maker.wish text with
-                | Some wish ->
-                    Lwt.async (fun () -> Maker.ask log ~project ~reply wish);
-                    Lwt.return_unit
-                | None ->
-                    Lwt.async (fun () -> goal text [ "Разобрать: " ^ text; "Реализовать: " ^ text; "Тесты: " ^ text ]);
-                    reply (Protocol.Notice { text = "Песочница: маршрутизатор изображается, создана цель." }))
-            | Widget_event { widget; path; text } -> Widgets.Host.event host ~widget ~path ~text ~reply
-            | Tool_call { call; integration; tool; arguments } ->
-                Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
-                  | Ok result -> reply (Protocol.Tool_answered { call; result })
-                  | Error reason -> reply (Protocol.Tool_refused { call; reason }))
-            | _ -> Kernel.handle log files ~session ~reply command)
+      let elsewhere =
+        {
+          Kernel.widget_event = Widgets.Host.event host;
+          tool_call =
+            (fun ~call ~integration ~tool ~arguments ~reply ->
+              Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
+                | Ok result -> reply (Protocol.Tool_answered { call; result })
+                | Error report -> reply (Protocol.Tool_refused { call; problem = Tool_failed { integration; tool; report } })));
+          input_submit =
+            (fun ~text ~reply ->
+              match Widgets.Blueprint.asked text with
+              | Some order -> Widgets.Host.make host order ~reply
+              | None -> (
+                  match Maker.wish text with
+                  | Some wish ->
+                      Lwt.async (fun () -> Maker.ask log ~project ~reply wish);
+                      Lwt.return_unit
+                  | None ->
+                      let started = Protocol.Goal_id (fresh "g") in
+                      Lwt.async (fun () -> goal started text [ "Analyse: " ^ text; "Implement: " ^ text; "Tests: " ^ text ]);
+                      reply (Protocol.Info { info = Goal_started { goal = started } })));
+          widget_create =
+            (fun ~name ~integration ~tool ~arguments ->
+              Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
+          widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
+        }
       in
       Lwt_main.run
-        (Lwt.bind (Server.start ~root ~log { handle }) (fun started ->
+        (Lwt.bind (Server.start ~root ~log { handle = Kernel.handle kernel elsewhere }) (fun started ->
              Printf.printf "%s\n%!" started.url;
              Lwt.async (fun () -> Widgets.Host.run host);
              Option.iter
@@ -214,9 +220,10 @@ let () =
                  Lwt.bind (pause 1. 1.5) (fun () ->
                      Lwt.join
                        [
-                         goal "Добавить экспорт отчёта в CSV"
-                           [ "Csv.encode"; "Report.export ~format"; "Маршрут /report.csv"; "Тесты экспорта" ];
+                         goal (Protocol.Goal_id (fresh "g")) "Add CSV export of the report"
+                           [ "Csv.encode"; "Report.export ~format"; "The /report.csv route"; "Export tests" ];
                          Lwt.bind (pause 3. 5.) (fun () ->
-                             goal "Сессии должны истекать" [ "Срок жизни сессии"; "Проверка в validate" ]);
+                             goal (Protocol.Goal_id (fresh "g")) "Sessions must expire"
+                               [ "Session lifetime"; "The check in validate" ]);
                        ]));
              started.stopped))

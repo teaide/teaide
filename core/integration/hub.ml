@@ -10,8 +10,8 @@ type entry = { config : Config.t; mutable link : link }
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
 
-(** Why a tool cannot be reached. *)
-type missing = No_integration | Not_connected | No_tool
+(** Why a tool cannot be reached, with what was asked for. *)
+type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
 
 (** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
 type reach = { title : string; module_name : string; call : string; tool : Client.tool }
@@ -289,14 +289,14 @@ let keep t names =
 
 let tool t ~integration ~tool =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
-  | None -> Error (`Hub No_integration)
+  | None -> Error (`Hub (No_integration integration))
   | Some { config; link = Ready { tools; _ } } ->
-      Option.to_result ~none:(`Hub No_tool)
+      Option.to_result ~none:(`Hub (No_tool { integration; tool }))
         (Option.map
            (fun (found : Client.tool) ->
              { title = config.title; module_name = module_name config.name; call = function_name found.name; tool = found })
            (List.find_opt (fun (known : Client.tool) -> known.name = tool) tools))
-  | Some { link = Starting | Failed _ | Disabled _; _ } -> Error (`Hub Not_connected)
+  | Some { link = Starting | Failed _ | Disabled _; _ } -> Error (`Hub (Not_connected integration))
 
 let call t ~integration ~tool arguments =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with

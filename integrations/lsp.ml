@@ -1,12 +1,20 @@
 (** Where a language's server is in its life. *)
-type state = Idle | Running of Lsp_session.t | Broken of string
+type state = Idle | Running of Lsp_session.t | Broken of Lsp_session.error
+
+(** Why an lsp call failed. *)
+type error =
+  | Unsupported of { server : string; meth : string }  (** The server lacks the capability for this method. *)
+  | No_file of string  (** No file at the path, and no text was given. *)
+  | No_server_fits  (** No language server fits the project yet. *)
+  | Every_server_failed of
+      [ `Tool of Tool.failure | `Files of Files.error | `Language of Lsp_language.error | `Session of Lsp_session.error | `Lsp of error ] list
 
 (** A file as its language server holds it after a tool touched it. *)
 type opened = { session : Lsp_session.t; uri : string; document : Lsp_text.t }
 
 let ask (session : Lsp_session.t) capability meth params =
   match Lsp_json.member capability session.capabilities with
-  | `Null | `Bool false -> Error (Printf.sprintf "Языковой сервер %s не умеет %s" session.name meth)
+  | `Null | `Bool false -> Error (`Lsp (Unsupported { server = session.name; meth }))
   | _ -> Lsp_session.request session meth (`Assoc params)
 
 let spanned text range =
@@ -41,21 +49,21 @@ let lsp () =
     let state = List.assoc language states in
     let launch () =
       match Lsp_language.command language with
-      | Lsp_language.Missing (_, hint) -> Error hint
+      | Lsp_language.Absent { absence; _ } -> Error (`Language (Lsp_language.Unavailable { language; absence }))
       | Lsp_language.Found invocation -> (
           match Lsp_session.start ~root ~name:(Lsp_language.name language) invocation with
           | Ok started ->
               state := Running started;
               Ok started
-          | Error reason ->
-              state := Broken reason;
-              Error reason)
+          | Error (`Session error) ->
+              state := Broken error;
+              Error (`Session error))
     in
     match !state with
     | Running running -> (
         match Lsp_session.health running with
         | Lsp_session.Alive -> Ok running
-        | Lsp_session.Exited _ ->
+        | Lsp_session.Down _ ->
             Lsp_session.stop running;
             launch ())
     | Idle | Broken _ -> launch ()
@@ -86,7 +94,7 @@ let lsp () =
           text
   in
   let touch arguments =
-    Result.bind (Result.bind (Tool.needed arguments "path") Files.inside) (fun path ->
+    Result.bind (Result.bind (Tool.argument arguments "path") Files.inside) (fun path ->
         Result.bind (Lsp_language.of_path path) (fun (language, id) ->
             let file = Filename.concat root path in
             Result.bind
@@ -94,7 +102,7 @@ let lsp () =
               | Some text -> Ok text
               | None -> (
                   match In_channel.with_open_bin file In_channel.input_all with
-                  | exception Sys_error _ -> Error ("Нет файла " ^ path)
+                  | exception Sys_error _ -> Error (`Lsp (No_file path))
                   | text -> Ok text))
               (fun text ->
                 Result.bind (session language) (fun session ->
@@ -103,9 +111,7 @@ let lsp () =
   in
   let identified opened = ("textDocument", `Assoc [ ("uri", `String opened.uri) ]) in
   let pointed arguments =
-    let number key =
-      Option.to_result ~none:("Нужен аргумент " ^ key) (Yojson.Safe.Util.to_int_option (Yojson.Safe.Util.member key arguments))
-    in
+    let number key = Result.map_error (fun failure -> `Tool failure) (Tool.given_number arguments key) in
     Result.bind (number "line") (fun line ->
         Result.bind (number "column") (fun column ->
             Result.map
@@ -131,19 +137,40 @@ let lsp () =
                (match reply with `List links -> links | `Null -> [] | link -> [ link ])) );
       ]
   in
-  let path = Tool.required "path" `String "Путь от корня проекта"
-  and line = Tool.required "line" `Integer "Строка, с 1"
-  and column = Tool.required "column" `Integer "Столбец в символах, с 1"
-  and text = Tool.optional "text" `String "Текущий несохранённый текст файла; без него берётся файл с диска" in
+  let path = Tool.required "path" `String "Path from the project root"
+  and line = Tool.required "line" `Integer "Line, from 1"
+  and column = Tool.required "column" `Integer "Column in characters, from 1"
+  and text = Tool.optional "text" `String "The file's current unsaved text; without it the file on disk is read" in
+  let rec failure = function
+    | (`Tool _ | `Files _) as wrong -> Files.failure wrong
+    | `Language error -> Lsp_language.failure error
+    | `Session error -> Lsp_session.failure error
+    | `Lsp (Unsupported { server; meth }) ->
+        {
+          Tool.code = "unsupported";
+          id = `Assoc [ ("server", `String server); ("method", `String meth) ];
+          text = Printf.sprintf "The %s language server cannot do %s" server meth;
+        }
+    | `Lsp (No_file path) -> { Tool.code = "no_file"; id = `String path; text = "No file " ^ path }
+    | `Lsp No_server_fits ->
+        { Tool.code = "no_server_fits"; id = `Null; text = "No language server fits the project yet: open a file first" }
+    | `Lsp (Every_server_failed errors) ->
+        let failures = List.map failure errors in
+        {
+          Tool.code = "every_server_failed";
+          id = `List (List.map Tool.coded failures);
+          text = String.concat "; " (List.map (fun (failed : Tool.failure) -> failed.text) failures);
+        }
+  in
   let tools =
     [
       {
         Tool.name = "lsp_diagnostics";
-        about = "Ошибки и предупреждения языкового сервера для файла.";
+        about = "The language server's errors and warnings for a file.";
         access = Tool.Reads;
         fields = [ path; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.map
               (fun opened ->
                 `Assoc
@@ -167,15 +194,15 @@ let lsp () =
                                  ]))
                            (Lsp_session.diagnostics opened.session opened.uri ~seconds:3.)) );
                   ])
-              (touch arguments));
+              (touch arguments)));
       };
       {
         name = "lsp_hover";
-        about = "Тип и документация того, что стоит в позиции.";
+        about = "The type and documentation of what stands at the position.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
                 Result.map
                   (fun reply ->
@@ -185,15 +212,15 @@ let lsp () =
                            (Option.map
                               (fun range -> ("range", `Assoc (spanned opened.document range)))
                               (Lsp_json.present (Lsp_json.member "range" reply)))))
-                  (ask opened.session "hoverProvider" "textDocument/hover" params)));
+                  (ask opened.session "hoverProvider" "textDocument/hover" params))));
       };
       {
         name = "lsp_completion";
-        about = "Варианты автодополнения в позиции, не больше 100.";
+        about = "Completions at the position, at most 100.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, place, params) ->
                 Result.map
                   (fun reply ->
@@ -254,15 +281,15 @@ let lsp () =
                                   items)) );
                       ])
                   (ask opened.session "completionProvider" "textDocument/completion"
-                     (params @ [ ("context", `Assoc [ ("triggerKind", `Int 1) ]) ]))));
+                     (params @ [ ("context", `Assoc [ ("triggerKind", `Int 1) ]) ])))));
       };
       {
         name = "lsp_signature_help";
-        about = "Подпись вызываемой функции и текущий параметр.";
+        about = "The signature of the called function and the current parameter.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
                 Result.map
                   (fun reply ->
@@ -282,37 +309,37 @@ let lsp () =
                                    ])
                                (Lsp_json.items (Lsp_json.member "signatures" reply))) );
                       ])
-                  (ask opened.session "signatureHelpProvider" "textDocument/signatureHelp" params)));
+                  (ask opened.session "signatureHelpProvider" "textDocument/signatureHelp" params))));
       };
       {
         name = "lsp_definition";
-        about = "Где определено то, что стоит в позиции.";
+        about = "Where what stands at the position is defined.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
-                Result.map (locations opened) (ask opened.session "definitionProvider" "textDocument/definition" params)));
+                Result.map (locations opened) (ask opened.session "definitionProvider" "textDocument/definition" params))));
       };
       {
         name = "lsp_references";
-        about = "Все места, где используется то, что стоит в позиции, вместе с определением.";
+        about = "Every place that uses what stands at the position, with its definition.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
                 Result.map (locations opened)
                   (ask opened.session "referencesProvider" "textDocument/references"
-                     (params @ [ ("context", `Assoc [ ("includeDeclaration", `Bool true) ]) ]))));
+                     (params @ [ ("context", `Assoc [ ("includeDeclaration", `Bool true) ]) ])))));
       };
       {
         name = "lsp_document_symbols";
-        about = "Оглавление файла: определения с вложенностью.";
+        about = "The file's outline: its definitions, nested.";
         access = Tool.Reads;
         fields = [ path; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (touch arguments) (fun opened ->
                 Result.map
                   (fun reply ->
@@ -335,16 +362,16 @@ let lsp () =
                       :: List.concat_map (flatten (depth + 1)) (Lsp_json.items (Lsp_json.member "children" symbol))
                     in
                     `Assoc [ ("symbols", `List (List.concat_map (flatten 0) (Lsp_json.items reply))) ])
-                  (ask opened.session "documentSymbolProvider" "textDocument/documentSymbol" [ identified opened ])));
+                  (ask opened.session "documentSymbolProvider" "textDocument/documentSymbol" [ identified opened ]))));
       };
       {
         name = "lsp_workspace_symbols";
-        about = "Определения во всём проекте по части имени.";
+        about = "Definitions across the project by part of their name.";
         access = Tool.Reads;
-        fields = [ Tool.required "query" `String "Часть имени" ];
+        fields = [ Tool.required "query" `String "Part of the name" ];
         run =
-          (fun arguments ->
-            Result.bind (Tool.needed arguments "query") (fun query ->
+          (fun arguments -> Result.map_error failure (
+            Result.bind (Tool.argument arguments "query") (fun query ->
                 let answers =
                   List.map
                     (fun language ->
@@ -378,18 +405,18 @@ let lsp () =
                        states)
                 in
                 match List.partition_map (function Ok symbols -> Either.Left symbols | Error reason -> Either.Right reason) answers with
-                | [], [] -> Error "Ни один языковой сервер не подходит к проекту: сначала откройте файл"
-                | [], reasons -> Error (String.concat "; " reasons)
-                | found, _ -> Ok (`Assoc [ ("symbols", `List (List.filteri (fun index _ -> index < 200) (List.concat found))) ])));
+                | [], [] -> Error (`Lsp No_server_fits)
+                | [], errors -> Error (`Lsp (Every_server_failed errors))
+                | found, _ -> Ok (`Assoc [ ("symbols", `List (List.filteri (fun index _ -> index < 200) (List.concat found))) ]))));
       };
       {
         name = "lsp_rename";
-        about = "Правки, которые переименуют то, что стоит в позиции; сами правки не применяются.";
+        about = "The edits that would rename what stands at the position; the edits are not applied.";
         access = Tool.Reads;
-        fields = [ path; line; column; Tool.required "newName" `String "Новое имя"; text ];
+        fields = [ path; line; column; Tool.required "newName" `String "The new name"; text ];
         run =
-          (fun arguments ->
-            Result.bind (Tool.needed arguments "newName") (fun name ->
+          (fun arguments -> Result.map_error failure (
+            Result.bind (Tool.argument arguments "newName") (fun name ->
                 Result.bind (pointed arguments) (fun (opened, _, params) ->
                     Result.map
                       (fun reply ->
@@ -417,28 +444,28 @@ let lsp () =
                                        edits)
                                    changed) );
                           ])
-                      (ask opened.session "renameProvider" "textDocument/rename" (params @ [ ("newName", `String name) ])))));
+                      (ask opened.session "renameProvider" "textDocument/rename" (params @ [ ("newName", `String name) ]))))));
       };
       {
         name = "lsp_format";
-        about = "Текст файла, отформатированный языковым сервером; файл не меняется.";
+        about = "The file's text as the language server formats it; the file is not changed.";
         access = Tool.Reads;
         fields = [ path; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (touch arguments) (fun opened ->
                 Result.map
                   (fun reply -> `Assoc [ ("text", `String (Lsp_text.apply opened.document (Lsp_json.items reply))) ])
                   (ask opened.session "documentFormattingProvider" "textDocument/formatting"
-                     [ identified opened; ("options", `Assoc [ ("tabSize", `Int 2); ("insertSpaces", `Bool true) ]) ])));
+                     [ identified opened; ("options", `Assoc [ ("tabSize", `Int 2); ("insertSpaces", `Bool true) ]) ]))));
       };
       {
         name = "lsp_code_actions";
-        about = "Быстрые исправления и рефакторинги, доступные в позиции.";
+        about = "Quick fixes and refactorings available at the position.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
-          (fun arguments ->
+          (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, place, _) ->
                 let position = Lsp_text.position opened.document place in
                 let near =
@@ -469,15 +496,15 @@ let lsp () =
                        identified opened;
                        ("range", `Assoc [ ("start", position); ("end", position) ]);
                        ("context", `Assoc [ ("diagnostics", `List near); ("triggerKind", `Int 1) ]);
-                     ])));
+                     ]))));
       };
       {
         name = "lsp_status";
-        about = "Языковые серверы: какие запущены, какие не установлены.";
+        about = "Language servers: which run, which are not installed.";
         access = Tool.Reads;
         fields = [];
         run =
-          (fun _ ->
+          (fun _ -> Result.map_error failure (
             Ok
               (`Assoc
                  [
@@ -486,37 +513,44 @@ let lsp () =
                        (List.map
                           (fun (language, state) ->
                             let wanted = Lsp_language.command language in
-                            let invocation = match wanted with Lsp_language.Found invocation | Lsp_language.Missing (invocation, _) -> invocation in
-                            let phase, note =
+                            let invocation =
+                              match wanted with Lsp_language.Found invocation | Lsp_language.Absent { wanted = invocation; _ } -> invocation
+                            in
+                            let stopped error = [ ("reason", Tool.coded (Lsp_session.failure error)) ] in
+                            let phase, details =
                               match (!state, wanted) with
                               | Running running, _ -> (
                                   match Lsp_session.health running with
-                                  | Lsp_session.Alive -> ("running", Option.value ~default:"Работает" running.server)
-                                  | Lsp_session.Exited why -> ("stopped", why))
-                              | (Idle | Broken _), Lsp_language.Missing (_, hint) -> ("missing", hint)
-                              | Broken why, Lsp_language.Found _ -> ("stopped", why)
-                              | Idle, Lsp_language.Found _ -> ("stopped", "Запустится при первом обращении")
+                                  | Lsp_session.Alive ->
+                                      ("running", [ ("server", Option.fold ~none:`Null ~some:(fun server -> `String server) running.server) ])
+                                  | Lsp_session.Down { reason; tail } ->
+                                      ("stopped", stopped (Lsp_session.Stopped { server = running.name; reason; tail })))
+                              | (Idle | Broken _), Lsp_language.Absent { absence; _ } -> ("missing", Lsp_language.described absence)
+                              | Broken error, Lsp_language.Found _ -> ("stopped", stopped error)
+                              | Idle, Lsp_language.Found _ -> ("idle", [])
                             in
                             `Assoc
-                              [
-                                ("language", `String (Lsp_language.name language));
-                                ("command", `String (String.concat " " (Filename.basename invocation.program :: invocation.arguments)));
-                                ("state", `String phase);
-                                ("note", `String note);
-                              ])
+                              ([
+                                 ("language", `String (Lsp_language.name language));
+                                 ("command", `String (String.concat " " (Filename.basename invocation.program :: invocation.arguments)));
+                                 ("state", `String phase);
+                               ]
+                              @ details))
                           states) );
-                 ]));
+                 ])));
       };
     ]
   in
   List.map
-    (fun (tool : string Tool.t) ->
+    (fun (tool : Tool.t) ->
       {
         tool with
         run =
           (fun arguments ->
-            try tool.run arguments with Yojson.Safe.Util.Type_error (reason, _) -> Error ("Неверные аргументы: " ^ reason));
+            try tool.run arguments
+            with Yojson.Safe.Util.Type_error (report, _) ->
+              Error { Tool.code = "mistyped_arguments"; id = `String report; text = "Wrong arguments: " ^ report });
       })
     tools
 
-let servers : (string * (unit -> string Tool.t list)) list = [ ("lsp", lsp) ]
+let servers : (string * (unit -> Tool.t list)) list = [ ("lsp", lsp) ]
