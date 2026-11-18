@@ -198,7 +198,7 @@ let () =
       in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log
+           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~pty:(Pty.route hub)
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })

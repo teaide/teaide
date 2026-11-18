@@ -106,6 +106,8 @@ module Widget exposing
     , tabsOn
     , tabsWith
     , tag
+    , terminal
+    , terminalNew
     , text
     , textArea
     , tile
@@ -316,6 +318,13 @@ type alias Dialog msg =
     { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
 
 
+{-| Which session a terminal shows first: a new login shell in the project root, or a session that already runs, by the id from `Terminal.ptyOpen`, `Terminal.ptyListFeed` or a process's `session` in `Terminal.listProcessesFeed`.
+-}
+type Attach
+    = NewShell
+    | Session String
+
+
 type Widget msg
     = Stack Direction (List (Widget msg))
     | Text Tone String
@@ -386,6 +395,8 @@ type Widget msg
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
       -- A live page of the project; only http://localhost:PORT and http://127.0.0.1:PORT addresses are shown.
     | Preview { url : String, title : String }
+      -- A real terminal (x-terminal): tabs, split, find, clear with Cmd+K, copy and paste; tabs survive a reload.
+    | Terminal Attach
 
 
 panel : String -> List (Widget msg) -> Widget msg
@@ -481,6 +492,16 @@ embed name =
 preview : { url : String, title : String } -> Widget msg
 preview page =
     Preview page
+
+
+terminal : { session : String } -> Widget msg
+terminal attach =
+    Terminal (Session attach.session)
+
+
+terminalNew : Widget msg
+terminalNew =
+    Terminal NewShell
 
 
 sticky : Support -> String -> Widget msg

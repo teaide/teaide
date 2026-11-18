@@ -149,6 +149,17 @@ Guidance: Carbon has no canvas component; X6 renders the canvas, and everything 
   - zoom in, zoom out and fit, as ghost `sm` icon buttons with tooltips.
 - [x] **Screen-canvas nodes** that are not already tiles or stickies are framed in a tile, and scroll inside it.
 
+### Terminal
+Guidance: [tabs](https://carbondesignsystem.com/components/tabs/usage/), [button](https://carbondesignsystem.com/components/button/usage/), [search](https://carbondesignsystem.com/components/search/usage/), [color](https://carbondesignsystem.com/elements/color/overview/)
+
+- [x] **`x-terminal` tabs are contained `cds-tabs`.** A split tab is labelled with both sessions ("zsh | zsh").
+- [x] **The toolbar sits on `layer-01`:** a `sm` `cds-search` to find in the output, then `sm` ghost icon buttons with tooltips: `add` (new terminal), `split-screen`, `erase` (clear, ⌘K) and `close` (end the session).
+- [x] **Terminal colours come from Carbon:**
+  - background, text, cursor and selection from the g100 tokens (`background`, `text-primary`, `focus`, `highlight`);
+  - the 16 ANSI colours from `@carbon/colors`: gray 80/60/20, red 50/40, green 40/30, yellow 30/20, blue 40/30, magenta 40/30, cyan 40/30, white.
+- [x] **Type is IBM Plex Mono at 14 px** (the `code-02` size).
+- [x] **Size.** On a screen the terminal fills the page; in a widget card it is 24 rem high.
+
 ## Checking a change
 - `test/e2e/gallery.mjs` checks that every kit component in the gallery is defined and drawn. It also checks that the presentational parts are Carbon CSS markup: tags with icons, tiles, cards, subgrids, lists, notifications and skeletons.
 - `test/e2e/perf.mjs` holds the budgets: initial load under 1 s, switching to Widgets under 150 ms, and a widget update under 50 ms of main-thread work.

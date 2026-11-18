@@ -212,6 +212,7 @@ type Widget msg
     | Journal (List { label : String, note : String, step : Step, actions : List (Widget msg) })
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
     | Preview { url : String, title : String }
+    | Terminal { session : Maybe String, place : String }
 
 
 view : Widget msg -> Html msg
@@ -1018,6 +1019,14 @@ view widget =
         Embedded embedded ->
             Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ view embedded.body ]
 
+        Terminal terminal ->
+            Html.node "x-terminal"
+                (class "w-terminal"
+                    :: property "place" (Encode.string terminal.place)
+                    :: Maybe.withDefault [] (Maybe.map (\session -> [ property "session" (Encode.string session) ]) terminal.session)
+                )
+                []
+
         Preview preview ->
             Html.node "x-preview"
                 [ class "w-preview"
@@ -1667,6 +1676,9 @@ fromWire wiring path =
                                     )
                                 )
                             )
+
+                    "Terminal" ->
+                        at 1 (Decode.map (\session -> Terminal { session = session, place = scoped }) (Decode.oneOf [ Decode.map Just (Decode.index 1 Decode.string), Decode.succeed Nothing ]))
 
                     "Preview" ->
                         at 1 (Decode.map2 (\url title -> Preview { url = url, title = title }) (text "url") (text "title"))

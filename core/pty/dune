@@ -1,0 +1,4 @@
+(library
+ (name pty)
+ (public_name teaide.pty)
+ (libraries collab integration yojson lwt lwt.unix unix))
