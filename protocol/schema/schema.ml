@@ -137,6 +137,8 @@ let protocol =
               case "widget_not_running" [ field "widget" (Id "widget") ];
               case "integration_unknown" [ field "integration" String ];
               case "integration_unavailable" [ field "integration" String ];
+              case "integration_needs_login" [ field "integration" String; field "url" String ];
+              case "integration_needs_secrets" [ field "integration" String; field "variables" (List String) ];
               case "tool_failed" [ field "integration" String; field "tool" String; field "report" String ];
               case "model_not_configured" [ field "setup" (Variant "model_setup") ];
               case "model_failed" [ field "fault" (Variant "model_fault") ];

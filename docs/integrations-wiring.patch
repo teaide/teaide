@@ -1,0 +1,122 @@
+diff --git a/core/bin/main.ml b/core/bin/main.ml
+index a65fa1c..88591a8 100644
+--- a/core/bin/main.ml
++++ b/core/bin/main.ml
+@@ -58,8 +58,9 @@ let () =
+       in
+       Lwt_main.run
+         (Lwt.bind
+-           (Server.start ~root ~log { handle = Kernel.handle kernel elsewhere })
++           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log { handle = Kernel.handle kernel elsewhere })
+            (fun started ->
+              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
++             Integration.Hub.serving hub ~origin:started.origin;
+              Lwt.async (fun () -> Widgets.Host.run host);
+              started.stopped))
+diff --git a/core/server/server.ml b/core/server/server.ml
+index 3b0f98c..642f4a8 100644
+--- a/core/server/server.ml
++++ b/core/server/server.ml
+@@ -1,5 +1,5 @@
+ type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t }
+-type started = { url : string; stopped : unit Lwt.t }
++type started = { url : string; origin : string; stopped : unit Lwt.t }
+ 
+ (** The launch secret; a socket that does not present it is refused. *)
+ module Token : sig
+@@ -164,7 +164,7 @@ end = struct
+   let close = "\x88\x00"
+ end
+ 
+-let start ~root ~log commands =
++let start ?callback ~root ~log commands =
+   let token = Token.fresh () in
+   let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+   Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
+@@ -260,8 +260,16 @@ let start ~root ~log commands =
+                   | Some request -> (
+                       match Upgrade.admit ~origin ~token request with
+                       | Ok upgrade -> stream input output upgrade
+-                      | Error (`Upgrade Upgrade.Not_websocket) ->
+-                          Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output)
++                      | Error (`Upgrade Upgrade.Not_websocket) -> (
++                          match (request.path, callback) with
++                          | "/oauth/callback", Some answered ->
++                              Lwt.bind
++                                (Lwt.bind (answered request.query) (fun page ->
++                                     respond output "200 OK"
++                                       [ ("Content-Type", "text/html; charset=utf-8"); ("Cache-Control", "no-store") ]
++                                       page))
++                                (fun () -> Lwt_io.flush output)
++                          | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
+                       | Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
+                           Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
+               (fun _ -> Lwt.return_unit))
+@@ -275,5 +283,6 @@ let start ~root ~log commands =
+       Lwt.return
+         {
+           url = Printf.sprintf "%s/?token=%s" origin (Token.to_string token);
++          origin;
+           stopped = accept ();
+         })
+diff --git a/core/server/server.mli b/core/server/server.mli
+index e5dee94..396933a 100644
+--- a/core/server/server.mli
++++ b/core/server/server.mli
+@@ -3,6 +3,8 @@
+ (** What the core does with a command other than [log.since]; [reply] reaches only the sender. *)
+ type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t }
+ 
+-type started = { url : string; stopped : unit Lwt.t }
++(** [origin] is where the core listens, such as [http://127.0.0.1:52817]. *)
++type started = { url : string; origin : string; stopped : unit Lwt.t }
+ 
+-val start : root:string -> log:Log.t -> commands -> started Lwt.t
++val start :
++  ?callback:((string * string) list -> string Lwt.t) -> root:string -> log:Log.t -> commands -> started Lwt.t
+diff --git a/core/widgets/host.ml b/core/widgets/host.ml
+index 1f0e7c4..4861426 100644
+--- a/core/widgets/host.ml
++++ b/core/widgets/host.ml
+@@ -83,7 +83,7 @@ let taken t =
+     "Tuple"; "Dict"; "Set"; "Array"; "Platform"; "Task"; "Json"; "Debug"; "Time"; "Random"; "Http"; "Html"; "Svg";
+     "Browser"; "Url"; "Parser"; "Bitwise";
+   ]
+-  @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | _ -> None) (devices t)
++  @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
+ 
+ let made t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
+ let make t order ~reply = reply (Blueprint.replied (made t order))
+@@ -97,7 +97,7 @@ let data bus source =
+ let ran bus program task =
+   let handler =
+     Handler.booted Handler.Boot.standard
+-      ~class_of:(Handler.class_of (devices bus.host))
++      ~class_of:(fun tool -> Option.value ~default:(Handler.class_of (devices bus.host) tool) (Integration.Hub.class_of bus.host.hub tool))
+       ~rules:(fun _ _ -> Handler.Allow)
+       ~person:(fun question ->
+         Lwt.return
+@@ -291,7 +291,7 @@ let run (t : t) =
+     if generation <> Integration.Hub.generation t.hub then begin
+       let modules =
+         List.filter_map
+-          (function Device.Hosted hosted -> Some ("```elm\n" ^ hosted.source ^ "```") | _ -> None)
++          (function (Device.Hosted _ | Device.Api _) as device -> Some ("```elm\n" ^ Device.source device ^ "```") | _ -> None)
+           (devices t)
+       in
+       Out_channel.with_open_bin t.brief (fun channel ->
+diff --git a/test/sandbox/sandbox.ml b/test/sandbox/sandbox.ml
+index 72a1b82..4ffe95c 100644
+--- a/test/sandbox/sandbox.ml
++++ b/test/sandbox/sandbox.ml
+@@ -196,8 +196,9 @@ let () =
+         }
+       in
+       Lwt_main.run
+-        (Lwt.bind (Server.start ~root ~log { handle = Kernel.handle kernel elsewhere }) (fun started ->
++        (Lwt.bind (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log { handle = Kernel.handle kernel elsewhere }) (fun started ->
+              Printf.printf "%s\n%!" started.url;
++             Integration.Hub.serving hub ~origin:started.origin;
+              Lwt.async (fun () -> Widgets.Host.run host);
+              Option.iter
+                (fun folder ->
