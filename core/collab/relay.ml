@@ -1,0 +1,160 @@
+type t = {
+  log : Log.t;
+  project : Workspace.t;
+  dir : string;
+  remote : Origin.t option;
+  people : People.t;
+  threads : Threads.t;
+  rooms : (string, Room.t) Hashtbl.t;
+}
+
+let create ~log ~session ~project ~dir ~owner ~remote =
+  {
+    log;
+    project;
+    dir = Filename.concat (Filename.concat dir ".teaide") "collab";
+    remote;
+    people = People.create log ~session ~owner;
+    threads = Threads.create log ~session;
+    rooms = Hashtbl.create 8;
+  }
+
+let own t token = People.own t.people token
+
+let origin t ~local sent =
+  if String.equal sent local then Some sent
+  else Option.map Origin.to_string (Option.bind t.remote (fun remote -> Origin.matches remote sent))
+
+let person t token = People.holder t.people token
+
+let serve t ~local ~path ~query ~headers input output =
+  let decoded text =
+    let rec from at found =
+      match String.index_from_opt text at '%' with
+      | None -> Some (String.concat "" (List.rev (String.sub text at (String.length text - at) :: found)))
+      | Some escape when escape + 2 < String.length text ->
+          Option.bind
+            (int_of_string_opt ("0x" ^ String.sub text (escape + 1) 2))
+            (fun code ->
+              from (escape + 3) (String.make 1 (Char.chr code) :: String.sub text at (escape - at) :: found))
+      | Some _ -> None
+    in
+    from 0 []
+  in
+  let feed (person : Person.t) socket =
+    let say inbound = Socket.send socket (Socket.Text (Feed.frame inbound)) in
+    let problem problem = say (Protocol.Replied (Problem { problem })) in
+    let rec forward seq =
+      Lwt.bind (Log.after t.log seq) (fun events ->
+          Lwt.bind
+            (Lwt_list.iter_s
+               (fun event ->
+                 Option.fold ~none:Lwt.return_unit
+                   ~some:(fun event -> say (Protocol.Logged event))
+                   (Feed.carried event))
+               events)
+            (fun () -> forward (seq + List.length events)))
+    in
+    let threaded thread = function
+      | Ok () -> Lwt.return_unit
+      | Error (`Thread Threads.Unknown_thread) -> problem (Thread_not_found { thread })
+      | Error (`Thread Threads.Resolved_thread) -> problem (Thread_closed { thread })
+    in
+    let execute = function
+      | Feed.Invite name -> (
+          match person.role with
+          | Protocol.Owner ->
+              let guest, token = People.invite t.people name in
+              say
+                (Protocol.Replied
+                   (Invite_minted
+                      {
+                        person = guest.id;
+                        name = Person.Name.to_string guest.name;
+                        link =
+                          Printf.sprintf "%s/?token=%s" (Option.fold ~none:local ~some:Origin.to_string t.remote) token;
+                      }))
+          | Protocol.Guest -> problem Owner_only)
+      | Feed.Start { target; text } ->
+          People.enlist t.people person;
+          Threads.start t.threads ~author:person.id target text;
+          Lwt.return_unit
+      | Feed.Reply { thread; text } ->
+          People.enlist t.people person;
+          threaded thread (Threads.reply t.threads ~author:person.id thread text)
+      | Feed.Resolve thread ->
+          People.enlist t.people person;
+          threaded thread (Threads.resolve t.threads ~by:person.id thread)
+    in
+    let rec listen () =
+      Lwt.bind (Socket.receive socket) (function
+        | None -> Lwt.return_unit
+        | Some (Socket.Binary _) -> listen ()
+        | Some (Socket.Text frame) ->
+            Lwt.bind (Result.fold ~ok:execute ~error:problem (Feed.parse t.project frame)) listen)
+    in
+    let admitted =
+      Protocol.Person_admitted
+        {
+          person = person.id;
+          name = Person.Name.to_string person.name;
+          colour = Colour.to_string person.colour;
+          role = person.role;
+        }
+    in
+    Lwt.bind (say (Protocol.Replied admitted)) (fun () ->
+        let forwarding = Lwt.catch (fun () -> forward 0) (fun _ -> Lwt.return_unit) in
+        Lwt.finalize listen (fun () ->
+            Lwt.cancel forwarding;
+            Lwt.return_unit))
+  in
+  let share doc person socket =
+    let key = Doc.key doc in
+    let opened =
+      Option.fold (Hashtbl.find_opt t.rooms key)
+        ~some:(fun room -> Ok room)
+        ~none:
+          (Result.map
+             (fun room ->
+               Hashtbl.replace t.rooms key room;
+               room)
+             (Room.open_ ~dir:t.dir doc))
+    in
+    match opened with
+    | Error (`Room _ | `Store _) -> Socket.close socket Socket.Refused
+    | Ok room ->
+        Lwt.bind (Room.join room person socket) (fun peer ->
+            let rec listen () =
+              Lwt.bind (Socket.receive socket) (function
+                | None -> Lwt.return_unit
+                | Some (Socket.Binary bytes) -> Lwt.bind (Room.receive room peer bytes) listen
+                | Some (Socket.Text _) -> listen ())
+            in
+            Lwt.finalize listen (fun () ->
+                (match Room.leave room peer with
+                | Room.Deserted ->
+                    Room.close room;
+                    Hashtbl.remove t.rooms key
+                | Room.Occupied -> ());
+                Lwt.return_unit))
+  in
+  let header name = List.assoc_opt name headers in
+  let prefix = "/collab/" in
+  let name =
+    if String.starts_with ~prefix path then
+      decoded (String.sub path (String.length prefix) (String.length path - String.length prefix))
+    else None
+  in
+  match
+    ( header "sec-websocket-key",
+      Option.bind (header "origin") (origin t ~local),
+      Option.bind (List.assoc_opt "token" query) (person t),
+      name )
+  with
+  | Some key, Some _, Some person, Some "feed" -> Lwt.bind (Socket.accept ~key input output) (feed person)
+  | Some key, Some _, Some person, Some name -> (
+      match Doc.parse t.project name with
+      | Ok doc -> Lwt.bind (Socket.accept ~key input output) (share doc person)
+      | Error (`Doc _) -> Socket.respond output "404 Not Found")
+  | Some _, None, _, _ | Some _, _, None, _ -> Socket.respond output "403 Forbidden"
+  | _ -> Socket.respond output "404 Not Found"

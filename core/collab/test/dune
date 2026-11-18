@@ -1,0 +1,4 @@
+(test
+ (name test_collab)
+ (deps yjs.json)
+ (libraries collab protocol log workspace yojson unix))

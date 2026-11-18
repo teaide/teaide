@@ -1,0 +1,4 @@
+(library
+ (name collab)
+ (public_name teaide.collab)
+ (libraries protocol log workspace yojson lwt lwt.unix unix digestif.c base64 eqaf))
