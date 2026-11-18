@@ -1,31 +1,43 @@
+# Build and run
 
+You need: an opam switch with OCaml 5.4 (currently `test54`), a built Dartea, Node.js and Chrome (only for e2e).
 
 ```
 eval $(opam env --switch=test54 --set-switch)
 export DARTEA=~/Home/dartea/_build/default/bin/main.exe
 
-(cd shell && IBM_TELEMETRY_DISABLED=true npm install && npm run kit)   # кит Web Awesome и x-diff; после смены elements/ или версий
-dune test                    # тесты ядра
+dune build @default          # core, protocol, shell, elements
+(cd shell && IBM_TELEMETRY_DISABLED=true npm install && npm run kit)   # Web Awesome kit and x-diff; after changing elements/ or versions
+dune test                    # core tests
 dune exec teaide -- ~/some/project
 ```
 
+`teaide` prints an address like `http://127.0.0.1:PORT/?token=…`; open it in a browser. The project log is written to `PROJECT/.teaide/log/`.
 
+End-to-end test (live events, reload, core restart):
 
 ```
 cd test/e2e && npm install && node shell.mjs
 ```
 
+The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
+A sandbox to play with screens without teagent:
 
 ```
 dune exec test/sandbox/sandbox.exe -- /tmp/teaide-play _build/default/shell/www
 ```
 
+It prints an address. The sandbox scenario test: `cd test/e2e && node sandbox.mjs`.
 
+Widgets: put `WidgetName.elm` into `PROJECT/widgets/`. The core builds it and shows it on the canvas, and rebuilds it on every edit of the file. Needs `node` and `$DARTEA`. A widget example is `core/widgets/lib/` (`Widget.elm`, `Bus.elm`) and section 8 of the spec.
 
-## Демо
+## Demo
 ```
-git submodule update --init --recursive   # vendor/teagent и его vendor/dartea
+git submodule update --init --recursive   # vendor/teagent and its vendor/dartea
 dune build @default
-demo/check.sh demo/widgets/*.elm   # собирается ли каждый виджет
+demo/run.sh            # all demo widgets at once
+demo/run.sh --drip     # widgets appear one by one
+demo/check.sh demo/widgets/*.elm   # whether each widget builds
 ```
+Run the core with the opam environment (`eval $(opam env --switch=test54 --set-switch)`), otherwise the OCaml LSP will be `missing`.
