@@ -1,5 +1,5 @@
 type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t }
-type started = { url : string; stopped : unit Lwt.t }
+type started = { url : string; origin : string; stopped : unit Lwt.t }
 
 (** The launch secret; a socket that does not present it is refused. *)
 module Token : sig
@@ -164,7 +164,7 @@ end = struct
   let close = "\x88\x00"
 end
 
-let start ~root ~log commands =
+let start ?callback ~root ~log commands =
   let token = Token.fresh () in
   let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
   Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
@@ -260,8 +260,16 @@ let start ~root ~log commands =
                   | Some request -> (
                       match Upgrade.admit ~origin ~token request with
                       | Ok upgrade -> stream input output upgrade
-                      | Error (`Upgrade Upgrade.Not_websocket) ->
-                          Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output)
+                      | Error (`Upgrade Upgrade.Not_websocket) -> (
+                          match (request.path, callback) with
+                          | "/oauth/callback", Some answered ->
+                              Lwt.bind
+                                (Lwt.bind (answered request.query) (fun page ->
+                                     respond output "200 OK"
+                                       [ ("Content-Type", "text/html; charset=utf-8"); ("Cache-Control", "no-store") ]
+                                       page))
+                                (fun () -> Lwt_io.flush output)
+                          | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
                       | Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
                           Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
               (fun _ -> Lwt.return_unit))
@@ -275,5 +283,6 @@ let start ~root ~log commands =
       Lwt.return
         {
           url = Printf.sprintf "%s/?token=%s" origin (Token.to_string token);
+          origin;
           stopped = accept ();
         })

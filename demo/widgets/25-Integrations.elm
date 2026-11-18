@@ -1,5 +1,6 @@
 module Integrations exposing (main)
 
+import Integration
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -12,7 +13,10 @@ import Widget
 type Link
     = Starting
     | Ready
-    | Broken
+    | NeedsSecrets (List String)
+    | NeedsAuth String
+    | Authorizing String
+    | Broken Decode.Value
     | Disabled
 
 
@@ -38,8 +42,8 @@ type alias Integration =
     , title : String
     , category : String
     , mode : Mode
+    , modes : List String
     , link : Link
-    , note : String
     , module_ : String
     , needs : List String
     , reach : String
@@ -65,20 +69,32 @@ type Making
     | Refused String
 
 
+{-| What became of the last switch, sign-in or secret asked for.
+-}
+type Acting
+    = Quiet
+    | Done String
+    | Undone String String
+
+
 type alias Model =
-    { catalog : Catalog, making : Making }
+    { catalog : Catalog, making : Making, acting : Acting }
 
 
 type Msg
     = Got Decode.Value
     | Make String String
     | Answered (Result String Decode.Value)
+    | Switch String String
+    | Connect String
+    | Remember String String
+    | Acted String (Result String ())
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { catalog = Waiting, making = Idle }, Cmd.none )
+        { init = ( { catalog = Waiting, making = Idle, acting = Quiet }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Live.listen "integrations" Got
@@ -110,6 +126,33 @@ update msg model =
         Answered (Err code) ->
             ( { model | making = Refused code }, Cmd.none )
 
+        Switch name word ->
+            let
+                use =
+                    case word of
+                        "demo" ->
+                            Integration.Demo
+
+                        "live" ->
+                            Integration.Live
+
+                        _ ->
+                            Integration.Off
+            in
+            ( model, Live.attempt (Acted (name ++ " is now " ++ word)) (Integration.set name use) )
+
+        Connect name ->
+            ( model, Live.attempt (Acted ("Sign in to " ++ name ++ " in the browser")) (Integration.connect name) )
+
+        Remember variable value ->
+            ( model, Live.attempt (Acted (variable ++ " is kept in the Keychain")) (Integration.remember variable value) )
+
+        Acted done (Ok ()) ->
+            ( { model | acting = Done done }, Cmd.none )
+
+        Acted done (Err error) ->
+            ( { model | acting = Undone done error }, Cmd.none )
+
 
 catalog : Decode.Value -> Catalog
 catalog value =
@@ -133,14 +176,44 @@ catalog value =
         with name decoder =
             Decode.map2 (|>) (Decode.field name decoder)
 
+        link =
+            Decode.field "tag" Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        case tag of
+                            "starting" ->
+                                Decode.succeed Starting
+
+                            "ready" ->
+                                Decode.succeed Ready
+
+                            "needs_secrets" ->
+                                Decode.map NeedsSecrets (Decode.field "variables" (Decode.list Decode.string))
+
+                            "needs_auth" ->
+                                Decode.map NeedsAuth (Decode.field "url" Decode.string)
+
+                            "authorizing" ->
+                                Decode.map Authorizing (Decode.field "url" Decode.string)
+
+                            "failed" ->
+                                Decode.map Broken (Decode.field "error" Decode.value)
+
+                            "off" ->
+                                Decode.succeed Disabled
+
+                            other ->
+                                Decode.fail other
+                    )
+
         integration =
             Decode.succeed Integration
                 |> with "name" Decode.string
                 |> with "title" Decode.string
                 |> with "category" Decode.string
                 |> with "mode" (tagged [ ( "demo", Demo ), ( "live", Real ), ( "off", Unused ) ])
-                |> with "state" (tagged [ ( "starting", Starting ), ( "ready", Ready ), ( "failed", Broken ), ( "off", Disabled ) ])
-                |> with "note" Decode.string
+                |> with "modes" (Decode.list Decode.string)
+                |> with "link" link
                 |> with "module" Decode.string
                 |> with "needs" (Decode.list Decode.string)
                 |> with "reach" Decode.string
@@ -178,11 +251,62 @@ view model =
                 Ready ->
                     Widget.tag Widget.Green "running"
 
-                Broken ->
+                NeedsSecrets _ ->
+                    Widget.tag Widget.WarmGray "needs secrets"
+
+                NeedsAuth _ ->
+                    Widget.tag Widget.Magenta "needs sign-in"
+
+                Authorizing _ ->
+                    Widget.tag Widget.Blue "signing in"
+
+                Broken _ ->
                     Widget.tag Widget.Red "failed"
 
                 Disabled ->
                     Widget.tag Widget.Gray "off"
+
+        problem error =
+            let
+                text key =
+                    Result.withDefault "" (Decode.decodeValue (Decode.field key Decode.string) error)
+            in
+            text "in" ++ ": " ++ text "error" ++ " " ++ Encode.encode 0 error
+
+        secrets variables =
+            List.map (\variable -> Widget.field variable (Remember variable)) variables
+
+        linkRows integration =
+            case integration.link of
+                NeedsSecrets variables ->
+                    Widget.muted "Type each secret and press Enter; it is kept in the macOS Keychain." :: secrets variables
+
+                NeedsAuth url ->
+                    [ Widget.line
+                        [ Widget.tonedButton Widget.Accent "Connect" (Connect integration.name)
+                        , Widget.externalLink "Sign-in page" url
+                        ]
+                    ]
+
+                Authorizing url ->
+                    [ Widget.line
+                        [ Widget.muted "Waiting for the sign-in in the browser"
+                        , Widget.tonedButton Widget.Normal "Open again" (Connect integration.name)
+                        , Widget.externalLink "Sign-in page" url
+                        ]
+                    ]
+
+                Broken error ->
+                    Widget.notification Widget.Error "Not connected" (problem error) :: secrets integration.needs
+
+                Starting ->
+                    []
+
+                Ready ->
+                    []
+
+                Disabled ->
+                    []
 
         modeTag mode =
             case mode of
@@ -225,13 +349,25 @@ view model =
             Widget.tile
                 (List.concat
                     [ [ Widget.line [ Widget.heading integration.title, linkTag integration.link, modeTag integration.mode ]
-                      , Widget.line [ Widget.muted "Module", Widget.code integration.module_ ]
-                      ]
-                    , if integration.note == "" then
-                        []
+                      , Widget.line
+                            [ Widget.muted "Module"
+                            , Widget.code integration.module_
+                            , Widget.select "Use"
+                                integration.modes
+                                (case integration.mode of
+                                    Demo ->
+                                        "demo"
 
-                      else
-                        [ Widget.muted integration.note ]
+                                    Real ->
+                                        "live"
+
+                                    Unused ->
+                                        "off"
+                                )
+                                (Switch integration.name)
+                            ]
+                      ]
+                    , linkRows integration
                     , if List.isEmpty integration.needs then
                         []
 
@@ -265,6 +401,17 @@ view model =
 
                 Refused code ->
                     [ Widget.notification Widget.Error "No widget was made" code ]
+
+        acting =
+            case model.acting of
+                Quiet ->
+                    []
+
+                Done done ->
+                    [ Widget.notification Widget.Success "Done" done ]
+
+                Undone done error ->
+                    [ Widget.notification Widget.Error ("Not done: " ++ done) error ]
     in
     case model.catalog of
         Waiting ->
@@ -276,6 +423,7 @@ view model =
         Listed integrations ->
             Widget.panel "Integrations"
                 (making
+                    ++ acting
                     ++ [ Widget.line
                             [ Widget.stat "Total" (String.fromInt (List.length integrations))
                             , Widget.stat "Running" (String.fromInt (List.length (List.filter (\one -> one.link == Ready) integrations)))

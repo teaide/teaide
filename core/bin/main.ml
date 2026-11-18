@@ -39,7 +39,7 @@ let () =
             (fun ~call ~integration ~tool ~arguments ~reply ->
               Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
                 | Ok result -> reply (Protocol.Tool_answered { call; result })
-                | Error report -> reply (Protocol.Tool_refused { call; problem = Tool_failed { integration; tool; report } })));
+                | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
           input_submit =
             (fun ~text ~reply ->
               match Widgets.Blueprint.asked text with
@@ -58,8 +58,9 @@ let () =
       in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~root ~log { handle = Kernel.handle kernel elsewhere })
+           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log { handle = Kernel.handle kernel elsewhere })
            (fun started ->
              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
+             Integration.Hub.serving hub ~origin:started.origin;
              Lwt.async (fun () -> Widgets.Host.run host);
              started.stopped))

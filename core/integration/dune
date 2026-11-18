@@ -1,4 +1,18 @@
 (library
  (name integration)
  (public_name teaide.integration)
- (libraries yojson lwt lwt.unix unix curl teagent.device teagent.value))
+ (libraries
+  yojson
+  lwt
+  lwt.unix
+  unix
+  threads.posix
+  curl
+  digestif.c
+  base64
+  eqaf
+  protocol
+  teagent.api
+  teagent.tools
+  teagent.device
+  teagent.value))

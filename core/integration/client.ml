@@ -1,98 +1,218 @@
-type access = Reads | Changes
+type endpoint =
+  | Process of { command : string; args : string list; env : (string * string) list; cwd : string; path : string list }
+  | Streamable of { url : string; bearer : string option }
+  | Events of { url : string; bearer : string option }
 
+type access = Reads | Changes
 type tool = { name : string; about : string; access : access; schema : Yojson.Safe.t }
+
+type error =
+  | Missing_program of string
+  | Closed
+  | Silent
+  | Unauthorized of Oauth.challenge
+  | Forbidden
+  | Status of int
+  | Malformed
+  | Server of { code : int; message : string }
+  | No_endpoint
+  | Tool_failed of { text : string; error : Yojson.Safe.t }
+
+(** Answers awaited, by request id. *)
+type waiting = (int, Yojson.Safe.t Lwt.u) Hashtbl.t
 
 (** How requests reach the server. *)
 type channel =
-  | Pipe of { process : Lwt_process.process; waiting : (int, Yojson.Safe.t Lwt.u) Hashtbl.t }
-  | Post of { url : string; token : string option; session : string option ref }
+  | Pipe of { process : Lwt_process.process; waiting : waiting }
+  | Post of { url : string; bearer : string option; session : string option ref; version : string ref }
+  | Stream of { stream : Http.stream; post : string; bearer : string option; waiting : waiting }
 
 type t = { channel : channel; next : int ref }
+
+let json_of_error error =
+  let tagged tag fields = `Assoc (("error", `String tag) :: fields) in
+  match error with
+  | Missing_program program -> tagged "missing_program" [ ("program", `String program) ]
+  | Closed -> tagged "closed" []
+  | Silent -> tagged "silent" []
+  | Unauthorized { metadata; scope } ->
+      tagged "unauthorized"
+        [
+          ("resource_metadata", Option.fold ~none:`Null ~some:(fun url -> `String url) metadata);
+          ("scope", Option.fold ~none:`Null ~some:(fun scope -> `String scope) scope);
+        ]
+  | Forbidden -> tagged "forbidden" []
+  | Status status -> tagged "status" [ ("status", `Int status) ]
+  | Malformed -> tagged "malformed" []
+  | Server { code; message } -> tagged "server" [ ("code", `Int code); ("message", `String message) ]
+  | No_endpoint -> tagged "no_endpoint" []
+  | Tool_failed { text; error } -> tagged "tool_failed" [ ("text", `String text); ("detail", error) ]
+
+let field key = function `Assoc fields -> List.assoc_opt key fields | _ -> None
+let authorization bearer = Option.fold ~none:[] ~some:(fun token -> [ "Authorization: Bearer " ^ token ]) bearer
+
+let refused (response : Http.response) =
+  match response.status with
+  | 401 -> `Client (Unauthorized (Oauth.challenge (Http.header response "www-authenticate")))
+  | 403 -> `Client Forbidden
+  | status -> `Client (Status status)
+
+let dispatch waiting text =
+  match Yojson.Safe.from_string text with
+  | exception Yojson.Json_error _ -> ()
+  | json ->
+      Option.iter
+        (fun id ->
+          Option.iter
+            (fun resolver ->
+              Hashtbl.remove waiting id;
+              Lwt.wakeup_later resolver json)
+            (Hashtbl.find_opt waiting id))
+        (match field "id" json with Some (`Int id) -> Some id | _ -> None)
+
+let events text =
+  let text = String.concat "" (String.split_on_char '\r' text) in
+  let rec last i = if i < 1 then None else if text.[i] = '\n' && text.[i - 1] = '\n' then Some i else last (i - 1) in
+  match last (String.length text - 1) with
+  | None -> ([], text)
+  | Some at ->
+      let emitted parsed (kind, data) = match data with [] -> parsed | _ -> (kind, String.concat "\n" (List.rev data)) :: parsed in
+      let after prefix line =
+        let rest = String.sub line (String.length prefix) (String.length line - String.length prefix) in
+        if String.starts_with ~prefix:" " rest then String.sub rest 1 (String.length rest - 1) else rest
+      in
+      let parsed, current =
+        List.fold_left
+          (fun (parsed, ((kind, data) as current)) line ->
+            if line = "" then (emitted parsed current, ("message", []))
+            else if String.starts_with ~prefix:"event:" line then (parsed, (after "event:" line, data))
+            else if String.starts_with ~prefix:"data:" line then (parsed, (kind, after "data:" line :: data))
+            else (parsed, current))
+          ([], ("message", []))
+          (String.split_on_char '\n' (String.sub text 0 at))
+      in
+      (List.rev (emitted parsed current), String.sub text (at + 1) (String.length text - at - 1))
 
 let request t meth params =
   incr t.next;
   let id = !(t.next) in
+  let awaited waiting send =
+    let reply, resolver = Lwt.wait () in
+    Hashtbl.replace waiting id resolver;
+    Lwt.catch
+      (fun () ->
+        Lwt.bind (send ()) (function
+          | Error _ as failed ->
+              Hashtbl.remove waiting id;
+              Lwt.return failed
+          | Ok () ->
+              Lwt.pick
+                [
+                  Lwt.map Result.ok reply;
+                  Lwt.map
+                    (fun () ->
+                      Hashtbl.remove waiting id;
+                      Error (`Client Silent))
+                    (Lwt_unix.sleep 30.);
+                ]))
+      (fun _ ->
+        Hashtbl.remove waiting id;
+        Lwt.return_error (`Client Closed))
+  in
   let message =
     Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int id); ("method", `String meth); ("params", params) ])
   in
   let answered json =
-    match Yojson.Safe.Util.member "error" json with
-    | `Null -> Ok (Yojson.Safe.Util.member "result" json)
-    | error -> Error (Option.value ~default:"ошибка сервера" Yojson.Safe.Util.(to_string_option (member "message" error)))
+    match (field "error" json, field "result" json) with
+    | Some error, _ ->
+        Error
+          (`Client
+            (Server
+               {
+                 code = (match field "code" error with Some (`Int code) -> code | _ -> 0);
+                 message = (match field "message" error with Some (`String message) -> message | _ -> "");
+               }))
+    | None, Some result -> Ok result
+    | None, None -> Error (`Client Malformed)
   in
   match t.channel with
   | Pipe { process; waiting } ->
-      let reply, resolver = Lwt.wait () in
-      Hashtbl.replace waiting id resolver;
+      Lwt.map (Fun.flip Result.bind answered)
+        (awaited waiting (fun () -> Lwt.map Result.ok (Lwt_io.write_line process#stdin message)))
+  | Post { url; bearer; session; version } ->
+      Lwt.map
+        (Fun.flip Result.bind (fun (response : Http.response) ->
+             Option.iter (fun id -> session := Some id) (Http.header response "mcp-session-id");
+             match response.status with
+             | 200 ->
+                 let bodies =
+                   match Http.header response "content-type" with
+                   | Some kind when String.starts_with ~prefix:"text/event-stream" kind ->
+                       List.map snd (fst (events (response.body ^ "\n\n")))
+                   | Some _ | None -> [ response.body ]
+                 in
+                 Option.fold ~none:(Error (`Client Malformed)) ~some:answered
+                   (List.find_map
+                      (fun body ->
+                        match Yojson.Safe.from_string body with
+                        | exception Yojson.Json_error _ -> None
+                        | json -> ( match field "id" json with Some (`Int answered) when answered = id -> Some json | _ -> None))
+                      bodies)
+             | _ -> Error (refused response)))
+        (Http.request
+           ~headers:
+             ([ "Content-Type: application/json"; "Accept: application/json, text/event-stream"; "MCP-Protocol-Version: " ^ !version ]
+             @ authorization bearer
+             @ Option.fold ~none:[] ~some:(fun id -> [ "Mcp-Session-Id: " ^ id ]) !session)
+           ~body:message Api.Post url)
+  | Stream { post; bearer; waiting; _ } ->
+      Lwt.map (Fun.flip Result.bind answered)
+        (awaited waiting (fun () ->
+             Lwt.map
+               (Fun.flip Result.bind (fun (response : Http.response) ->
+                    match response.status with
+                    | 200 | 202 | 204 ->
+                        dispatch waiting response.body;
+                        Ok ()
+                    | _ -> Error (refused response)))
+               (Http.request ~headers:("Content-Type: application/json" :: authorization bearer) ~body:message Api.Post post)))
+
+let close t =
+  match t.channel with
+  | Pipe { process; _ } ->
       Lwt.catch
         (fun () ->
-          Lwt.bind (Lwt_io.write_line process#stdin message) (fun () ->
-              Lwt.pick
-                [
-                  Lwt.map answered reply;
-                  Lwt.map (fun () -> Hashtbl.remove waiting id; Error "сервер не ответил за 20 с") (Lwt_unix.sleep 20.);
-                ]))
-        (fun _ ->
-          Hashtbl.remove waiting id;
-          Lwt.return_error "сервер закрылся")
-  | Post { url; token; session } ->
-      Lwt_preemptive.detach
-        (fun () ->
-          let body = Buffer.create 4096 and headers = ref [] in
-          let curl = Curl.init () in
-          Fun.protect
-            ~finally:(fun () -> Curl.cleanup curl)
-            (fun () ->
-              Curl.set_url curl url;
-              Curl.set_post curl true;
-              Curl.set_postfields curl message;
-              Curl.set_timeout curl 30;
-              Curl.set_httpheader curl
-                ([ "Content-Type: application/json"; "Accept: application/json, text/event-stream" ]
-                @ Option.fold ~none:[] ~some:(fun token -> [ "Authorization: Bearer " ^ token ]) token
-                @ Option.fold ~none:[] ~some:(fun id -> [ "Mcp-Session-Id: " ^ id ]) !session);
-              Curl.set_writefunction curl (fun chunk -> Buffer.add_string body chunk; String.length chunk);
-              Curl.set_headerfunction curl (fun line -> headers := line :: !headers; String.length line);
-              match Curl.perform curl with
-              | exception Curl.CurlException (_, _, reason) -> Error reason
-              | () -> (
-                  List.iter
-                    (fun line ->
-                      match String.index_opt line ':' with
-                      | Some i when String.lowercase_ascii (String.sub line 0 i) = "mcp-session-id" ->
-                          session := Some (String.trim (String.sub line (i + 1) (String.length line - i - 1)))
-                      | _ -> ())
-                    !headers;
-                  match Curl.get_responsecode curl with
-                  | 200 -> (
-                      let text = Buffer.contents body in
-                      let json =
-                        List.find_map
-                          (fun line ->
-                            if String.starts_with ~prefix:"data:" line then
-                              Some (String.trim (String.sub line 5 (String.length line - 5)))
-                            else None)
-                          (String.split_on_char '\n' text)
-                      in
-                      match Yojson.Safe.from_string (Option.value ~default:text json) with
-                      | exception Yojson.Json_error reason -> Error reason
-                      | json -> answered json)
-                  | 401 | 403 -> Error "сервер не пустил: нужен вход или токен"
-                  | code -> Error ("HTTP " ^ string_of_int code))))
-        ()
-
-let notify t meth =
-  let message = Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("method", `String meth) ]) in
-  match t.channel with
-  | Pipe { process; _ } -> Lwt.catch (fun () -> Lwt_io.write_line process#stdin message) (fun _ -> Lwt.return_unit)
+          process#terminate;
+          Lwt.map ignore process#close)
+        (fun _ -> Lwt.return_unit)
   | Post _ -> Lwt.return_unit
+  | Stream { stream; _ } ->
+      Http.stop stream;
+      Lwt.return_unit
 
-let connect ~cwd ~path transport =
+let connect endpoint =
+  let ended waiting =
+    let pending = List.of_seq (Hashtbl.to_seq_values waiting) in
+    Hashtbl.reset waiting;
+    List.iter (fun resolver -> Lwt.wakeup_later_exn resolver Exit) pending
+  in
+  let notify t meth =
+    let message = Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("method", `String meth) ]) in
+    let posted url headers = Lwt.map ignore (Http.request ~headers:("Content-Type: application/json" :: headers) ~body:message Api.Post url) in
+    match t.channel with
+    | Pipe { process; _ } -> Lwt.catch (fun () -> Lwt_io.write_line process#stdin message) (fun _ -> Lwt.return_unit)
+    | Post { url; bearer; session; version } ->
+        posted url
+          ([ "Accept: application/json, text/event-stream"; "MCP-Protocol-Version: " ^ !version ]
+          @ authorization bearer
+          @ Option.fold ~none:[] ~some:(fun id -> [ "Mcp-Session-Id: " ^ id ]) !session)
+    | Stream { post; bearer; _ } -> posted post (authorization bearer)
+  in
   let open Lwt_result.Syntax in
-  let channel =
-    match transport with
-    | Config.Http { url; token } -> Ok (Post { url; token; session = ref None })
-    | Config.Stdio { command; args; env } -> (
+  let* channel =
+    match endpoint with
+    | Streamable { url; bearer } -> Lwt.return_ok (Post { url; bearer; session = ref None; version = ref "2025-06-18" })
+    | Process { command; args; env; cwd; path } -> (
         let found =
           if String.contains command '/' then Some command
           else
@@ -103,7 +223,7 @@ let connect ~cwd ~path transport =
               (path @ String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH")))
         in
         match found with
-        | None -> Error ("не найдена программа " ^ command)
+        | None -> Lwt.return_error (`Client (Missing_program command))
         | Some program ->
             let environment =
               Array.append (Unix.environment ()) (Array.of_list (List.map (fun (key, value) -> key ^ "=" ^ value) env))
@@ -116,59 +236,100 @@ let connect ~cwd ~path transport =
               Lwt.bind (Lwt_io.read_line_opt process#stdout) (function
                 | None -> Lwt.return_unit
                 | Some line ->
-                    (match Yojson.Safe.from_string line with
-                    | exception Yojson.Json_error _ -> ()
-                    | json ->
-                        Option.iter
-                          (fun id ->
-                            Option.iter
-                              (fun resolver ->
-                                Hashtbl.remove waiting id;
-                                Lwt.wakeup_later resolver json)
-                              (Hashtbl.find_opt waiting id))
-                          Yojson.Safe.Util.(to_int_option (member "id" json)));
+                    dispatch waiting line;
                     read ())
             in
-            Lwt.async (fun () -> Lwt.catch read (fun _ -> Lwt.return_unit));
-            Ok (Pipe { process; waiting }))
+            Lwt.async (fun () -> Lwt.finalize (fun () -> Lwt.catch read (fun _ -> Lwt.return_unit)) (fun () -> Lwt.return (ended waiting)));
+            Lwt.return_ok (Pipe { process; waiting }))
+    | Events { url; bearer } ->
+        let waiting = Hashtbl.create 8 and pending = ref "" in
+        let posted, found = Lwt.wait () in
+        let resolved target =
+          let n = String.length url in
+          let rec scheme i = if i + 3 > n then 0 else if String.sub url i 3 = "://" then i + 3 else scheme (i + 1) in
+          let origin = String.sub url 0 (Option.value ~default:n (String.index_from_opt url (scheme 0) '/')) in
+          if String.starts_with ~prefix:"http://" target || String.starts_with ~prefix:"https://" target then target
+          else if String.starts_with ~prefix:"/" target then origin ^ target
+          else origin ^ "/" ^ target
+        in
+        let stream =
+          Http.stream ~headers:("Accept: text/event-stream" :: authorization bearer) url (fun chunk ->
+              let parsed, rest = events (!pending ^ chunk) in
+              pending := rest;
+              List.iter
+                (fun (kind, data) ->
+                  match (kind, Lwt.state posted) with
+                  | "endpoint", Lwt.Sleep -> Lwt.wakeup_later found (resolved (String.trim data))
+                  | "endpoint", (Lwt.Return _ | Lwt.Fail _) -> ()
+                  | _ -> dispatch waiting data)
+                parsed)
+        in
+        Lwt.pick
+          [
+            Lwt.map (fun post -> Ok (Stream { stream; post; bearer; waiting })) posted;
+            Lwt.map
+              (fun result ->
+                ended waiting;
+                Result.bind result (fun (response : Http.response) ->
+                    match response.status with 200 -> Error (`Client Closed) | _ -> Error (refused response)))
+              (Http.finished stream);
+            Lwt.map
+              (fun () ->
+                Http.stop stream;
+                Error (`Client No_endpoint))
+              (Lwt_unix.sleep 20.);
+          ]
   in
-  let* channel = Lwt.return channel in
   let t = { channel; next = ref 0 } in
-  let* _ =
-    request t "initialize"
-      (`Assoc
-         [
-           ("protocolVersion", `String "2025-06-18");
-           ("capabilities", `Assoc []);
-           ("clientInfo", `Assoc [ ("name", `String "teaide"); ("version", `String "0.1") ]);
-         ])
-  in
-  let* () = Lwt.map Result.ok (notify t "notifications/initialized") in
-  let* listed = request t "tools/list" (`Assoc []) in
-  let open Yojson.Safe.Util in
-  let tools =
-    List.map
-      (fun json ->
-        {
-          name = Option.value ~default:"" (to_string_option (member "name" json));
-          about = Option.value ~default:"" (to_string_option (member "description" json));
-          access =
-            (match member "readOnlyHint" (member "annotations" json) with `Bool true -> Reads | _ -> Changes);
-          schema = member "inputSchema" json;
-        })
-      (Option.value ~default:[] (to_option to_list (member "tools" listed)))
-  in
-  Lwt.return_ok (t, tools)
+  Lwt.bind
+    (let* initialized =
+       request t "initialize"
+         (`Assoc
+            [
+              ("protocolVersion", `String "2025-06-18");
+              ("capabilities", `Assoc []);
+              ("clientInfo", `Assoc [ ("name", `String "teaide"); ("version", `String "0.1") ]);
+            ])
+     in
+     (match (channel, field "protocolVersion" initialized) with
+     | Post { version; _ }, Some (`String agreed) -> version := agreed
+     | (Pipe _ | Post _ | Stream _), _ -> ());
+     let* () = Lwt.map Result.ok (notify t "notifications/initialized") in
+     let rec listed cursor acc =
+       let* page = request t "tools/list" (`Assoc (Option.fold ~none:[] ~some:(fun cursor -> [ ("cursor", `String cursor) ]) cursor)) in
+       let text key json = match field key json with Some (`String text) -> text | _ -> "" in
+       let tools =
+         List.map
+           (fun json ->
+             {
+               name = text "name" json;
+               about = text "description" json;
+               access =
+                 (match Option.bind (field "annotations" json) (field "readOnlyHint") with Some (`Bool true) -> Reads | _ -> Changes);
+               schema = Option.value ~default:`Null (field "inputSchema" json);
+             })
+           (match field "tools" page with Some (`List tools) -> tools | _ -> [])
+       in
+       match field "nextCursor" page with
+       | Some (`String next) when List.length acc < 1000 -> listed (Some next) (acc @ tools)
+       | _ -> Lwt.return_ok (acc @ tools)
+     in
+     listed None [])
+    (function
+      | Ok tools -> Lwt.return_ok (t, tools)
+      | Error _ as failed -> Lwt.map (fun () -> failed) (close t))
 
 let call t tool arguments =
   Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments) ])) (fun result ->
-      let open Yojson.Safe.Util in
       let text =
         String.concat "\n"
-          (List.filter_map (fun part -> to_string_option (member "text" part)) (Option.value ~default:[] (to_option to_list (member "content" result))))
+          (List.filter_map
+             (fun part -> match field "text" part with Some (`String text) -> Some text | _ -> None)
+             (match field "content" result with Some (`List parts) -> parts | _ -> []))
       in
       Lwt.return
-        (match (member "isError" result, member "structuredContent" result) with
-        | `Bool true, _ -> Error text
-        | _, (`Assoc _ as structured) -> Ok structured
+        (match (field "isError" result, field "structuredContent" result) with
+        | Some (`Bool true), structured ->
+            Error (`Client (Tool_failed { text; error = Option.value ~default:`Null (Option.bind structured (field "error")) }))
+        | _, Some (`Assoc _ as structured) -> Ok structured
         | _ -> ( match Yojson.Safe.from_string text with exception Yojson.Json_error _ -> Ok (`String text) | json -> Ok json)))

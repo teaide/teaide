@@ -1,0 +1,20 @@
+(library
+ (name telemetry)
+ (public_name teaide.telemetry)
+ (libraries
+  trace.core
+  opentelemetry
+  opentelemetry.trace
+  opentelemetry.ambient-context
+  opentelemetry-client
+  opentelemetry-client-ocurl
+  ambient-context-lwt
+  runtime_events
+  curl
+  base64
+  yojson
+  mtime
+  mtime.clock.os
+  lwt
+  threads.posix
+  unix))
