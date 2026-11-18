@@ -107,11 +107,6 @@ main =
         }
 
 
-andMap : Decode.Decoder a -> Decode.Decoder (a -> b) -> Decode.Decoder b
-andMap =
-    Decode.map2 (|>)
-
-
 subscriptions : Model -> Sub Msg
 subscriptions (Model model) =
     Sub.batch
@@ -210,16 +205,16 @@ update msg (Model model) =
 
                 run =
                     Decode.succeed Run
-                        |> andMap (Decode.field "run" Decode.string)
-                        |> andMap progress
-                        |> andMap (Decode.field "passed" Decode.int)
-                        |> andMap (Decode.field "failed" Decode.int)
-                        |> andMap (Decode.field "skipped" Decode.int)
-                        |> andMap (Decode.field "done" Decode.int)
-                        |> andMap (Decode.maybe (Decode.field "total" Decode.int))
-                        |> andMap (Decode.field "durationMs" Decode.int)
-                        |> andMap (Decode.field "results" (Decode.list outcome))
-                        |> andMap (Decode.map (Maybe.withDefault []) (Decode.maybe (Decode.field "errors" (Decode.list breakage))))
+                        |> Decode.map2 (|>) (Decode.field "run" Decode.string)
+                        |> Decode.map2 (|>) progress
+                        |> Decode.map2 (|>) (Decode.field "passed" Decode.int)
+                        |> Decode.map2 (|>) (Decode.field "failed" Decode.int)
+                        |> Decode.map2 (|>) (Decode.field "skipped" Decode.int)
+                        |> Decode.map2 (|>) (Decode.field "done" Decode.int)
+                        |> Decode.map2 (|>) (Decode.maybe (Decode.field "total" Decode.int))
+                        |> Decode.map2 (|>) (Decode.field "durationMs" Decode.int)
+                        |> Decode.map2 (|>) (Decode.field "results" (Decode.list outcome))
+                        |> Decode.map2 (|>) (Decode.map (Maybe.withDefault []) (Decode.maybe (Decode.field "errors" (Decode.list breakage))))
             in
             ( Model { model | run = Feed.decode run value }, Cmd.none )
 
@@ -262,18 +257,16 @@ update msg (Model model) =
             ( Model { model | request = Declined action why }, Cmd.none )
 
 
-duration : Int -> String
-duration ms =
-    if ms < 1000 then
-        String.fromInt ms ++ " ms"
-
-    else
-        String.fromFloat (toFloat (round (toFloat ms / 100)) / 10) ++ " s"
-
-
 view : Model -> Widget.Widget Msg
 view (Model model) =
     let
+        duration ms =
+            if ms < 1000 then
+                String.fromInt ms ++ " ms"
+
+            else
+                String.fromFloat (toFloat (round (toFloat ms / 100)) / 10) ++ " s"
+
         run =
             case model.run of
                 Ready shown ->
