@@ -114,14 +114,14 @@ let serve (t : t) ~local { path; query; headers } input output =
   let share doc person socket =
     let key = Doc.key doc in
     let opened =
-      Option.fold (Hashtbl.find_opt t.rooms key)
-        ~some:(fun room -> Ok room)
-        ~none:
-          (Result.map
-             (fun room ->
-               Hashtbl.replace t.rooms key room;
-               room)
-             (Room.open_ ~dir:t.dir doc))
+      match Hashtbl.find_opt t.rooms key with
+      | Some room -> Ok room
+      | None ->
+          Result.map
+            (fun room ->
+              Hashtbl.replace t.rooms key room;
+              room)
+            (Room.open_ ~dir:t.dir doc)
     in
     match opened with
     | Error (`Room _ | `Store _) -> Socket.close socket Socket.Refused
