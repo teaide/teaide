@@ -1,5 +1,5 @@
 (** What a tool takes, as MCP describes it with JSON Schema. *)
-type field = { key : string; kind : [ `String | `Integer | `Object ]; about : string; need : [ `Required | `Optional ] }
+type field = { key : string; kind : [ `String | `Integer | `Object | `Array ]; about : string; need : [ `Required | `Optional ] }
 
 (** Whether a call only reads, or changes something outside; MCP's [readOnlyHint]. *)
 type access = Reads | Changes

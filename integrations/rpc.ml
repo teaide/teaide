@@ -6,9 +6,17 @@ type fault =
   | No_tool  (** A tool call that names no tool. *)
   | Unknown_tool of string
 
-let serve ~name tools =
+(** How a server takes tool calls: one after another, or each on its own thread while the next request is read. *)
+type calls = In_turn | Side_by_side
+
+let serve ~calls ~name tools =
   Traced.start ~server:name;
-  let respond id result = print_endline (Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("id", id); result ])) in
+  let output = Mutex.create () in
+  let respond id result =
+    Mutex.protect output (fun () ->
+        print_endline (Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("id", id); result ]));
+        flush stdout)
+  in
   let failed id fault =
     let number, message, code, about =
       match fault with
@@ -41,7 +49,7 @@ let serve ~name tools =
                          `Assoc
                            [
                              ( "type",
-                               `String (match field.kind with `String -> "string" | `Integer -> "integer" | `Object -> "object") );
+                               `String (match field.kind with `String -> "string" | `Integer -> "integer" | `Object -> "object" | `Array -> "array") );
                              ("description", `String field.about);
                            ] ))
                      tool.fields) );
@@ -98,10 +106,10 @@ let serve ~name tools =
                       ] )
             | Some "ping", _ -> respond id ("result", `Assoc [])
             | Some "tools/list", _ -> respond id ("result", `Assoc [ ("tools", `List (List.map listed tools)) ])
-            | Some "tools/call", _ -> called id params
+            | Some "tools/call", _ -> (
+                match calls with In_turn -> called id params | Side_by_side -> ignore (Thread.create (fun () -> called id params) ()))
             | Some other, _ -> failed id (Unknown_method other)
             | None, _ -> failed id No_method));
-        flush stdout;
         loop ()
   in
   loop ()

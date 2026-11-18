@@ -45,7 +45,9 @@ let lsp () =
   let states = List.map (fun language -> (language, ref Idle)) Lsp_language.all in
   at_exit (fun () ->
       List.iter (fun (_, state) -> match !state with Running session -> Lsp_session.stop session | Idle | Broken _ -> ()) states);
+  let guards = List.map (fun language -> (language, Mutex.create ())) Lsp_language.all in
   let session language =
+    Mutex.protect (List.assoc language guards) @@ fun () ->
     let state = List.assoc language states in
     let launch () =
       match Lsp_language.command language with
@@ -133,9 +135,36 @@ let lsp () =
                    Option.value ~default:(Lsp_json.member "range" link) (Lsp_json.present (Lsp_json.member "targetSelectionRange" link))
                  in
                  let start = Lsp_text.place (read uri) (Lsp_json.member "start" range) in
-                 `Assoc [ ("path", `String (shown uri)); ("line", `Int start.line); ("column", `Int start.column) ])
+                 `Assoc
+                   [
+                     ("path", `String (shown uri));
+                     ("line", `Int start.line);
+                     ("column", `Int start.column);
+                     ("text", `String (Lsp_text.line (read uri) start.line));
+                   ])
                (match reply with `List links -> links | `Null -> [] | link -> [ link ])) );
       ]
+  in
+  let flattened read edit =
+    let changed =
+      (match Lsp_json.member "changes" edit with `Assoc changes -> List.map (fun (uri, edits) -> (uri, Lsp_json.items edits)) changes | _ -> [])
+      @ List.filter_map
+          (fun change ->
+            Option.map
+              (fun uri -> (Lsp_json.text uri, Lsp_json.items (Lsp_json.member "edits" change)))
+              (Lsp_json.present (Lsp_json.member "uri" (Lsp_json.member "textDocument" change))))
+          (Lsp_json.items (Lsp_json.member "documentChanges" edit))
+    in
+    `List
+      (List.concat_map
+         (fun (uri, edits) ->
+           List.map
+             (fun edit ->
+               `Assoc
+                 ((("path", `String (shown uri)) :: spanned (read uri) (Lsp_json.member "range" edit))
+                 @ [ ("newText", `String (Lsp_json.text (Lsp_json.member "newText" edit))) ]))
+             edits)
+         changed)
   in
   let path = Tool.required "path" `String "Path from the project root"
   and line = Tool.required "line" `Integer "Line, from 1"
@@ -419,31 +448,7 @@ let lsp () =
             Result.bind (Tool.argument arguments "newName") (fun name ->
                 Result.bind (pointed arguments) (fun (opened, _, params) ->
                     Result.map
-                      (fun reply ->
-                        let read = reader opened.session in
-                        let changed =
-                          (match Lsp_json.member "changes" reply with `Assoc changes -> List.map (fun (uri, edits) -> (uri, Lsp_json.items edits)) changes | _ -> [])
-                          @ List.filter_map
-                              (fun change ->
-                                Option.map
-                                  (fun uri -> (Lsp_json.text uri, Lsp_json.items (Lsp_json.member "edits" change)))
-                                  (Lsp_json.present (Lsp_json.member "uri" (Lsp_json.member "textDocument" change))))
-                              (Lsp_json.items (Lsp_json.member "documentChanges" reply))
-                        in
-                        `Assoc
-                          [
-                            ( "edits",
-                              `List
-                                (List.concat_map
-                                   (fun (uri, edits) ->
-                                     List.map
-                                       (fun edit ->
-                                         `Assoc
-                                           ((("path", `String (shown uri)) :: spanned (read uri) (Lsp_json.member "range" edit))
-                                           @ [ ("newText", `String (Lsp_json.text (Lsp_json.member "newText" edit))) ]))
-                                       edits)
-                                   changed) );
-                          ])
+                      (fun reply -> `Assoc [ ("edits", flattened (reader opened.session) reply) ])
                       (ask opened.session "renameProvider" "textDocument/rename" (params @ [ ("newName", `String name) ]))))));
       };
       {
@@ -461,7 +466,7 @@ let lsp () =
       };
       {
         name = "lsp_code_actions";
-        about = "Quick fixes and refactorings available at the position.";
+        about = "Quick fixes and refactorings available at the position, with the edits of those that carry them.";
         access = Tool.Reads;
         fields = [ path; line; column; text ];
         run =
@@ -478,6 +483,7 @@ let lsp () =
                 in
                 Result.map
                   (fun reply ->
+                    let read = reader opened.session in
                     `Assoc
                       [
                         ( "actions",
@@ -488,6 +494,7 @@ let lsp () =
                                    [
                                      ("title", `String (Lsp_json.text (Lsp_json.member "title" action)));
                                      ("kind", `String (Lsp_json.text (Lsp_json.member "kind" action)));
+                                     ("edits", flattened read (Lsp_json.member "edit" action));
                                    ])
                                (Lsp_json.items reply)) );
                       ])

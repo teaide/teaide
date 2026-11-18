@@ -45,30 +45,22 @@ let place t position =
     { line = row + 1; column = chars + 1 + max 0 (character - units) }
   else { line = row + 1; column = character + 1 }
 
+let line t number =
+  if number >= 1 && number <= Array.length t.starts then
+    let start = t.starts.(number - 1) in
+    let finish = if number < Array.length t.starts then t.starts.(number) - 1 else String.length t.text in
+    let finish = if finish > start && t.text.[finish - 1] = '\r' then finish - 1 else finish in
+    String.sub t.text start (finish - start)
+  else ""
+
 let before t { line; column } =
   if line >= 1 && line <= Array.length t.starts then
     let byte, _, _ = walk t (line - 1) (`Characters (column - 1)) in
     String.sub t.text t.starts.(line - 1) (byte - t.starts.(line - 1))
   else ""
 
-let apply t edits =
-  let offset position =
-    let row, character = coordinates position in
-    if row < 0 then 0
-    else if row >= Array.length t.starts then String.length t.text
-    else
-      let byte, _, _ = walk t row (`Units character) in
-      byte
-  in
-  let replacements =
-    List.stable_sort
-      (fun (a, _, _) (b, _, _) -> compare a b)
-      (List.map
-         (fun edit ->
-           let range = Lsp_json.member "range" edit in
-           (offset (Lsp_json.member "start" range), offset (Lsp_json.member "end" range), Lsp_json.text (Lsp_json.member "newText" edit)))
-         edits)
-  in
+let spliced t replacements =
+  let replacements = List.stable_sort (fun (a, _, _) (b, _, _) -> compare a b) replacements in
   let buffer = Buffer.create (String.length t.text) in
   let cursor =
     List.fold_left
@@ -81,3 +73,26 @@ let apply t edits =
   in
   Buffer.add_string buffer (String.sub t.text cursor (String.length t.text - cursor));
   Buffer.contents buffer
+
+let byte t row target =
+  if row < 0 then 0
+  else if row >= Array.length t.starts then String.length t.text
+  else
+    let byte, _, _ = walk t row target in
+    byte
+
+let apply t edits =
+  let offset position =
+    let row, character = coordinates position in
+    byte t row (`Units character)
+  in
+  spliced t
+    (List.map
+       (fun edit ->
+         let range = Lsp_json.member "range" edit in
+         (offset (Lsp_json.member "start" range), offset (Lsp_json.member "end" range), Lsp_json.text (Lsp_json.member "newText" edit)))
+       edits)
+
+let replaced t edits =
+  let offset { line; column } = byte t (line - 1) (`Characters (column - 1)) in
+  spliced t (List.map (fun (start, finish, text) -> (offset start, offset finish, text)) edits)
