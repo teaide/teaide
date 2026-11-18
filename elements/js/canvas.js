@@ -89,9 +89,13 @@ export const create = (host) => {
   canvas.measured = new Map();
   canvas.scene = { nodes: [], edges: [] };
   canvas.content = new ResizeObserver(() => settle(canvas));
+  let width = host.clientWidth;
   new ResizeObserver(() => {
+    const appeared = width === 0 && host.clientWidth > 0;
+    width = host.clientWidth;
     graph.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight));
-    fit(canvas);
+    if (appeared && canvas.scene.nodes.length > 0) render(canvas);
+    else fit(canvas);
   }).observe(host);
   for (const [label, glyph, act] of [
     ["Zoom in", zoomIn, () => graph.zoom(0.1, { maxScale: 3 })],

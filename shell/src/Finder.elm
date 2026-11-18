@@ -42,15 +42,19 @@ view actions finder =
                     , onSubmit = actions.submit
                     }
                 )
-            , case ( finder.paths, finder.answered == Just finder.query ) of
-                ( [], True ) ->
-                    Html.node "clabs-empty-state"
-                        [ attribute "title" "No matching files"
-                        , attribute "subtitle" "Try a shorter or different part of the path."
-                        , attribute "kind" "notFound"
-                        , attribute "size" "sm"
-                        ]
-                        []
+            , case finder.paths of
+                [] ->
+                    if finder.answered == Just finder.query then
+                        Html.node "clabs-empty-state"
+                            [ attribute "title" "No matching files"
+                            , attribute "subtitle" "Try a shorter or different part of the path."
+                            , attribute "kind" "notFound"
+                            , attribute "size" "sm"
+                            ]
+                            []
+
+                    else
+                        Html.text ""
 
                 _ ->
                     Html.div [ class "cds--list-box cds--list-box--expanded w-results" ]

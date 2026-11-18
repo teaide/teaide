@@ -15,7 +15,7 @@ html, body { block-size: 100%; overflow: hidden; background: var(--cds-backgroun
 .w-page-body { padding-block: var(--cds-spacing-05) var(--cds-spacing-09); }
 .w-page-tags { margin-block-start: var(--cds-spacing-05); }
 .w-page-canvas { display: flex; }
-.w-page-canvas > x-canvas { flex: 1; }
+.w-page-canvas > x-canvas { flex: 1; block-size: auto; }
 
 /* Nested 2x grid: 16 columns on lg, 8 on md, 4 on sm, 16 px gutters, cells of a row share their height */
 .w-grid { --cds-grid-mode-start: 0rem; --cds-grid-mode-end: 1rem; --cds-grid-columns: 4; }
