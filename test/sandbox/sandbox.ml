@@ -196,8 +196,9 @@ let () =
         }
       in
       Lwt_main.run
-        (Lwt.bind (Server.start ~root ~log { handle = Kernel.handle kernel elsewhere }) (fun started ->
+        (Lwt.bind (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log { handle = Kernel.handle kernel elsewhere }) (fun started ->
              Printf.printf "%s\n%!" started.url;
+             Integration.Hub.serving hub ~origin:started.origin;
              Lwt.async (fun () -> Widgets.Host.run host);
              Option.iter
                (fun folder ->

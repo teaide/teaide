@@ -83,7 +83,7 @@ let taken t =
     "Tuple"; "Dict"; "Set"; "Array"; "Platform"; "Task"; "Json"; "Debug"; "Time"; "Random"; "Http"; "Html"; "Svg";
     "Browser"; "Url"; "Parser"; "Bitwise";
   ]
-  @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | _ -> None) (devices t)
+  @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
 
 let made t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
 let make t order ~reply = reply (Blueprint.replied (made t order))
@@ -97,7 +97,7 @@ let data bus source =
 let ran bus program task =
   let handler =
     Handler.booted Handler.Boot.standard
-      ~class_of:(Handler.class_of (devices bus.host))
+      ~class_of:(fun tool -> Option.value ~default:(Handler.class_of (devices bus.host) tool) (Integration.Hub.class_of bus.host.hub tool))
       ~rules:(fun _ _ -> Handler.Allow)
       ~person:(fun question ->
         Lwt.return
@@ -291,7 +291,7 @@ let run (t : t) =
     if generation <> Integration.Hub.generation t.hub then begin
       let modules =
         List.filter_map
-          (function Device.Hosted hosted -> Some ("```elm\n" ^ hosted.source ^ "```") | _ -> None)
+          (function (Device.Hosted _ | Device.Api _) as device -> Some ("```elm\n" ^ Device.source device ^ "```") | _ -> None)
           (devices t)
       in
       Out_channel.with_open_bin t.brief (fun channel ->

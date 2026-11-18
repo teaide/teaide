@@ -3,6 +3,8 @@
 (** What the core does with a command other than [log.since]; [reply] reaches only the sender. *)
 type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t }
 
-type started = { url : string; stopped : unit Lwt.t }
+(** [origin] is where the core listens, such as [http://127.0.0.1:52817]. *)
+type started = { url : string; origin : string; stopped : unit Lwt.t }
 
-val start : root:string -> log:Log.t -> commands -> started Lwt.t
+val start :
+  ?callback:((string * string) list -> string Lwt.t) -> root:string -> log:Log.t -> commands -> started Lwt.t
