@@ -1,0 +1,4 @@
+(library
+ (name integration)
+ (public_name teaide.integration)
+ (libraries yojson lwt lwt.unix unix curl teagent.device teagent.value))

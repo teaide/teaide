@@ -1,0 +1,22 @@
+(rule
+ (targets main.js)
+ (deps
+  (source_tree ../src)
+  ../src/Protocol.elm
+  ../dartea.json)
+ (action
+  (chdir
+   ..
+   (run %{env:DARTEA=dartea} make src/Main.elm --output=www/main.js))))
+
+(alias
+ (name default)
+ (deps
+  index.html
+  theme.css
+  shell.css
+  connect.js
+  kit.js
+  kit.css
+  (source_tree fonts)
+  main.js))

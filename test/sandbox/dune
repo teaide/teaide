@@ -1,0 +1,3 @@
+(executable
+ (name sandbox)
+ (libraries protocol log server kernel workspace widgets integration maker lwt lwt.unix))

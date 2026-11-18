@@ -1,0 +1,3 @@
+[submodule "vendor/teagent"]
+	path = vendor/teagent
+	url = https://github.com/jongleb/teagent.git

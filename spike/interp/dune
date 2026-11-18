@@ -1,0 +1,4 @@
+(executable
+ (name bench)
+ (modes native)
+ (libraries interp lang value yojson unix))

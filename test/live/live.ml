@@ -1,0 +1,44 @@
+let () =
+  let project, root, pace =
+    match Sys.argv with
+    | [| _; project; root |] -> (project, root, 0.25)
+    | [| _; project; root; pace |] -> (project, root, float_of_string pace)
+    | _ -> failwith "usage: live PROJECT SHELL_ROOT [SECONDS_PER_EVENT]"
+  in
+  let session = Protocol.Session_id "s_live" in
+  let goal = Protocol.Goal_id "g1" in
+  let script =
+    [
+      Protocol.Goal_created { goal; text = "Добавить экспорт отчёта в CSV" };
+      Agent_spawned { agent = Protocol.Agent_id "plan"; goal; parent = None; task = "Планировщик" };
+      Agent_step { agent = Protocol.Agent_id "plan"; step = 1; description = "читает report.ml" };
+      Budget_tick { agent = Protocol.Agent_id "plan"; input_tokens = 900; output_tokens = 120 };
+      Agent_spawned { agent = Protocol.Agent_id "code"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Код экспорта" };
+      Agent_spawned { agent = Protocol.Agent_id "test"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Тесты" };
+      Agent_finished { agent = Protocol.Agent_id "plan"; summary = "две подзадачи" };
+      Agent_step { agent = Protocol.Agent_id "code"; step = 1; description = "пишет Csv.encode" };
+      Agent_step { agent = Protocol.Agent_id "test"; step = 1; description = "пишет test_csv.ml" };
+      Budget_tick { agent = Protocol.Agent_id "code"; input_tokens = 2400; output_tokens = 800 };
+      Agent_step { agent = Protocol.Agent_id "code"; step = 2; description = "правит report.ml" };
+      Agent_failed { agent = Protocol.Agent_id "test"; reason = "dune test: 2 упали" };
+      Agent_finished { agent = Protocol.Agent_id "code"; summary = "экспорт готов" };
+    ]
+  in
+  match Log.open_ ~dir:project with
+  | Error _ -> failwith "cannot open the log"
+  | Ok log ->
+      Lwt_main.run
+        (Lwt.bind
+           (Server.start ~root ~log { handle = (fun ~reply _ -> reply (Protocol.Notice { text = "live: команды не принимаются" })) })
+           (fun started ->
+             Printf.printf "%s\n%!" started.url;
+             Lwt.bind (Lwt_unix.sleep (Float.max 1.0 (pace *. 4.))) (fun () ->
+                 Lwt.bind
+                   (Lwt_list.iter_s
+                      (fun body ->
+                        ignore (Log.append log ~session body);
+                        Lwt_unix.sleep pace)
+                      script)
+                   (fun () ->
+                     print_endline "script done";
+                     started.stopped))))

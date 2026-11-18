@@ -1,0 +1,23 @@
+(lang dune 3.20)
+
+(using melange 0.1)
+
+(name teaide)
+
+(generate_opam_files true)
+
+(license BSD-3-Clause)
+
+(package
+ (name teaide)
+ (synopsis "An IDE where people review and agents write")
+ (depends
+  (ocaml
+   (>= 5.4.0))
+  dune
+  lwt
+  yojson
+  digestif
+  base64
+  eqaf
+  melange))

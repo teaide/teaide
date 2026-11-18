@@ -1,0 +1,74 @@
+type t = {
+  events : Protocol.event Dynarray.t;
+  channel : Out_channel.t;
+  grown : unit Lwt_condition.t;
+}
+
+type error = Unreadable of string | Corrupt of { line : int; reason : string }
+
+let open_ ~dir =
+  let folder = Filename.concat (Filename.concat dir ".teaide") "log" in
+  let path = Filename.concat folder "events.jsonl" in
+  let rec made dir =
+    if not (Sys.file_exists dir) then (
+      made (Filename.dirname dir);
+      Sys.mkdir dir 0o700)
+  in
+  match
+    made folder;
+    if Sys.file_exists path then In_channel.with_open_bin path In_channel.input_all else ""
+  with
+  | exception Sys_error reason -> Error (`Log (Unreadable reason))
+  | text -> (
+      let complete =
+        match String.rindex_opt text '\n' with
+        | Some at -> String.sub text 0 (at + 1)
+        | None -> ""
+      in
+      let events = Dynarray.create () in
+      let loaded =
+        String.split_on_char '\n' complete
+        |> List.filter (fun line -> line <> "")
+        |> List.mapi (fun at line -> (at + 1, line))
+        |> List.fold_left
+             (fun loaded (line, text) ->
+               Result.bind loaded (fun () ->
+                   match Protocol.event_of_json (Yojson.Safe.from_string text) with
+                   | Ok event when event.seq = Dynarray.length events + 1 ->
+                       Ok (Dynarray.add_last events event)
+                   | Ok event ->
+                       Error
+                         (`Log (Corrupt { line; reason = Printf.sprintf "seq %d out of order" event.seq }))
+                   | Error (`Protocol reason) -> Error (`Log (Corrupt { line; reason }))
+                   | exception Yojson.Json_error reason -> Error (`Log (Corrupt { line; reason }))))
+             (Ok ())
+      in
+      Result.bind loaded (fun () ->
+          match
+            if String.length complete < String.length text then
+              Unix.truncate path (String.length complete);
+            Out_channel.open_gen [ Open_wronly; Open_append; Open_creat; Open_binary ] 0o600 path
+          with
+          | exception (Sys_error reason | Unix.Unix_error (_, _, reason)) ->
+              Error (`Log (Unreadable reason))
+          | channel -> Ok { events; channel; grown = Lwt_condition.create () }))
+
+let append t ~session body =
+  let event =
+    { Protocol.seq = Dynarray.length t.events + 1; ts = Unix.gettimeofday (); session; body }
+  in
+  Out_channel.output_string t.channel (Yojson.Safe.to_string (Protocol.event_to_json event) ^ "\n");
+  Out_channel.flush t.channel;
+  Dynarray.add_last t.events event;
+  Lwt_condition.broadcast t.grown ();
+  event
+
+let last t = Dynarray.length t.events
+
+let since t seq =
+  List.init (max 0 (last t - seq)) (fun at -> Dynarray.get t.events (seq + at))
+
+let rec after t seq =
+  if last t > seq then Lwt.return (since t seq)
+  else Lwt.bind (Lwt_condition.wait t.grown) (fun () -> after t seq)
+(* правка *)

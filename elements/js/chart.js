@@ -1,0 +1,89 @@
+import {
+  SimpleBarChart,
+  GroupedBarChart,
+  StackedBarChart,
+  LineChart,
+  AreaChart,
+  StackedAreaChart,
+  ScatterChart,
+  LollipopChart,
+  DonutChart,
+  PieChart,
+  GaugeChart,
+  MeterChart,
+  RadarChart,
+  HeatmapChart,
+} from "@carbon/charts";
+
+const series = (rows) => rows;
+const keyed = (stacked) => () => ({ axes: { left: { mapsTo: "value", stacked }, bottom: { mapsTo: "key", scaleType: "labels" } } });
+const grouped = () => ({ axes: { left: { mapsTo: "value" }, bottom: { mapsTo: "group", scaleType: "labels" } } });
+const sum = (rows) => rows.reduce((total, row) => total + row.value, 0);
+
+const kinds = {
+  BarChart: { make: SimpleBarChart, data: series, options: grouped },
+  GroupedBarChart: { make: GroupedBarChart, data: series, options: keyed(false) },
+  StackedBarChart: { make: StackedBarChart, data: series, options: keyed(true) },
+  LineChart: { make: LineChart, data: series, options: keyed(false) },
+  AreaChart: { make: AreaChart, data: series, options: keyed(false) },
+  StackedAreaChart: { make: StackedAreaChart, data: series, options: keyed(true) },
+  ScatterChart: { make: ScatterChart, data: series, options: keyed(false) },
+  LollipopChart: { make: LollipopChart, data: series, options: keyed(false) },
+  DonutChart: { make: DonutChart, data: series, options: (title) => ({ donut: { center: { label: title } } }) },
+  PieChart: { make: PieChart, data: series, options: () => ({}) },
+  GaugeChart: {
+    make: GaugeChart,
+    data: (rows) => rows.slice(0, 2).map((row, index) => ({ group: index === 0 ? "value" : "delta", value: row.value })),
+    options: () => ({ gauge: { type: "semi" } }),
+  },
+  MeterChart: {
+    make: MeterChart,
+    data: series,
+    options: (_, rows) => (rows.length > 1 ? { meter: { proportional: { total: sum(rows), unit: "" } } } : {}),
+  },
+  RadarChart: { make: RadarChart, data: series, options: () => ({ radar: { axes: { angle: "key", value: "value" } } }) },
+  HeatmapChart: {
+    make: HeatmapChart,
+    data: series,
+    options: () => ({ axes: { bottom: { mapsTo: "key", scaleType: "labels" }, left: { mapsTo: "group", scaleType: "labels" } } }),
+  },
+};
+
+const marked = (options, wired) => {
+  const marks = wired.map(([tag, value, label]) => ({ axis: tag === "AtValue" ? "value" : "key", value, label }));
+  if (!options.axes || marks.length === 0) return options;
+  const axes = Object.fromEntries(
+    Object.entries(options.axes).map(([side, axis]) => {
+      const held = marks.filter((mark) => (axis.mapsTo === "value" ? mark.axis === "value" : mark.axis === "key"));
+      return [side, held.length === 0 ? axis : { ...axis, thresholds: held.map((mark) => ({ value: mark.value, label: mark.label })) }];
+    }),
+  );
+  return { ...options, axes };
+};
+
+const optionsOf = (spec, title, rows, marks) => ({
+  title,
+  theme: "g100",
+  height: "16rem",
+  resizable: true,
+  animations: false,
+  ...marked(spec.options(title, rows), marks),
+});
+
+export const create = (host, kind, title, rows, marks) => {
+  const holder = document.createElement("div");
+  host.append(holder);
+  const spec = kinds[kind];
+  const chart = new spec.make(holder, { data: spec.data(rows), options: optionsOf(spec, title, rows, marks) });
+  return { chart, holder, spec };
+};
+
+export const update = (made, title, rows, marks) => {
+  made.chart.model.setOptions(optionsOf(made.spec, title, rows, marks));
+  made.chart.model.setData(made.spec.data(rows));
+};
+
+export const destroy = (made) => {
+  made.chart.destroy();
+  made.holder.remove();
+};

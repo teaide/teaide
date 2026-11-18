@@ -1,0 +1,4 @@
+(executable
+ (name main)
+ (public_name teaide)
+ (libraries protocol log server kernel workspace widgets integration maker lwt lwt.unix unix))

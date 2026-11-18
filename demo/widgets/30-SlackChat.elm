@@ -1,0 +1,224 @@
+module SlackChat exposing (main)
+
+import Json.Decode
+import Json.Encode
+import Live
+import Slack
+import Widget
+
+
+type Feed a
+    = Waiting
+    | Ready a
+    | Broken String
+
+
+type Outbox
+    = Quiet
+    | Posting String
+    | Rejected String
+
+
+type alias Channel =
+    { id : String, name : String, topic : String }
+
+
+type alias Message =
+    { ts : String, user : String, text : String, replies : Int, reactions : List String }
+
+
+type alias Model =
+    { channels : Feed (List Channel)
+    , chosen : String
+    , messages : Feed (List Message)
+    , outbox : Outbox
+    }
+
+
+type Msg
+    = GotChannels Json.Decode.Value
+    | GotMessages Json.Decode.Value
+    | Picked String
+    | Post String
+    | Posted (Result String Json.Decode.Value)
+    | Reread (Result String Json.Decode.Value)
+
+
+main : Live.Program Model Msg (Widget.Widget Msg)
+main =
+    Live.program
+        { init = ( { channels = Waiting, chosen = "C01", messages = Waiting, outbox = Quiet }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions =
+            \model ->
+                Sub.batch
+                    [ Slack.slackListChannelsFeed (Json.Encode.object []) GotChannels
+                    , Slack.slackGetChannelHistoryFeed (history model.chosen) GotMessages
+                    ]
+        }
+
+
+history : String -> Json.Encode.Value
+history channel =
+    Json.Encode.object [ ( "channel_id", Json.Encode.string channel ) ]
+
+
+received : Json.Decode.Decoder a -> Json.Decode.Value -> Feed a
+received decoder value =
+    case Json.Decode.decodeValue decoder value of
+        Ok data ->
+            Ready data
+
+        Err error ->
+            Broken (Json.Decode.errorToString error)
+
+
+messages : Json.Decode.Decoder (List Message)
+messages =
+    Json.Decode.field "messages"
+        (Json.Decode.list
+            (Json.Decode.map5 Message
+                (Json.Decode.field "ts" Json.Decode.string)
+                (Json.Decode.field "user" Json.Decode.string)
+                (Json.Decode.field "text" Json.Decode.string)
+                (Json.Decode.field "replies" Json.Decode.int)
+                (Json.Decode.field "reactions" (Json.Decode.list Json.Decode.string))
+            )
+        )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        GotChannels value ->
+            ( { model
+                | channels =
+                    received
+                        (Json.Decode.field "channels"
+                            (Json.Decode.list
+                                (Json.Decode.map3 Channel
+                                    (Json.Decode.field "id" Json.Decode.string)
+                                    (Json.Decode.field "name" Json.Decode.string)
+                                    (Json.Decode.field "topic" Json.Decode.string)
+                                )
+                            )
+                        )
+                        value
+              }
+            , Cmd.none
+            )
+
+        GotMessages value ->
+            ( { model | messages = received messages value }, Cmd.none )
+
+        Picked name ->
+            let
+                found =
+                    case model.channels of
+                        Ready channels ->
+                            List.head (List.filter (\channel -> "#" ++ channel.name == name) channels)
+
+                        _ ->
+                            Nothing
+            in
+            Maybe.withDefault ( model, Cmd.none )
+                (Maybe.map (\channel -> ( { model | chosen = channel.id, messages = Waiting }, Cmd.none )) found)
+
+        Post text ->
+            if String.isEmpty (String.trim text) then
+                ( model, Cmd.none )
+
+            else
+                ( { model | outbox = Posting text }
+                , Live.attempt Posted
+                    (Slack.slackPostMessage
+                        (Json.Encode.object
+                            [ ( "channel_id", Json.Encode.string model.chosen )
+                            , ( "text", Json.Encode.string text )
+                            ]
+                        )
+                    )
+                )
+
+        Posted (Ok _) ->
+            ( { model | outbox = Quiet }, Live.attempt Reread (Slack.slackGetChannelHistory (history model.chosen)) )
+
+        Posted (Err error) ->
+            ( { model | outbox = Rejected error }, Cmd.none )
+
+        Reread (Ok value) ->
+            ( { model | messages = received messages value }, Cmd.none )
+
+        Reread (Err error) ->
+            ( { model | messages = Broken error }, Cmd.none )
+
+
+view : Model -> Widget.Widget Msg
+view model =
+    case model.channels of
+        Waiting ->
+            Widget.panel "Slack" [ Widget.skeleton 4 ]
+
+        Broken error ->
+            Widget.panel "Slack" [ Widget.notification Widget.Error "Каналы не прочитать" error ]
+
+        Ready channels ->
+            let
+                current =
+                    List.head (List.filter (\channel -> channel.id == model.chosen) channels)
+
+                title =
+                    Maybe.withDefault model.chosen (Maybe.map (\channel -> "#" ++ channel.name) current)
+
+                bubble message =
+                    Widget.line
+                        [ Widget.avatar message.user
+                        , Widget.column
+                            [ Widget.line [ Widget.toned Widget.Accent message.user, Widget.muted message.ts ]
+                            , Widget.text message.text
+                            , Widget.line
+                                (List.map (Widget.tag Widget.WarmGray) message.reactions
+                                    ++ (if message.replies > 0 then
+                                            [ Widget.muted (String.fromInt message.replies ++ " в треде") ]
+
+                                        else
+                                            []
+                                       )
+                                )
+                            ]
+                        ]
+
+                feed =
+                    case model.messages of
+                        Waiting ->
+                            Widget.skeleton 6
+
+                        Broken error ->
+                            Widget.notification Widget.Error "Сообщения не прочитать" error
+
+                        Ready [] ->
+                            Widget.muted "В канале пока тихо"
+
+                        Ready list ->
+                            Widget.list title (List.map bubble list)
+
+                outbox =
+                    case model.outbox of
+                        Quiet ->
+                            []
+
+                        Posting text ->
+                            [ Widget.loading Widget.Active ("Отправляю: " ++ text) ]
+
+                        Rejected error ->
+                            [ Widget.notification Widget.Warning "Не отправлено" error ]
+            in
+            Widget.panel "Slack"
+                ([ Widget.dropdown "Канал" (List.map (\channel -> "#" ++ channel.name) channels) title Picked
+                 , Widget.muted (Maybe.withDefault "" (Maybe.map .topic current))
+                 , feed
+                 ]
+                    ++ outbox
+                    ++ [ Widget.field ("Написать в " ++ title) Post ]
+                )

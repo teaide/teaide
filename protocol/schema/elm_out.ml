@@ -1,0 +1,163 @@
+let rec ty : Schema.ty -> string = function
+  | String -> "String"
+  | Int -> "Int"
+  | Float -> "Float"
+  | Option inner -> "Maybe " ^ atom inner
+  | List inner -> "List " ^ atom inner
+  | Id id -> Names.elm_id id
+  | Record name | Variant name -> Names.elm_constructor name
+  | Json -> "Decode.Value"
+
+and atom inner =
+  match inner with Schema.Option _ | Schema.List _ -> "(" ^ ty inner ^ ")" | _ -> ty inner
+
+let rec decoder : Schema.ty -> string = function
+  | String -> "Decode.string"
+  | Int -> "Decode.int"
+  | Float -> "Decode.float"
+  | Option inner -> Printf.sprintf "(Decode.nullable %s)" (decoder inner)
+  | List inner -> Printf.sprintf "(Decode.list %s)" (decoder inner)
+  | Id id -> Printf.sprintf "(Decode.map %s Decode.string)" (Names.elm_id id)
+  | Record name | Variant name -> Names.elm_field name ^ "Decoder"
+  | Json -> "Decode.value"
+
+let rec encoder : Schema.ty -> string -> string =
+ fun field value ->
+  match field with
+  | String -> "Encode.string " ^ value
+  | Int -> "Encode.int " ^ value
+  | Float -> "Encode.float " ^ value
+  | Option inner ->
+      Printf.sprintf "(Maybe.withDefault Encode.null (Maybe.map (\\present -> %s) %s))"
+        (encoder inner "present") value
+  | List inner -> Printf.sprintf "(Encode.list (\\item -> %s) %s)" (encoder inner "item") value
+  | Id id -> Printf.sprintf "Encode.string (%sToString %s)" (Names.elm_field (Names.ocaml_id id)) value
+  | Record name | Variant name -> failwith ("commands cannot carry " ^ name)
+  | Json -> value
+
+let record (fields : Schema.field list) =
+  Printf.sprintf "{ %s }"
+    (String.concat ", "
+       (List.map (fun (field : Schema.field) -> Names.elm_field field.name ^ " : " ^ ty field.ty) fields))
+
+let custom name (messages : Schema.message list) extra =
+  Printf.sprintf "type %s\n    = %s\n" name
+    (String.concat "\n    | "
+       (List.map
+          (fun (message : Schema.message) -> Names.elm_constructor message.kind ^ " " ^ record message.fields)
+          messages
+       @ extra))
+
+let mapped indent build (fields : Schema.field list) =
+  let count = List.length fields in
+  if count > 8 then failwith "more than 8 fields";
+  let names = List.map (fun (field : Schema.field) -> Names.elm_field field.name) fields in
+  Printf.sprintf "%sDecode.map%s\n%s    (\\%s -> %s { %s })\n%s\n" indent
+    (if count = 1 then "" else string_of_int count)
+    indent (String.concat " " names) build
+    (String.concat ", " (List.map (fun name -> name ^ " = " ^ name) names))
+    (String.concat "\n"
+       (List.map
+          (fun (field : Schema.field) ->
+            Printf.sprintf "%s    (Decode.field %S %s)" indent field.name (decoder field.ty))
+          fields))
+
+let kind_decoder name result (messages : Schema.message list) fallback =
+  Printf.sprintf "%s : String -> Decode.Decoder %s\n%s kind =\n    case kind of\n%s        _ ->\n            %s\n" name
+    result name
+    (String.concat ""
+       (List.map
+          (fun (message : Schema.message) ->
+            Printf.sprintf "        %S ->\n%s" message.kind
+              (mapped "            " (Names.elm_constructor message.kind) message.fields))
+          messages))
+    fallback
+
+let module_ (schema : Schema.t) =
+  let ids =
+    List.concat_map
+      (fun id ->
+        let name = Names.elm_id id and to_string = Names.elm_field (Names.ocaml_id id) ^ "ToString" in
+        [
+          Printf.sprintf "type %s\n    = %s String\n" name name;
+          Printf.sprintf "%s : %s -> String\n%s (%s value) =\n    value\n" to_string name to_string name;
+        ])
+      schema.ids
+  in
+  let records =
+    List.concat_map
+      (fun (record_ : Schema.record) ->
+        let name = Names.elm_constructor record_.name and decoder_name = Names.elm_field record_.name ^ "Decoder" in
+        [
+          Printf.sprintf "type alias %s =\n    %s\n" name (record record_.fields);
+          Printf.sprintf "%s : Decode.Decoder %s\n%s =\n%s" decoder_name name decoder_name
+            (mapped "    " "" record_.fields);
+        ])
+      schema.records
+  in
+  let variants =
+    List.concat_map
+      (fun (variant : Schema.variant) ->
+        let name = Names.elm_constructor variant.name and decoder_name = Names.elm_field variant.name ^ "Decoder" in
+        let constructor (case : Schema.case) = Names.elm_constructor case.constructor in
+        [
+          Printf.sprintf "type %s\n    = %s\n" name
+            (String.concat "\n    | "
+               (List.map
+                  (fun (case : Schema.case) ->
+                    Option.fold ~none:(constructor case)
+                      ~some:(fun carried -> constructor case ^ " " ^ atom carried)
+                      case.carries)
+                  variant.cases));
+          Printf.sprintf
+            "%s : Decode.Decoder %s\n%s =\n    Decode.field \"tag\" Decode.string\n        |> Decode.andThen\n            (\\tag ->\n                case tag of\n%s                    _ ->\n                        Decode.fail (\"unknown %s \" ++ tag)\n            )\n"
+            decoder_name name decoder_name
+            (String.concat ""
+               (List.map
+                  (fun (case : Schema.case) ->
+                    Printf.sprintf "                    %S ->\n                        %s\n\n" case.tag
+                      (Option.fold
+                         ~none:("Decode.succeed " ^ constructor case)
+                         ~some:(fun carried ->
+                           Printf.sprintf "Decode.map %s (Decode.field \"value\" %s)" (constructor case) (decoder carried))
+                         case.carries))
+                  variant.cases))
+            variant.name;
+        ])
+      schema.variants
+  in
+  let command_case (message : Schema.message) =
+    Printf.sprintf
+      "        %s payload ->\n            Encode.object\n                [ ( \"kind\", Encode.string %S )\n                , ( \"payload\", Encode.object [ %s ] )\n                ]\n"
+      (Names.elm_constructor message.kind)
+      message.kind
+      (String.concat ", "
+         (List.map
+            (fun (field : Schema.field) ->
+              Printf.sprintf "( %S, %s )" field.name (encoder field.ty ("payload." ^ Names.elm_field field.name)))
+            message.fields))
+  in
+  String.concat "\n"
+    ([
+       "module Protocol exposing (..)";
+       "";
+       "{-| Generated from protocol/schema; do not edit. -}";
+       "";
+       "import Json.Decode as Decode";
+       "import Json.Encode as Encode";
+       "";
+     ]
+    @ ids @ records @ variants
+    @ [
+        "type alias Event =\n    { seq : Int, ts : Float, session : SessionId, body : Body }\n";
+        custom "Body" schema.events [ "Unknown String" ];
+        custom "Command" schema.commands [];
+        custom "Reply" schema.replies [];
+        "type Inbound\n    = Logged Event\n    | Replied Reply\n";
+        "inboundDecoder : Decode.Decoder Inbound\ninboundDecoder =\n    Decode.oneOf\n        [ Decode.map Logged (Decode.field \"event\" eventDecoder)\n        , Decode.map Replied (Decode.field \"reply\" (Decode.field \"kind\" Decode.string |> Decode.andThen (\\kind -> Decode.field \"payload\" (replyDecoder kind))))\n        ]\n";
+        "eventDecoder : Decode.Decoder Event\neventDecoder =\n    Decode.map4 Event\n        (Decode.field \"seq\" Decode.int)\n        (Decode.field \"ts\" Decode.float)\n        (Decode.field \"session\" (Decode.map SessionId Decode.string))\n        (Decode.field \"kind\" Decode.string |> Decode.andThen (\\kind -> Decode.field \"payload\" (bodyDecoder kind)))\n";
+        kind_decoder "bodyDecoder" "Body" schema.events "Decode.succeed (Unknown kind)";
+        kind_decoder "replyDecoder" "Reply" schema.replies "Decode.fail (\"unknown reply \" ++ kind)";
+        "encodeCommand : Command -> Encode.Value\nencodeCommand command =\n    case command of\n"
+        ^ String.concat "" (List.map command_case schema.commands);
+      ])

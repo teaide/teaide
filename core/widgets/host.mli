@@ -1,0 +1,14 @@
+(** The project's widgets: each a long-lived program the core runs on teagent and draws. *)
+
+type t
+
+val create : Log.t -> hub:Integration.Hub.t -> project:string -> session:Protocol.session_id -> t
+val run : t -> unit Lwt.t
+
+val event :
+  t ->
+  widget:Protocol.widget_id ->
+  path:Yojson.Safe.t ->
+  text:string option ->
+  reply:(Protocol.reply -> unit Lwt.t) ->
+  unit Lwt.t

@@ -1,0 +1,5 @@
+(rule
+ (targets Protocol.elm)
+ (mode promote)
+ (action
+  (run %{exe:../../protocol/schema/gen.exe} elm %{targets})))

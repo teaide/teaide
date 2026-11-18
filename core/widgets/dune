@@ -1,0 +1,35 @@
+(library
+ (name widgets)
+ (public_name teaide.widgets)
+ (libraries
+  protocol
+  log
+  integration
+  lwt
+  lwt.unix
+  yojson
+  unix
+  teagent.lang
+  teagent.interp
+  teagent.value
+  teagent.live
+  teagent.wire
+  teagent.handler
+  teagent.device))
+
+(rule
+ (targets library.ml)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm)
+ (action
+  (with-stdout-to
+   library.ml
+   (progn
+    (echo "let widget = {elm|")
+    (cat lib/Widget.elm)
+    (echo "|elm}\n\nlet bus = {elm|")
+    (cat lib/Bus.elm)
+    (echo "|elm}\n\nlet feed = {elm|")
+    (cat lib/Feed.elm)
+    (echo "|elm}\n")))))
+
+(data_only_dirs lib)

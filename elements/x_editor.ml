@@ -1,0 +1,120 @@
+type host
+type editor
+
+(** Callbacks one element instance gives to [define.js]; a field per property. *)
+type instance = {
+  connected : (unit -> unit[@u]);
+  disconnected : (unit -> unit[@u]);
+  doc : (Js.Json.t -> unit[@u]);
+  mode : (Js.Json.t -> unit[@u]);
+}
+
+external define : string -> string array -> (host -> instance) -> unit = "define"
+[@@mel.module "@teaide/facades/define"]
+
+external emit : host -> string -> string -> unit = "emit" [@@mel.module "@teaide/facades/define"]
+
+external create : host -> (string -> unit) -> (string -> unit) -> editor = "create"
+[@@mel.module "@teaide/facades/editor"]
+
+external open_file : editor -> string -> string -> string -> unit = "open" [@@mel.module "@teaide/facades/editor"]
+external read : editor -> unit = "read" [@@mel.module "@teaide/facades/editor"]
+external edit : editor -> unit = "edit" [@@mel.module "@teaide/facades/editor"]
+external destroy : editor -> unit = "destroy" [@@mel.module "@teaide/facades/editor"]
+
+(** The file the element shows, as the core sent it; an empty language means by the path. *)
+module Doc : sig
+  type t = private { path : string; text : string; version : string; language : string }
+
+  val of_json : Js.Json.t -> t option
+  val same : t -> t -> t option
+end = struct
+  type t = { path : string; text : string; version : string; language : string }
+
+  let of_json json =
+    Option.bind (Js.Json.decodeObject json) (fun fields ->
+        let field name = Option.bind (Js.Dict.get fields name) Js.Json.decodeString in
+        Option.bind (field "path") (fun path ->
+            Option.bind (field "text") (fun text ->
+                Option.map
+                  (fun version -> { path; text; version; language = Option.value ~default:"" (field "language") })
+                  (field "version"))))
+
+  let same a b = if a.path = b.path && a.version = b.version then Some b else None
+end
+
+(** Whether the human may type into the file. *)
+module Mode : sig
+  type t = Reading | Editing
+
+  val of_json : Js.Json.t -> t
+end = struct
+  type t = Reading | Editing
+
+  let of_json json =
+    match Js.Json.decodeString json with Some "edit" -> Editing | Some _ | None -> Reading
+end
+
+(** What the element should show, whether or not CodeMirror exists yet. *)
+type shown = { file : Doc.t option; mode : Mode.t }
+
+type state = Detached of shown | Attached of { editor : editor; shown : shown }
+
+let () =
+  define "x-editor" [| "doc"; "mode" |] (fun host ->
+      let state = ref (Detached { file = None; mode = Mode.Reading }) in
+      let pending = ref None in
+      let changed text =
+        emit host "editor-changed" "";
+        Option.iter Js.Global.clearTimeout !pending;
+        pending :=
+          Some
+            (Js.Global.setTimeout
+               ~f:(fun () ->
+                 pending := None;
+                 emit host "editor-input" text)
+               400)
+      in
+      let apply_mode editor (mode : Mode.t) = match mode with Reading -> read editor | Editing -> edit editor in
+      let apply_file editor =
+        Option.iter (fun ({ path; text; language; _ } : Doc.t) -> open_file editor path text language)
+      in
+      {
+        connected =
+          (fun [@u] () ->
+            match !state with
+            | Attached _ -> ()
+            | Detached shown ->
+                let editor =
+                  create host (fun text -> emit host "editor-save" text) changed
+                in
+                apply_file editor shown.file;
+                apply_mode editor shown.mode;
+                state := Attached { editor; shown });
+        disconnected =
+          (fun [@u] () ->
+            match !state with
+            | Detached _ -> ()
+            | Attached { editor; shown } ->
+                destroy editor;
+                state := Detached shown);
+        doc =
+          (fun [@u] json ->
+            let file = Doc.of_json json in
+            match !state with
+            | Detached shown -> state := Detached { shown with file }
+            | Attached { editor; shown } ->
+                let unchanged = Option.bind shown.file (fun before -> Option.bind file (Doc.same before)) in
+                if Option.is_none unchanged then apply_file editor file;
+                state := Attached { editor; shown = { shown with file } });
+        mode =
+          (fun [@u] json ->
+            let mode = Mode.of_json json in
+            match !state with
+            | Detached shown -> state := Detached { shown with mode }
+            | Attached { editor; shown } ->
+                (match (shown.mode, mode) with
+                | Reading, Editing | Editing, Reading -> apply_mode editor mode
+                | Reading, Reading | Editing, Editing -> ());
+                state := Attached { editor; shown = { shown with mode } });
+      })

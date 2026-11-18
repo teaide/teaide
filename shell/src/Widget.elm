@@ -1,0 +1,1789 @@
+module Widget exposing (Access(..), Direction(..), State(..), Tone(..), Widget(..), Wiring, compact, fromWire, glyph, view)
+
+import Html exposing (Html)
+import Html.Attributes exposing (attribute, class, id, property)
+import Html.Events
+import Html.Keyed
+import Json.Decode as Decode
+import Json.Encode as Encode
+
+
+type Direction
+    = Row
+    | Column
+
+
+type Tone
+    = Normal
+    | Muted
+    | Accent
+    | Good
+    | Attention
+    | Danger
+
+
+type Access
+    = ReadOnly
+    | Writable
+
+
+type State
+    = Running
+    | Queued
+    | Done
+    | NeedsYou
+    | Failed
+
+
+{-| A Carbon support role: notification kind and sticky colour.
+-}
+type Support
+    = Info
+    | Success
+    | Warning
+    | Error
+
+
+type Color
+    = Red
+    | Magenta
+    | Purple
+    | Blue
+    | Cyan
+    | Teal
+    | Green
+    | Gray
+    | CoolGray
+    | WarmGray
+
+
+type Step
+    = Complete
+    | Current
+    | Incomplete
+    | Invalid
+
+
+type Loading
+    = Active
+    | Finished
+    | Errored
+    | Inactive
+
+
+type Switch
+    = On
+    | Off
+
+
+type Icon
+    = FolderIcon
+    | DocumentIcon
+    | CodeIcon
+    | ChartIcon
+    | UserIcon
+    | SettingsIcon
+    | WarningIcon
+    | CheckIcon
+    | InfoIcon
+    | LaunchIcon
+    | AddIcon
+    | EditIcon
+    | DeleteIcon
+    | SearchIcon
+    | TimeIcon
+
+
+type Empty
+    = NoData
+    | NotFound
+    | Unexpected
+    | Unauthorized
+    | NoNotifications
+    | NoTags
+
+
+type Branch
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch }
+
+
+{-| A titled part of tabs or an accordion, with small widgets after the title.
+-}
+type alias Panel msg =
+    { label : String, aside : List (Widget msg), body : Widget msg }
+
+
+{-| A pick of one value among strings.
+-}
+type alias Choice msg =
+    { label : String, options : List String, selected : String, onPick : String -> msg }
+
+
+{-| A number between bounds.
+-}
+type alias Range msg =
+    { label : String, value : Float, min : Float, max : Float, step : Float, onChange : String -> msg }
+
+
+{-| A labelled item that carries a message: a menu entry or a breadcrumb.
+-}
+type alias Item msg =
+    { label : String, onPress : msg }
+
+
+{-| How a decoded tree reaches the core: its id scope, its events and the trees it embeds.
+-}
+type alias Wiring msg =
+    { scope : String
+    , press : List Encode.Value -> msg
+    , submit : List Encode.Value -> String -> msg
+    , embed : String -> String -> Widget msg
+    }
+
+
+type Widget msg
+    = Stack Direction (List (Widget msg))
+    | Text Tone String
+    | Label String
+    | Heading String
+    | Stat { label : String, value : String, tone : Tone }
+    | Gauge { label : String, value : Float, max : Float }
+    | Status State String
+    | Button { label : String, tone : Tone, onPress : msg }
+    | Input { name : String, placeholder : String, value : String, onInput : String -> msg, onSubmit : msg }
+    | Diff { file : String, language : String, before : String, after : String }
+    | Editor { path : String, text : String, version : String, access : Access, onSave : String -> msg, onChange : msg }
+    | Table { columns : List String, rows : List (List (Widget msg)) }
+    | Code String
+    | Field { placeholder : String, onSubmit : String -> msg }
+    | Tile (List (Widget msg))
+    | ClickableTile { onPress : msg, body : List (Widget msg) }
+    | Grid (List { span : Int, body : Widget msg })
+    | Tabs { key : String, panels : List (Panel msg), onSelect : Maybe (String -> msg) }
+    | Accordion { panels : List (Panel msg), onSelect : Maybe (String -> msg) }
+    | Switcher { key : String, panels : List { label : String, body : Widget msg }, onSelect : Maybe (String -> msg) }
+    | Link (Item msg)
+    | Tag { color : Color, label : String }
+    | Notification { kind : Support, title : String, subtitle : String }
+    | Tooltip { term : String, definition : String }
+    | Avatar String
+    | Steps (List { label : String, step : Step })
+    | InlineLoading { state : Loading, label : String }
+    | Skeleton Int
+    | StructuredList { columns : List String, rows : List (List (Widget msg)) }
+    | ContainedList { label : String, items : List (Widget msg) }
+    | Bullets (List (Widget msg))
+    | Numbered (List (Widget msg))
+    | Tree { label : String, branches : List Branch, onSelect : String -> msg }
+    | Pagination { page : Int, size : Int, total : Int, onPage : String -> msg }
+    | Breadcrumb (List (Item msg))
+    | TextArea { placeholder : String, onSubmit : String -> msg }
+    | Search { placeholder : String, onSearch : String -> msg }
+    | Toggle { label : String, state : Switch, onToggle : String -> msg }
+    | Checkbox { label : String, state : Switch, onCheck : String -> msg }
+    | Radio (Choice msg)
+    | Select (Choice msg)
+    | Dropdown (Choice msg)
+    | ComboBox (Choice msg)
+    | MultiSelect { label : String, options : List String, selected : List String, onPick : String -> msg }
+    | NumberInput (Range msg)
+    | Slider (Range msg)
+    | DatePicker { label : String, value : String, onDate : String -> msg }
+    | OverflowMenu (List (Item msg))
+    | MenuButton { label : String, items : List (Item msg) }
+    | Plot Decode.Value
+    | Source { path : String, language : String, text : String }
+    | Sticky { kind : Support, text : String }
+    | Screen { title : String, body : Widget msg }
+    | Canvas { scene : Decode.Value, nodes : List { id : String, body : Widget msg } }
+    | Embedded { name : String, body : Widget msg }
+    | Choices (List (Item msg))
+    | PageHeader { title : String, subtitle : String, actions : List (Widget msg) }
+    | Card { title : String, body : Widget msg, footer : List (Widget msg) }
+    | EmptyState { kind : Empty, title : String, text : String, actions : List (Widget msg) }
+    | BigNumber { label : String, value : Float, unit : String, tone : Tone }
+    | Indicator { state : State, label : String }
+    | Form (List (Widget msg))
+    | Toolbar (List (Widget msg))
+    | Timeline (List { label : String, note : String, step : Step })
+    | Modal { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
+    | Glyph Icon
+    | ExternalLink { label : String, url : String }
+    | Editable { path : String, language : String, text : String, onChange : String -> msg, onSave : String -> msg }
+    | Journal (List { label : String, note : String, step : Step, actions : List (Widget msg) })
+    | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
+
+
+view : Widget msg -> Html msg
+view widget =
+    let
+        stack direction children =
+            Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-3") ] (List.map view children)
+
+        panelId key index =
+            key ++ "-" ++ String.fromInt index
+
+        selecting eventName onSelect =
+            Maybe.withDefault [] (Maybe.map (\toMsg -> [ picked eventName (Decode.at [ "detail", "item", "dataset", "label" ] Decode.string) toMsg ]) onSelect)
+
+        switching tag itemTag title key panels selection =
+            Html.div [ class ("w-" ++ tag) ]
+                (Html.node tag
+                    (attribute "value" "0" :: selection)
+                    (List.indexedMap
+                        (\index panel ->
+                            Html.node itemTag
+                                [ attribute "value" (String.fromInt index), attribute "target" (panelId key index), attribute "data-label" panel.label ]
+                                (title panel)
+                        )
+                        panels
+                    )
+                    :: List.indexedMap
+                        (\index panel ->
+                            Html.div [ id (panelId key index), attribute "role" "tabpanel", class "w-panel" ] [ view panel.body ]
+                        )
+                        panels
+                )
+
+        pressing message =
+            Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True ))
+
+        valueText =
+            Decode.oneOf [ Decode.string, Decode.map String.fromFloat Decode.float ]
+
+        picked eventName decoder onPick =
+            Html.Events.on eventName (Decode.map onPick decoder)
+
+        quiet size danger plain content =
+            case content of
+                Button button ->
+                    Html.node "cds-button"
+                        [ attribute "kind"
+                            (case button.tone of
+                                Danger ->
+                                    danger
+
+                                Accent ->
+                                    plain
+
+                                _ ->
+                                    "ghost"
+                            )
+                        , attribute "size" size
+                        , Html.Events.onClick button.onPress
+                        ]
+                        [ Html.text button.label ]
+
+                _ ->
+                    view content
+
+        cell content =
+            case content of
+                Button _ ->
+                    quiet "sm" "danger-ghost" "ghost" content
+
+                Stack direction items ->
+                    Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-2") ] (List.map cell items)
+
+                _ ->
+                    view content
+
+        rows columns body =
+            (if List.isEmpty columns then
+                []
+
+             else
+                [ Html.div [ class "cds--structured-list-thead" ]
+                    [ Html.div [ class "cds--structured-list-row cds--structured-list-row--header-row" ] (List.map (\name -> Html.div [ class "cds--structured-list-th" ] [ Html.text name ]) columns) ]
+                ]
+            )
+                ++ [ Html.div [ class "cds--structured-list-tbody" ]
+                        (List.map (\row -> Html.div [ class "cds--structured-list-row" ] (List.map (\item -> Html.div [ class "cds--structured-list-td" ] [ cell item ]) row)) body)
+                   ]
+
+        menuItems items =
+            Html.node "cds-menu" [] (List.map (\item -> Html.node "cds-menu-item" [ attribute "label" item.label, Html.Events.onClick item.onPress ] []) items)
+
+        branchView (Branch branch) =
+            Html.node "cds-tree-node"
+                [ attribute "label" branch.label, attribute "data-branch" branch.id ]
+                (Maybe.withDefault [] (Maybe.map (\shape -> [ glyph (iconName shape) ]) branch.icon)
+                    ++ List.map branchView branch.children
+                )
+
+        switchedBy eventName detail onSwitch =
+            Html.Events.on eventName
+                (Decode.map
+                    (\on ->
+                        onSwitch
+                            (if on then
+                                "On"
+
+                             else
+                                "Off"
+                            )
+                    )
+                    (Decode.at [ "detail", detail ] Decode.bool)
+                )
+
+        isOn state =
+            Encode.bool (state == On)
+
+        tagged color label =
+            Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ color) ] [ Html.span [ class "cds--tag__label", attribute "title" label ] [ Html.text label ] ]
+
+        switchName state =
+            case state of
+                On ->
+                    "On"
+
+                Off ->
+                    "Off"
+
+        journalKind step =
+            case step of
+                Complete ->
+                    "succeeded"
+
+                Current ->
+                    "in-progress"
+
+                Incomplete ->
+                    "incomplete"
+
+                Invalid ->
+                    "failed"
+
+        emptyName empty =
+            case empty of
+                NoData ->
+                    "noData"
+
+                NotFound ->
+                    "notFound"
+
+                Unexpected ->
+                    "error"
+
+                Unauthorized ->
+                    "unauthorized"
+
+                NoNotifications ->
+                    "notifications"
+
+                NoTags ->
+                    "noTags"
+
+        indicatorKind state =
+            case state of
+                Running ->
+                    "in-progress"
+
+                Queued ->
+                    "pending"
+
+                Done ->
+                    "succeeded"
+
+                NeedsYou ->
+                    "caution-major"
+
+                Failed ->
+                    "failed"
+
+        colorName color =
+            case color of
+                Red ->
+                    "red"
+
+                Magenta ->
+                    "magenta"
+
+                Purple ->
+                    "purple"
+
+                Blue ->
+                    "blue"
+
+                Cyan ->
+                    "cyan"
+
+                Teal ->
+                    "teal"
+
+                Green ->
+                    "green"
+
+                Gray ->
+                    "gray"
+
+                CoolGray ->
+                    "cool-gray"
+
+                WarmGray ->
+                    "warm-gray"
+
+        stepName step =
+            case step of
+                Complete ->
+                    "complete"
+
+                Current ->
+                    "current"
+
+                Incomplete ->
+                    "incomplete"
+
+                Invalid ->
+                    "invalid"
+
+        loadingName loading =
+            case loading of
+                Active ->
+                    "active"
+
+                Finished ->
+                    "finished"
+
+                Errored ->
+                    "error"
+
+                Inactive ->
+                    "inactive"
+    in
+    case widget of
+        Stack direction children ->
+            stack direction children
+
+        Text tone text ->
+            Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+
+        Label text ->
+            Html.span [ class "cds--type-heading-compact-01" ] [ Html.text text ]
+
+        Heading text ->
+            Html.h3 [ class "cds--type-heading-03" ] [ Html.text text ]
+
+        Stat stat ->
+            Html.div [ class "cds--stack-horizontal cds--stack-scale-2" ]
+                [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text stat.label ]
+                , Html.span [ class ("cds--type-code-01 " ++ toneName stat.tone) ] [ Html.text stat.value ]
+                ]
+
+        Gauge gauge ->
+            Html.div [ class "cds--progress-bar cds--progress-bar--small cds--progress-bar--determinate" ]
+                [ Html.div
+                    [ class
+                        (if String.isEmpty gauge.label then
+                            "cds--progress-bar__label cds--visually-hidden"
+
+                         else
+                            "cds--progress-bar__label"
+                        )
+                    ]
+                    [ Html.span [ class "cds--progress-bar__label-text" ] [ Html.text gauge.label ] ]
+                , Html.div [ class "cds--progress-bar__track", attribute "role" "progressbar" ]
+                    [ Html.div [ class "cds--progress-bar__bar", Html.Attributes.style "transform" ("scaleX(" ++ String.fromFloat (clamp 0 1 (gauge.value / max 1 gauge.max)) ++ ")") ] [] ]
+                ]
+
+        Status state text ->
+            Html.div [ class "cds--stack-horizontal cds--stack-scale-2" ]
+                [ tagged (stateTag state) (stateSign state ++ " " ++ stateWord state)
+                , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text text ]
+                ]
+
+        Button button ->
+            Html.node "cds-button"
+                [ attribute "kind" (toneKind button.tone), attribute "size" "md", Html.Events.onClick button.onPress ]
+                [ Html.text button.label ]
+
+        Input input ->
+            Html.node "cds-text-input"
+                [ class "w-input"
+                , Html.Attributes.id input.name
+                , attribute "label" input.placeholder
+                , attribute "hide-label" ""
+                , attribute "placeholder" input.placeholder
+                , attribute "size" "lg"
+                , property "value" (Encode.string input.value)
+                , Html.Events.on "input" (Decode.map input.onInput (Decode.at [ "target", "value" ] Decode.string))
+                , Html.Events.on "keydown"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\key ->
+                                if key == "Enter" then
+                                    Decode.succeed input.onSubmit
+
+                                else
+                                    Decode.fail key
+                            )
+                    )
+                ]
+                []
+
+        Diff diff ->
+            Html.node "cds-tile" [ class "w-diff" ]
+                [ Html.span [ class "cds--type-code-01 tone-muted" ] [ Html.text diff.file ]
+                , Html.node "x-diff"
+                    [ property "doc"
+                        (Encode.object
+                            [ ( "path", Encode.string diff.file )
+                            , ( "language", Encode.string diff.language )
+                            , ( "before", Encode.string diff.before )
+                            , ( "after", Encode.string diff.after )
+                            ]
+                        )
+                    ]
+                    []
+                ]
+
+        Editor editor ->
+            Html.node "x-editor"
+                [ class "w-editor"
+                , property "doc"
+                    (Encode.object
+                        [ ( "path", Encode.string editor.path )
+                        , ( "text", Encode.string editor.text )
+                        , ( "version", Encode.string editor.version )
+                        , ( "language", Encode.string "" )
+                        ]
+                    )
+                , property "mode" (Encode.string (accessName editor.access))
+                , Html.Events.on "editor-save" (Decode.map editor.onSave (Decode.field "detail" Decode.string))
+                , Html.Events.on "editor-changed" (Decode.succeed editor.onChange)
+                ]
+                []
+
+        Source source ->
+            Html.node "cds-tile" [ class "w-source" ]
+                [ Html.span [ class "cds--type-code-01 tone-muted" ] [ Html.text source.path ]
+                , Html.node "x-editor"
+                    [ class "w-editor"
+                    , property "doc"
+                        (Encode.object
+                            [ ( "path", Encode.string source.path )
+                            , ( "text", Encode.string source.text )
+                            , ( "version", Encode.string source.text )
+                            , ( "language", Encode.string source.language )
+                            ]
+                        )
+                    , property "mode" (Encode.string (accessName ReadOnly))
+                    ]
+                    []
+                ]
+
+        Table table ->
+            Html.node "cds-table"
+                [ attribute "size" "sm" ]
+                [ Html.node "cds-table-head"
+                    []
+                    [ Html.node "cds-table-header-row" [] (List.map (\name -> Html.node "cds-table-header-cell" [] [ Html.text name ]) table.columns) ]
+                , Html.node "cds-table-body"
+                    []
+                    (List.map (\row -> Html.node "cds-table-row" [] (List.map (\item -> Html.node "cds-table-cell" [] [ cell item ]) row)) table.rows)
+                ]
+
+        Code code ->
+            Html.node "cds-code-snippet"
+                [ attribute "type"
+                    (if String.contains "\n" code then
+                        "multi"
+
+                     else
+                        "inline"
+                    )
+                , attribute "hide-copy-button" ""
+                ]
+                [ Html.text code ]
+
+        Field field ->
+            Html.node "cds-text-input"
+                [ class "w-input"
+                , attribute "label" field.placeholder
+                , attribute "hide-label" ""
+                , attribute "placeholder" field.placeholder
+                , attribute "size" "md"
+                , Html.Events.on "keydown"
+                    (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.at [ "target", "value" ] Decode.string)
+                        |> Decode.andThen
+                            (\( key, value ) ->
+                                if key == "Enter" then
+                                    Decode.succeed (field.onSubmit value)
+
+                                else
+                                    Decode.fail key
+                            )
+                    )
+                ]
+                []
+
+        Tile children ->
+            Html.div [ class "cds--tile" ] [ Html.div [ class "cds--layer-two" ] [ stack Column children ] ]
+
+        ClickableTile tile ->
+            Html.node "cds-clickable-tile" [ attribute "href" "#", pressing tile.onPress ] [ stack Column tile.body ]
+
+        Grid cells ->
+            Html.div [ class "cds--css-grid cds--css-grid--condensed cds--css-grid--full-width" ]
+                (List.map
+                    (\item ->
+                        Html.div
+                            [ class
+                                ("cds--css-grid-column cds--sm:col-span-"
+                                    ++ String.fromInt (max 1 (item.span // 4))
+                                    ++ " cds--md:col-span-"
+                                    ++ String.fromInt (max 1 (item.span // 2))
+                                    ++ " cds--lg:col-span-"
+                                    ++ String.fromInt (clamp 1 16 item.span)
+                                )
+                            ]
+                            [ view item.body ]
+                    )
+                    cells
+                )
+
+        Tabs tabs ->
+            switching "cds-tabs" "cds-tab" (\panel -> Html.text panel.label :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
+
+        Switcher switcher ->
+            switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (selecting "cds-content-switcher-selected" switcher.onSelect)
+
+        Accordion accordion ->
+            Html.node "cds-accordion"
+                (Maybe.withDefault [] (Maybe.map (\toMsg -> [ picked "cds-accordion-item-toggled" (Decode.at [ "target", "dataset", "label" ] Decode.string) toMsg ]) accordion.onSelect))
+                (List.map
+                    (\panel ->
+                        Html.node "cds-accordion-item"
+                            [ attribute "title" panel.label, attribute "data-label" panel.label ]
+                            (Html.div [ attribute "slot" "title", class "cds--stack-horizontal cds--stack-scale-3" ] (Html.text panel.label :: List.map view panel.aside)
+                                :: [ view panel.body ]
+                            )
+                    )
+                    accordion.panels
+                )
+
+        Link link ->
+            Html.node "cds-link" [ attribute "href" "#", pressing link.onPress ] [ Html.text link.label ]
+
+        Tag tag ->
+            tagged (colorName tag.color) tag.label
+
+        Notification notification ->
+            Html.div
+                [ class ("cds--inline-notification cds--inline-notification--low-contrast cds--inline-notification--hide-close-button cds--inline-notification--" ++ supportName notification.kind)
+                , attribute "role" "status"
+                ]
+                [ Html.div [ class "cds--inline-notification__details" ]
+                    [ icon
+                        (case notification.kind of
+                            Info ->
+                                "information--filled"
+
+                            Success ->
+                                "checkmark--filled"
+
+                            Warning ->
+                                "warning--filled"
+
+                            Error ->
+                                "error--filled"
+                        )
+                        [ class "cds--inline-notification__icon" ]
+                    , Html.div [ class "cds--inline-notification__text-wrapper" ]
+                        [ Html.div [ class "cds--inline-notification__title" ] [ Html.text notification.title ]
+                        , Html.div [ class "cds--inline-notification__subtitle" ] [ Html.text notification.subtitle ]
+                        ]
+                    ]
+                ]
+
+        Tooltip tooltip ->
+            Html.node "cds-definition-tooltip"
+                [ attribute "align" "bottom-left" ]
+                [ Html.text tooltip.term, Html.span [ attribute "slot" "definition" ] [ Html.text tooltip.definition ] ]
+
+        Avatar name ->
+            Html.node "cds-user-avatar" [ attribute "name" name, attribute "size" "md" ] []
+
+        Steps steps ->
+            Html.node "cds-progress-indicator"
+                [ attribute "space-equally" "" ]
+                (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
+
+        InlineLoading loading ->
+            Html.node "cds-inline-loading" [ attribute "status" (loadingName loading.state) ] [ Html.text loading.label ]
+
+        Skeleton lines ->
+            Html.div [] (List.repeat (max 1 lines) (Html.p [ class "cds--skeleton__text" ] []))
+
+        StructuredList list ->
+            Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows)
+
+        ContainedList list ->
+            Html.node "cds-contained-list"
+                [ attribute "label" list.label, attribute "size" "sm" ]
+                (List.map (\item -> Html.node "cds-contained-list-item" [] [ view item ]) list.items)
+
+        Bullets items ->
+            Html.ul [ class "cds--list--unordered" ] (List.map (\item -> Html.li [ class "cds--list__item" ] [ view item ]) items)
+
+        Numbered items ->
+            Html.ol [ class "cds--list--ordered" ] (List.map (\item -> Html.li [ class "cds--list__item" ] [ view item ]) items)
+
+        Tree tree ->
+            Html.node "cds-tree-view"
+                [ attribute "label" tree.label
+                , attribute "size" "sm"
+                , picked "cds-tree-node-selected" (Decode.at [ "target", "dataset", "branch" ] Decode.string) tree.onSelect
+                ]
+                (List.map branchView tree.branches)
+
+        Pagination pagination ->
+            Html.node "cds-pagination"
+                [ attribute "page" (String.fromInt pagination.page)
+                , attribute "page-size" (String.fromInt pagination.size)
+                , attribute "total-items" (String.fromInt pagination.total)
+                , attribute "size" "sm"
+                , picked "cds-pagination-changed-current" (Decode.map String.fromInt (Decode.at [ "detail", "page" ] Decode.int)) pagination.onPage
+                ]
+                [ Html.node "cds-select-item" [ attribute "value" (String.fromInt pagination.size) ] [ Html.text (String.fromInt pagination.size) ] ]
+
+        Breadcrumb items ->
+            Html.node "cds-breadcrumb"
+                [ attribute "no-trailing-slash" "" ]
+                (List.indexedMap
+                    (\index item ->
+                        Html.node "cds-breadcrumb-item"
+                            []
+                            [ Html.node "cds-breadcrumb-link"
+                                ([ attribute "href" "#", pressing item.onPress ]
+                                    ++ (if index == List.length items - 1 then
+                                            [ attribute "is-currentpage" "" ]
+
+                                        else
+                                            []
+                                       )
+                                )
+                                [ Html.text item.label ]
+                            ]
+                    )
+                    items
+                )
+
+        TextArea area ->
+            Html.node "cds-textarea"
+                [ class "w-input"
+                , attribute "label" area.placeholder
+                , attribute "hide-label" ""
+                , attribute "placeholder" area.placeholder
+                , attribute "rows" "4"
+                , Html.Events.on "keydown"
+                    (Decode.map3 (\key meta value -> { key = key, meta = meta, value = value })
+                        (Decode.field "key" Decode.string)
+                        (Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool))
+                        (Decode.at [ "target", "value" ] Decode.string)
+                        |> Decode.andThen
+                            (\press ->
+                                if press.key == "Enter" && press.meta then
+                                    Decode.succeed (area.onSubmit press.value)
+
+                                else
+                                    Decode.fail press.key
+                            )
+                    )
+                ]
+                []
+
+        Search search ->
+            Html.node "cds-search"
+                [ class "w-input"
+                , attribute "label-text" search.placeholder
+                , attribute "placeholder" search.placeholder
+                , attribute "size" "md"
+                , picked "cds-search-input" (Decode.at [ "detail", "value" ] Decode.string) search.onSearch
+                ]
+                []
+
+        Toggle toggle ->
+            Html.node "cds-toggle"
+                [ attribute "label-text" toggle.label
+                , attribute "label-a" "вкл"
+                , attribute "label-b" "выкл"
+                , property "toggled" (isOn toggle.state)
+                , switchedBy "cds-toggle-changed" "toggled" toggle.onToggle
+                ]
+                []
+
+        Checkbox checkbox ->
+            Html.node "cds-checkbox"
+                [ attribute "label-text" checkbox.label
+                , property "checked" (isOn checkbox.state)
+                , switchedBy "cds-checkbox-changed" "checked" checkbox.onCheck
+                ]
+                []
+
+        Radio choice ->
+            Html.node "cds-radio-button-group"
+                [ attribute "legend-text" choice.label
+                , attribute "value" choice.selected
+                , picked "cds-radio-button-group-changed" (Decode.at [ "detail", "value" ] Decode.string) choice.onPick
+                ]
+                (List.map (\option -> Html.node "cds-radio-button" [ attribute "value" option, attribute "label-text" option ] []) choice.options)
+
+        Select choice ->
+            Html.node "cds-select"
+                [ attribute "label-text" choice.label
+                , attribute "value" choice.selected
+                , attribute "size" "md"
+                , picked "cds-select-selected" (Decode.at [ "detail", "value" ] Decode.string) choice.onPick
+                ]
+                (List.map (\option -> Html.node "cds-select-item" [ attribute "value" option, attribute "label" option ] []) choice.options)
+
+        Dropdown choice ->
+            Html.node "cds-dropdown"
+                [ attribute "title-text" choice.label
+                , attribute "label" "Выбери…"
+                , attribute "value" choice.selected
+                , attribute "size" "md"
+                , picked "cds-dropdown-selected" (Decode.at [ "detail", "item", "value" ] Decode.string) choice.onPick
+                ]
+                (List.map (\option -> Html.node "cds-dropdown-item" [ attribute "value" option ] [ Html.text option ]) choice.options)
+
+        ComboBox choice ->
+            Html.node "cds-combo-box"
+                [ attribute "title-text" choice.label
+                , attribute "label" "Найди…"
+                , attribute "value" choice.selected
+                , attribute "size" "md"
+                , picked "cds-combo-box-selected"
+                    (Decode.oneOf [ Decode.at [ "detail", "item", "value" ] Decode.string, Decode.succeed "" ])
+                    choice.onPick
+                ]
+                (List.map (\option -> Html.node "cds-combo-box-item" [ attribute "value" option ] [ Html.text option ]) choice.options)
+
+        MultiSelect choice ->
+            Html.node "cds-multi-select"
+                [ attribute "title-text" choice.label
+                , attribute "label" "Выбери…"
+                , attribute "size" "md"
+                , picked "cds-multi-select-selected" (Decode.at [ "target", "value" ] Decode.string) choice.onPick
+                ]
+                (List.map
+                    (\option ->
+                        Html.node "cds-multi-select-item"
+                            (attribute "value" option
+                                :: (if List.member option choice.selected then
+                                        [ attribute "selected" "" ]
+
+                                    else
+                                        []
+                                   )
+                            )
+                            [ Html.text option ]
+                    )
+                    choice.options
+                )
+
+        NumberInput range ->
+            Html.node "cds-number-input"
+                [ attribute "label" range.label
+                , attribute "value" (String.fromFloat range.value)
+                , attribute "min" (String.fromFloat range.min)
+                , attribute "max" (String.fromFloat range.max)
+                , attribute "step" (String.fromFloat range.step)
+                , attribute "size" "md"
+                , picked "cds-number-input" (Decode.at [ "detail", "value" ] valueText) range.onChange
+                ]
+                []
+
+        Slider range ->
+            Html.node "cds-slider"
+                [ attribute "label-text" range.label
+                , attribute "value" (String.fromFloat range.value)
+                , attribute "min" (String.fromFloat range.min)
+                , attribute "max" (String.fromFloat range.max)
+                , attribute "step" (String.fromFloat range.step)
+                , picked "cds-slider-changed" (Decode.at [ "detail", "value" ] valueText) range.onChange
+                ]
+                []
+
+        DatePicker picker ->
+            Html.div [ class "w-date", picked "cds-date-picker-changed" (Decode.at [ "target", "value" ] Decode.string) picker.onDate ]
+                [ Html.node "cds-date-picker"
+                    [ attribute "date-format" "Y-m-d", attribute "value" picker.value ]
+                    [ Html.node "cds-date-picker-input" [ attribute "kind" "single", attribute "label-text" picker.label, attribute "placeholder" "гггг-мм-дд" ] [] ]
+                ]
+
+        OverflowMenu items ->
+            Html.node "cds-overflow-menu"
+                [ attribute "enable-v12-overflowmenu" "", attribute "label" "Действия", attribute "size" "md" ]
+                [ glyph "overflow-menu--vertical"
+                , menuItems items
+                ]
+
+        MenuButton button ->
+            Html.node "cds-menu-button" [ attribute "label" button.label, attribute "kind" "tertiary", attribute "size" "md" ] [ menuItems button.items ]
+
+        Plot plot ->
+            Html.node "x-chart" [ class "w-chart", property "plot" plot ] []
+
+        Sticky sticky ->
+            Html.div [ class ("cds--tile w-sticky " ++ supportName sticky.kind) ] [ Html.text sticky.text ]
+
+        Screen screen ->
+            stack Column [ Heading screen.title, screen.body ]
+
+        Canvas board ->
+            Html.Keyed.node "x-canvas"
+                [ class "w-canvas", property "scene" board.scene ]
+                (List.map (\node -> ( node.id, Html.div [ attribute "slot" ("node-" ++ node.id), class "w-board-node" ] [ view node.body ] )) board.nodes)
+
+        Glyph shape ->
+            icon (iconName shape) []
+
+        ExternalLink link ->
+            Html.node "cds-link" [ attribute "href" link.url, attribute "target" "_blank", attribute "rel" "noopener noreferrer" ] [ Html.text link.label ]
+
+        Editable editable ->
+            Html.node "cds-tile"
+                [ class "w-source" ]
+                [ Html.span [ class "cds--type-code-01 tone-muted" ] [ Html.text editable.path ]
+                , Html.node "x-editor"
+                    [ class "w-editor"
+                    , property "doc"
+                        (Encode.object
+                            [ ( "path", Encode.string editable.path )
+                            , ( "text", Encode.string editable.text )
+                            , ( "version", Encode.string editable.path )
+                            , ( "language", Encode.string editable.language )
+                            ]
+                        )
+                    , property "mode" (Encode.string (accessName Writable))
+                    , Html.Events.on "editor-save" (Decode.map editable.onSave (Decode.field "detail" Decode.string))
+                    , Html.Events.on "editor-input" (Decode.map editable.onChange (Decode.field "detail" Decode.string))
+                    ]
+                    []
+                ]
+
+        Journal moments ->
+            Html.node "cds-contained-list"
+                [ attribute "size" "md" ]
+                (List.map
+                    (\moment ->
+                        Html.node "cds-contained-list-item"
+                            []
+                            [ Html.div [ class "cds--stack-horizontal cds--stack-scale-4" ]
+                                [ Html.node "cds-icon-indicator" [ attribute "kind" (journalKind moment.step), attribute "label" moment.label ] []
+                                , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text moment.note ]
+                                ]
+                            , Html.div [ attribute "slot" "action", class "cds--stack-horizontal cds--stack-scale-2" ] (List.map view moment.actions)
+                            ]
+                    )
+                    moments
+                )
+
+        ControlledToggle toggle ->
+            Html.node "x-controlled"
+                [ property "state" (Encode.string (switchName toggle.state)) ]
+                [ Html.node "cds-toggle"
+                    [ attribute "label-text" toggle.label
+                    , attribute "label-a" "вкл"
+                    , attribute "label-b" "выкл"
+                    , property "toggled" (isOn toggle.state)
+                    , switchedBy "cds-toggle-changed" "toggled" toggle.onToggle
+                    ]
+                    []
+                ]
+
+        Choices items ->
+            Html.node "cds-button-set"
+                [ attribute "stacked" "" ]
+                (List.map (\item -> Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", Html.Events.onClick item.onPress ] [ Html.text item.label ]) items)
+
+        Embedded embedded ->
+            Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ view embedded.body ]
+
+        PageHeader header ->
+            Html.node "cds-page-header"
+                []
+                [ Html.node "cds-page-header-content"
+                    [ attribute "title" header.title ]
+                    (Html.node "cds-page-header-content-text" [ attribute "subtitle" header.subtitle ] []
+                        :: List.map (\action -> Html.div [ attribute "slot" "page-actions" ] [ quiet "md" "danger-tertiary" "primary" action ]) header.actions
+                    )
+                ]
+
+        Card card ->
+            Html.node "cds-card"
+                []
+                [ Html.node "cds-card-header" [] [ Html.node "cds-card-title" [ attribute "title-truncate" "" ] [ Html.text card.title ] ]
+                , Html.node "cds-card-body" [] [ view card.body ]
+                , Html.node "cds-card-footer" [] [ stack Row card.footer ]
+                ]
+
+        EmptyState empty ->
+            Html.node "clabs-empty-state"
+                [ attribute "title" empty.title, attribute "subtitle" empty.text, attribute "kind" (emptyName empty.kind), attribute "size" "sm" ]
+                (List.map (\action -> Html.div [ attribute "slot" "action" ] [ view action ]) empty.actions)
+
+        BigNumber number ->
+            Html.node "cds-big-number"
+                [ class (toneName number.tone)
+                , attribute "label"
+                    (if String.isEmpty number.unit then
+                        number.label
+
+                     else
+                        number.label ++ ", " ++ number.unit
+                    )
+                , attribute "value" (String.fromFloat number.value)
+                , attribute "fraction-digits"
+                    (if toFloat (round number.value) == number.value then
+                        "0"
+
+                     else
+                        "1"
+                    )
+                ]
+                []
+
+        Indicator indicator ->
+            Html.node "cds-icon-indicator" [ attribute "kind" (indicatorKind indicator.state), attribute "label" indicator.label ] []
+
+        Form fields ->
+            Html.node "cds-form"
+                []
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-6" ] (List.map (\field -> Html.node "cds-form-item" [] [ view field ]) fields) ]
+
+        Toolbar items ->
+            Html.node "cds-table-toolbar"
+                []
+                [ Html.node "cds-table-toolbar-content" [] (List.map view items) ]
+
+        Timeline moments ->
+            Html.node "cds-progress-indicator"
+                [ attribute "vertical" "" ]
+                (List.map
+                    (\moment -> Html.node "cds-progress-step" [ attribute "label" moment.label, attribute "description" moment.note, attribute "secondary-label" moment.note, attribute "state" (stepName moment.step) ] [])
+                    moments
+                )
+
+        Modal modal ->
+            Html.node "cds-modal"
+                ([ attribute "size" "sm"
+                 , Html.Events.on "cds-modal-closed" (Decode.succeed modal.onClose)
+                 ]
+                    ++ (case modal.open of
+                            On ->
+                                [ attribute "open" "" ]
+
+                            Off ->
+                                []
+                       )
+                )
+                [ Html.node "cds-modal-header" [] [ Html.node "cds-modal-close-button" [] [], Html.node "cds-modal-heading" [] [ Html.text modal.title ] ]
+                , Html.node "cds-modal-body" [] [ view modal.body ]
+                , Html.node "cds-modal-footer"
+                    []
+                    [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", attribute "data-modal-close" "" ] [ Html.text "Отмена" ]
+                    , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", Html.Events.onClick modal.onConfirm ] [ Html.text modal.confirm ]
+                    ]
+                ]
+
+
+fromWire : Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
+fromWire wiring path =
+    let
+        at index decoder =
+            Decode.index index decoder
+
+        int =
+            Encode.int
+
+        key =
+            Encode.string
+
+        child steps =
+            Decode.lazy (\_ -> fromWire wiring (path ++ steps))
+
+        text name =
+            Decode.field name Decode.string
+
+        float name =
+            Decode.field name Decode.float
+
+        whole name =
+            Decode.field name Decode.int
+
+        strings name =
+            Decode.field name (Decode.list Decode.string)
+
+        pressed steps =
+            wiring.press (path ++ steps)
+
+        sent steps =
+            wiring.submit (path ++ steps)
+
+        nullary decoders =
+            Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        List.filterMap
+                            (\( name, value ) ->
+                                if name == tag then
+                                    Just value
+
+                                else
+                                    Nothing
+                            )
+                            decoders
+                            |> List.head
+                            |> Maybe.map Decode.succeed
+                            |> Maybe.withDefault (Decode.fail ("unknown " ++ tag))
+                    )
+
+        toneOf =
+            nullary [ ( "Normal", Normal ), ( "Muted", Muted ), ( "Accent", Accent ), ( "Good", Good ), ( "Attention", Attention ), ( "Danger", Danger ) ]
+
+        stateOf =
+            nullary [ ( "Running", Running ), ( "Queued", Queued ), ( "Done", Done ), ( "NeedsYou", NeedsYou ), ( "Failed", Failed ) ]
+
+        directionOf =
+            nullary [ ( "Row", Row ), ( "Column", Column ) ]
+
+        supportOf =
+            nullary [ ( "Info", Info ), ( "Success", Success ), ( "Warning", Warning ), ( "Error", Error ) ]
+
+        switchOf =
+            nullary [ ( "On", On ), ( "Off", Off ) ]
+
+        stepOf =
+            nullary [ ( "Complete", Complete ), ( "Current", Current ), ( "Incomplete", Incomplete ), ( "Invalid", Invalid ) ]
+
+        indexed decode =
+            Decode.list Decode.value
+                |> Decode.andThen
+                    (\items ->
+                        List.indexedMap
+                            (\index item ->
+                                case Decode.decodeValue (decode index) item of
+                                    Ok decoded ->
+                                        Decode.succeed decoded
+
+                                    Err error ->
+                                        Decode.fail (Decode.errorToString error)
+                            )
+                            items
+                            |> List.foldr (Decode.map2 (::)) (Decode.succeed [])
+                    )
+
+        children steps =
+            indexed (\index -> child (steps ++ [ int index ]))
+
+        cells name =
+            Decode.field name (indexed (\row -> indexed (\cell -> child [ int 1, key name, int row, int cell ])))
+
+        panels =
+            Decode.field "panels"
+                (indexed
+                    (\index ->
+                        Decode.map3 Panel
+                            (text "label")
+                            (Decode.field "aside" (children [ int 1, key "panels", int index, key "aside" ]))
+                            (Decode.field "body" (child [ int 1, key "panels", int index, key "body" ]))
+                    )
+                )
+
+        selection =
+            Decode.field "onSelect" (Decode.oneOf [ Decode.map (\_ -> Just (sent [ int 1, key "onSelect", int 1 ])) (Decode.list Decode.value), Decode.succeed Nothing ])
+
+        iconOf =
+            nullary
+                [ ( "FolderIcon", FolderIcon )
+                , ( "DocumentIcon", DocumentIcon )
+                , ( "CodeIcon", CodeIcon )
+                , ( "ChartIcon", ChartIcon )
+                , ( "UserIcon", UserIcon )
+                , ( "SettingsIcon", SettingsIcon )
+                , ( "WarningIcon", WarningIcon )
+                , ( "CheckIcon", CheckIcon )
+                , ( "InfoIcon", InfoIcon )
+                , ( "LaunchIcon", LaunchIcon )
+                , ( "AddIcon", AddIcon )
+                , ( "EditIcon", EditIcon )
+                , ( "DeleteIcon", DeleteIcon )
+                , ( "SearchIcon", SearchIcon )
+                , ( "TimeIcon", TimeIcon )
+                ]
+
+        items steps =
+            indexed (\index -> Decode.map (\label -> { label = label, onPress = pressed (steps ++ [ int index, key "onPress" ]) }) (text "label"))
+
+        scoped =
+            wiring.scope
+                ++ String.concat
+                    (List.map
+                        (\step -> "-" ++ Result.withDefault "" (Decode.decodeValue (Decode.oneOf [ Decode.string, Decode.map String.fromInt Decode.int ]) step))
+                        path
+                    )
+
+        choice =
+            Decode.map3 (\label options selected -> { label = label, options = options, selected = selected, onPick = sent [ int 1, key "onPick" ] })
+                (text "label")
+                (strings "options")
+                (text "selected")
+
+        range =
+            Decode.map5 (\label value low high step -> { label = label, value = value, min = low, max = high, step = step, onChange = sent [ int 1, key "onChange" ] })
+                (text "label")
+                (float "value")
+                (float "min")
+                (float "max")
+                (float "step")
+
+        branchOf _ =
+            at 1
+                (Decode.map4 (\id label shape branches -> Branch { id = id, label = label, icon = shape, children = branches })
+                    (text "id")
+                    (text "label")
+                    (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
+                    (Decode.field "children" (Decode.list (Decode.lazy branchOf)))
+                )
+    in
+    at 0 Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "Stack" ->
+                        Decode.map2 Stack (at 1 directionOf) (at 2 (children [ int 2 ]))
+
+                    "Text" ->
+                        Decode.map2 Text (at 1 toneOf) (at 2 Decode.string)
+
+                    "Label" ->
+                        Decode.map Label (at 1 Decode.string)
+
+                    "Heading" ->
+                        Decode.map Heading (at 1 Decode.string)
+
+                    "Stat" ->
+                        at 1 (Decode.map3 (\label value tone -> Stat { label = label, value = value, tone = tone }) (text "label") (text "value") (Decode.field "tone" toneOf))
+
+                    "Gauge" ->
+                        at 1 (Decode.map3 (\label value most -> Gauge { label = label, value = value, max = most }) (text "label") (float "value") (float "max"))
+
+                    "Status" ->
+                        Decode.map2 Status (at 1 stateOf) (at 2 Decode.string)
+
+                    "Table" ->
+                        at 1 (Decode.map2 (\names rows -> Table { columns = names, rows = rows }) (strings "columns") (cells "rows"))
+
+                    "Button" ->
+                        at 1 (Decode.map2 (\label tone -> Button { label = label, tone = tone, onPress = pressed [ int 1, key "onPress" ] }) (text "label") (Decode.field "tone" toneOf))
+
+                    "Field" ->
+                        at 1 (Decode.map (\placeholder -> Field { placeholder = placeholder, onSubmit = sent [ int 1, key "onSubmit" ] }) (text "placeholder"))
+
+                    "Tile" ->
+                        Decode.map Tile (at 1 (children [ int 1 ]))
+
+                    "ClickableTile" ->
+                        at 1 (Decode.map (\body -> ClickableTile { onPress = pressed [ int 1, key "onPress" ], body = body }) (Decode.field "body" (children [ int 1, key "body" ])))
+
+                    "Grid" ->
+                        Decode.map Grid (at 1 (indexed (\index -> Decode.map2 (\span body -> { span = span, body = body }) (whole "span") (Decode.field "body" (child [ int 1, int index, key "body" ])))))
+
+                    "Tabs" ->
+                        at 1 (Decode.map2 (\all onSelect -> Tabs { key = scoped, panels = all, onSelect = onSelect }) panels selection)
+
+                    "Accordion" ->
+                        at 1 (Decode.map2 (\all onSelect -> Accordion { panels = all, onSelect = onSelect }) panels selection)
+
+                    "Switcher" ->
+                        at 1
+                            (Decode.map2 (\all onSelect -> Switcher { key = scoped, panels = all, onSelect = onSelect })
+                                (Decode.field "panels" (indexed (\index -> Decode.map2 (\label body -> { label = label, body = body }) (text "label") (Decode.field "body" (child [ int 1, key "panels", int index, key "body" ])))))
+                                selection
+                            )
+
+                    "Link" ->
+                        at 1 (Decode.map (\label -> Link { label = label, onPress = pressed [ int 1, key "onPress" ] }) (text "label"))
+
+                    "Tag" ->
+                        at 1
+                            (Decode.map2 (\color label -> Tag { color = color, label = label })
+                                (Decode.field "color"
+                                    (nullary
+                                        [ ( "Red", Red )
+                                        , ( "Magenta", Magenta )
+                                        , ( "Purple", Purple )
+                                        , ( "Blue", Blue )
+                                        , ( "Cyan", Cyan )
+                                        , ( "Teal", Teal )
+                                        , ( "Green", Green )
+                                        , ( "Gray", Gray )
+                                        , ( "CoolGray", CoolGray )
+                                        , ( "WarmGray", WarmGray )
+                                        ]
+                                    )
+                                )
+                                (text "label")
+                            )
+
+                    "Notification" ->
+                        at 1 (Decode.map3 (\kind title subtitle -> Notification { kind = kind, title = title, subtitle = subtitle }) (Decode.field "kind" supportOf) (text "title") (text "subtitle"))
+
+                    "Code" ->
+                        Decode.map Code (at 1 Decode.string)
+
+                    "Tooltip" ->
+                        at 1 (Decode.map2 (\term definition -> Tooltip { term = term, definition = definition }) (text "term") (text "definition"))
+
+                    "Avatar" ->
+                        Decode.map Avatar (at 1 Decode.string)
+
+                    "Steps" ->
+                        Decode.map Steps
+                            (at 1
+                                (Decode.list
+                                    (Decode.map2 (\label step -> { label = label, step = step })
+                                        (text "label")
+                                        (Decode.field "step" stepOf)
+                                    )
+                                )
+                            )
+
+                    "InlineLoading" ->
+                        at 1
+                            (Decode.map2 (\state label -> InlineLoading { state = state, label = label })
+                                (Decode.field "state" (nullary [ ( "Active", Active ), ( "Finished", Finished ), ( "Errored", Errored ), ( "Inactive", Inactive ) ]))
+                                (text "label")
+                            )
+
+                    "Skeleton" ->
+                        Decode.map Skeleton (at 1 Decode.int)
+
+                    "StructuredList" ->
+                        at 1 (Decode.map2 (\names rows -> StructuredList { columns = names, rows = rows }) (strings "columns") (cells "rows"))
+
+                    "ContainedList" ->
+                        at 1 (Decode.map2 (\label all -> ContainedList { label = label, items = all }) (text "label") (Decode.field "items" (children [ int 1, key "items" ])))
+
+                    "Bullets" ->
+                        Decode.map Bullets (at 1 (children [ int 1 ]))
+
+                    "Numbered" ->
+                        Decode.map Numbered (at 1 (children [ int 1 ]))
+
+                    "Tree" ->
+                        at 1
+                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ] })
+                                (text "label")
+                                (Decode.field "branches" (Decode.list (branchOf ())))
+                            )
+
+                    "Pagination" ->
+                        at 1
+                            (Decode.map3 (\page size total -> Pagination { page = page, size = size, total = total, onPage = sent [ int 1, key "onPage" ] })
+                                (whole "page")
+                                (whole "size")
+                                (whole "total")
+                            )
+
+                    "Breadcrumb" ->
+                        Decode.map Breadcrumb (at 1 (items [ int 1 ]))
+
+                    "TextArea" ->
+                        at 1 (Decode.map (\placeholder -> TextArea { placeholder = placeholder, onSubmit = sent [ int 1, key "onSubmit" ] }) (text "placeholder"))
+
+                    "Search" ->
+                        at 1 (Decode.map (\placeholder -> Search { placeholder = placeholder, onSearch = sent [ int 1, key "onSearch" ] }) (text "placeholder"))
+
+                    "Toggle" ->
+                        at 1 (Decode.map2 (\label state -> Toggle { label = label, state = state, onToggle = sent [ int 1, key "onToggle" ] }) (text "label") (Decode.field "state" switchOf))
+
+                    "Checkbox" ->
+                        at 1 (Decode.map2 (\label state -> Checkbox { label = label, state = state, onCheck = sent [ int 1, key "onCheck" ] }) (text "label") (Decode.field "state" switchOf))
+
+                    "Radio" ->
+                        Decode.map Radio (at 1 choice)
+
+                    "Select" ->
+                        Decode.map Select (at 1 choice)
+
+                    "Dropdown" ->
+                        Decode.map Dropdown (at 1 choice)
+
+                    "ComboBox" ->
+                        Decode.map ComboBox (at 1 choice)
+
+                    "MultiSelect" ->
+                        at 1
+                            (Decode.map3 (\label options selected -> MultiSelect { label = label, options = options, selected = selected, onPick = sent [ int 1, key "onPick" ] })
+                                (text "label")
+                                (strings "options")
+                                (strings "selected")
+                            )
+
+                    "NumberInput" ->
+                        Decode.map NumberInput (at 1 range)
+
+                    "Slider" ->
+                        Decode.map Slider (at 1 range)
+
+                    "DatePicker" ->
+                        at 1 (Decode.map2 (\label value -> DatePicker { label = label, value = value, onDate = sent [ int 1, key "onDate" ] }) (text "label") (text "value"))
+
+                    "OverflowMenu" ->
+                        Decode.map OverflowMenu (at 1 (items [ int 1 ]))
+
+                    "MenuButton" ->
+                        at 1 (Decode.map2 (\label all -> MenuButton { label = label, items = all }) (text "label") (Decode.field "items" (items [ int 1, key "items" ])))
+
+                    "Plot" ->
+                        Decode.map Plot (at 1 Decode.value)
+
+                    "Source" ->
+                        at 1 (Decode.map3 (\file language body -> Source { path = file, language = language, text = body }) (text "path") (text "language") (text "text"))
+
+                    "Diff" ->
+                        at 1
+                            (Decode.map4 (\file language before after -> Diff { file = file, language = language, before = before, after = after })
+                                (text "file")
+                                (Decode.oneOf [ text "language", Decode.succeed "" ])
+                                (text "before")
+                                (text "after")
+                            )
+
+                    "Glyph" ->
+                        Decode.map Glyph (at 1 iconOf)
+
+                    "ExternalLink" ->
+                        at 1 (Decode.map2 (\label url -> ExternalLink { label = label, url = url }) (text "label") (text "url"))
+
+                    "Editable" ->
+                        at 1
+                            (Decode.map3 (\file language body -> Editable { path = file, language = language, text = body, onChange = sent [ int 1, key "onChange" ], onSave = sent [ int 1, key "onSave" ] })
+                                (text "path")
+                                (text "language")
+                                (text "text")
+                            )
+
+                    "Sticky" ->
+                        at 1 (Decode.map2 (\kind body -> Sticky { kind = kind, text = body }) (Decode.field "kind" supportOf) (text "text"))
+
+                    "Screen" ->
+                        at 1 (Decode.map2 (\title body -> Screen { title = title, body = body }) (text "title") (Decode.field "body" (child [ int 1, key "body" ])))
+
+                    "Canvas" ->
+                        at 1
+                            (Decode.map2 (\scene nodes -> Canvas { scene = scene, nodes = nodes })
+                                Decode.value
+                                (Decode.field "nodes"
+                                    (indexed (\index -> Decode.map2 (\name body -> { id = name, body = body }) (text "id") (Decode.field "body" (child [ int 1, key "nodes", int index, key "body" ]))))
+                                )
+                            )
+
+                    "PageHeader" ->
+                        at 1
+                            (Decode.map3 (\title subtitle actions -> PageHeader { title = title, subtitle = subtitle, actions = actions })
+                                (text "title")
+                                (text "subtitle")
+                                (Decode.field "actions" (children [ int 1, key "actions" ]))
+                            )
+
+                    "Card" ->
+                        at 1
+                            (Decode.map3 (\title body footer -> Card { title = title, body = body, footer = footer })
+                                (text "title")
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                                (Decode.field "footer" (children [ int 1, key "footer" ]))
+                            )
+
+                    "EmptyState" ->
+                        at 1
+                            (Decode.map4 (\kind title body actions -> EmptyState { kind = kind, title = title, text = body, actions = actions })
+                                (Decode.field "kind" (nullary [ ( "NoData", NoData ), ( "NotFound", NotFound ), ( "Unexpected", Unexpected ), ( "Unauthorized", Unauthorized ), ( "NoNotifications", NoNotifications ), ( "NoTags", NoTags ) ]))
+                                (text "title")
+                                (text "text")
+                                (Decode.field "actions" (children [ int 1, key "actions" ]))
+                            )
+
+                    "BigNumber" ->
+                        at 1 (Decode.map4 (\label value unit tone -> BigNumber { label = label, value = value, unit = unit, tone = tone }) (text "label") (float "value") (text "unit") (Decode.field "tone" toneOf))
+
+                    "Indicator" ->
+                        at 1 (Decode.map2 (\state label -> Indicator { state = state, label = label }) (Decode.field "state" stateOf) (text "label"))
+
+                    "Form" ->
+                        Decode.map Form (at 1 (children [ int 1 ]))
+
+                    "Toolbar" ->
+                        Decode.map Toolbar (at 1 (children [ int 1 ]))
+
+                    "Timeline" ->
+                        Decode.map Timeline
+                            (at 1
+                                (Decode.list
+                                    (Decode.map3 (\label note step -> { label = label, note = note, step = step })
+                                        (text "label")
+                                        (text "note")
+                                        (Decode.field "step" stepOf)
+                                    )
+                                )
+                            )
+
+                    "Journal" ->
+                        Decode.map Journal
+                            (at 1
+                                (indexed
+                                    (\index ->
+                                        Decode.map4 (\label note step actions -> { label = label, note = note, step = step, actions = actions })
+                                            (text "label")
+                                            (text "note")
+                                            (Decode.field "step" stepOf)
+                                            (Decode.field "actions" (children [ int 1, int index, key "actions" ]))
+                                    )
+                                )
+                            )
+
+                    "ControlledToggle" ->
+                        at 1 (Decode.map2 (\label state -> ControlledToggle { label = label, state = state, onToggle = sent [ int 1, key "onToggle" ] }) (text "label") (Decode.field "state" switchOf))
+
+                    "Modal" ->
+                        at 1
+                            (Decode.map4
+                                (\title open body confirm ->
+                                    Modal
+                                        { title = title
+                                        , open = open
+                                        , body = body
+                                        , confirm = confirm
+                                        , onConfirm = pressed [ int 1, key "onConfirm" ]
+                                        , onClose = pressed [ int 1, key "onClose" ]
+                                        }
+                                )
+                                (text "title")
+                                (Decode.field "open" switchOf)
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                                (text "confirm")
+                            )
+
+                    "Embed" ->
+                        Decode.map (\name -> Embedded { name = name, body = wiring.embed scoped name }) (at 1 Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown widget " ++ tag)
+            )
+
+
+icon : String -> List (Html.Attribute msg) -> Html msg
+icon name attributes =
+    Html.node "x-icon" (property "glyph" (Encode.string name) :: attributes) []
+
+
+glyph : String -> Html msg
+glyph name =
+    icon name [ attribute "slot" "icon" ]
+
+
+compact : Widget msg -> Widget msg
+compact widget =
+    case widget of
+        Screen screen ->
+            compact screen.body
+
+        Stack direction ((PageHeader header) :: rest) ->
+            Stack direction (Stack Row (Label header.title :: header.actions) :: rest)
+
+        _ ->
+            widget
+
+
+iconName : Icon -> String
+iconName shape =
+    case shape of
+        FolderIcon ->
+            "folder"
+
+        DocumentIcon ->
+            "document"
+
+        CodeIcon ->
+            "code"
+
+        ChartIcon ->
+            "chart--bar"
+
+        UserIcon ->
+            "user"
+
+        SettingsIcon ->
+            "settings"
+
+        WarningIcon ->
+            "warning"
+
+        CheckIcon ->
+            "checkmark"
+
+        InfoIcon ->
+            "information"
+
+        LaunchIcon ->
+            "launch"
+
+        AddIcon ->
+            "add"
+
+        EditIcon ->
+            "edit"
+
+        DeleteIcon ->
+            "trash-can"
+
+        SearchIcon ->
+            "search"
+
+        TimeIcon ->
+            "time"
+
+
+accessName : Access -> String
+accessName access =
+    case access of
+        ReadOnly ->
+            "read"
+
+        Writable ->
+            "edit"
+
+
+directionName : Direction -> String
+directionName direction =
+    case direction of
+        Row ->
+            "horizontal"
+
+        Column ->
+            "vertical"
+
+
+toneName : Tone -> String
+toneName tone =
+    case tone of
+        Normal ->
+            "tone-normal"
+
+        Muted ->
+            "tone-muted"
+
+        Accent ->
+            "tone-accent"
+
+        Good ->
+            "tone-good"
+
+        Attention ->
+            "tone-attention"
+
+        Danger ->
+            "tone-danger"
+
+
+supportName : Support -> String
+supportName support =
+    case support of
+        Info ->
+            "info"
+
+        Success ->
+            "success"
+
+        Warning ->
+            "warning"
+
+        Error ->
+            "error"
+
+
+
+
+
+
+stateSign : State -> String
+stateSign state =
+    case state of
+        Running ->
+            "●"
+
+        Queued ->
+            "○"
+
+        Done ->
+            "✓"
+
+        NeedsYou ->
+            "!"
+
+        Failed ->
+            "×"
+
+
+stateWord : State -> String
+stateWord state =
+    case state of
+        Running ->
+            "работает"
+
+        Queued ->
+            "ждёт"
+
+        Done ->
+            "готово"
+
+        NeedsYou ->
+            "ждёт тебя"
+
+        Failed ->
+            "упал"
+
+
+toneKind : Tone -> String
+toneKind tone =
+    case tone of
+        Normal ->
+            "tertiary"
+
+        Muted ->
+            "ghost"
+
+        Accent ->
+            "primary"
+
+        Good ->
+            "primary"
+
+        Attention ->
+            "primary"
+
+        Danger ->
+            "danger"
+
+
+stateTag : State -> String
+stateTag state =
+    case state of
+        Running ->
+            "blue"
+
+        Queued ->
+            "gray"
+
+        Done ->
+            "green"
+
+        NeedsYou ->
+            "magenta"
+
+        Failed ->
+            "red"

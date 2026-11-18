@@ -1,0 +1,14 @@
+--- a/lib/interp/interp.ml
++++ b/lib/interp/interp.ml
+@@ -387,7 +387,10 @@
+   | B_call { callee; arguments } | B_partial { callee; arguments; _ } -> (
+       match
+         ( global ~home callee,
+-          List.map (fun argument -> snd (Value.plain (atom program ~home scope argument))) arguments )
++          match global ~home callee with
++          | { module_name = "Agent"; name = "hole" } ->
++              List.map (fun argument -> snd (Value.plain (atom program ~home scope argument))) arguments
++          | _ -> [] )
+       with
+       | { module_name = "Agent"; name = "hole" }, [ V_string description ] ->
+           V_task

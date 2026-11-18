@@ -1,0 +1,14 @@
+(library
+ (name protocol)
+ (public_name teaide.protocol)
+ (libraries yojson))
+
+(rule
+ (targets protocol.ml)
+ (action
+  (run schema/gen.exe ml %{targets})))
+
+(rule
+ (targets protocol.mli)
+ (action
+  (run schema/gen.exe mli %{targets})))

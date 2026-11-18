@@ -1,0 +1,3 @@
+(dirs :standard \ spike node_modules docs)
+
+(vendored_dirs vendor)

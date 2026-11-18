@@ -1,0 +1,2084 @@
+{
+  "integrations": [
+    {
+      "name": "workspace",
+      "title": "Files (workspace)",
+      "category": "Прочее",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "workspace"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-filesystem",
+          "${WORKSPACE_DIR}"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official reference server. Args are the allowed directories (TeaIDE substitutes ${WORKSPACE_DIR}). Needs Node.js 24+. Docker alternative: image mcp/filesystem with dirs mounted under /projects. Repo: existing code MIT, new contributions Apache-2.0; both permissive."
+    },
+    {
+      "name": "git",
+      "title": "Git",
+      "category": "Код",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "git"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "uvx",
+        "args": [
+          "mcp-server-git",
+          "--repository",
+          "${WORKSPACE_DIR}"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/git",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official reference server (PyPI mcp-server-git). Without --repository it can touch any repo the process can reach. Alternatives: pip install mcp-server-git + python -m mcp_server_git, or docker image mcp/git."
+    },
+    {
+      "name": "lsp",
+      "title": "Языковые серверы (LSP)",
+      "category": "Код",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "lsp"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "lsp"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://microsoft.github.io/language-server-protocol/",
+      "license": "MIT (протокол); серверы — свои лицензии",
+      "verified": true,
+      "notes": "Встроенный: поднимает ocamllsp, typescript-language-server, pyright, clangd по расширению файла."
+    },
+    {
+      "name": "terminal",
+      "title": "Терминал и задачи",
+      "category": "Код",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "terminal"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "terminal"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "",
+      "license": "встроенный",
+      "verified": true,
+      "notes": "Встроенный: команды в корне проекта, задачи из dune, package.json, Makefile."
+    },
+    {
+      "name": "slack",
+      "title": "Slack",
+      "category": "Чат",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "slack"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.slack.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.slack.dev/ai/slack-mcp-server/",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Slack-hosted server (announced Feb 2026), Streamable HTTP only, no SSE. Confidential OAuth with user tokens; NO Dynamic Client Registration: TeaIDE must be backed by a registered Slack app (client_id/secret, PKCE for desktop). Only Slack Marketplace-published or internal apps may use MCP; workspace admins approve. The old @modelcontextprotocol/server-slack is archived (servers-archived)."
+    },
+    {
+      "name": "jira",
+      "title": "Jira",
+      "category": "Задачи",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "jira"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.atlassian.com/v2/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Atlassian Rovo MCP server (Jira, JSM, Confluence, Bitbucket, Loom...). OAuth 2.1. Optional API-token auth if admin enables it: personal token as 'Authorization: Basic base64(email:token)', service-account key as 'Authorization: Bearer KEY'. v1 endpoints (/v1/mcp, /v1/sse) migrate to v2 on 2027-03-01. Same server as confluence."
+    },
+    {
+      "name": "miro",
+      "title": "Miro",
+      "category": "Доски",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "miro"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.miro.com/",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.miro.com/docs/mcp-intro",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Miro-hosted server, OAuth 2.1 with Dynamic Client Registration. Disabled by default on Enterprise plans until an admin enables it. github.com/miroapp/miro-ai (MIT) holds plugins/skills, not the server source."
+    },
+    {
+      "name": "github",
+      "title": "GitHub",
+      "category": "Код",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "github"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "auth": "bearer",
+        "token": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      },
+      "needs": [
+        "GITHUB_PERSONAL_ACCESS_TOKEN"
+      ],
+      "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md",
+      "license": "MIT (github/github-mcp-server); remote endpoint is a GitHub-hosted service",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. Auth: OAuth or a PAT as 'Authorization: Bearer'. A PAT is used here because GitHub's remote OAuth needs a registered client. Toolsets: per-path URLs (/mcp/x/<toolset>, add /readonly) or the X-MCP-Toolsets / X-MCP-Readonly headers. Local alternative: docker image ghcr.io/github/github-mcp-server (args: stdio), with env GITHUB_PERSONAL_ACCESS_TOKEN and optional GITHUB_TOOLSETS."
+    },
+    {
+      "name": "calendar",
+      "title": "Google Calendar",
+      "category": "Календарь",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "calendar"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://calendarmcp.googleapis.com/mcp/v1",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Google server, Streamable HTTP, OAuth 2.0. Google Workspace MCP servers are Developer Preview: requires membership in the Google Workspace Developer Preview Program, a Google Cloud project with the MCP service and API enabled, and your own OAuth client marked 'Use this client for an AI-powered agent'. Google's docs require screening prompts/responses for prompt injection (Model Armor or own documented solution). Google API Services User Data Policy applies."
+    },
+    {
+      "name": "sentry",
+      "title": "Sentry",
+      "category": "Мониторинг",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "sentry"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.sentry.dev/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://mcp.sentry.dev/",
+      "license": "FSL-1.1-Apache-2.0 (getsentry/sentry-mcp source; each version becomes Apache-2.0 after two years). Using the hosted endpoint is fine.",
+      "verified": true,
+      "notes": "Vendor-hosted HTTP with OAuth. Can be scoped by path: /mcp/{org} or /mcp/{org}/{project}. LICENSE FLAG: the source is under the Functional Source License, which forbids 'Competing Use'. Do not bundle or redistribute it inside a commercial product. Connecting to Sentry's hosted endpoint is unaffected. Local alternatives: 'sentry mcp' (Sentry CLI), or the legacy 'npx @sentry/mcp-server@latest' with env SENTRY_AUTH_TOKEN (SENTRY_ACCESS_TOKEN is deprecated). Self-hosted Sentry: set SENTRY_HOST."
+    },
+    {
+      "name": "notion",
+      "title": "Notion",
+      "category": "Документы",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "notion"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.notion.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.notion.com/guides/mcp/get-started-with-mcp",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Notion-hosted server. OAuth; bearer MCP token also possible on Business/Enterprise (created by workspace owner). SSE endpoint https://mcp.notion.com/sse is deprecated, retired 2027-02-23. Local @notionhq/notion-mcp-server (MIT, NOTION_TOKEN) is no longer maintained."
+    },
+    {
+      "name": "linear",
+      "title": "Linear",
+      "category": "Задачи",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "linear"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.linear.app/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://linear.app/docs/mcp",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Linear-hosted server. OAuth 2.1 with DCR; alternatively send a Linear API key as 'Authorization: Bearer'. Read-only variant: https://mcp.linear.app/mcp/readonly. SSE https://mcp.linear.app/sse is a deprecated fallback."
+    },
+    {
+      "name": "asana",
+      "title": "Asana",
+      "category": "Задачи",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "asana"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.asana.com/v2/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Asana V2 server, Streamable HTTP, OAuth. No Dynamic Client Registration: register an MCP app at app.asana.com/0/my-apps to get client id/secret. V1 beta SSE (https://mcp.asana.com/sse) deprecated/shut down."
+    },
+    {
+      "name": "trello",
+      "title": "Trello",
+      "category": "Доски",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "trello"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.trello.com/v1",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://github.com/atlassian/trello-mcp-server",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Atlassian-hosted Trello server (mid-2026). OAuth 2.0 only (no API-token auth), one workspace per connection. Transport inferred as HTTP from the README's Cursor deeplink. Repo (docs) is Apache-2.0. Community local alternative: npx -y @delorenj/mcp-server-trello (MIT) with TRELLO_API_KEY, TRELLO_TOKEN."
+    },
+    {
+      "name": "confluence",
+      "title": "Confluence",
+      "category": "Документы",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "confluence"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.atlassian.com/v2/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Same Atlassian Rovo MCP server as jira. OAuth 2.1; optional API token (Basic for personal tokens, Bearer for service-account keys) if enabled by admin. v1 migrates to v2 on 2027-03-01."
+    },
+    {
+      "name": "figma",
+      "title": "Figma",
+      "category": "Дизайн",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "figma"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.figma.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Figma-hosted server, OAuth sign-in. RED FLAG: only clients listed in the Figma MCP catalog may connect (others join a waitlist), so TeaIDE needs to be admitted. Alternative: desktop app server http://127.0.0.1:3845/mcp (needs Dev or Full seat on a paid plan, enabled in Dev Mode)."
+    },
+    {
+      "name": "gdrive",
+      "title": "Google Drive",
+      "category": "Документы",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "gdrive"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://drivemcp.googleapis.com/mcp/v1",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Google server, Streamable HTTP, OAuth 2.0. The old @modelcontextprotocol/server-gdrive is archived. Google Workspace MCP servers are Developer Preview: requires membership in the Google Workspace Developer Preview Program, a Google Cloud project with the MCP service and API enabled, and your own OAuth client marked 'Use this client for an AI-powered agent'. Google's docs require screening prompts/responses for prompt injection (Model Armor or own documented solution). Google API Services User Data Policy applies."
+    },
+    {
+      "name": "gmail",
+      "title": "Gmail",
+      "category": "Почта",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "gmail"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://gmailmcp.googleapis.com/mcp/v1",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Google server, Streamable HTTP, OAuth 2.0. Google Workspace MCP servers are Developer Preview: requires membership in the Google Workspace Developer Preview Program, a Google Cloud project with the MCP service and API enabled, and your own OAuth client marked 'Use this client for an AI-powered agent'. Google's docs require screening prompts/responses for prompt injection (Model Armor or own documented solution). Google API Services User Data Policy applies."
+    },
+    {
+      "name": "zoom",
+      "title": "Zoom",
+      "category": "Чат",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "zoom"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://zoom.us/mcp/meeting/streamable",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.zoom.us/docs/mcp/servers/",
+      "license": "Proprietary (vendor-hosted service, vendor ToS)",
+      "verified": true,
+      "notes": "Official Zoom-hosted Meetings server; OAuth 2.1 with PKCE; SSE variant https://zoom.us/mcp/meeting/sse. URL is the example given on Zoom's overview page. Third-party registries list a combined server at https://mcp.zoom.us/mcp/zoom/streamable (not confirmed on Zoom docs). Rate limits shared with Zoom REST APIs, depend on plan."
+    },
+    {
+      "name": "discord",
+      "title": "Discord",
+      "category": "Чат",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "discord"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "mcp-discord"
+        ],
+        "env": {
+          "DISCORD_TOKEN": "${DISCORD_TOKEN}"
+        }
+      },
+      "needs": [
+        "DISCORD_TOKEN"
+      ],
+      "docs": "https://github.com/barryyip0625/mcp-discord",
+      "license": "MIT",
+      "verified": true,
+      "notes": "No official Discord MCP server. Community server barryyip0625/mcp-discord (npm mcp-discord, ~110 stars), bot token in DISCORD_TOKEN. Small single-maintainer project: pin a version."
+    },
+    {
+      "name": "telegram",
+      "title": "Telegram",
+      "category": "Чат",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "telegram"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "uv",
+        "args": [
+          "--directory",
+          "${TELEGRAM_MCP_DIR}",
+          "run",
+          "main.py"
+        ],
+        "env": {
+          "TELEGRAM_API_ID": "${TELEGRAM_API_ID}",
+          "TELEGRAM_API_HASH": "${TELEGRAM_API_HASH}",
+          "TELEGRAM_SESSION_STRING": "${TELEGRAM_SESSION_STRING}"
+        }
+      },
+      "needs": [
+        "TELEGRAM_API_ID",
+        "TELEGRAM_API_HASH",
+        "TELEGRAM_SESSION_STRING"
+      ],
+      "docs": "https://github.com/chigwell/telegram-mcp",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "No official Telegram MCP server. Community chigwell/telegram-mcp (~2.1k stars, Telethon, user account not bot). Not on PyPI: run from a git clone (${TELEGRAM_MCP_DIR}); do NOT use 'uvx/pip telegram-mcp' (unrelated PyPI project). Session string grants full account access. Docker build available for shared HTTP mode."
+    },
+    {
+      "name": "hubspot",
+      "title": "HubSpot",
+      "category": "CRM",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "hubspot"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.hubspot.com/",
+        "auth": "oauth"
+      },
+      "needs": [
+        "HUBSPOT_CLIENT_ID",
+        "HUBSPOT_CLIENT_SECRET"
+      ],
+      "docs": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-hubspot-mcp-server",
+      "license": "Proprietary hosted service (HubSpot terms)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. Requires OAuth 2.1 with PKCE (S256). No dynamic client registration is documented: the user creates an 'MCP connector' (MCP auth app) in HubSpot and supplies its client ID, client secret and redirect URL. The needs names are TeaIDE placeholders, not vendor-defined. Some features (revenue objects, quotes) are BETA. The separate local Developer MCP server is set up through the HubSpot CLI ('hs mcp setup')."
+    },
+    {
+      "name": "zendesk",
+      "title": "Zendesk",
+      "category": "Поддержка",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "zendesk"
+        ]
+      },
+      "live": {
+        "transport": "openapi",
+        "spec": "https://developer.zendesk.com/zendesk/oas.yaml",
+        "base": "https://${ZENDESK_SUBDOMAIN}.zendesk.com",
+        "auth": "bearer",
+        "token": "${ZENDESK_OAUTH_TOKEN}"
+      },
+      "needs": [
+        "ZENDESK_SUBDOMAIN",
+        "ZENDESK_OAUTH_TOKEN"
+      ],
+      "docs": "https://developer.zendesk.com/api-reference/ticketing/introduction/",
+      "license": "Zendesk API terms (official OpenAPI document)",
+      "verified": true,
+      "notes": "No official Zendesk-hosted MCP server was found. Zendesk's docs cover Zendesk only as an MCP client, and the many third-party servers were not adopted. The official Support (Ticketing) API OpenAPI file is used instead. Its server is https://{subdomain}.{domain}.com and its paths start with /api/v2. Auth: an OAuth access token as 'Authorization: Bearer'. API tokens (Basic '{email}/token:{api_token}') also work but are deprecated. The spec is large (about 2.4 MB)."
+    },
+    {
+      "name": "intercom",
+      "title": "Intercom",
+      "category": "Поддержка",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "intercom"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.intercom.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.intercom.com/docs/guides/mcp",
+      "license": "Proprietary hosted service (Intercom terms)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. EU workspaces use https://mcp.eu.intercom.com/mcp. Legacy SSE at /sse is deprecated. AU-hosted workspaces are not supported. Auth: OAuth (recommended) or an Intercom access token as Bearer. Fin Operator tools are not available with Bearer."
+    },
+    {
+      "name": "airtable",
+      "title": "Airtable",
+      "category": "Данные",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "airtable"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.airtable.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://support.airtable.com/docs/using-the-airtable-mcp-server",
+      "license": "Proprietary hosted service (Airtable terms)",
+      "verified": true,
+      "notes": "Official Airtable-hosted HTTP server, available on all plans (standard API rate limits apply). Auth: OAuth. Airtable advises dynamic client registration rather than CIMD. A personal access token is the fallback, but its header format is not documented. Enterprise admins may need to allowlist the integration. Not the same as the community npm 'airtable-mcp-server'."
+    },
+    {
+      "name": "gitlab",
+      "title": "GitLab",
+      "category": "Код",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "gitlab"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://gitlab.com/api/v4/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
+      "license": "Built-in feature of GitLab (hosted on gitlab.com, or part of a self-managed instance); no separate license",
+      "verified": true,
+      "notes": "Built into GitLab and generally available since 19.5, on the Free, Premium and Ultimate tiers. For a self-managed or Dedicated instance, use https://<host>/api/v4/mcp. Auth: OAuth 2.0 with the 'mcp' scope (dynamic client registration is supported), or a fine-grained PAT with the MCP tool resource and Execute permission. Legacy, project and group tokens are rejected with 403. An admin must allow MCP access (per top-level group on gitlab.com). Some toolsets need Duo Agent Platform or Ultimate."
+    },
+    {
+      "name": "vercel",
+      "title": "Vercel",
+      "category": "Облако",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "vercel"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.vercel.com",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://vercel.com/docs/agent-resources/vercel-mcp",
+      "license": "Proprietary hosted service; use is subject to Vercel's AI Product Terms",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP with OAuth, on all plans. CLIENT RESTRICTION: Vercel accepts only clients it has reviewed and approved, or clients that identify with a Client ID Metadata Document (an HTTPS client_id URL). TeaIDE must use CIMD or submit Vercel's client review form."
+    },
+    {
+      "name": "datadog",
+      "title": "Datadog",
+      "category": "Мониторинг",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "datadog"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.datadoghq.com/v1/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.datadoghq.com/mcp_server/setup/",
+      "license": "Proprietary hosted service (Datadog terms)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. URL is per site: https://mcp.<site>/v1/mcp (US3 mcp.us3.datadoghq.com, EU1 mcp.datadoghq.eu, UK1 mcp.uk1.datadoghq.com). US1-FED and US2-FED are not supported. Auth: OAuth (recommended); a Personal or Service Access Token as Bearer; or the headers DD_API_KEY and DD_APPLICATION_KEY. There is no local server. Datadog says it is 'under significant development'."
+    },
+    {
+      "name": "pagerduty",
+      "title": "PagerDuty",
+      "category": "Инциденты",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "pagerduty"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.pagerduty.com/mcp",
+        "auth": "bearer",
+        "token": "${PAGERDUTY_OAUTH_TOKEN}"
+      },
+      "needs": [
+        "PAGERDUTY_OAUTH_TOKEN"
+      ],
+      "docs": "https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server",
+      "license": "Proprietary hosted service; the archived local server PagerDuty/pagerduty-mcp-server is Apache-2.0",
+      "verified": true,
+      "notes": "Vendor-hosted HTTP. EU: https://mcp.eu.pagerduty.com/mcp. Auth options: (1) a user API key in the non-bearer header 'Authorization: Token token=<key>', which TeaIDE's bearer mode cannot send; (2) OAuth with static, pre-registered client credentials; (3) an OAuth token, such as an App token from client-credentials, as 'Authorization: Bearer', which is what this entry uses. The old local server (uvx pagerduty-mcp, env PAGERDUTY_USER_API_KEY) is archived, and development has moved to the hosted server."
+    },
+    {
+      "name": "grafana",
+      "title": "Grafana",
+      "category": "Мониторинг",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "grafana"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "uvx",
+        "args": [
+          "mcp-grafana"
+        ],
+        "env": {
+          "GRAFANA_URL": "${GRAFANA_URL}",
+          "GRAFANA_SERVICE_ACCOUNT_TOKEN": "${GRAFANA_SERVICE_ACCOUNT_TOKEN}"
+        }
+      },
+      "needs": [
+        "GRAFANA_URL",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN"
+      ],
+      "docs": "https://github.com/grafana/mcp-grafana",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "The official OSS server, which works with both self-hosted Grafana and Grafana Cloud. Alternatives: docker 'grafana/mcp-grafana -t stdio' (the image defaults to SSE), or the release binary 'mcp-grafana'. GRAFANA_API_KEY is deprecated. A vendor-hosted server also exists for Grafana Cloud only: https://mcp.grafana.com/mcp (Streamable HTTP only, OAuth 2.1, stack set by X-Grafana-URL header or the path /mcp/<stack>.grafana.net). It counts toward Grafana Assistant usage and needs the Assistant Cloud MCP User role. It is not the default because it does not serve self-hosted Grafana."
+    },
+    {
+      "name": "kubernetes",
+      "title": "Kubernetes",
+      "category": "Облако",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "kubernetes"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "kubernetes-mcp-server@latest"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/containers/kubernetes-mcp-server",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "containers/kubernetes-mcp-server, maintained in the containers org (Red Hat). It uses the current ~/.kube/config or in-cluster config and supports multiple clusters. Also distributed as 'uvx kubernetes-mcp-server@latest', native binaries, and the image quay.io/containers/kubernetes_mcp_server. Read-only mode: read_only = true in a TOML file passed with --config. Kubernetes RBAC is the real guardrail. No vendor-hosted server exists."
+    },
+    {
+      "name": "postgres",
+      "title": "PostgreSQL",
+      "category": "Данные",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "postgres"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@toolbox-sdk/server",
+          "--prebuilt=postgres",
+          "--stdio"
+        ],
+        "env": {
+          "POSTGRES_HOST": "${POSTGRES_HOST}",
+          "POSTGRES_PORT": "${POSTGRES_PORT}",
+          "POSTGRES_DATABASE": "${POSTGRES_DATABASE}",
+          "POSTGRES_USER": "${POSTGRES_USER}",
+          "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD}"
+        }
+      },
+      "needs": [
+        "POSTGRES_DATABASE",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD"
+      ],
+      "docs": "https://mcp-toolbox.dev/integrations/postgres/prebuilt-configs/postgresql/",
+      "license": "Apache-2.0 (googleapis/genai-toolbox)",
+      "verified": true,
+      "notes": "Google's MCP Toolbox for Databases with the prebuilt PostgreSQL config. POSTGRES_HOST and POSTGRES_PORT are optional, as is POSTGRES_QUERY_PARAMS. Use a least-privilege database role. The Anthropic reference server @modelcontextprotocol/server-postgres is archived and deprecated, with an unpatched SQL-injection issue, so do not use it. Alternative: crystaldba/postgres-mcp (MIT): 'uvx postgres-mcp --access-mode=restricted' with env DATABASE_URI, or docker crystaldba/postgres-mcp. Its maintenance activity is unclear."
+    },
+    {
+      "name": "stripe",
+      "title": "Stripe",
+      "category": "Платежи",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "stripe"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.stripe.com",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.stripe.com/mcp",
+      "license": "Proprietary hosted service (Stripe terms)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. Auth: OAuth (recommended), or an 'agent API key' as 'Authorization: Bearer' (suggested env name AGENT_API_KEY). From December 2026, Stripe MCP rejects full-access secret keys and restricted keys without the Agent tag. Connect platforms can add the Stripe-Account header (agent key only). Some write actions (refunds, Treasury transfers) need human confirmation in the Dashboard."
+    },
+    {
+      "name": "aws",
+      "title": "AWS",
+      "category": "Облако",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "aws"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://aws-mcp.us-east-1.api.aws/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html",
+      "license": "Proprietary managed service; the optional SigV4 proxy aws/mcp-proxy-for-aws is Apache-2.0",
+      "verified": true,
+      "notes": "The managed AWS MCP Server, which replaces aws-api-mcp-server and aws-knowledge-mcp-server. Regional endpoints: https://aws-mcp.<region>.api.aws/mcp for us-east-1, us-west-2, ap-southeast-1/2, ap-northeast-1, eu-central-1, eu-west-1 and eu-west-2. OAuth 2.1 through AWS Sign-in. The IAM principal needs the managed policy AWSMCPSignInOAuthAccessPolicy. Some clients need '?oauth=initialize' appended. Alternative (multi-account, read-only mode, default region): stdio 'uvx mcp-proxy-for-aws-cli@latest https://aws-mcp.us-east-1.api.aws/mcp --metadata AWS_REGION=<region>', using local AWS credentials (AWS_PROFILE or --profile)."
+    },
+    {
+      "name": "cloudflare",
+      "title": "Cloudflare",
+      "category": "Облако",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "cloudflare"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.cloudflare.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
+      "license": "Apache-2.0 (cloudflare/mcp); runs as a Cloudflare-hosted service",
+      "verified": true,
+      "notes": "The Cloudflare API MCP Server, which Cloudflare calls 'the only MCP server you need'. Streamable HTTP. Auth: OAuth, with permissions picked at consent, or a Cloudflare API token (user or account) as Bearer for automation. Account tokens need 'Account Resources : Read'. IP-filtered tokens are unsupported. Product servers: docs.mcp.cloudflare.com/mcp, containers.mcp.cloudflare.com/mcp, browser.mcp.cloudflare.com/mcp. Older per-product servers (observability, bindings, builds, ...) are deprecated."
+    },
+    {
+      "name": "actions",
+      "title": "GitHub Actions",
+      "category": "CI/CD",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "actions"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://api.githubcopilot.com/mcp/x/actions",
+        "auth": "bearer",
+        "token": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      },
+      "needs": [
+        "GITHUB_PERSONAL_ACCESS_TOKEN"
+      ],
+      "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md",
+      "license": "MIT (github/github-mcp-server); remote endpoint is a GitHub-hosted service",
+      "verified": true,
+      "notes": "The GitHub MCP server with only the 'actions' toolset (\"GitHub Actions workflows and CI/CD operations\"). The read-only variant is https://api.githubcopilot.com/mcp/x/actions/readonly. Same auth as github (OAuth or PAT bearer). Local alternative: ghcr.io/github/github-mcp-server with GITHUB_TOOLSETS=actions."
+    },
+    {
+      "name": "launchdarkly",
+      "title": "LaunchDarkly",
+      "category": "Прочее",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "launchdarkly"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.launchdarkly.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://launchdarkly.com/docs/home/getting-started/mcp-hosted",
+      "license": "Proprietary hosted service; the local server launchdarkly/mcp-server is MIT",
+      "verified": true,
+      "notes": "Vendor-hosted HTTP with OAuth (re-authorize every 90 days). The URL can be narrowed with ?toolsets=flags,observability&writes=none. The old URL /mcp/launchdarkly is being retired. The docs contradict themselves on whether API access tokens are accepted as Bearer. Not available on the EU or Federal instances. For those, use the local 'npx -y --package @launchdarkly/mcp-server -- mcp start --api-key <key> --server-url <instance>' (MIT)."
+    },
+    {
+      "name": "posthog",
+      "title": "PostHog",
+      "category": "Аналитика",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "posthog"
+        ]
+      },
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.posthog.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://posthog.com/docs/model-context-protocol",
+      "license": "MIT Expat (PostHog/posthog repo, services/mcp; the ee/ directory is excluded)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP (clients send Accept: application/json, text/event-stream). One URL for all regions: login routes to US or EU. Auth: OAuth (recommended), or a personal API key created with the 'MCP Server' preset, sent as 'Authorization: Bearer'."
+    },
+    {
+      "name": "docker",
+      "title": "Docker",
+      "category": "Облако",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "docker"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "docker",
+        "args": [
+          "mcp",
+          "gateway",
+          "run"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/docker/mcp-gateway",
+      "license": "MIT (docker/mcp-gateway)",
+      "verified": false,
+      "notes": "Command verified; fit uncertain. Docker's official MCP Gateway (the MCP Toolkit CLI plugin) is a stdio server that brings together the MCP servers in a profile from the Docker MCP Catalog, each running in its own container. It needs Docker Desktop 4.59+ with MCP Toolkit enabled. Without Desktop, set DOCKER_MCP_IN_CONTAINER=1 and run 'docker mcp feature enable profiles'. Docker publishes no official MCP server for managing arbitrary local containers and images, so this may not match the demo's tool surface. Docker Hub is covered by docker/hub-mcp (Apache-2.0, env HUB_PAT_TOKEN), but it is built from source with no published npm package."
+    },
+    {
+      "name": "gsheets",
+      "title": "Google Sheets",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+        "auth": "oauth"
+      },
+      "needs": [
+        "GOOGLE_OAUTH_CLIENT_ID",
+        "GOOGLE_OAUTH_CLIENT_SECRET"
+      ],
+      "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "license": "proprietary service (Google APIs Terms; Developer Preview terms apply)",
+      "verified": true,
+      "notes": "Google Workspace remote MCP server (Developer Preview Program, not GA). OAuth 2.0 against Google; a Google Cloud project with the per-product MCP API enabled and an OAuth client are required (GOOGLE_OAUTH_CLIENT_ID/SECRET are TeaIDE-side names, not vendor env vars). Endpoint answered an initialize probe. Scopes: drive.readonly, drive.file, spreadsheets.readonly, spreadsheets. Preview status is a commercial risk."
+    },
+    {
+      "name": "gdocs",
+      "title": "Google Docs",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://docsmcp.googleapis.com/mcp/v1",
+        "auth": "oauth"
+      },
+      "needs": [
+        "GOOGLE_OAUTH_CLIENT_ID",
+        "GOOGLE_OAUTH_CLIENT_SECRET"
+      ],
+      "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "license": "proprietary service (Google APIs Terms; Developer Preview terms apply)",
+      "verified": true,
+      "notes": "Google Workspace remote MCP server (Developer Preview Program, not GA). OAuth 2.0 against Google; a Google Cloud project with the per-product MCP API enabled and an OAuth client are required (GOOGLE_OAUTH_CLIENT_ID/SECRET are TeaIDE-side names, not vendor env vars). Endpoint answered an initialize probe. Scopes: drive.readonly, drive.file, documents.readonly, documents. Slides is at https://slidesmcp.googleapis.com/mcp/v1."
+    },
+    {
+      "name": "teams",
+      "title": "Microsoft Teams",
+      "category": "Чат",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://workiq.svc.cloud.microsoft/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview",
+      "license": "proprietary service: Microsoft Work IQ APIs Terms of Use + Microsoft Product Terms, usage-based billing (Copilot Credits). Local alternative @microsoft/workiq is under a Microsoft EULA (do not bundle).",
+      "verified": true,
+      "notes": "Microsoft's single Work IQ MCP endpoint (Streamable HTTP, Entra ID OAuth discovered via /.well-known/oauth-protected-resource, delegated auth only). Same endpoint covers Outlook mail/calendar, Teams, OneDrive, SharePoint via resource paths (e.g. fetch /me/messages, /me/chats). Older per-workload servers (Mail, Teams, SharePoint, OneDrive) are legacy/back-compat only per Microsoft. Requires a Microsoft 365 tenant with Work IQ enabled and admin consent; usage billed in Copilot Credits. Endpoint returned 401 + Entra WWW-Authenticate on probe."
+    },
+    {
+      "name": "outlook",
+      "title": "Outlook",
+      "category": "Почта",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://workiq.svc.cloud.microsoft/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview",
+      "license": "proprietary service: Microsoft Work IQ APIs Terms of Use + Microsoft Product Terms, usage-based billing (Copilot Credits). Local alternative @microsoft/workiq is under a Microsoft EULA (do not bundle).",
+      "verified": true,
+      "notes": "Microsoft's single Work IQ MCP endpoint (Streamable HTTP, Entra ID OAuth discovered via /.well-known/oauth-protected-resource, delegated auth only). Same endpoint covers Outlook mail/calendar, Teams, OneDrive, SharePoint via resource paths (e.g. fetch /me/messages, /me/chats). Older per-workload servers (Mail, Teams, SharePoint, OneDrive) are legacy/back-compat only per Microsoft. Requires a Microsoft 365 tenant with Work IQ enabled and admin consent; usage billed in Copilot Credits. Endpoint returned 401 + Entra WWW-Authenticate on probe."
+    },
+    {
+      "name": "onedrive",
+      "title": "OneDrive",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://workiq.svc.cloud.microsoft/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview",
+      "license": "proprietary service: Microsoft Work IQ APIs Terms of Use + Microsoft Product Terms, usage-based billing (Copilot Credits). Local alternative @microsoft/workiq is under a Microsoft EULA (do not bundle).",
+      "verified": true,
+      "notes": "Microsoft's single Work IQ MCP endpoint (Streamable HTTP, Entra ID OAuth discovered via /.well-known/oauth-protected-resource, delegated auth only). Same endpoint covers Outlook mail/calendar, Teams, OneDrive, SharePoint via resource paths (e.g. fetch /me/messages, /me/chats). Older per-workload servers (Mail, Teams, SharePoint, OneDrive) are legacy/back-compat only per Microsoft. Requires a Microsoft 365 tenant with Work IQ enabled and admin consent; usage billed in Copilot Credits. Endpoint returned 401 + Entra WWW-Authenticate on probe."
+    },
+    {
+      "name": "sharepoint",
+      "title": "SharePoint",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://workiq.svc.cloud.microsoft/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview",
+      "license": "proprietary service: Microsoft Work IQ APIs Terms of Use + Microsoft Product Terms, usage-based billing (Copilot Credits). Local alternative @microsoft/workiq is under a Microsoft EULA (do not bundle).",
+      "verified": true,
+      "notes": "Microsoft's single Work IQ MCP endpoint (Streamable HTTP, Entra ID OAuth discovered via /.well-known/oauth-protected-resource, delegated auth only). Same endpoint covers Outlook mail/calendar, Teams, OneDrive, SharePoint via resource paths (e.g. fetch /me/messages, /me/chats). Older per-workload servers (Mail, Teams, SharePoint, OneDrive) are legacy/back-compat only per Microsoft. Requires a Microsoft 365 tenant with Work IQ enabled and admin consent; usage billed in Copilot Credits. Endpoint returned 401 + Entra WWW-Authenticate on probe."
+    },
+    {
+      "name": "dropbox",
+      "title": "Dropbox",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.dropbox.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
+      "license": "proprietary service (Dropbox ToS)",
+      "verified": true,
+      "notes": "Official Dropbox-hosted server, HTTP transport, Dropbox OAuth. Dropbox Dash has a separate endpoint https://mcp.dropbox.com/dash. Endpoint returned 401 + OAuth resource metadata on probe."
+    },
+    {
+      "name": "box",
+      "title": "Box",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.box.com",
+        "auth": "oauth"
+      },
+      "needs": [
+        "BOX_CLIENT_ID",
+        "BOX_CLIENT_SECRET"
+      ],
+      "docs": "https://developer.box.com/guides/box-mcp/remote/",
+      "license": "proprietary service (Box ToS); docs repo box/mcp-server-box-remote is MIT",
+      "verified": true,
+      "notes": "Box-hosted remote server. Box docs do not name the transport; the endpoint answers MCP POST with 401 + oauth-protected-resource metadata (Streamable HTTP). OAuth client ID/secret come from Admin Console integration credentials or a Developer Console app (authorize https://account.box.com/api/oauth2/authorize, token https://api.box.com/oauth2/token). docgen scope needs Enterprise Advanced."
+    },
+    {
+      "name": "salesforce",
+      "title": "Salesforce",
+      "category": "CRM",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://api.salesforce.com/platform/mcp/v1/platform/sobject-all",
+        "auth": "oauth"
+      },
+      "needs": [
+        "SALESFORCE_CLIENT_ID"
+      ],
+      "docs": "https://github.com/forcedotcom/mcp-hosted/wiki/Connecting-Your-MCP-Client",
+      "license": "proprietary service (Salesforce MSA); Enterprise/Performance/Unlimited/Developer editions",
+      "verified": true,
+      "notes": "Salesforce Hosted MCP Servers (GA). Other servers: sobject-reads (read-only), sobject-mutations, sobject-deletes, data/data360, platform/headless-360 (beta); sandbox path inserts /sandbox/ after v1; My Domain form /v1/d/{mydomain}/{server} recommended. OAuth needs an External Client App in the org (consumer key as client ID, scopes mcp_api refresh_token). developer.salesforce.com page refused automated fetch (403); URL pattern taken from Salesforce's forcedotcom wiki + Speakeasy guide, endpoint returned 401 on probe. Old @salesforce/mcp (DX) npm package is deprecated."
+    },
+    {
+      "name": "shopify",
+      "title": "Shopify",
+      "category": "Прочее",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@shopify/dev-mcp@latest"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://shopify.dev/docs/apps/build/devmcp",
+      "license": "ISC (@shopify/dev-mcp on npm)",
+      "verified": true,
+      "notes": "Shopify Dev MCP: local, no auth, covers shopify.dev docs, GraphQL Admin schema introspection and Liquid validation, NOT live store data. Telemetry is on by default (OPT_OUT_INSTRUMENTATION=true to disable, per third-party listings, unverified). Per-store Storefront MCP is at https://{storedomain}/api/ucp/mcp and requires a UCP agent profile (catalog/product tools only). No official Admin-API MCP or OpenAPI (Admin API is GraphQL)."
+    },
+    {
+      "name": "twilio",
+      "title": "Twilio",
+      "category": "Чат",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@twilio-alpha/mcp",
+          "${TWILIO_ACCOUNT_SID}/${TWILIO_API_KEY}:${TWILIO_API_SECRET}"
+        ],
+        "env": {}
+      },
+      "needs": [
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_API_KEY",
+        "TWILIO_API_SECRET"
+      ],
+      "docs": "https://github.com/twilio-labs/mcp",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official Twilio Labs server, labelled alpha. Credentials go as one positional argument ACCOUNT_SID/API_KEY:API_SECRET (no env vars documented). Use --services / --tags to limit exposed APIs. Twilio also publishes OpenAPI specs: https://raw.githubusercontent.com/twilio/twilio-oai/main/spec/json/twilio_api_v2010.json (base https://api.twilio.com, HTTP basic)."
+    },
+    {
+      "name": "sendgrid",
+      "title": "SendGrid",
+      "category": "Почта",
+      "use": "off",
+      "live": {
+        "transport": "openapi",
+        "spec": "https://raw.githubusercontent.com/twilio/sendgrid-oai/main/spec/json/tsg_mail_v3.json",
+        "base": "https://api.sendgrid.com",
+        "auth": "bearer",
+        "token": "${SENDGRID_API_KEY}"
+      },
+      "needs": [
+        "SENDGRID_API_KEY"
+      ],
+      "docs": "https://github.com/twilio/sendgrid-oai",
+      "license": "MIT (spec repo)",
+      "verified": true,
+      "notes": "No official SendGrid MCP server (only community ones). Official OpenAPI 3.1 specs, one file per area in spec/json (tsg_mail_v3.json = Mail Send; also tsg_templates_v3, tsg_stats_v3, tsg_mc_contacts_v3, ...). API key as bearer token. EU subusers: base https://api.eu.sendgrid.com. Old sendgrid/sendgrid-oai repo is gone; twilio/sendgrid-oai is current."
+    },
+    {
+      "name": "mailchimp",
+      "title": "Mailchimp",
+      "category": "Почта",
+      "use": "off",
+      "live": {
+        "transport": "openapi",
+        "spec": "https://api.mailchimp.com/schema/3.0/Swagger.json?expand",
+        "base": "https://${MAILCHIMP_SERVER_PREFIX}.api.mailchimp.com/3.0",
+        "auth": "header",
+        "token": "${MAILCHIMP_API_KEY}"
+      },
+      "needs": [
+        "MAILCHIMP_API_KEY",
+        "MAILCHIMP_SERVER_PREFIX"
+      ],
+      "docs": "https://github.com/mailchimp/mailchimp-client-lib-codegen/tree/main/spec",
+      "license": "no license stated for the spec (Mailchimp API terms)",
+      "verified": true,
+      "notes": "No official account-data MCP. Mailchimp's only official MCP is docs search at https://mailchimp.com/developer/_mcp/server (http, no auth). Marketing API spec is Swagger 2.0 (~11 MB, host server.api.mailchimp.com placeholder, HTTP basic auth: any username + API key as password; server prefix is the dc suffix of the key, e.g. us21). Third-party listings mention https://ai-inc.mailchimp.com/claude/mcp/v2 but nothing official confirms it (probe: 403)."
+    },
+    {
+      "name": "supabase",
+      "title": "Supabase",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.supabase.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://supabase.com/docs/guides/getting-started/mcp",
+      "license": "Apache-2.0 (supabase/mcp); hosted service under Supabase ToS",
+      "verified": true,
+      "notes": "Official hosted server, OAuth via dynamic client registration by default. Headless alternative: auth bearer with SUPABASE_ACCESS_TOKEN (personal access token). Query params: project_ref=<id>, read_only=true, features=database,docs,... Local dev via Supabase CLI at http://localhost:54321/mcp."
+    },
+    {
+      "name": "firebase",
+      "title": "Firebase",
+      "category": "Облако",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "firebase-tools@latest",
+          "mcp"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://firebase.google.com/docs/ai-assistance/mcp-server",
+      "license": "MIT (firebase-tools)",
+      "verified": true,
+      "notes": "Local server inside the Firebase CLI; uses the CLI's logged-in user or Application Default Credentials (firebase_login tool available). Optional --dir <project dir> and --only auth,firestore,storage,..."
+    },
+    {
+      "name": "mongodb",
+      "title": "MongoDB",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "mongodb-mcp-server@latest",
+          "--readOnly"
+        ],
+        "env": {
+          "MDB_MCP_CONNECTION_STRING": "${MDB_MCP_CONNECTION_STRING}"
+        }
+      },
+      "needs": [
+        "MDB_MCP_CONNECTION_STRING"
+      ],
+      "docs": "https://github.com/mongodb-js/mongodb-mcp-server",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Official MongoDB server (Node >= 22.13). Drop --readOnly to allow writes. Atlas admin tools need MDB_MCP_API_CLIENT_ID / MDB_MCP_API_CLIENT_SECRET (Atlas service account). Docker: mongodb/mongodb-mcp-server:latest. An Atlas-managed hosted OAuth endpoint exists but its URL is not in the README (not verified)."
+    },
+    {
+      "name": "redis",
+      "title": "Redis",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "uvx",
+        "args": [
+          "--from",
+          "redis-mcp-server@latest",
+          "redis-mcp-server",
+          "--url",
+          "${REDIS_URL}"
+        ],
+        "env": {}
+      },
+      "needs": [
+        "REDIS_URL"
+      ],
+      "docs": "https://github.com/redis/mcp-redis",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official Redis server (PyPI redis-mcp-server). REDIS_URL is not read from env by the server; it is passed as --url. Alternatively env REDIS_HOST/REDIS_PORT/REDIS_PWD/REDIS_USERNAME/REDIS_SSL. Docker image mcp/redis also exists."
+    },
+    {
+      "name": "snowflake",
+      "title": "Snowflake",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://${SNOWFLAKE_ACCOUNT_URL}/api/v2/databases/${SNOWFLAKE_MCP_DATABASE}/schemas/${SNOWFLAKE_MCP_SCHEMA}/mcp-servers/${SNOWFLAKE_MCP_SERVER}",
+        "auth": "oauth"
+      },
+      "needs": [
+        "SNOWFLAKE_ACCOUNT_URL",
+        "SNOWFLAKE_MCP_DATABASE",
+        "SNOWFLAKE_MCP_SCHEMA",
+        "SNOWFLAKE_MCP_SERVER"
+      ],
+      "docs": "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp",
+      "license": "proprietary service (Snowflake ToS)",
+      "verified": true,
+      "notes": "Snowflake-managed MCP server: the user must first CREATE MCP SERVER in their account; URL is per account/database/schema/server (use hyphens, not underscores, in the account host). Streamable HTTP (tools/call answered as SSE). Snowflake OAuth by default (security integration needed), External OAuth also supported. Not available in China or gov regions. Snowflake-Labs/mcp (uvx snowflake-labs-mcp) is deprecated."
+    },
+    {
+      "name": "bigquery",
+      "title": "BigQuery",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://bigquery.googleapis.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [
+        "GOOGLE_OAUTH_CLIENT_ID",
+        "GOOGLE_OAUTH_CLIENT_SECRET"
+      ],
+      "docs": "https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp",
+      "license": "proprietary service (Google Cloud ToS)",
+      "verified": true,
+      "notes": "Google-managed remote server, Streamable HTTP, OAuth 2.0 + IAM (scope https://www.googleapis.com/auth/bigquery; no API keys). Enabled with the BigQuery API. Needs IAM mcp.tools.call, bigquery.jobs.create, bigquery.tables.getData. Results capped at 3000 rows. Client ID/secret names are TeaIDE-side."
+    },
+    {
+      "name": "elasticsearch",
+      "title": "Elasticsearch",
+      "category": "Поиск",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "${KIBANA_URL}/api/agent_builder/mcp",
+        "auth": "oauth"
+      },
+      "needs": [
+        "KIBANA_URL"
+      ],
+      "docs": "https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server",
+      "license": "served by the user's own Elastic deployment (Elastic license/subscription); TeaIDE only connects as a client",
+      "verified": true,
+      "notes": "Elastic Agent Builder MCP endpoint in Kibana (GA in Serverless and Stack 9.3+, preview in 9.2). Custom space: ${KIBANA_URL}/s/{SPACE_ID}/api/agent_builder/mcp. Auth is a Kibana API key with Agent Builder privileges (header scheme not stated on the page; Kibana uses 'Authorization: ApiKey <key>', so not plain bearer) or an OAuth client. Whether Agent Builder needs a paid tier is not verified. The old docker.elastic.co/mcp/elasticsearch image is deprecated (security fixes only)."
+    },
+    {
+      "name": "todoist",
+      "title": "Todoist",
+      "category": "Задачи",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://ai.todoist.net/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://github.com/Doist/todoist-mcp",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official Doist-hosted server, Streamable HTTP, OAuth (scope data:read_write). Local alternative: npx -p @todoist/mcp todoist-mcp with TODOIST_API_KEY."
+    },
+    {
+      "name": "clickup",
+      "title": "ClickUp",
+      "category": "Задачи",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.clickup.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server",
+      "license": "proprietary service (ClickUp ToS)",
+      "verified": true,
+      "notes": "Official ClickUp-hosted server, all plans. OAuth 2.1 + PKCE only; API keys/personal tokens are not accepted. Docs don't name the transport ('JSON-RPC 2.0 over HTTP'); endpoint answers MCP POST with 401 + OAuth metadata."
+    },
+    {
+      "name": "monday",
+      "title": "monday.com",
+      "category": "Задачи",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.monday.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developer.monday.com/api-reference/docs/integrate-with-monday-mcp",
+      "license": "proprietary service; self-host package @mondaydotcomorg/monday-api-mcp is MIT",
+      "verified": true,
+      "notes": "Official hosted server, Streamable HTTP only (/sse removed). OAuth 2.0, or bearer with a personal API token (auth bearer + MONDAY_API_TOKEN). Optional Api-Version header."
+    },
+    {
+      "name": "webflow",
+      "title": "Webflow",
+      "category": "Прочее",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.webflow.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developers.webflow.com/home/changelog/2025/11/24",
+      "license": "MIT (webflow/mcp-server); hosted service under Webflow ToS",
+      "verified": true,
+      "notes": "Official remote server moved from /sse to /mcp (HTTP) on 2025-11-24. OAuth per site. Local alternative: npx -y webflow-mcp-server@latest with WEBFLOW_TOKEN."
+    },
+    {
+      "name": "contentful",
+      "title": "Contentful",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.contentful.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://www.contentful.com/developers/docs/tools/mcp-server/",
+      "license": "MIT (contentful/contentful-mcp-server)",
+      "verified": true,
+      "notes": "Official remote server, OAuth 2.1; EU: https://mcp.eu.contentful.com/mcp. Needs the Contentful MCP app installed in each space/environment. Local alternative: npx -y @contentful/mcp-server with CONTENTFUL_MANAGEMENT_ACCESS_TOKEN, SPACE_ID, ENVIRONMENT_ID, CONTENTFUL_HOST."
+    },
+    {
+      "name": "sanity",
+      "title": "Sanity",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.sanity.io",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://www.sanity.io/docs/ai/mcp-server",
+      "license": "proprietary hosted service (old open-source @sanity/mcp-server is archived)",
+      "verified": true,
+      "notes": "Official Sanity-hosted server (GA), HTTP. OAuth by default; headless alternative: Authorization: Bearer <Sanity API token> (auth bearer + SANITY_API_TOKEN), limited to the token's role."
+    },
+    {
+      "name": "algolia",
+      "title": "Algolia",
+      "category": "Поиск",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.algolia.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://www.algolia.com/doc/guides/model-context-protocol/productivity-mcp",
+      "license": "proprietary service (Algolia ToS)",
+      "verified": true,
+      "notes": "Algolia Productivity MCP: read-only, OAuth per user (no client ID/secret needed), must be enabled in dashboard (Generative AI > MCP Servers > Productivity). Per-app public search MCP URLs also exist (https://{APP_ID}.algolia.net/mcp/1/{ID}/mcp, no auth)."
+    },
+    {
+      "name": "paypal",
+      "title": "PayPal",
+      "category": "Платежи",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.paypal.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://developer.paypal.com/ai-tools/mcp-server",
+      "license": "Apache-2.0 (paypal/paypal-mcp-server); hosted service under PayPal terms",
+      "verified": true,
+      "notes": "PayPal-hosted remote server with PayPal login (OAuth). PayPal docs list https://mcp.paypal.com/http (Streamable HTTP) and /sse, but a probe on 2026-11-18 got 404 on /http and 401 + OAuth metadata on /mcp and /sse, so /mcp is used. Sandbox host: https://mcp.sandbox.paypal.com. Local alternative: npx -y @paypal/mcp --tools=all with PAYPAL_ACCESS_TOKEN and PAYPAL_ENVIRONMENT=SANDBOX|PRODUCTION."
+    },
+    {
+      "name": "square",
+      "title": "Square",
+      "category": "Платежи",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "square-mcp-server",
+          "start"
+        ],
+        "env": {
+          "ACCESS_TOKEN": "${SQUARE_ACCESS_TOKEN}",
+          "SANDBOX": "true"
+        }
+      },
+      "needs": [
+        "SQUARE_ACCESS_TOKEN"
+      ],
+      "docs": "https://developer.squareup.com/docs/mcp",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Square MCP is in beta. Local server chosen because the Block-hosted remote server (https://mcp.squareup.com/mcp, OAuth, production only) only accepts allowlisted MCP clients; TeaIDE would need to request allowlisting on the Square developer forum. Env: ACCESS_TOKEN, SANDBOX or PRODUCTION, DISALLOW_WRITES=true for read-only, SQUARE_VERSION."
+    },
+    {
+      "name": "neon",
+      "title": "Neon",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.neon.tech/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://neon.com/docs/ai/neon-mcp-server",
+      "license": "MIT (neondatabase/mcp-server-neon); hosted service under Neon ToS",
+      "verified": true,
+      "notes": "Official hosted server, Streamable HTTP, OAuth by default; headless alternative: auth bearer with NEON_API_KEY. Local npm @neondatabase/mcp-server-neon is deprecated."
+    },
+    {
+      "name": "playwright",
+      "title": "Playwright",
+      "category": "Браузер",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@playwright/mcp@latest"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/microsoft/playwright-mcp",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Official Microsoft server. Local process driving a real browser; options via PLAYWRIGHT_MCP_* env vars or CLI flags."
+    },
+    {
+      "name": "puppeteer",
+      "title": "Chrome DevTools (Puppeteer)",
+      "category": "Браузер",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "chrome-devtools-mcp@latest"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "The reference @modelcontextprotocol/server-puppeteer is archived (servers-archived, unmaintained). Replacement: Google's chrome-devtools-mcp, built on Puppeteer. Sends usage statistics by default; add --no-usage-statistics to opt out."
+    },
+    {
+      "name": "brave-search",
+      "title": "Brave Search",
+      "category": "Поиск",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@brave/brave-search-mcp-server",
+          "--transport",
+          "stdio"
+        ],
+        "env": {
+          "BRAVE_API_KEY": "${BRAVE_API_KEY}"
+        }
+      },
+      "needs": [
+        "BRAVE_API_KEY"
+      ],
+      "docs": "https://github.com/brave/brave-search-mcp-server",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official Brave server; replaces the archived reference server. No hosted endpoint. Commercial use depends on the Brave Search API plan terms."
+    },
+    {
+      "name": "exa",
+      "title": "Exa",
+      "category": "Поиск",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.exa.ai/mcp",
+        "auth": "bearer",
+        "token": "${EXA_API_KEY}"
+      },
+      "needs": [
+        "EXA_API_KEY"
+      ],
+      "docs": "https://docs.exa.ai/reference/exa-mcp",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. Key via Authorization: Bearer or x-api-key header; OAuth via https://mcp.exa.ai/mcp?login; keyless free tier also works. Local alternative: npx -y exa-mcp-server with EXA_API_KEY."
+    },
+    {
+      "name": "perplexity",
+      "title": "Perplexity",
+      "category": "Поиск",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://api.perplexity.ai/mcp",
+        "auth": "bearer",
+        "token": "${PERPLEXITY_API_KEY}"
+      },
+      "needs": [
+        "PERPLEXITY_API_KEY"
+      ],
+      "docs": "https://github.com/perplexityai/modelcontextprotocol",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official. Remote Streamable HTTP with API key as Bearer. Local alternative: npx -y @perplexity-ai/mcp-server with PERPLEXITY_API_KEY."
+    },
+    {
+      "name": "tavily",
+      "title": "Tavily",
+      "category": "Поиск",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.tavily.com/mcp",
+        "auth": "bearer",
+        "token": "${TAVILY_API_KEY}"
+      },
+      "needs": [
+        "TAVILY_API_KEY"
+      ],
+      "docs": "https://github.com/tavily-ai/tavily-mcp",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official. Remote HTTP; key as Authorization: Bearer, or ?tavilyApiKey= query, or OAuth on the bare URL. Local alternative: npx -y tavily-mcp@latest with TAVILY_API_KEY."
+    },
+    {
+      "name": "firecrawl",
+      "title": "Firecrawl",
+      "category": "Поиск",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.firecrawl.dev/v2/mcp",
+        "auth": "bearer",
+        "token": "${FIRECRAWL_API_KEY}"
+      },
+      "needs": [
+        "FIRECRAWL_API_KEY"
+      ],
+      "docs": "https://github.com/firecrawl/firecrawl-mcp-server",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official. Remote Streamable HTTP with Bearer key (keyless free tier too); OAuth variant at https://mcp.firecrawl.dev/v2/mcp-oauth. Local: npx -y firecrawl-mcp with FIRECRAWL_API_KEY. The MCP server is MIT; the Firecrawl engine itself is AGPL-3.0, relevant only if self-hosting it."
+    },
+    {
+      "name": "fetch",
+      "title": "Fetch",
+      "category": "Браузер",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "uvx",
+        "args": [
+          "mcp-server-fetch"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official MCP reference server (still maintained). Alternatives: pip install mcp-server-fetch, or docker run -i --rm mcp/fetch. Reference servers are demos and not hardened for production."
+    },
+    {
+      "name": "memory",
+      "title": "Memory (knowledge graph)",
+      "category": "Прочее",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-memory"
+        ],
+        "env": {
+          "MEMORY_FILE_PATH": "${MEMORY_FILE_PATH}"
+        }
+      },
+      "needs": [
+        "MEMORY_FILE_PATH"
+      ],
+      "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official reference server. Requires Node 24+. Set MEMORY_FILE_PATH to an absolute path, since the default lives inside the npx cache. Repo: existing code MIT, new contributions Apache-2.0."
+    },
+    {
+      "name": "sequential-thinking",
+      "title": "Sequential Thinking",
+      "category": "Прочее",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-sequential-thinking"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official reference server. Optional env DISABLE_THOUGHT_LOGGING=true, MAX_THOUGHT_HISTORY."
+    },
+    {
+      "name": "time",
+      "title": "Time",
+      "category": "Прочее",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "uvx",
+        "args": [
+          "mcp-server-time"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/time",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official reference server (pypi mcp-server-time). Time and timezone conversion; no credentials."
+    },
+    {
+      "name": "context7",
+      "title": "Context7",
+      "category": "Документы",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.context7.com/mcp",
+        "auth": "bearer",
+        "token": "${CONTEXT7_API_KEY}"
+      },
+      "needs": [
+        "CONTEXT7_API_KEY"
+      ],
+      "docs": "https://context7.com/docs/resources/all-clients",
+      "license": "MIT",
+      "verified": true,
+      "notes": "By Upstash. Remote HTTP with Authorization: Bearer key (the env var name is our choice); OAuth variant at https://mcp.context7.com/mcp/oauth. Local: npx -y @upstash/context7-mcp --api-key KEY. Up-to-date library docs. The MCP code is MIT; the Context7 service is proprietary and hosted."
+    },
+    {
+      "name": "youtube",
+      "title": "YouTube",
+      "category": "Прочее",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@kirbah/mcp-youtube"
+        ],
+        "env": {
+          "YOUTUBE_API_KEY": "${YOUTUBE_API_KEY}"
+        }
+      },
+      "needs": [
+        "YOUTUBE_API_KEY"
+      ],
+      "docs": "https://github.com/kirbah/mcp-youtube",
+      "license": "MIT",
+      "verified": true,
+      "notes": "No official Google server; this is the most-used community one (YouTube Data API v3). YouTube API Services Terms apply to commercial use. Google publishes a Discovery document (https://www.googleapis.com/discovery/v1/apis/youtube/v3/rest), not OpenAPI."
+    },
+    {
+      "name": "spotify",
+      "title": "Spotify",
+      "category": "Прочее",
+      "use": "off",
+      "live": {
+        "transport": "openapi",
+        "spec": "https://developer.spotify.com/reference/web-api/open-api-schema.yaml",
+        "base": "https://api.spotify.com/v1",
+        "auth": "bearer",
+        "token": "${SPOTIFY_ACCESS_TOKEN}"
+      },
+      "needs": [
+        "SPOTIFY_ACCESS_TOKEN"
+      ],
+      "docs": "https://developer.spotify.com/documentation/web-api",
+      "license": "proprietary (Spotify Developer Terms)",
+      "verified": true,
+      "notes": "No official MCP server; only community servers exist. Uses Spotify's own OpenAPI 3.0 schema. The token is an OAuth 2.0 access token from a Spotify developer app. License red flag: Spotify Developer Terms restrict commercial use, and apps stay in development mode (limited users) until Spotify approves extended quota."
+    },
+    {
+      "name": "newrelic",
+      "title": "New Relic",
+      "category": "Мониторинг",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.newrelic.com/mcp/",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.newrelic.com/docs/agentic-ai/mcp/setup/",
+      "license": "proprietary (hosted service)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. EU: https://mcp.eu.newrelic.com/mcp/, JP: https://mcp.jp.newrelic.com/mcp/. OAuth is the supported method; an api-key header with an NRAK- key is documented for one client only."
+    },
+    {
+      "name": "honeycomb",
+      "title": "Honeycomb",
+      "category": "Мониторинг",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.honeycomb.io/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.honeycomb.io/integrations/mcp/configuration-guide",
+      "license": "proprietary (hosted service)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP; EU: https://mcp.eu1.honeycomb.io/mcp. OAuth preferred. Fallback: Management API key as Authorization: Bearer KEY_ID:SECRET_KEY (HONEYCOMB_API_KEY). The old self-hosted honeycombio/honeycomb-mcp is deprecated."
+    },
+    {
+      "name": "opsgenie",
+      "title": "Opsgenie",
+      "category": "Инциденты",
+      "use": "off",
+      "live": {
+        "transport": "openapi",
+        "spec": "https://raw.githubusercontent.com/opsgenie/opsgenie-oas/master/swagger.json",
+        "base": "https://api.opsgenie.com",
+        "auth": "header",
+        "token": "${OPSGENIE_API_KEY}"
+      },
+      "needs": [
+        "OPSGENIE_API_KEY"
+      ],
+      "docs": "https://github.com/opsgenie/opsgenie-oas",
+      "license": "Apache-2.0 (spec)",
+      "verified": true,
+      "notes": "No official Opsgenie MCP. The official spec is Swagger 2.0, not OpenAPI 3. Header: Authorization: GenieKey <key>. Red flag: Opsgenie is end-of-sale since 2025-06-04 and end-of-support on 2027-04-05; Atlassian points users to Jira Service Management or Compass."
+    },
+    {
+      "name": "terraform",
+      "title": "Terraform",
+      "category": "Облако",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "docker",
+        "args": [
+          "run",
+          "-i",
+          "--rm",
+          "-e",
+          "TFE_TOKEN",
+          "hashicorp/terraform-mcp-server:1.4.1"
+        ],
+        "env": {
+          "TFE_TOKEN": "${TFE_TOKEN}"
+        }
+      },
+      "needs": [
+        "TFE_TOKEN"
+      ],
+      "docs": "https://github.com/hashicorp/terraform-mcp-server",
+      "license": "MPL-2.0",
+      "verified": true,
+      "notes": "Official HashiCorp server. TFE_TOKEN is only needed for HCP Terraform or Terraform Enterprise tools; registry tools work without it. Optional TFE_ADDRESS. Binary alternative: terraform-mcp-server stdio. MPL-2.0 is file-level copyleft, fine for running unmodified as a separate process."
+    },
+    {
+      "name": "azure",
+      "title": "Azure",
+      "category": "Облако",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@azure/mcp@latest",
+          "server",
+          "start"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/microsoft/mcp/blob/main/servers/Azure.Mcp.Server/README.md",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official Microsoft server. Auth comes from the Azure Identity chain (az login, or AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET for a service principal). Docker: mcr.microsoft.com/azure-sdk/azure-mcp:latest. Separate Microsoft remote servers exist for Foundry (https://mcp.ai.azure.com) and ARM (https://mcp.management.azure.com)."
+    },
+    {
+      "name": "gcp",
+      "title": "Google Cloud",
+      "category": "Облако",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@google-cloud/gcloud-mcp"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://github.com/googleapis/gcloud-mcp",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Official Google server, in preview. Needs the gcloud CLI installed and authenticated; uses the active gcloud account. Google also runs per-product remote MCP endpoints (BigQuery, Cloud Run, GKE and others): https://docs.cloud.google.com/mcp/overview."
+    },
+    {
+      "name": "huggingface",
+      "title": "Hugging Face",
+      "category": "Модели",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://huggingface.co/mcp",
+        "auth": "bearer",
+        "token": "${HF_TOKEN}"
+      },
+      "needs": [
+        "HF_TOKEN"
+      ],
+      "docs": "https://huggingface.co/docs/hub/en/hf-mcp-server",
+      "license": "MIT",
+      "verified": true,
+      "notes": "Official, vendor-hosted Streamable HTTP. Bearer HF token, or OAuth via https://huggingface.co/mcp?login. Local: npx @llmindset/hf-mcp-server."
+    },
+    {
+      "name": "replicate",
+      "title": "Replicate",
+      "category": "Модели",
+      "use": "off",
+      "live": {
+        "transport": "sse",
+        "url": "https://mcp.replicate.com/sse",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://replicate.com/docs/reference/mcp",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Official, vendor-hosted SSE; a browser login asks for the Replicate API token. Local alternative: npx -y replicate-mcp@latest with REPLICATE_API_TOKEN (npm license Apache-2.0). Public OpenAPI: https://api.replicate.com/openapi.json."
+    },
+    {
+      "name": "ollama",
+      "title": "Ollama",
+      "category": "Модели",
+      "use": "off",
+      "live": {
+        "transport": "openapi",
+        "spec": "https://docs.ollama.com/openapi.yaml",
+        "base": "http://localhost:11434",
+        "auth": "none"
+      },
+      "needs": [],
+      "docs": "https://docs.ollama.com/api",
+      "license": "MIT",
+      "verified": true,
+      "notes": "No official MCP server. Uses the official OpenAPI 3.1 spec of the local Ollama server. Ollama's cloud API uses a bearer key instead."
+    },
+    {
+      "name": "openai",
+      "title": "OpenAI API (OpenAI-compatible)",
+      "category": "Модели",
+      "use": "off",
+      "live": {
+        "transport": "openapi",
+        "spec": "https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.yaml",
+        "base": "https://api.openai.com/v1",
+        "auth": "bearer",
+        "token": "${OPENAI_API_KEY}"
+      },
+      "needs": [
+        "OPENAI_API_KEY"
+      ],
+      "docs": "https://github.com/openai/openai-openapi",
+      "license": "MIT (spec)",
+      "verified": true,
+      "notes": "Official OpenAPI 3.1 spec, about 4 MB. Point base at any OpenAI-compatible server (vLLM, LM Studio, llama.cpp server, Ollama /v1) to reuse the same typed calls. Use of the API is governed by the OpenAI terms."
+    },
+    {
+      "name": "netlify",
+      "title": "Netlify",
+      "category": "Облако",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.netlify.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/",
+      "license": "ISC",
+      "verified": true,
+      "notes": "Official, vendor-hosted (the older URL https://netlify-mcp.netlify.app/mcp still works). Local: npx -y @netlify/mcp, with NETLIFY_PERSONAL_ACCESS_TOKEN only for troubleshooting. The ISC license comes from the npm package; the repo has no LICENSE file. OpenAPI: https://open-api.netlify.com/swagger.json (Swagger 2.0)."
+    },
+    {
+      "name": "circleci",
+      "title": "CircleCI",
+      "category": "CI/CD",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.circleci.com/v1/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://circleci.com/docs/guides/toolkit/connecting-to-the-circleci-mcp-server/",
+      "license": "proprietary (hosted service)",
+      "verified": true,
+      "notes": "Vendor-hosted Streamable HTTP. OAuth2 recommended; fallback is a personal token as Authorization: Bearer (CIRCLECI_TOKEN). The npx @circleci/mcp-server-circleci package (Apache-2.0) is deprecated. OpenAPI: https://circleci.com/api/v2/openapi.json."
+    },
+    {
+      "name": "snyk",
+      "title": "Snyk",
+      "category": "Код",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "snyk",
+        "args": [
+          "mcp",
+          "-t",
+          "stdio"
+        ],
+        "env": {
+          "SNYK_TOKEN": "${SNYK_TOKEN}"
+        }
+      },
+      "needs": [
+        "SNYK_TOKEN"
+      ],
+      "docs": "https://docs.snyk.io/integrations/snyk-studio-agentic-integrations/getting-started-with-snyk-studio",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Built into the Snyk CLI (npm snyk, Apache-2.0); no hosted MCP. The docs authenticate with snyk auth; SNYK_TOKEN is the CLI's standard env alternative, not named on the MCP page. Scanning uses the commercial Snyk service under its terms."
+    },
+    {
+      "name": "pinecone",
+      "title": "Pinecone",
+      "category": "Данные",
+      "use": "off",
+      "live": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@pinecone-database/mcp"
+        ],
+        "env": {
+          "PINECONE_API_KEY": "${PINECONE_API_KEY}"
+        }
+      },
+      "needs": [
+        "PINECONE_API_KEY"
+      ],
+      "docs": "https://docs.pinecone.io/guides/operations/mcp-server",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Official Pinecone Developer MCP, local. A separate per-assistant remote MCP exists for Pinecone Assistant."
+    },
+    {
+      "name": "postman",
+      "title": "Postman",
+      "category": "Код",
+      "use": "off",
+      "live": {
+        "transport": "http",
+        "url": "https://mcp.postman.com/mcp",
+        "auth": "oauth"
+      },
+      "needs": [],
+      "docs": "https://github.com/postmanlabs/postman-mcp-server",
+      "license": "Apache-2.0",
+      "verified": true,
+      "notes": "Official, vendor-hosted Streamable HTTP (Full toolset; /minimal is the default, /code also exists). OAuth works on the US endpoint; Bearer POSTMAN_API_KEY works everywhere and is required for EU (https://mcp.eu.postman.com/mcp). Local: npx @postman/postman-mcp-server with POSTMAN_API_KEY."
+    }
+  ]
+}

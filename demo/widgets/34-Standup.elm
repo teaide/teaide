@@ -1,0 +1,380 @@
+module Standup exposing (main)
+
+import Calendar
+import Github
+import Jira
+import Json.Decode
+import Json.Encode
+import Live
+import Miro
+import Slack
+import Widget
+
+
+type Feed a
+    = Waiting
+    | Ready a
+    | Broken String
+
+
+type Outbox
+    = Quiet
+    | Posting
+    | Posted
+    | Rejected String
+
+
+type alias Message =
+    { ts : String, user : String, text : String }
+
+
+type alias Issue =
+    { key : String, kind : String, summary : String, status : String, assignee : String, priority : String }
+
+
+type alias Sticky =
+    { id : String, kind : String, text : String, parent : String }
+
+
+type alias Event =
+    { start : String, end : String, title : String, attendees : String, place : String }
+
+
+type alias Pull =
+    { number : Int, title : String, author : String, state : String, checks : String, review : String, issue : String }
+
+
+type alias Model =
+    { messages : Feed (List Message)
+    , issues : Feed (List Issue)
+    , stickies : Feed (List Sticky)
+    , events : Feed (List Event)
+    , pulls : Feed (List Pull)
+    , outbox : Outbox
+    }
+
+
+type Msg
+    = GotMessages Json.Decode.Value
+    | GotIssues Json.Decode.Value
+    | GotStickies Json.Decode.Value
+    | GotEvents Json.Decode.Value
+    | GotPulls Json.Decode.Value
+    | Share String
+    | Shared (Result String Json.Decode.Value)
+
+
+main : Live.Program Model Msg (Widget.Widget Msg)
+main =
+    Live.program
+        { init =
+            ( { messages = Waiting, issues = Waiting, stickies = Waiting, events = Waiting, pulls = Waiting, outbox = Quiet }
+            , Cmd.none
+            )
+        , update = update
+        , view = view
+        , subscriptions =
+            \_ ->
+                Sub.batch
+                    [ Slack.slackGetChannelHistoryFeed (Json.Encode.object [ ( "channel_id", Json.Encode.string "C01" ) ]) GotMessages
+                    , Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object []) GotIssues
+                    , Miro.boardListItemsFeed (Json.Encode.object [ ( "board_id", Json.Encode.string "B1" ) ]) GotStickies
+                    , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
+                    , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
+                    ]
+        }
+
+
+received : String -> Json.Decode.Decoder a -> Json.Decode.Value -> Feed (List a)
+received name decoder value =
+    case Json.Decode.decodeValue (Json.Decode.field name (Json.Decode.list decoder)) value of
+        Ok data ->
+            Ready data
+
+        Err error ->
+            Broken (Json.Decode.errorToString error)
+
+
+text : String -> Json.Decode.Decoder String
+text name =
+    Json.Decode.field name Json.Decode.string
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        GotMessages value ->
+            ( { model | messages = received "messages" (Json.Decode.map3 Message (text "ts") (text "user") (text "text")) value }, Cmd.none )
+
+        GotIssues value ->
+            ( { model
+                | issues =
+                    received "issues"
+                        (Json.Decode.map6 Issue (text "key") (text "type") (text "summary") (text "status") (text "assignee") (text "priority"))
+                        value
+              }
+            , Cmd.none
+            )
+
+        GotStickies value ->
+            ( { model | stickies = received "items" (Json.Decode.map4 Sticky (text "id") (text "type") (text "text") (text "parent")) value }
+            , Cmd.none
+            )
+
+        GotEvents value ->
+            ( { model
+                | events =
+                    received "events"
+                        (Json.Decode.map5 Event (text "start") (text "end") (text "title") (text "attendees") (text "place"))
+                        value
+              }
+            , Cmd.none
+            )
+
+        GotPulls value ->
+            ( { model
+                | pulls =
+                    received "pulls"
+                        (Json.Decode.map7 Pull
+                            (Json.Decode.field "number" Json.Decode.int)
+                            (text "title")
+                            (text "author")
+                            (text "state")
+                            (text "checks")
+                            (text "review")
+                            (text "issue")
+                        )
+                        value
+              }
+            , Cmd.none
+            )
+
+        Share summary ->
+            ( { model | outbox = Posting }
+            , Live.attempt Shared
+                (Slack.slackPostMessage
+                    (Json.Encode.object [ ( "channel_id", Json.Encode.string "C01" ), ( "text", Json.Encode.string summary ) ])
+                )
+            )
+
+        Shared (Ok _) ->
+            ( { model | outbox = Posted }, Cmd.none )
+
+        Shared (Err error) ->
+            ( { model | outbox = Rejected error }, Cmd.none )
+
+
+view : Model -> Widget.Widget Msg
+view model =
+    let
+        listed feed =
+            case feed of
+                Ready list ->
+                    list
+
+                _ ->
+                    []
+
+        source name feed =
+            case feed of
+                Waiting ->
+                    Widget.loading Widget.Active name
+
+                Ready _ ->
+                    Widget.loading Widget.Finished name
+
+                Broken _ ->
+                    Widget.loading Widget.Errored name
+
+        messages =
+            listed model.messages
+
+        issues =
+            listed model.issues
+
+        pulls =
+            listed model.pulls
+
+        standup =
+            List.head (List.filter (\event -> String.startsWith "Стендап" event.title) (listed model.events))
+
+        people =
+            Maybe.withDefault
+                (List.foldr
+                    (\issue known ->
+                        if List.member issue.assignee known then
+                            known
+
+                        else
+                            issue.assignee :: known
+                    )
+                    []
+                    issues
+                )
+                (Maybe.map (\event -> List.map String.trim (String.split "," event.attendees)) standup)
+
+        actions =
+            let
+                stickies =
+                    listed model.stickies
+
+                frames =
+                    List.map .id (List.filter (\one -> one.kind == "frame" && one.text == "Действия") stickies)
+            in
+            List.filter (\one -> one.kind == "sticky" && List.member one.parent frames) stickies
+
+        working =
+            List.filter (\issue -> List.member issue.status [ "В работе", "Ревью", "Тест" ]) issues
+
+        blockers =
+            List.filter (\issue -> issue.priority == "Критичный" && issue.status /= "Готово") issues
+
+        reviewing =
+            List.filter (\pull -> pull.state == "open") pulls
+
+        failing =
+            List.filter (\pull -> pull.checks == "failing") pulls
+
+        owned name =
+            List.filter (\sticky -> String.contains name sticky.text) actions
+
+        unowned =
+            List.filter (\sticky -> List.all (\name -> not (String.contains name sticky.text)) people) actions
+
+        row color tag main_ note =
+            Widget.line [ Widget.tag color tag, Widget.text main_, Widget.muted note ]
+
+        issueRow issue =
+            row Widget.Blue "Jira" (issue.key ++ " " ++ issue.summary) issue.status
+
+        blockerRow issue =
+            row Widget.Red "Jira" (issue.key ++ " " ++ issue.summary) (issue.status ++ " · " ++ issue.assignee)
+
+        pullRow pull =
+            row Widget.Purple "GitHub" ("#" ++ String.fromInt pull.number ++ " " ++ pull.title) (pull.review ++ " · " ++ pull.issue)
+
+        checkRow pull =
+            row Widget.Red "CI" ("#" ++ String.fromInt pull.number ++ " проверки упали") pull.title
+
+        stickyRow sticky =
+            row Widget.Teal "Miro" sticky.text "ретро 13"
+
+        messageRow message =
+            row Widget.Cyan "Slack" message.text message.ts
+
+        section title rows =
+            Widget.list title
+                (if List.isEmpty rows then
+                    [ Widget.muted "ничего" ]
+
+                 else
+                    rows
+                )
+
+        person name =
+            let
+                mine list =
+                    List.filter (\issue -> issue.assignee == name) list
+
+                theirs list =
+                    List.filter (\pull -> pull.author == name) list
+            in
+            ( name
+            , Widget.column
+                [ Widget.line [ Widget.avatar name, Widget.heading name ]
+                , Widget.grid
+                    [ ( 8
+                      , section "Делаю"
+                            (List.map issueRow (mine working) ++ List.map pullRow (List.filter (\pull -> pull.state == "open") (theirs pulls)))
+                      )
+                    , ( 8, section "Мешает" (List.map blockerRow (mine blockers) ++ List.map checkRow (theirs failing)) )
+                    , ( 8, section "Обещал на ретро" (List.map stickyRow (owned name)) )
+                    , ( 8, section "Писал в #kaiten-dev" (List.map messageRow (List.filter (\message -> message.user == name) messages)) )
+                    ]
+                ]
+            )
+
+        summary =
+            String.join "\n"
+                ("Стендап, коротко:"
+                    :: List.map
+                        (\name ->
+                            let
+                                doing =
+                                    List.map .key (List.filter (\issue -> issue.assignee == name) working)
+
+                                stuck =
+                                    List.map .key (List.filter (\issue -> issue.assignee == name) blockers)
+                            in
+                            "• "
+                                ++ name
+                                ++ ": "
+                                ++ (if List.isEmpty doing then
+                                        "без задач в работе"
+
+                                    else
+                                        String.join ", " doing
+                                   )
+                                ++ (if List.isEmpty stuck then
+                                        ""
+
+                                    else
+                                        "; блокер " ++ String.join ", " stuck
+                                   )
+                        )
+                        people
+                )
+
+        header =
+            Maybe.withDefault (Widget.notification Widget.Warning "Стендапа сегодня нет в календаре" "")
+                (Maybe.map
+                    (\event ->
+                        Widget.notification Widget.Info
+                            (event.title ++ " · " ++ event.start ++ "–" ++ event.end)
+                            (event.place ++ " · " ++ event.attendees)
+                    )
+                    standup
+                )
+
+        outbox =
+            case model.outbox of
+                Quiet ->
+                    Widget.button "Сводку в #kaiten-dev" (Share summary)
+
+                Posting ->
+                    Widget.loading Widget.Active "Отправляю сводку…"
+
+                Posted ->
+                    Widget.loading Widget.Finished "Сводка в #kaiten-dev"
+
+                Rejected error ->
+                    Widget.notification Widget.Warning "Сводка не ушла" error
+
+        team =
+            ( "Команда"
+            , Widget.grid
+                [ ( 8, section "Блокеры релиза" (List.map blockerRow blockers ++ List.map checkRow failing) )
+                , ( 8, section "PR ждут ревью" (List.map pullRow reviewing) )
+                , ( 8, section "Действия ретро на всех" (List.map stickyRow unowned) )
+                , ( 8, section "Последнее в #kaiten-dev" (List.map messageRow (List.reverse (List.take 3 (List.reverse messages)))) )
+                ]
+            )
+    in
+    Widget.panel "Стендап"
+        [ Widget.line
+            [ source "Slack" model.messages
+            , source "Jira" model.issues
+            , source "Miro" model.stickies
+            , source "Календарь" model.events
+            , source "GitHub" model.pulls
+            ]
+        , header
+        , Widget.columns
+            [ Widget.stat "В работе" (String.fromInt (List.length working))
+            , Widget.stat "Блокеры" (String.fromInt (List.length blockers + List.length failing))
+            , Widget.stat "PR ждут ревью" (String.fromInt (List.length reviewing))
+            , Widget.stat "Действия ретро" (String.fromInt (List.length actions))
+            ]
+        , Widget.tabs (team :: List.map person people)
+        , outbox
+        ]

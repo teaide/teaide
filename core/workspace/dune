@@ -1,0 +1,4 @@
+(library
+ (name workspace)
+ (public_name teaide.workspace)
+ (libraries lwt lwt.unix unix digestif.c))

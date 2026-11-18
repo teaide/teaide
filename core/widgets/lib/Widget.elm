@@ -1,0 +1,929 @@
+module Widget exposing
+    ( Branch
+    , Chart(..)
+    , Check
+    , Color(..)
+    , Dialog
+    , Edge
+    , Empty(..)
+    , Entry
+    , Icon(..)
+    , Lane
+    , Loading(..)
+    , Mark(..)
+    , Moment
+    , Node
+    , Notice
+    , Page
+    , Point
+    , Step(..)
+    , Support(..)
+    , Switch(..)
+    , Tone(..)
+    , Widget
+    , accordion
+    , accordionOn
+    , accordionWith
+    , avatar
+    , branch
+    , breadcrumb
+    , bullets
+    , button
+    , canvas
+    , card
+    , chart
+    , chartWith
+    , checkbox
+    , clickableTile
+    , code
+    , codeDiff
+    , column
+    , columns
+    , comboBox
+    , controlledToggle
+    , dashboard
+    , date
+    , details
+    , dialog
+    , diff
+    , dropdown
+    , editableEditor
+    , editor
+    , embed
+    , emptyState
+    , externalLink
+    , feed
+    , field
+    , file
+    , folder
+    , form
+    , gauge
+    , grid
+    , heading
+    , icon
+    , kanban
+    , keyValue
+    , keyValueWith
+    , label
+    , line
+    , link
+    , list
+    , live
+    , loading
+    , masterDetail
+    , menu
+    , menuButton
+    , metric
+    , multiSelect
+    , muted
+    , none
+    , notification
+    , notifications
+    , number
+    , numbered
+    , page
+    , pagination
+    , panel
+    , progress
+    , radio
+    , screen
+    , search
+    , searchable
+    , select
+    , skeleton
+    , slider
+    , stat
+    , status
+    , statusList
+    , steps
+    , sticky
+    , structuredList
+    , switcher
+    , switcherOn
+    , table
+    , tabs
+    , tabsOn
+    , tabsWith
+    , tag
+    , text
+    , textArea
+    , tile
+    , timeline
+    , timelineWith
+    , toggle
+    , toned
+    , tonedButton
+    , tonedMetric
+    , tonedStat
+    , toolbar
+    , tooltip
+    , tree
+    )
+
+{-| Carbon catalog: compose from patterns (page, dashboard, card, form, feed, kanban…) first, components only when none fits.
+-}
+
+import Bus exposing (State(..))
+import Live
+
+
+{-| How text or a button stands out.
+-}
+type Tone
+    = Normal
+    | Muted
+    | Accent
+    | Good
+    | Attention
+    | Danger
+
+
+{-| A Carbon support role: Info is blue, Success green, Warning yellow, Error red.
+-}
+type Support
+    = Info
+    | Success
+    | Warning
+    | Error
+
+
+{-| A Carbon tag colour.
+-}
+type Color
+    = Red
+    | Magenta
+    | Purple
+    | Blue
+    | Cyan
+    | Teal
+    | Green
+    | Gray
+    | CoolGray
+    | WarmGray
+
+
+{-| Where a step of a progress indicator stands.
+-}
+type Step
+    = Complete
+    | Current
+    | Incomplete
+    | Invalid
+
+
+{-| What an inline loading shows.
+-}
+type Loading
+    = Active
+    | Finished
+    | Errored
+    | Inactive
+
+
+{-| A toggle or a checkbox.
+-}
+type Switch
+    = On
+    | Off
+
+
+{-| A chart of @carbon/charts.
+-}
+type Chart
+    = BarChart
+    | GroupedBarChart
+    | StackedBarChart
+    | LineChart
+    | AreaChart
+    | StackedAreaChart
+    | ScatterChart
+    | LollipopChart
+    | DonutChart
+    | PieChart
+    | GaugeChart
+    | MeterChart
+    | RadarChart
+    | HeatmapChart
+
+
+{-| A Carbon icon from @carbon/icons.
+-}
+type Icon
+    = FolderIcon
+    | DocumentIcon
+    | CodeIcon
+    | ChartIcon
+    | UserIcon
+    | SettingsIcon
+    | WarningIcon
+    | CheckIcon
+    | InfoIcon
+    | LaunchIcon
+    | AddIcon
+    | EditIcon
+    | DeleteIcon
+    | SearchIcon
+    | TimeIcon
+
+
+{-| What an empty state says is missing.
+-}
+type Empty
+    = NoData
+    | NotFound
+    | Unexpected
+    | Unauthorized
+    | NoNotifications
+    | NoTags
+
+
+type Direction
+    = Row
+    | Column
+
+
+{-| A chart threshold: a line at a value (`AtValue 80 "SLO"`) or at a key (`AtKey "08:44" "deploy"`).
+-}
+type Mark
+    = AtValue Float String
+    | AtKey String String
+
+
+{-| A node of a tree view; built with `branch`, `folder` or `file`.
+-}
+type Branch
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch }
+
+
+{-| One data point of a chart: `group` is the series, `key` the x label.
+-}
+type alias Point =
+    { group : String, key : String, value : Float }
+
+
+{-| A card on a canvas, placed at an explicit position.
+-}
+type alias Node msg =
+    { id : String, x : Int, y : Int, width : Int, height : Int, body : Widget msg }
+
+
+{-| An arrow between two canvas nodes.
+-}
+type alias Edge =
+    { from : String, to : String, label : String }
+
+
+{-| A whole page: Carbon page header with title, subtitle and actions over the body; put it under a screen.
+-}
+type alias Page msg =
+    { title : String, subtitle : String, actions : List (Widget msg), body : Widget msg }
+
+
+{-| A kanban lane: a titled column of cards, one lane per status.
+-}
+type alias Lane msg =
+    { title : String, cards : List (Widget msg) }
+
+
+{-| One feed entry: what happened, details, and when or who.
+-}
+type alias Entry =
+    { title : String, text : String, meta : String }
+
+
+{-| One timeline event and where it stands.
+-}
+type alias Moment =
+    { label : String, note : String, step : Step }
+
+
+{-| One row of a status list: a thing, its state and a note.
+-}
+type alias Check =
+    { label : String, state : State, note : String }
+
+
+{-| One notification of a notifications stack.
+-}
+type alias Notice =
+    { kind : Support, title : String, text : String }
+
+
+{-| A modal dialog: open while `open` is On; asks to confirm one action or close.
+-}
+type alias Dialog msg =
+    { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
+
+
+type Widget msg
+    = Stack Direction (List (Widget msg))
+    | Text Tone String
+    | Label String
+    | Heading String
+    | Stat { label : String, value : String, tone : Tone }
+    | Gauge { label : String, value : Float, max : Float }
+    | Status State String
+    | Table { columns : List String, rows : List (List (Widget msg)) }
+    | Button { label : String, tone : Tone, onPress : msg }
+    | Field { placeholder : String, onSubmit : String -> msg }
+    | Tile (List (Widget msg))
+    | ClickableTile { onPress : msg, body : List (Widget msg) }
+    | Grid (List { span : Int, body : Widget msg })
+    | Tabs { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
+    | Accordion { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
+    | Switcher { panels : List { label : String, body : Widget msg }, onSelect : Maybe (String -> msg) }
+    | Link { label : String, onPress : msg }
+    | Tag { color : Color, label : String }
+    | Notification { kind : Support, title : String, subtitle : String }
+    | Code String
+    | Tooltip { term : String, definition : String }
+    | Avatar String
+    | Steps (List { label : String, step : Step })
+    | InlineLoading { state : Loading, label : String }
+    | Skeleton Int
+    | StructuredList { columns : List String, rows : List (List (Widget msg)) }
+    | ContainedList { label : String, items : List (Widget msg) }
+    | Bullets (List (Widget msg))
+    | Numbered (List (Widget msg))
+    | Tree { label : String, branches : List Branch, onSelect : String -> msg }
+    | Pagination { page : Int, size : Int, total : Int, onPage : String -> msg }
+    | Breadcrumb (List { label : String, onPress : msg })
+    | TextArea { placeholder : String, onSubmit : String -> msg }
+    | Search { placeholder : String, onSearch : String -> msg }
+    | Toggle { label : String, state : Switch, onToggle : String -> msg }
+    | Checkbox { label : String, state : Switch, onCheck : String -> msg }
+    | Radio { label : String, options : List String, selected : String, onPick : String -> msg }
+    | Select { label : String, options : List String, selected : String, onPick : String -> msg }
+    | Dropdown { label : String, options : List String, selected : String, onPick : String -> msg }
+    | ComboBox { label : String, options : List String, selected : String, onPick : String -> msg }
+    | MultiSelect { label : String, options : List String, selected : List String, onPick : String -> msg }
+    | NumberInput { label : String, value : Float, min : Float, max : Float, step : Float, onChange : String -> msg }
+    | Slider { label : String, value : Float, min : Float, max : Float, step : Float, onChange : String -> msg }
+    | DatePicker { label : String, value : String, onDate : String -> msg }
+    | OverflowMenu (List { label : String, onPress : msg })
+    | MenuButton { label : String, items : List { label : String, onPress : msg } }
+    | Plot { chart : Chart, title : String, rows : List Point, marks : List Mark }
+    | Source { path : String, language : String, text : String }
+    | Diff { file : String, language : String, before : String, after : String }
+    | Sticky { kind : Support, text : String }
+    | Screen { title : String, body : Widget msg }
+    | Canvas { nodes : List (Node msg), edges : List Edge }
+    | Embed String
+    | PageHeader { title : String, subtitle : String, actions : List (Widget msg) }
+    | Card { title : String, body : Widget msg, footer : List (Widget msg) }
+    | EmptyState { kind : Empty, title : String, text : String, actions : List (Widget msg) }
+    | BigNumber { label : String, value : Float, unit : String, tone : Tone }
+    | Indicator { state : State, label : String }
+    | Form (List (Widget msg))
+    | Toolbar (List (Widget msg))
+    | Timeline (List Moment)
+    | Modal { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
+    | Glyph Icon
+    | ExternalLink { label : String, url : String }
+    | Editable { path : String, language : String, text : String, onChange : String -> msg, onSave : String -> msg }
+    | Journal (List { label : String, note : String, step : Step, actions : List (Widget msg) })
+    | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
+
+
+panel : String -> List (Widget msg) -> Widget msg
+panel title children =
+    Stack Column (Label title :: children)
+
+
+column : List (Widget msg) -> Widget msg
+column children =
+    Stack Column children
+
+
+line : List (Widget msg) -> Widget msg
+line children =
+    Stack Row children
+
+
+tile : List (Widget msg) -> Widget msg
+tile children =
+    Tile children
+
+
+clickableTile : msg -> List (Widget msg) -> Widget msg
+clickableTile message children =
+    ClickableTile { onPress = message, body = children }
+
+
+grid : List ( Int, Widget msg ) -> Widget msg
+grid cells =
+    Grid (List.map (\( span, body ) -> { span = span, body = body }) cells)
+
+
+columns : List (Widget msg) -> Widget msg
+columns children =
+    Grid (List.map (\body -> { span = 16 // max 1 (List.length children), body = body }) children)
+
+
+tabs : List ( String, Widget msg ) -> Widget msg
+tabs panels =
+    Tabs { panels = List.map (\( name, body ) -> { label = name, aside = [], body = body }) panels, onSelect = Nothing }
+
+
+tabsWith : List { label : String, aside : List (Widget msg), body : Widget msg } -> Widget msg
+tabsWith panels =
+    Tabs { panels = panels, onSelect = Nothing }
+
+
+tabsOn : List { label : String, aside : List (Widget msg), body : Widget msg } -> (String -> msg) -> Widget msg
+tabsOn panels toMsg =
+    Tabs { panels = panels, onSelect = Just toMsg }
+
+
+accordion : List ( String, Widget msg ) -> Widget msg
+accordion panels =
+    Accordion { panels = List.map (\( name, body ) -> { label = name, aside = [], body = body }) panels, onSelect = Nothing }
+
+
+accordionWith : List { label : String, aside : List (Widget msg), body : Widget msg } -> Widget msg
+accordionWith panels =
+    Accordion { panels = panels, onSelect = Nothing }
+
+
+accordionOn : List { label : String, aside : List (Widget msg), body : Widget msg } -> (String -> msg) -> Widget msg
+accordionOn panels toMsg =
+    Accordion { panels = panels, onSelect = Just toMsg }
+
+
+switcher : List ( String, Widget msg ) -> Widget msg
+switcher panels =
+    Switcher { panels = List.map (\( name, body ) -> { label = name, body = body }) panels, onSelect = Nothing }
+
+
+switcherOn : List ( String, Widget msg ) -> (String -> msg) -> Widget msg
+switcherOn panels toMsg =
+    Switcher { panels = List.map (\( name, body ) -> { label = name, body = body }) panels, onSelect = Just toMsg }
+
+
+screen : String -> Widget msg -> Widget msg
+screen title body =
+    Screen { title = title, body = body }
+
+
+canvas : List (Node msg) -> List Edge -> Widget msg
+canvas nodes edges =
+    Canvas { nodes = nodes, edges = edges }
+
+
+embed : String -> Widget msg
+embed name =
+    Embed name
+
+
+sticky : Support -> String -> Widget msg
+sticky kind value =
+    Sticky { kind = kind, text = value }
+
+
+heading : String -> Widget msg
+heading value =
+    Heading value
+
+
+text : String -> Widget msg
+text value =
+    Text Normal value
+
+
+muted : String -> Widget msg
+muted value =
+    Text Muted value
+
+
+toned : Tone -> String -> Widget msg
+toned tone value =
+    Text tone value
+
+
+label : String -> Widget msg
+label value =
+    Label value
+
+
+link : String -> msg -> Widget msg
+link name message =
+    Link { label = name, onPress = message }
+
+
+externalLink : String -> String -> Widget msg
+externalLink name url =
+    ExternalLink { label = name, url = url }
+
+
+icon : Icon -> Widget msg
+icon glyph =
+    Glyph glyph
+
+
+tag : Color -> String -> Widget msg
+tag color name =
+    Tag { color = color, label = name }
+
+
+notification : Support -> String -> String -> Widget msg
+notification kind title subtitle =
+    Notification { kind = kind, title = title, subtitle = subtitle }
+
+
+code : String -> Widget msg
+code value =
+    Code value
+
+
+tooltip : String -> String -> Widget msg
+tooltip term definition =
+    Tooltip { term = term, definition = definition }
+
+
+avatar : String -> Widget msg
+avatar name =
+    Avatar name
+
+
+stat : String -> String -> Widget msg
+stat name value =
+    Stat { label = name, value = value, tone = Normal }
+
+
+tonedStat : Tone -> String -> String -> Widget msg
+tonedStat tone name value =
+    Stat { label = name, value = value, tone = tone }
+
+
+status : State -> String -> Widget msg
+status state note =
+    Status state note
+
+
+gauge : Int -> Int -> Widget msg
+gauge value most =
+    Gauge { label = "", value = toFloat value, max = toFloat most }
+
+
+progress : String -> Int -> Int -> Widget msg
+progress name value most =
+    Gauge { label = name, value = toFloat value, max = toFloat most }
+
+
+steps : List ( String, Step ) -> Widget msg
+steps items =
+    Steps (List.map (\( name, step ) -> { label = name, step = step }) items)
+
+
+loading : Loading -> String -> Widget msg
+loading state name =
+    InlineLoading { state = state, label = name }
+
+
+skeleton : Int -> Widget msg
+skeleton lines =
+    Skeleton lines
+
+
+table : List String -> List (List (Widget msg)) -> Widget msg
+table names rows =
+    Table { columns = names, rows = rows }
+
+
+structuredList : List String -> List (List (Widget msg)) -> Widget msg
+structuredList names rows =
+    StructuredList { columns = names, rows = rows }
+
+
+list : String -> List (Widget msg) -> Widget msg
+list name items =
+    ContainedList { label = name, items = items }
+
+
+bullets : List (Widget msg) -> Widget msg
+bullets items =
+    Bullets items
+
+
+numbered : List (Widget msg) -> Widget msg
+numbered items =
+    Numbered items
+
+
+tree : String -> List Branch -> (String -> msg) -> Widget msg
+tree name branches toMsg =
+    Tree { label = name, branches = branches, onSelect = toMsg }
+
+
+branch : String -> String -> List Branch -> Branch
+branch id name children =
+    Branch { id = id, label = name, icon = Nothing, children = children }
+
+
+folder : String -> String -> List Branch -> Branch
+folder id name children =
+    Branch { id = id, label = name, icon = Just FolderIcon, children = children }
+
+
+file : String -> String -> Branch
+file id name =
+    Branch { id = id, label = name, icon = Just DocumentIcon, children = [] }
+
+
+pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg
+pagination at toMsg =
+    Pagination
+        { page = at.page
+        , size = at.size
+        , total = at.total
+        , onPage = \value -> toMsg (Maybe.withDefault at.page (String.toInt value))
+        }
+
+
+breadcrumb : List ( String, msg ) -> Widget msg
+breadcrumb items =
+    Breadcrumb (List.map (\( name, message ) -> { label = name, onPress = message }) items)
+
+
+button : String -> msg -> Widget msg
+button name message =
+    Button { label = name, tone = Accent, onPress = message }
+
+
+tonedButton : Tone -> String -> msg -> Widget msg
+tonedButton tone name message =
+    Button { label = name, tone = tone, onPress = message }
+
+
+field : String -> (String -> msg) -> Widget msg
+field placeholder toMsg =
+    Field { placeholder = placeholder, onSubmit = toMsg }
+
+
+textArea : String -> (String -> msg) -> Widget msg
+textArea placeholder toMsg =
+    TextArea { placeholder = placeholder, onSubmit = toMsg }
+
+
+search : String -> (String -> msg) -> Widget msg
+search placeholder toMsg =
+    Search { placeholder = placeholder, onSearch = toMsg }
+
+
+toggle : String -> Switch -> (Switch -> msg) -> Widget msg
+toggle name state toMsg =
+    Toggle { label = name, state = state, onToggle = \value -> toMsg (switched value) }
+
+
+controlledToggle : String -> Switch -> (Switch -> msg) -> Widget msg
+controlledToggle name state toMsg =
+    ControlledToggle { label = name, state = state, onToggle = \value -> toMsg (switched value) }
+
+
+checkbox : String -> Switch -> (Switch -> msg) -> Widget msg
+checkbox name state toMsg =
+    Checkbox { label = name, state = state, onCheck = \value -> toMsg (switched value) }
+
+
+switched : String -> Switch
+switched value =
+    if value == "On" then
+        On
+
+    else
+        Off
+
+
+radio : String -> List String -> String -> (String -> msg) -> Widget msg
+radio name options selected toMsg =
+    Radio { label = name, options = options, selected = selected, onPick = toMsg }
+
+
+select : String -> List String -> String -> (String -> msg) -> Widget msg
+select name options selected toMsg =
+    Select { label = name, options = options, selected = selected, onPick = toMsg }
+
+
+dropdown : String -> List String -> String -> (String -> msg) -> Widget msg
+dropdown name options selected toMsg =
+    Dropdown { label = name, options = options, selected = selected, onPick = toMsg }
+
+
+comboBox : String -> List String -> String -> (String -> msg) -> Widget msg
+comboBox name options selected toMsg =
+    ComboBox { label = name, options = options, selected = selected, onPick = toMsg }
+
+
+multiSelect : String -> List String -> List String -> (List String -> msg) -> Widget msg
+multiSelect name options selected toMsg =
+    MultiSelect
+        { label = name
+        , options = options
+        , selected = selected
+        , onPick = \value -> toMsg (List.filter (\one -> one /= "") (String.split "," value))
+        }
+
+
+number : String -> { value : Float, min : Float, max : Float, step : Float } -> (Float -> msg) -> Widget msg
+number name range toMsg =
+    NumberInput
+        { label = name
+        , value = range.value
+        , min = range.min
+        , max = range.max
+        , step = range.step
+        , onChange = \value -> toMsg (Maybe.withDefault range.value (String.toFloat value))
+        }
+
+
+slider : String -> { value : Float, min : Float, max : Float, step : Float } -> (Float -> msg) -> Widget msg
+slider name range toMsg =
+    Slider
+        { label = name
+        , value = range.value
+        , min = range.min
+        , max = range.max
+        , step = range.step
+        , onChange = \value -> toMsg (Maybe.withDefault range.value (String.toFloat value))
+        }
+
+
+date : String -> String -> (String -> msg) -> Widget msg
+date name value toMsg =
+    DatePicker { label = name, value = value, onDate = toMsg }
+
+
+menu : List ( String, msg ) -> Widget msg
+menu items =
+    OverflowMenu (List.map (\( name, message ) -> { label = name, onPress = message }) items)
+
+
+menuButton : String -> List ( String, msg ) -> Widget msg
+menuButton name items =
+    MenuButton { label = name, items = List.map (\( item, message ) -> { label = item, onPress = message }) items }
+
+
+chart : Chart -> String -> List Point -> Widget msg
+chart kind title rows =
+    Plot { chart = kind, title = title, rows = rows, marks = [] }
+
+
+chartWith : Chart -> String -> List Point -> List Mark -> Widget msg
+chartWith kind title rows marks =
+    Plot { chart = kind, title = title, rows = rows, marks = marks }
+
+
+editor : String -> String -> String -> Widget msg
+editor path language value =
+    Source { path = path, language = language, text = value }
+
+
+editableEditor : String -> String -> String -> (String -> msg) -> (String -> msg) -> Widget msg
+editableEditor path language value onChange onSave =
+    Editable { path = path, language = language, text = value, onChange = onChange, onSave = onSave }
+
+
+diff : String -> String -> String -> Widget msg
+diff path before after =
+    Diff { file = path, language = "", before = before, after = after }
+
+
+codeDiff : String -> String -> String -> String -> Widget msg
+codeDiff path language before after =
+    Diff { file = path, language = language, before = before, after = after }
+
+
+page : Page msg -> Widget msg
+page spec =
+    Stack Column [ PageHeader { title = spec.title, subtitle = spec.subtitle, actions = spec.actions }, spec.body ]
+
+
+dashboard : List (Widget msg) -> Widget msg
+dashboard cards =
+    Grid (List.map (\body -> { span = 4, body = body }) cards)
+
+
+card : String -> Widget msg -> List (Widget msg) -> Widget msg
+card title body footer =
+    Card { title = title, body = body, footer = footer }
+
+
+metric : String -> Float -> Widget msg
+metric name value =
+    BigNumber { label = name, value = value, unit = "", tone = Normal }
+
+
+tonedMetric : Tone -> String -> Float -> String -> Widget msg
+tonedMetric tone name value unit =
+    BigNumber { label = name, value = value, unit = unit, tone = tone }
+
+
+none : Widget msg
+none =
+    Stack Column []
+
+
+masterDetail : Widget msg -> Widget msg -> Widget msg
+masterDetail master detail =
+    Grid [ { span = 5, body = master }, { span = 11, body = detail } ]
+
+
+emptyState : Empty -> String -> String -> List (Widget msg) -> Widget msg
+emptyState kind title value actions =
+    EmptyState { kind = kind, title = title, text = value, actions = actions }
+
+
+feed : List Entry -> Widget msg
+feed entries =
+    ContainedList
+        { label = ""
+        , items = List.map (\entry -> Stack Column [ Label entry.title, Text Normal entry.text, Text Muted entry.meta ]) entries
+        }
+
+
+timeline : List Moment -> Widget msg
+timeline moments =
+    Timeline moments
+
+
+timelineWith : List { label : String, note : String, step : Step, actions : List (Widget msg) } -> Widget msg
+timelineWith moments =
+    Journal moments
+
+
+kanban : List (Lane msg) -> Widget msg
+kanban lanes =
+    Grid
+        (List.map
+            (\lane ->
+                { span = 16 // max 1 (List.length lanes)
+                , body = Stack Column (Stack Row [ Label lane.title, Tag { color = Gray, label = String.fromInt (List.length lane.cards) } ] :: lane.cards)
+                }
+            )
+            lanes
+        )
+
+
+form : List (Widget msg) -> String -> msg -> Widget msg
+form fields submit message =
+    Form (fields ++ [ Button { label = submit, tone = Accent, onPress = message } ])
+
+
+toolbar : List (Widget msg) -> Widget msg
+toolbar items =
+    Toolbar items
+
+
+statusList : List Check -> Widget msg
+statusList checks =
+    StructuredList
+        { columns = []
+        , rows = List.map (\check -> [ Indicator { state = check.state, label = check.label }, Text Muted check.note ]) checks
+        }
+
+
+keyValue : List ( String, String ) -> Widget msg
+keyValue pairs =
+    StructuredList { columns = [], rows = List.map (\( name, value ) -> [ Label name, Text Normal value ]) pairs }
+
+
+keyValueWith : List ( String, Widget msg ) -> Widget msg
+keyValueWith pairs =
+    StructuredList { columns = [], rows = List.map (\( name, value ) -> [ Label name, value ]) pairs }
+
+
+notifications : List Notice -> Widget msg
+notifications notices =
+    Stack Column (List.map (\notice -> Notification { kind = notice.kind, title = notice.title, subtitle = notice.text }) notices)
+
+
+dialog : Dialog msg -> Widget msg
+dialog spec =
+    Modal
+        { title = spec.title
+        , open = spec.open
+        , body = spec.body
+        , confirm = spec.confirm
+        , onConfirm = spec.onConfirm
+        , onClose = spec.onClose
+        }
+
+
+details : String -> Widget msg -> Widget msg
+details title body =
+    Accordion { panels = [ { label = title, aside = [], body = body } ], onSelect = Nothing }
+
+
+searchable : String -> (String -> msg) -> List (Widget msg) -> Widget msg
+searchable placeholder toMsg results =
+    Stack Column [ Search { placeholder = placeholder, onSearch = toMsg }, ContainedList { label = "", items = results } ]
+
+
+live : Bus.Source a -> (a -> Widget a) -> Live.Program (Maybe a) a (Widget a)
+live source view =
+    Live.program
+        { init = ( Nothing, Cmd.none )
+        , update = \data _ -> ( Just data, Cmd.none )
+        , view = \model -> Maybe.withDefault (Text Muted "жду данные…") (Maybe.map view model)
+        , subscriptions = \_ -> Bus.on source identity
+        }

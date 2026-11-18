@@ -1,0 +1,16 @@
+(executable
+ (name teaide_mcp)
+ (public_name teaide-mcp)
+ (package teaide)
+ (libraries yojson unix))
+
+(rule
+ (targets catalog_json.ml)
+ (deps catalog.json)
+ (action
+  (with-stdout-to
+   catalog_json.ml
+   (progn
+    (echo "let text = {json|")
+    (cat catalog.json)
+    (echo "|json}\n")))))
