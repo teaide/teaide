@@ -39,11 +39,13 @@ let serve ~name tools =
                      (fun (field : Tool.field) ->
                        ( field.key,
                          `Assoc
-                           [
-                             ( "type",
-                               `String (match field.kind with `String -> "string" | `Integer -> "integer" | `Object -> "object") );
-                             ("description", `String field.about);
-                           ] ))
+                           ((match field.kind with
+                            | `String -> [ ("type", `String "string") ]
+                            | `Integer -> [ ("type", `String "integer") ]
+                            | `Boolean -> [ ("type", `String "boolean") ]
+                            | `Object -> [ ("type", `String "object") ]
+                            | `Choice names -> [ ("type", `String "string"); ("enum", `List (List.map (fun name -> `String name) names)) ])
+                           @ [ ("description", `String field.about) ]) ))
                      tool.fields) );
               ( "required",
                 `List
