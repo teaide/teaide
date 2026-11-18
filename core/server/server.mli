@@ -6,5 +6,11 @@ type commands = { handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.comm
 (** [origin] is where the core listens, such as [http://127.0.0.1:52817]. *)
 type started = { url : string; origin : string; stopped : unit Lwt.t }
 
+(** With [collab], [/collab/*] goes to the relay, and invited people and its remote origin may open [/ws]. *)
 val start :
-  ?callback:((string * string) list -> string Lwt.t) -> root:string -> log:Log.t -> commands -> started Lwt.t
+  ?callback:((string * string) list -> string Lwt.t) ->
+  root:string ->
+  log:Log.t ->
+  ?collab:Collab.Relay.t ->
+  commands ->
+  started Lwt.t

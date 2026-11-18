@@ -32,6 +32,7 @@ export const languageOf = (path, language) => {
 export const create = (parent, onSave, onChange) => {
   const editable = new Compartment();
   const language = new Compartment();
+  const undo = new Compartment();
   const view = new EditorView({
     parent,
     root: parent.getRootNode(),
@@ -39,21 +40,21 @@ export const create = (parent, onSave, onChange) => {
       doc: "",
       extensions: [
         lineNumbers(),
-        history(),
+        undo.of([history(), keymap.of(historyKeymap)]),
         drawSelection(),
         highlightActiveLine(),
         syntaxHighlighting(oneDarkHighlightStyle),
         look,
         language.of([]),
         editable.of([EditorState.readOnly.of(true), EditorView.editable.of(false)]),
-        keymap.of([{ key: "Mod-s", preventDefault: true, run: (v) => (onSave(v.state.doc.toString()), true) }, indentWithTab, ...defaultKeymap, ...historyKeymap]),
+        keymap.of([{ key: "Mod-s", preventDefault: true, run: (v) => (onSave(v.state.doc.toString()), true) }, indentWithTab, ...defaultKeymap]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && update.transactions.some((t) => t.isUserEvent("input") || t.isUserEvent("delete") || t.isUserEvent("undo") || t.isUserEvent("redo"))) onChange(update.state.doc.toString());
         }),
       ],
     }),
   });
-  return { view, editable, language };
+  return { view, editable, language, undo };
 };
 
 export const open = (editor, path, text, language) => {

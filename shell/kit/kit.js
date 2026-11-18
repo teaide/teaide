@@ -55,3 +55,6 @@ import "../../_build/default/elements/out/elements/x_chart.mjs";
 import "../../_build/default/elements/out/elements/x_icon.mjs";
 import "../../_build/default/elements/out/elements/x_controlled.mjs";
 import "../../_build/default/elements/out/elements/x_lazy.mjs";
+import "../../_build/default/elements/out/elements/collab_people.mjs";
+import "../../_build/default/elements/out/elements/collab_watchers.mjs";
+import "../../_build/default/elements/out/elements/collab_comments.mjs";

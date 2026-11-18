@@ -227,6 +227,15 @@ settle body board =
         WidgetPatch _ ->
             board
 
+        PersonInvited _ ->
+            board
+
+        CommentAdded _ ->
+            board
+
+        ThreadResolved _ ->
+            board
+
         Unknown _ ->
             board
 

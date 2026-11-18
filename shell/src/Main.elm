@@ -146,6 +146,7 @@ type Msg
     | FromBoard Agents.Event
     | Dismissed Int
     | Pinned Pin.Msg
+    | Followed { screen : String, file : Maybe String }
 
 
 main : Program () Model Msg
@@ -242,6 +243,12 @@ update msg model =
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
             ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
+
+        FromSocket (Received (Replied (PersonAdmitted _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (InviteMinted _))) ->
+            ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
             ( notice (severity refused.problem) (problemText refused.problem) model, Cmd.none )
@@ -473,6 +480,96 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        Followed followed ->
+            let
+                moved =
+                    { model
+                        | place =
+                            if followed.screen == "widgets" then
+                                OnWidgets
+
+                            else if String.startsWith "widget:" followed.screen then
+                                OnScreen (Protocol.WidgetId (String.dropLeft 7 followed.screen))
+
+                            else
+                                OnBoard
+                    }
+            in
+            case ( followed.file, model.overlay ) of
+                ( Just path, Viewing portal ) ->
+                    if portal.path == path then
+                        ( moved, Cmd.none )
+
+                    else
+                        update (Pick path) moved
+
+                ( Just path, _ ) ->
+                    update (Pick path) moved
+
+                ( Nothing, Viewing portal ) ->
+                    if portal.edits == Clean then
+                        ( { moved | overlay = Bare }, Cmd.none )
+
+                    else
+                        ( moved, Cmd.none )
+
+                ( Nothing, _ ) ->
+                    ( moved, Cmd.none )
+
+
+here : Model -> Place -> Encode.Value
+here model current =
+    let
+        item =
+            case model.overlay of
+                Reviewing position ->
+                    case List.head (List.drop (clamp 0 (max 0 (List.length (Board.queue model.board) - 1)) position) (Board.queue model.board)) of
+                        Just (Board.Question decision) ->
+                            Encode.string ("decision:" ++ Protocol.decisionIdToString decision.id)
+
+                        Just (Board.Review diff) ->
+                            Encode.string ("diff:" ++ Protocol.diffIdToString diff.id)
+
+                        Nothing ->
+                            Encode.null
+
+                _ ->
+                    Encode.null
+    in
+    Encode.object
+        [ ( "screen"
+          , Encode.string
+                (case current of
+                    OnBoard ->
+                        "board"
+
+                    OnWidgets ->
+                        "widgets"
+
+                    OnScreen widget ->
+                        "widget:" ++ widgetIdToString widget
+                )
+          )
+        , ( "file"
+          , case model.overlay of
+                Viewing portal ->
+                    Encode.string portal.path
+
+                _ ->
+                    Encode.null
+          )
+        , ( "item", item )
+        , ( "doing"
+          , Encode.string
+                (if String.isEmpty (String.trim model.note) then
+                    "looking"
+
+                 else
+                    "answering"
+                )
+          )
+        ]
+
 
 notice : Severity -> String -> Model -> Model
 notice severity text model =
@@ -615,6 +712,39 @@ problemText problem =
 
         Protocol.SourceUnknown p ->
             "The Bus has no source " ++ p.source ++ "."
+
+        Protocol.WrongChannel p ->
+            "The command " ++ p.kind ++ " goes over the collaboration feed, not this socket."
+
+        Protocol.CommentEmpty ->
+            "The comment is empty."
+
+        Protocol.CommentTooLong p ->
+            "The comment is too long (" ++ String.fromInt p.length ++ " bytes)."
+
+        Protocol.ThreadNotFound _ ->
+            "There is no such thread."
+
+        Protocol.ThreadClosed _ ->
+            "This thread is already resolved."
+
+        Protocol.RoomInvalid p ->
+            "Not a shared file: " ++ p.room
+
+        Protocol.TargetInvalid p ->
+            "Nothing to comment on at " ++ p.target
+
+        Protocol.NameEmpty ->
+            "The name is empty."
+
+        Protocol.NameTooLong p ->
+            "The name is too long: " ++ p.name
+
+        Protocol.NameNotText p ->
+            "The name has characters that cannot be shown: " ++ p.name
+
+        Protocol.OwnerOnly ->
+            "Only the owner of the session can do that."
 
 
 infoText : Protocol.Info -> String
@@ -979,7 +1109,17 @@ view model =
                     []
                 ]
             , Html.div [ class "header-actions" ]
-                [ globalAction "Find a file (Space)" "search/20" [ id "find-action", Html.Events.onClick (Pressing Find) ] []
+                [ Html.node "x-people"
+                    [ id "people"
+                    , property "here" (here model current)
+                    , Html.Events.on "people-follow"
+                        (Decode.map2 (\screen file -> Followed { screen = screen, file = file })
+                            (Decode.at [ "detail", "screen" ] Decode.string)
+                            (Decode.at [ "detail", "file" ] (Decode.nullable Decode.string))
+                        )
+                    ]
+                    []
+                , globalAction "Find a file (Space)" "search/20" [ id "find-action", Html.Events.onClick (Pressing Find) ] []
                 , globalAction
                     ("Agents: "
                         ++ String.fromInt tally.running
@@ -1200,6 +1340,7 @@ card all sight hosted =
                         :: List.map
                             (\source -> Html.div [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text source ] ])
                             (List.filter (\source -> not (String.isEmpty source)) (List.map String.trim (String.split "," hosted.source)))
+                        ++ [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
                     )
                 , case sight of
                     Seen ->

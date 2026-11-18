@@ -6,7 +6,8 @@ import Html exposing (Html)
 import Html.Attributes exposing (attribute, class)
 import Html.Events
 import Modal
-import Protocol exposing (Author(..), DecisionId, DiffId, agentIdToString)
+import Json.Encode
+import Protocol exposing (Author(..), DecisionId, DiffId, agentIdToString, decisionIdToString, diffIdToString)
 import Widget exposing (Direction(..), Tone(..), Widget(..))
 
 
@@ -65,6 +66,7 @@ view actions at board =
             Modal.view { name = "queue", label = place, heading = decision.question, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     [ Widget.view (Text Muted ("Question from " ++ author decision.agent))
+                    , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("decision:" ++ decisionIdToString decision.id)) ] []
                     , Widget.view
                         (Stack Row
                             (List.map
@@ -90,6 +92,7 @@ view actions at board =
                                     "Your own edit"
                             )
                         )
+                        :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("diff:" ++ diffIdToString diff.id)) ] []
                         :: List.map (\hunk -> Widget.view (Diff { file = hunk.file, language = "", before = hunk.before, after = hunk.after })) diff.hunks
                         ++ [ Widget.view
                                 (Input

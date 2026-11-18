@@ -79,6 +79,10 @@ let handle t elsewhere ~reply (command : Protocol.command) =
   | Input_submit { text } -> elsewhere.input_submit ~text ~reply
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply
   | Widget_create_from_bus { name; source } -> elsewhere.widget_create_from_bus ~name ~source ~reply
+  | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ ->
+      problem
+        (Wrong_channel
+           { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
   | Diff_accept { diff } -> (
       match diff_state diff with
       | Open (Protocol.By_agent _, _) -> append (Diff_accepted { diff })

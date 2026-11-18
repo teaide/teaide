@@ -1,4 +1,4 @@
 (executable
  (name main)
  (public_name teaide)
- (libraries protocol log server kernel workspace widgets integration maker telemetry lwt lwt.unix unix))
+ (libraries protocol log collab server kernel workspace widgets integration maker telemetry lwt lwt.unix unix))

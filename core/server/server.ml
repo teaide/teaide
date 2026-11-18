@@ -101,7 +101,8 @@ module Upgrade : sig
   type t = private { accept : string }
   type refusal = Not_websocket | Wrong_origin | Wrong_token
 
-  val admit : origin:string -> token:Token.t -> Request.t -> (t, [> `Upgrade of refusal ]) result
+  val admit :
+    origin:(string -> string option) -> token:(string -> unit option) -> Request.t -> (t, [> `Upgrade of refusal ]) result
 end = struct
   type t = { accept : string }
   type refusal = Not_websocket | Wrong_origin | Wrong_token
@@ -111,8 +112,8 @@ end = struct
     match
       ( request.path,
         header "sec-websocket-key",
-        Option.bind (header "origin") (fun sent -> if sent = origin then Some sent else None),
-        Option.bind (List.assoc_opt "token" request.query) (Token.matches token) )
+        Option.bind (header "origin") origin,
+        Option.bind (List.assoc_opt "token" request.query) token )
     with
     | "/ws", Some key, Some _, Some _ ->
         Ok
@@ -181,8 +182,9 @@ end = struct
   let close = "\x88\x00"
 end
 
-let start ?callback ~root ~log commands =
+let start ?callback ~root ~log ?collab commands =
   let token = Token.fresh () in
+  Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
   Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
   Lwt.bind (Lwt_unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, 0))) (fun () ->
@@ -193,6 +195,16 @@ let start ?callback ~root ~log commands =
         | Unix.ADDR_UNIX _ -> 0
       in
       let origin = Printf.sprintf "http://127.0.0.1:%d" port in
+      let origins sent =
+        Option.fold collab
+          ~none:(if sent = origin then Some sent else None)
+          ~some:(fun relay -> Collab.Relay.origin relay ~local:origin sent)
+      in
+      let tokens candidate =
+        Option.fold collab
+          ~none:(Option.map ignore (Token.matches token candidate))
+          ~some:(fun relay -> Option.map ignore (Collab.Relay.person relay candidate))
+      in
       let respond output status headers body =
         Lwt_io.write output
           (Printf.sprintf "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" status
@@ -306,9 +318,17 @@ let start ?callback ~root ~log commands =
                       in
                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
                   | Some request -> (
-                      match Upgrade.admit ~origin ~token request with
-                      | Ok upgrade -> stream input output upgrade
-                      | Error (`Upgrade Upgrade.Not_websocket) -> (
+                      match
+                        ( Option.bind collab (fun relay ->
+                              if String.starts_with ~prefix:"/collab/" request.path then Some relay else None),
+                          Upgrade.admit ~origin:origins ~token:tokens request )
+                      with
+                      | Some relay, _ ->
+                          Collab.Relay.serve relay ~local:origin
+                            { path = request.path; query = request.query; headers = request.headers }
+                            input output
+                      | None, Ok upgrade -> stream input output upgrade
+                      | None, Error (`Upgrade Upgrade.Not_websocket) -> (
                           match (request.path, callback) with
                           | "/oauth/callback", Some answered ->
                               Lwt.bind
@@ -318,7 +338,7 @@ let start ?callback ~root ~log commands =
                                        page))
                                 (fun () -> Lwt_io.flush output)
                           | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
-                      | Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
+                      | None, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
                           Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
               (fun _ -> Lwt.return_unit))
           (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))

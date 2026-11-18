@@ -50,7 +50,7 @@ let protocol =
     }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment" ];
     records =
       [ { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] } ];
     variants =
@@ -61,6 +61,23 @@ let protocol =
             [
               { tag = "agent"; constructor = "by_agent"; carries = Value (Id "agent") };
               { tag = "person"; constructor = "by_person"; carries = Bare };
+            ];
+        };
+        { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
+        {
+          name = "target";
+          cases =
+            [
+              {
+                tag = "file";
+                constructor = "in_file";
+                carries =
+                  Fields
+                    ( field "path" String,
+                      [ field "room" String; field "anchor" String; field "head" String; field "quote" String ] );
+              };
+              { tag = "widget"; constructor = "on_widget"; carries = Fields (field "widget" (Id "widget"), []) };
+              { tag = "node"; constructor = "on_node"; carries = Fields (field "node" String, []) };
             ];
         };
         {
@@ -152,6 +169,17 @@ let protocol =
               case "widget_unwritable" [ field "widget" (Id "widget") ];
               case "tool_unknown" [ field "integration" String; field "tool" String ];
               case "source_unknown" [ field "source" String ];
+              case "wrong_channel" [ field "kind" String ];
+              case "comment_empty" [];
+              case "comment_too_long" [ field "length" Int ];
+              case "thread_not_found" [ field "thread" (Id "comment") ];
+              case "thread_closed" [ field "thread" (Id "comment") ];
+              case "room_invalid" [ field "room" String ];
+              case "target_invalid" [ field "target" String ];
+              case "name_empty" [];
+              case "name_too_long" [ field "name" String ];
+              case "name_not_text" [ field "name" String ];
+              case "owner_only" [];
             ];
         };
         {
@@ -231,6 +259,23 @@ let protocol =
           kind = "widget.patch";
           fields = [ field "widget" (Id "widget"); field "version" Int; field "edits" Json ];
         };
+        {
+          kind = "person.invited";
+          fields =
+            [ field "person" (Id "person"); field "name" String; field "colour" String; field "role" (Variant "role") ];
+        };
+        {
+          kind = "comment.added";
+          fields =
+            [
+              field "comment" (Id "comment");
+              field "thread" (Option (Id "comment"));
+              field "target" (Variant "target");
+              field "author" (Id "person");
+              field "text" String;
+            ];
+        };
+        { kind = "thread.resolved"; fields = [ field "thread" (Id "comment"); field "by" (Id "person") ] };
       ];
     commands =
       [
@@ -269,6 +314,22 @@ let protocol =
             ];
         };
         { kind = "widget.create_from_bus"; fields = [ field "name" (Option String); field "source" String ] };
+        {
+          kind = "comment.on_file";
+          fields =
+            [
+              field "room" String;
+              field "anchor" String;
+              field "head" String;
+              field "quote" String;
+              field "text" String;
+            ];
+        };
+        { kind = "comment.on_widget"; fields = [ field "widget" (Id "widget"); field "text" String ] };
+        { kind = "comment.on_node"; fields = [ field "node" String; field "text" String ] };
+        { kind = "comment.reply"; fields = [ field "thread" (Id "comment"); field "text" String ] };
+        { kind = "thread.resolve"; fields = [ field "thread" (Id "comment") ] };
+        { kind = "person.invite"; fields = [ field "name" String ] };
       ];
     replies =
       [
@@ -281,5 +342,14 @@ let protocol =
         };
         { kind = "tool.answered"; fields = [ field "call" String; field "result" Json ] };
         { kind = "tool.refused"; fields = [ field "call" String; field "problem" (Variant "problem") ] };
+        {
+          kind = "person.admitted";
+          fields =
+            [ field "person" (Id "person"); field "name" String; field "colour" String; field "role" (Variant "role") ];
+        };
+        {
+          kind = "invite.minted";
+          fields = [ field "person" (Id "person"); field "name" String; field "link" String ];
+        };
       ];
   }

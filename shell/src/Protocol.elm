@@ -47,6 +47,20 @@ widgetIdToString : WidgetId -> String
 widgetIdToString (WidgetId value) =
     value
 
+type PersonId
+    = PersonId String
+
+personIdToString : PersonId -> String
+personIdToString (PersonId value) =
+    value
+
+type CommentId
+    = CommentId String
+
+commentIdToString : CommentId -> String
+commentIdToString (CommentId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -76,6 +90,60 @@ authorDecoder =
 
                     _ ->
                         Decode.fail ("unknown author " ++ tag)
+            )
+
+type Role
+    = Owner
+    | Guest
+
+roleDecoder : Decode.Decoder Role
+roleDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "owner" ->
+                        Decode.succeed Owner
+
+                    "guest" ->
+                        Decode.succeed Guest
+
+                    _ ->
+                        Decode.fail ("unknown role " ++ tag)
+            )
+
+type Target
+    = InFile { path : String, room : String, anchor : String, head : String, quote : String }
+    | OnWidget { widget : WidgetId }
+    | OnNode { node : String }
+
+targetDecoder : Decode.Decoder Target
+targetDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "file" ->
+                        Decode.map5
+                            (\path room anchor head quote -> InFile { path = path, room = room, anchor = anchor, head = head, quote = quote })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "room" Decode.string)
+                            (Decode.field "anchor" Decode.string)
+                            (Decode.field "head" Decode.string)
+                            (Decode.field "quote" Decode.string)
+
+                    "widget" ->
+                        Decode.map
+                            (\widget -> OnWidget { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "node" ->
+                        Decode.map
+                            (\node -> OnNode { node = node })
+                            (Decode.field "node" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown target " ++ tag)
             )
 
 type Fault
@@ -308,6 +376,17 @@ type Problem
     | WidgetUnwritable { widget : WidgetId }
     | ToolUnknown { integration : String, tool : String }
     | SourceUnknown { source : String }
+    | WrongChannel { kind : String }
+    | CommentEmpty
+    | CommentTooLong { length : Int }
+    | ThreadNotFound { thread : CommentId }
+    | ThreadClosed { thread : CommentId }
+    | RoomInvalid { room : String }
+    | TargetInvalid { target : String }
+    | NameEmpty
+    | NameTooLong { name : String }
+    | NameNotText { name : String }
+    | OwnerOnly
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -489,6 +568,55 @@ problemDecoder =
                             (\source -> SourceUnknown { source = source })
                             (Decode.field "source" Decode.string)
 
+                    "wrong_channel" ->
+                        Decode.map
+                            (\kind -> WrongChannel { kind = kind })
+                            (Decode.field "kind" Decode.string)
+
+                    "comment_empty" ->
+                        Decode.succeed CommentEmpty
+
+                    "comment_too_long" ->
+                        Decode.map
+                            (\length -> CommentTooLong { length = length })
+                            (Decode.field "length" Decode.int)
+
+                    "thread_not_found" ->
+                        Decode.map
+                            (\thread -> ThreadNotFound { thread = thread })
+                            (Decode.field "thread" (Decode.map CommentId Decode.string))
+
+                    "thread_closed" ->
+                        Decode.map
+                            (\thread -> ThreadClosed { thread = thread })
+                            (Decode.field "thread" (Decode.map CommentId Decode.string))
+
+                    "room_invalid" ->
+                        Decode.map
+                            (\room -> RoomInvalid { room = room })
+                            (Decode.field "room" Decode.string)
+
+                    "target_invalid" ->
+                        Decode.map
+                            (\target -> TargetInvalid { target = target })
+                            (Decode.field "target" Decode.string)
+
+                    "name_empty" ->
+                        Decode.succeed NameEmpty
+
+                    "name_too_long" ->
+                        Decode.map
+                            (\name -> NameTooLong { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "name_not_text" ->
+                        Decode.map
+                            (\name -> NameNotText { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "owner_only" ->
+                        Decode.succeed OwnerOnly
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -569,6 +697,9 @@ type Body
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
     | WidgetTree { widget : WidgetId, tree : Decode.Value }
     | WidgetPatch { widget : WidgetId, version : Int, edits : Decode.Value }
+    | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
+    | CommentAdded { comment : CommentId, thread : Maybe CommentId, target : Target, author : PersonId, text : String }
+    | ThreadResolved { thread : CommentId, by : PersonId }
     | Unknown String
 
 type Command
@@ -585,6 +716,12 @@ type Command
     | ToolCall { call : String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreate { name : Maybe String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreateFromBus { name : Maybe String, source : String }
+    | CommentOnFile { room : String, anchor : String, head : String, quote : String, text : String }
+    | CommentOnWidget { widget : WidgetId, text : String }
+    | CommentOnNode { node : String, text : String }
+    | CommentReply { thread : CommentId, text : String }
+    | ThreadResolve { thread : CommentId }
+    | PersonInvite { name : String }
 
 type Reply
     = Problem { problem : Problem }
@@ -593,6 +730,8 @@ type Reply
     | FileOpened { path : String, text : String, version : String }
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, problem : Problem }
+    | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
+    | InviteMinted { person : PersonId, name : String, link : String }
 
 type Inbound
     = Logged Event
@@ -700,6 +839,26 @@ bodyDecoder kind =
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "version" Decode.int)
                 (Decode.field "edits" Decode.value)
+        "person.invited" ->
+            Decode.map4
+                (\person name colour role -> PersonInvited { person = person, name = name, colour = colour, role = role })
+                (Decode.field "person" (Decode.map PersonId Decode.string))
+                (Decode.field "name" Decode.string)
+                (Decode.field "colour" Decode.string)
+                (Decode.field "role" roleDecoder)
+        "comment.added" ->
+            Decode.map5
+                (\comment thread target author text -> CommentAdded { comment = comment, thread = thread, target = target, author = author, text = text })
+                (Decode.field "comment" (Decode.map CommentId Decode.string))
+                (Decode.field "thread" (Decode.nullable (Decode.map CommentId Decode.string)))
+                (Decode.field "target" targetDecoder)
+                (Decode.field "author" (Decode.map PersonId Decode.string))
+                (Decode.field "text" Decode.string)
+        "thread.resolved" ->
+            Decode.map2
+                (\thread by -> ThreadResolved { thread = thread, by = by })
+                (Decode.field "thread" (Decode.map CommentId Decode.string))
+                (Decode.field "by" (Decode.map PersonId Decode.string))
         _ ->
             Decode.succeed (Unknown kind)
 
@@ -735,6 +894,19 @@ replyDecoder kind =
                 (\call problem -> ToolRefused { call = call, problem = problem })
                 (Decode.field "call" Decode.string)
                 (Decode.field "problem" problemDecoder)
+        "person.admitted" ->
+            Decode.map4
+                (\person name colour role -> PersonAdmitted { person = person, name = name, colour = colour, role = role })
+                (Decode.field "person" (Decode.map PersonId Decode.string))
+                (Decode.field "name" Decode.string)
+                (Decode.field "colour" Decode.string)
+                (Decode.field "role" roleDecoder)
+        "invite.minted" ->
+            Decode.map3
+                (\person name link -> InviteMinted { person = person, name = name, link = link })
+                (Decode.field "person" (Decode.map PersonId Decode.string))
+                (Decode.field "name" Decode.string)
+                (Decode.field "link" Decode.string)
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 
@@ -805,4 +977,34 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "widget.create_from_bus" )
                 , ( "payload", Encode.object [ ( "name", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.name)) ), ( "source", Encode.string payload.source ) ] )
+                ]
+        CommentOnFile payload ->
+            Encode.object
+                [ ( "kind", Encode.string "comment.on_file" )
+                , ( "payload", Encode.object [ ( "room", Encode.string payload.room ), ( "anchor", Encode.string payload.anchor ), ( "head", Encode.string payload.head ), ( "quote", Encode.string payload.quote ), ( "text", Encode.string payload.text ) ] )
+                ]
+        CommentOnWidget payload ->
+            Encode.object
+                [ ( "kind", Encode.string "comment.on_widget" )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "text", Encode.string payload.text ) ] )
+                ]
+        CommentOnNode payload ->
+            Encode.object
+                [ ( "kind", Encode.string "comment.on_node" )
+                , ( "payload", Encode.object [ ( "node", Encode.string payload.node ), ( "text", Encode.string payload.text ) ] )
+                ]
+        CommentReply payload ->
+            Encode.object
+                [ ( "kind", Encode.string "comment.reply" )
+                , ( "payload", Encode.object [ ( "thread", Encode.string (commentIdToString payload.thread) ), ( "text", Encode.string payload.text ) ] )
+                ]
+        ThreadResolve payload ->
+            Encode.object
+                [ ( "kind", Encode.string "thread.resolve" )
+                , ( "payload", Encode.object [ ( "thread", Encode.string (commentIdToString payload.thread) ) ] )
+                ]
+        PersonInvite payload ->
+            Encode.object
+                [ ( "kind", Encode.string "person.invite" )
+                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ) ] )
                 ]

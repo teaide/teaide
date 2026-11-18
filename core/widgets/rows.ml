@@ -40,7 +40,9 @@ let fold events =
     | Decision_asked { decision = Decision_id key; agent = Agent_id agent; question; _ } ->
         { folded with waiting = folded.waiting @ [ { key; agent; title = question; kind = `Question } ] }
     | Decision_answered { decision = Decision_id key; _ } -> settled key
-    | Widget_installed _ | Widget_failed _ | Widget_tree _ | Widget_patch _ -> folded
+    | Widget_installed _ | Widget_failed _ | Widget_tree _ | Widget_patch _ | Person_invited _ | Comment_added _
+    | Thread_resolved _ ->
+        folded
   in
   List.fold_left settle { goals = []; agents = []; waiting = [] } events
 

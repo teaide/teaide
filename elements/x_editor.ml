@@ -17,7 +17,10 @@ external emit : host -> string -> string -> unit = "emit" [@@mel.module "@teaide
 external create : host -> (string -> unit) -> (string -> unit) -> editor = "create"
 [@@mel.module "@teaide/facades/editor"]
 
-external open_file : editor -> string -> string -> string -> unit = "open" [@@mel.module "@teaide/facades/editor"]
+external show : editor -> string -> string -> string -> string -> unit = "show"
+[@@mel.module "@teaide/facades/collab-editor"]
+
+external release : editor -> unit = "release" [@@mel.module "@teaide/facades/collab-editor"]
 external read : editor -> unit = "read" [@@mel.module "@teaide/facades/editor"]
 external edit : editor -> unit = "edit" [@@mel.module "@teaide/facades/editor"]
 external destroy : editor -> unit = "destroy" [@@mel.module "@teaide/facades/editor"]
@@ -77,7 +80,7 @@ let () =
       in
       let apply_mode editor (mode : Mode.t) = match mode with Reading -> read editor | Editing -> edit editor in
       let apply_file editor =
-        Option.iter (fun ({ path; text; language; _ } : Doc.t) -> open_file editor path text language)
+        Option.iter (fun ({ path; text; version; language } : Doc.t) -> show editor path text version language)
       in
       {
         connected =
@@ -96,6 +99,7 @@ let () =
             match !state with
             | Detached _ -> ()
             | Attached { editor; shown } ->
+                release editor;
                 destroy editor;
                 state := Detached shown);
         doc =

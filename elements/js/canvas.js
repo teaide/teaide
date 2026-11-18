@@ -4,6 +4,7 @@ import { getAttributes, toSVG } from "@carbon/icon-helpers";
 import zoomIn from "@carbon/icons/es/zoom--in/16.js";
 import zoomOut from "@carbon/icons/es/zoom--out/16.js";
 import fitToScreen from "@carbon/icons/es/fit-to-screen/16.js";
+import { attach } from "./collab-canvas.js";
 
 Shape.HTML.register({
   shape: "teaide-slot",
@@ -116,6 +117,7 @@ export const create = (host) => {
   }
   board.addEventListener("wheel", () => (canvas.following = false), { passive: true });
   board.addEventListener("mousedown", () => (canvas.following = false));
+  attach(canvas);
   return canvas;
 };
 

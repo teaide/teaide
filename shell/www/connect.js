@@ -39,7 +39,7 @@ const settled = (frame) => {
 };
 
 const open = () => {
-  socket = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
+  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
   socket.onopen = () => app.ports.inbound.send({ tag: "open" });
   socket.onmessage = (message) => {
     const frame = settled(JSON.parse(message.data));

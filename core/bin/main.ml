@@ -34,6 +34,28 @@ let () =
       let root_dir = project in
       let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
       let kernel = Kernel.create log (Workspace.at project) ~session in
+      let collab =
+        Collab.Relay.create ~log ~session ~dir:root_dir
+          {
+            owner =
+              Option.value
+                (List.find_map
+                   (fun variable ->
+                     Option.bind (Sys.getenv_opt variable) (fun text ->
+                         Result.to_option (Collab.Person.Name.of_string text)))
+                   [ "TEAIDE_NAME"; "USER"; "LOGNAME" ])
+                ~default:(Result.get_ok (Collab.Person.Name.of_string "owner"));
+            remote =
+              Option.map
+                (fun text ->
+                  match Collab.Origin.parse text with
+                  | Ok remote -> remote
+                  | Error (`Origin _) ->
+                      prerr_endline ("teaide: TEAIDE_ORIGIN must be a bare https:// origin, not " ^ text);
+                      exit 1)
+                (Sys.getenv_opt "TEAIDE_ORIGIN");
+          }
+      in
       let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
       let elsewhere =
@@ -62,7 +84,8 @@ let () =
       in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log { handle = Kernel.handle kernel elsewhere })
+           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab
+              { handle = Kernel.handle kernel elsewhere })
            (fun started ->
              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
              Integration.Hub.serving hub ~origin:started.origin;
