@@ -184,7 +184,7 @@ texts model =
         , Widget.code "let x = 1\nlet y = 2"
         , Widget.line [ Widget.link "Link" (Heard "link"), Widget.tooltip "term" "what the term means", Widget.avatar "Ada Lovelace" ]
         , Widget.line [ Widget.stat "tokens" (String.fromInt model.tokens), Widget.tonedStat Good "passed" "12", Widget.tonedStat Danger "errors" "2", Widget.status Running "step 4", Widget.status Done "3 tasks" ]
-        , Widget.line [ Widget.externalLink "Carbon" "https://carbondesignsystem.com", Widget.icon FolderIcon, Widget.icon DocumentIcon, Widget.icon CodeIcon, Widget.icon ChartIcon, Widget.icon UserIcon, Widget.icon SettingsIcon, Widget.icon WarningIcon, Widget.icon CheckIcon, Widget.icon InfoIcon, Widget.icon LaunchIcon, Widget.icon AddIcon, Widget.icon EditIcon, Widget.icon DeleteIcon, Widget.icon SearchIcon, Widget.icon TimeIcon ]
+        , Widget.line [ Widget.externalLink "Carbon" "https://carbondesignsystem.com", Widget.icon FolderIcon, Widget.icon DocumentIcon, Widget.icon CodeIcon, Widget.icon ChartIcon, Widget.icon UserIcon, Widget.icon SettingsIcon, Widget.icon WarningIcon, Widget.icon CheckIcon, Widget.icon InfoIcon, Widget.icon LaunchIcon, Widget.icon AddIcon, Widget.icon EditIcon, Widget.icon DeleteIcon, Widget.icon SearchIcon, Widget.icon TimeIcon, Widget.icon SuccessIcon, Widget.icon FailureIcon, Widget.icon RunningIcon, Widget.icon SkippedIcon, Widget.icon NotRunIcon ]
         , Widget.gauge 3 10
         , Widget.progress "Progress" 7 10
         , Widget.steps [ ( "Plan", Complete ), ( "Code", Current ), ( "Tests", Incomplete ), ( "Error", Invalid ) ]

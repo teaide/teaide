@@ -303,7 +303,7 @@ let debug () =
             Tool.optional "language" `String "node, python, ocaml or native; guessed from the program or command when left out";
             Tool.optional "program" `String "The file to run, from the project root, for example src/server.js";
             Tool.optional "command" `String "A command line to run instead of program, for example \"npm run dev\" or \"python3 -m app\"";
-            Tool.optional "args" (`Array `String) "Arguments for the program";
+            Tool.optional "args" `Strings "Arguments for the program";
             Tool.optional "cwd" `String "The working folder from the project root; the root by default";
             Tool.optional "stopOnEntry" `Boolean "Pause before the first line";
           ];
@@ -445,7 +445,7 @@ let debug () =
         fields =
           [
             Tool.required "path" `String "The file, from the project root";
-            Tool.required "lines" (`Array `Object) "Line numbers from 1, or {line, condition?, logMessage?} objects; also \"3, 12\"";
+            Tool.required "lines" `Objects "Line numbers from 1, or {line, condition?, logMessage?} objects; also \"3, 12\"";
           ];
         run =
           (fun arguments ->

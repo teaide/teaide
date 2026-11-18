@@ -1,8 +1,10 @@
-(** The JSON Schema type of an argument; an array names the type of its items. *)
-type kind = [ `String | `Integer | `Boolean | `Object | `Array of kind ]
-
 (** What a tool takes, as MCP describes it with JSON Schema. *)
-type field = { key : string; kind : kind; about : string; need : [ `Required | `Optional ] }
+type field = {
+  key : string;
+  kind : [ `String | `Integer | `Boolean | `Strings | `Object | `Objects | `Choice of string list ];
+  about : string;
+  need : [ `Required | `Optional ];
+}
 
 (** Whether a call only reads, or changes something outside; MCP's [readOnlyHint]. *)
 type access = Reads | Changes
@@ -21,6 +23,9 @@ let number arguments key ~default = Option.value ~default (Yojson.Safe.Util.to_i
 
 let given arguments key =
   Option.to_result ~none:{ code = "missing_argument"; id = `String key; text = "Missing argument " ^ key } (text arguments key)
+
+let flag arguments key ~set ~unset =
+  match Yojson.Safe.Util.member key arguments with `Bool true | `String "true" -> set | _ -> unset
 
 let argument arguments key = Result.map_error (fun failure -> `Tool failure) (given arguments key)
 

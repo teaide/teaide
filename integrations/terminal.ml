@@ -10,18 +10,10 @@ type error =
   | Unknown_process of string
   | Already_running of string
   | Not_running of string
-  | Unstartable of { name : string; error : Unix.error }
-
-let exit_code = function
-  | Unix.WEXITED code -> code
-  | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-      128
-      + Option.value ~default:0
-          (List.assoc_opt signal
-             [
-               (Sys.sighup, 1); (Sys.sigint, 2); (Sys.sigquit, 3); (Sys.sigabrt, 6); (Sys.sigkill, 9); (Sys.sigsegv, 11);
-               (Sys.sigpipe, 13); (Sys.sigalrm, 14); (Sys.sigterm, 15);
-             ])
+  | Unknown_session of string
+  | Session_ended of string
+  | Unknown_directory of string
+  | Stream_unavailable of Unix.error
 
 let utf8 raw =
   let text = Buffer.create (String.length raw) in
@@ -73,7 +65,7 @@ let execute root ~seconds command =
       let rec reap () = match Unix.waitpid [] child with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
       let status = reap () in
       let code, timed_out =
-        match ending with `Timed_out -> (124, `Assoc [ ("seconds", `Int seconds) ]) | `Finished -> (exit_code status, `Null)
+        match ending with `Timed_out -> (124, `Assoc [ ("seconds", `Int seconds) ]) | `Finished -> (Session.exit_code status, `Null)
       in
       `Assoc
         [
@@ -129,6 +121,8 @@ let tasks root =
       (contents "Makefile")
   in
   dune @ npm @ make
+
+let terminal_env = [ ("TERM", "xterm-256color"); ("COLORTERM", "truecolor"); ("TERM_PROGRAM", "TeaIDE") ]
 
 (** A line a process printed, without terminal control sequences, in valid UTF-8. *)
 module Line : sig
@@ -215,7 +209,7 @@ end = struct
     scan `Unlabelled (List.filter (fun token -> token <> "") (String.split_on_char ' ' (String.map (function '\t' -> ' ' | c -> c) t)))
 end
 
-(** A long-running process the server owns, alone in its process group, with the last lines it printed. *)
+(** A long-running process the server owns: a named session, on a terminal or a pipe, with the last lines it printed. *)
 module Process : sig
   (** What to run: the name a person knows it by, the shell command, and the port it serves on when given. *)
   type order = private { name : string; command : string; port : int option }
@@ -226,149 +220,97 @@ module Process : sig
   type t
 
   (** One consistent reading of a process; [address] is the local URL it announced, or its port's. *)
-  type view = { order : order; pid : int; started : float; state : state; address : string option }
+  type view = { order : order; session : Session.view; state : state; address : string option }
 
   val order : Yojson.Safe.t -> (order, [> `Tool of Tool.failure | `Terminal of error ]) result
-  val start : root:string -> order -> (t, [> `Terminal of error ]) result
+  val ordered : name:string -> command:string -> (order, [> `Terminal of error ]) result
+  val start : ?lines:int -> root:string -> id:string -> Session.device -> order -> (t, [> `Session of Session.error ]) result
   val stop : t -> state
   val view : t -> view
   val tail : t -> int -> string list
+  val session : t -> Session.t
 end = struct
   type order = { name : string; command : string; port : int option }
   type state = Running | Stopping | Exited of int | Failed of int
-  type view = { order : order; pid : int; started : float; state : state; address : string option }
+  type view = { order : order; session : Session.view; state : state; address : string option }
 
   type t = {
     order : order;
-    pid : int;
-    started : float;
+    session : Session.t;
     lock : Mutex.t;
-    mutable life : state;
+    pending : Buffer.t;
     mutable heard : string option;  (** The first local URL the process printed. *)
     lines : string Queue.t;
   }
 
+  let ordered ~name ~command =
+    match (String.trim name, String.trim command) with
+    | "", _ -> Error (`Terminal Empty_name)
+    | _, "" -> Error (`Terminal Empty_command)
+    | _, _ -> Ok { name; command; port = None }
+
   let order arguments =
     Result.bind (Tool.argument arguments "name") (fun name ->
         Result.bind (Tool.argument arguments "command") (fun command ->
-            match (String.trim name, String.trim command, Yojson.Safe.Util.member "port" arguments) with
-            | "", _, _ -> Error (`Terminal Empty_name)
-            | _, "", _ -> Error (`Terminal Empty_command)
-            | _, _, `Null -> Ok { name; command; port = None }
-            | _, _, `Int port when port > 0 && port < 65536 -> Ok { name; command; port = Some port }
-            | _, _, other -> Error (`Terminal (Invalid_port other))))
+            Result.bind (ordered ~name ~command) (fun order ->
+                match Yojson.Safe.Util.member "port" arguments with
+                | `Null -> Ok order
+                | `Int port when port > 0 && port < 65536 -> Ok { order with port = Some port }
+                | other -> Error (`Terminal (Invalid_port other)))))
+
+  let session t = t.session
 
   let view t =
-    Mutex.protect t.lock (fun () ->
-        {
-          order = t.order;
-          pid = t.pid;
-          started = t.started;
-          state = t.life;
-          address = Option.fold ~none:(Option.map (Printf.sprintf "http://localhost:%d/") t.order.port) ~some:Option.some t.heard;
-        })
+    let session = Session.view t.session in
+    let heard = Mutex.protect t.lock (fun () -> t.heard) in
+    {
+      order = t.order;
+      session;
+      state =
+        (match session.state with
+        | Session.Running -> Running
+        | Session.Ending -> Stopping
+        | Session.Ended { code; cause = Session.Asked } -> Exited code
+        | Session.Ended { code = 0; cause = Session.By_itself } -> Exited 0
+        | Session.Ended { code; cause = Session.By_itself } -> Failed code);
+      address = Option.fold ~none:(Option.map (Printf.sprintf "http://localhost:%d/") t.order.port) ~some:Option.some heard;
+    }
 
   let tail t count =
     Mutex.protect t.lock (fun () ->
         let skipped = Queue.length t.lines - max 0 count in
         List.filteri (fun i _ -> i >= skipped) (List.of_seq (Queue.to_seq t.lines)))
 
-  let start ~root order =
-    let capacity = 2000 in
-    match
-      let reading, writing = Unix.pipe ~cloexec:true () in
-      let watched, lifeline = Unix.pipe ~cloexec:true () in
-      match Unix.fork () with
-      | exception error ->
-          List.iter Unix.close [ reading; writing; watched; lifeline ];
-          raise error
-      | 0 -> (
-          try
-            ignore (Unix.setsid ());
-            (match Unix.fork () with
-            | 0 ->
-                let null = Unix.openfile "/dev/null" [ Unix.O_WRONLY; Unix.O_CLOEXEC ] 0 in
-                Unix.dup2 ~cloexec:false watched Unix.stdin;
-                Unix.dup2 ~cloexec:false null Unix.stdout;
-                Unix.dup2 ~cloexec:false null Unix.stderr;
-                Unix.execv "/bin/sh" [| "/bin/sh"; "-c"; "trap '' HUP INT TERM; read gone; kill -TERM 0; sleep 3; kill -KILL 0" |]
-            | _ -> ());
-            Unix.chdir root;
-            Option.iter (fun port -> Unix.putenv "PORT" (string_of_int port)) order.port;
-            Unix.dup2 ~cloexec:false (Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0) Unix.stdin;
-            Unix.dup2 ~cloexec:false writing Unix.stdout;
-            Unix.dup2 ~cloexec:false writing Unix.stderr;
-            Unix.execv "/bin/sh" [| "/bin/sh"; "-c"; order.command |]
-          with _ -> Unix._exit 127)
-      | pid ->
-          Unix.close writing;
-          Unix.close watched;
-          (pid, reading, lifeline)
-    with
-    | exception Unix.Unix_error (error, _, _) -> Error (`Terminal (Unstartable { name = order.name; error }))
-    | pid, reading, lifeline ->
-        let t =
-          { order; pid; started = Unix.gettimeofday (); lock = Mutex.create (); life = Running; heard = None; lines = Queue.create () }
+  let start ?(lines = 2000) ~root ~id device order =
+    Result.map
+      (fun session ->
+        let t = { order; session; lock = Mutex.create (); pending = Buffer.create 256; heard = None; lines = Queue.create () } in
+        let heard () =
+          let line = Line.of_raw (Buffer.contents t.pending) in
+          Buffer.clear t.pending;
+          Queue.push (Line.to_string line) t.lines;
+          if Queue.length t.lines > lines then ignore (Queue.pop t.lines);
+          t.heard <- (match t.heard with Some _ as heard -> heard | None -> Line.address line)
         in
-        let read () =
-          let chunk = Bytes.create 65536 and pending = Buffer.create 256 in
-          let heard () =
-            let line = Line.of_raw (Buffer.contents pending) in
-            Buffer.clear pending;
-            Mutex.protect t.lock (fun () ->
-                Queue.push (Line.to_string line) t.lines;
-                if Queue.length t.lines > capacity then ignore (Queue.pop t.lines);
-                t.heard <- Option.fold ~none:(Line.address line) ~some:Option.some t.heard)
-          in
-          let rec drain () =
-            match Unix.read reading chunk 0 (Bytes.length chunk) with
-            | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain ()
-            | exception Unix.Unix_error _ -> ()
-            | 0 -> ()
-            | n ->
-                Bytes.iter
-                  (function '\n' -> heard () | c -> if Buffer.length pending < 4096 then Buffer.add_char pending c)
-                  (Bytes.sub chunk 0 n);
-                drain ()
-          in
-          drain ();
-          if Buffer.length pending > 0 then heard ();
-          Unix.close reading
-        in
-        let wait () =
-          let rec reap () = match Unix.waitpid [] pid with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
-          let code = exit_code (reap ()) in
-          Unix.close lifeline;
-          Mutex.protect t.lock (fun () -> t.life <- (match (t.life, code) with Stopping, _ | _, 0 -> Exited code | _ -> Failed code))
-        in
-        ignore (Thread.create read ());
-        ignore (Thread.create wait ());
-        Ok t
+        ignore
+          (Session.watch session (function
+            | Session.Output text ->
+                Mutex.protect t.lock (fun () ->
+                    String.iter (function '\n' -> heard () | c -> if Buffer.length t.pending < 4096 then Buffer.add_char t.pending c) text)
+            | Session.Exit _ -> Mutex.protect t.lock (fun () -> if Buffer.length t.pending > 0 then heard ())));
+        t)
+      (Session.start ~id ~title:order.name ~cwd:root
+         ~env:(terminal_env @ Option.fold ~none:[] ~some:(fun port -> [ ("PORT", string_of_int port) ]) order.port)
+         device Size.default (Session.Command order.command))
 
   let stop t =
-    let signal number = try Unix.kill (-t.pid) number with Unix.Unix_error _ -> () in
-    let rec settled deadline =
-      match Mutex.protect t.lock (fun () -> t.life) with
-      | (Exited _ | Failed _) as ended -> ended
-      | (Running | Stopping) as going when Unix.gettimeofday () > deadline -> going
-      | Running | Stopping ->
-          Thread.delay 0.05;
-          settled deadline
-    in
-    Mutex.protect t.lock (fun () -> t.life <- (match t.life with Running -> Stopping | other -> other));
-    signal Sys.sigterm;
-    let state =
-      match settled (Unix.gettimeofday () +. 3.) with
-      | (Exited _ | Failed _) as ended -> ended
-      | Running | Stopping ->
-          signal Sys.sigkill;
-          settled (Unix.gettimeofday () +. 2.)
-    in
-    signal Sys.sigkill;
-    state
+    ignore (Session.finish t.session ~signal:Sys.sigterm ~grace:3.);
+    Session.stop t.session ~signal:Sys.sigkill;
+    (view t).state
 end
 
 let terminal () =
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let root = Sys.getcwd () in
   let seconds arguments = max 1 (min 3600 (Tool.number arguments "timeout" ~default:60)) in
   let timeout_field = Tool.optional "timeout" `Integer "How many seconds to wait, 60 by default" in
@@ -381,47 +323,102 @@ let terminal () =
     | `Terminal (Unknown_process name) -> { Tool.code = "unknown_process"; id = `String name; text = "No process " ^ name }
     | `Terminal (Already_running name) -> { Tool.code = "already_running"; id = `String name; text = "Already running: " ^ name }
     | `Terminal (Not_running name) -> { Tool.code = "not_running"; id = `String name; text = "Not running: " ^ name }
-    | `Terminal (Unstartable { name; error }) -> { Tool.code = "unstartable"; id = `String name; text = Unix.error_message error }
+    | `Terminal (Unknown_session id) -> { Tool.code = "unknown_session"; id = `String id; text = "No session " ^ id }
+    | `Terminal (Session_ended id) -> { Tool.code = "session_ended"; id = `String id; text = "Session ended: " ^ id }
+    | `Terminal (Unknown_directory path) -> { Tool.code = "unknown_directory"; id = `String path; text = "No directory " ^ path }
+    | `Terminal (Stream_unavailable error) -> { Tool.code = "stream_unavailable"; id = `Null; text = Unix.error_message error }
+    | `Session (Session.Unstartable error) -> { Tool.code = "unstartable"; id = `Null; text = Unix.error_message error }
+    | `Session Session.Not_running -> { Tool.code = "session_ended"; id = `Null; text = "Session ended" }
+    | `Session Session.Not_a_terminal -> { Tool.code = "not_a_terminal"; id = `Null; text = "No terminal to type into" }
+    | `Size given -> { Tool.code = "invalid_size"; id = given; text = "Invalid terminal size" }
   in
-  let processes = ref [] in
-  let known name = Option.to_result ~none:(`Terminal (Unknown_process name)) (List.assoc_opt name !processes) in
+  let lock = Mutex.create () in
+  let sessions = ref [] and processes = ref [] and count = ref 0 in
+  let fresh () =
+    Mutex.protect lock (fun () ->
+        incr count;
+        Printf.sprintf "t%d" !count)
+  in
+  let find id = Mutex.protect lock (fun () -> List.assoc_opt id !sessions) in
+  let stream = Stream.start ~find in
+  let session arguments =
+    Result.bind (Tool.argument arguments "id") (fun id -> Option.to_result ~none:(`Terminal (Unknown_session id)) (find id))
+  in
+  let known name = Option.to_result ~none:(`Terminal (Unknown_process name)) (Mutex.protect lock (fun () -> List.assoc_opt name !processes)) in
   let running name =
-    Option.bind (List.assoc_opt name !processes) (fun process ->
-        match (Process.view process).state with Running | Stopping -> Some process | Exited _ | Failed _ -> None)
+    Option.bind
+      (Mutex.protect lock (fun () -> List.assoc_opt name !processes))
+      (fun process -> match (Process.view process).state with Running | Stopping -> Some process | Exited _ | Failed _ -> None)
   in
-  let named (state : Process.state) =
-    match state with Running | Stopping -> "running" | Exited _ -> "exited" | Failed _ -> "failed"
+  let named (state : Process.state) = match state with Running | Stopping -> "running" | Exited _ -> "exited" | Failed _ -> "failed" in
+  let stamp time =
+    let at = Unix.gmtime time in
+    `String (Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min at.tm_sec)
   in
   let launched (order : Process.order) =
+    let id = fresh () in
     Result.map
       (fun process ->
+        Mutex.protect lock (fun () ->
+            let replaced = Option.map (fun old -> Session.id (Process.session old)) (List.assoc_opt order.name !processes) in
+            processes :=
+              if List.mem_assoc order.name !processes then List.map (fun (name, old) -> (name, if name = order.name then process else old)) !processes
+              else !processes @ [ (order.name, process) ];
+            sessions := List.filter (fun (other, _) -> Some other <> replaced) !sessions @ [ (id, Process.session process) ]);
         let view = Process.view process in
-        processes :=
-          if List.mem_assoc order.name !processes then List.map (fun (name, old) -> (name, if name = order.name then process else old)) !processes
-          else !processes @ [ (order.name, process) ];
-        `Assoc [ ("name", `String order.name); ("pid", `Int view.pid); ("state", `String (named view.state)) ])
-      (Process.start ~root order)
+        `Assoc [ ("name", `String order.name); ("pid", `Int view.session.pid); ("state", `String (named view.state)); ("session", `String id) ])
+      (Process.start ~root ~id Session.Terminal order)
   in
   let summary process =
     let view = Process.view process in
-    let at = Unix.gmtime view.started in
     let ended, address =
       match view.state with
       | Running | Stopping -> ([], Option.fold ~none:[] ~some:(fun url -> [ ("url", `String url) ]) view.address)
       | Exited code | Failed code -> ([ ("exitCode", `Int code) ], [])
     in
     `Assoc
-      ([ ("name", `String view.order.name); ("command", `String view.order.command); ("state", `String (named view.state)); ("pid", `Int view.pid) ]
+      ([ ("name", `String view.order.name); ("command", `String view.order.command); ("state", `String (named view.state)); ("pid", `Int view.session.pid) ]
       @ ended
-      @ [
-          ( "startedAt",
-            `String
-              (Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min at.tm_sec) );
-        ]
+      @ [ ("startedAt", stamp view.session.started); ("session", `String view.session.id) ]
       @ Option.fold ~none:[] ~some:(fun port -> [ ("port", `Int port) ]) view.order.port
       @ address)
   in
+  let owner session =
+    Mutex.protect lock (fun () -> List.find_map (fun (name, process) -> if Process.session process == session then Some name else None) !processes)
+  in
+  let described session =
+    let view = Session.view session in
+    `Assoc
+      ([
+         ("id", `String view.id);
+         ("title", `String view.title);
+         ("command", match view.program with Session.Shell -> `Null | Session.Command command -> `String command);
+         ("pid", `Int view.pid);
+         ("cols", `Int view.size.cols);
+         ("rows", `Int view.size.rows);
+         ("state", `String (match view.state with Session.Running -> "running" | Session.Ending -> "ending" | Session.Ended _ -> "exited"));
+         ("startedAt", stamp view.started);
+       ]
+      @ (match view.state with Session.Ended { code; _ } -> [ ("exitCode", `Int code) ] | Session.Running | Session.Ending -> [])
+      @ Option.fold ~none:[] ~some:(fun name -> [ ("process", `String name) ]) (owner session))
+  in
+  let opened cwd size program =
+    let id = fresh () in
+    Result.map
+      (fun session ->
+        Mutex.protect lock (fun () -> sessions := !sessions @ [ (id, session) ]);
+        session)
+      (Session.start ~id ~cwd ~env:terminal_env Session.Terminal size program)
+  in
+  let forgotten session = Mutex.protect lock (fun () -> sessions := List.filter (fun (_, other) -> other != session) !sessions) in
   let name_field = Tool.required "name" `String "The process name, for example \"npm: dev\"" in
+  let id_field = Tool.required "id" `String "The session id from pty_open or pty_list, such as \"t1\"" in
+  let size_fields need =
+    [
+      { Tool.key = "cols"; kind = `Integer; about = "Columns, 120 by default"; need };
+      { Tool.key = "rows"; kind = `Integer; about = "Rows, 30 by default"; need };
+    ]
+  in
   [
     {
       Tool.name = "run_command";
@@ -467,8 +464,9 @@ let terminal () =
     {
       name = "start_process";
       about =
-        "Start a long-running process (/bin/sh -c) in the project root, such as a dev server or a watcher. It runs until stopped and is \
-         killed when this server exits; its output is kept for process_logs.";
+        "Start a long-running process (/bin/sh -c) on its own terminal in the project root, such as a dev server or a watcher. It runs \
+         until stopped and is killed when this server exits; its output is kept for process_logs, and its terminal session for the pty \
+         tools.";
       access = Tool.Changes;
       fields =
         [
@@ -484,14 +482,14 @@ let terminal () =
     };
     {
       name = "list_processes";
-      about = "Long-running processes: their state, pid, exit code, start time, port and the local URL they serve.";
+      about = "Long-running processes: their state, pid, exit code, start time, port, the local URL they serve and their terminal session.";
       access = Tool.Reads;
       fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("processes", `List (List.map (fun (_, process) -> summary process) !processes)) ]));
+      run = (fun _ -> Ok (`Assoc [ ("processes", `List (List.map (fun (_, process) -> summary process) (Mutex.protect lock (fun () -> !processes)))) ]));
     };
     {
       name = "process_logs";
-      about = "The last lines a process printed (stdout and stderr, terminal colours removed, up to 2000).";
+      about = "The last lines a process printed (terminal colours removed, up to 2000).";
       access = Tool.Reads;
       fields = [ name_field; Tool.optional "tail" `Integer "How many last lines, all by default" ];
       run =
@@ -524,7 +522,7 @@ let terminal () =
     };
     {
       name = "restart_process";
-      about = "Stop a process if it runs, then start its command again under the same name.";
+      about = "Stop a process if it runs, then start its command again under the same name, on a new terminal session.";
       access = Tool.Changes;
       fields = [ name_field ];
       run =
@@ -535,6 +533,161 @@ let terminal () =
                      match Option.map Process.stop (running name) with
                      | Some (Running | Stopping) -> Error (`Terminal (Already_running name))
                      | Some (Exited _ | Failed _) | None -> launched (Process.view process).order))));
+    };
+    {
+      name = "pty_open";
+      about =
+        "Open a terminal session: the person's login shell (or a command through /bin/sh -c) on a pseudo-terminal, in the project root \
+         or cwd. It lives until pty_close or until this server exits; the IDE's terminals attach to it by id.";
+      access = Tool.Changes;
+      fields =
+        size_fields `Optional
+        @ [
+            Tool.optional "cwd" `String "The working directory, relative to the project root";
+            Tool.optional "command" `String "A command to run instead of the login shell";
+          ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.bind (Size.of_arguments arguments) (fun size ->
+                 let wanted = Option.value ~default:"." (Tool.text arguments "cwd") in
+                 let cwd = if Filename.is_relative wanted then Filename.concat root wanted else wanted in
+                 match Sys.is_directory cwd with
+                 | true ->
+                     Result.map described
+                       (opened cwd size
+                          (Option.fold ~none:Session.Shell
+                             ~some:(fun command -> if String.trim command = "" then Session.Shell else Session.Command command)
+                             (Tool.text arguments "command")))
+                 | false | (exception Sys_error _) -> Error (`Terminal (Unknown_directory wanted)))));
+    };
+    {
+      name = "pty_list";
+      about = "Terminal sessions: id, title, command, pid, size, state, exit code and the process each belongs to.";
+      access = Tool.Reads;
+      fields = [];
+      run = (fun _ -> Ok (`Assoc [ ("sessions", `List (List.map (fun (_, session) -> described session) (Mutex.protect lock (fun () -> !sessions)))) ]));
+    };
+    {
+      name = "pty_write";
+      about = "Type into a session: the bytes as a person's keys would send them, so Enter is \"\\r\" and Ctrl+C is \"\\u0003\".";
+      access = Tool.Changes;
+      fields = [ id_field; Tool.required "data" `String "What to type" ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.bind (session arguments) (fun session ->
+                 Result.bind (Tool.argument arguments "data") (fun data ->
+                     Result.map
+                       (fun () -> `Assoc [ ("id", `String (Session.id session)); ("bytes", `Int (String.length data)) ])
+                       (Result.map_error
+                          (function
+                            | `Session Session.Not_running -> `Terminal (Session_ended (Session.id session))
+                            | `Session (Session.Unstartable _ | Session.Not_a_terminal) as other -> other)
+                          (Session.write session data))))));
+    };
+    {
+      name = "pty_screen";
+      about = "What a session's screen shows now: its rows as text, the cursor (1-based), which screen is drawn, and the last lines of history.";
+      access = Tool.Reads;
+      fields = [ id_field; Tool.optional "scrollback" `Integer "How many lines of history above the screen, none by default" ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.map
+               (fun session ->
+                 let screen = Session.screen session ~scrollback:(max 0 (Tool.number arguments "scrollback" ~default:0)) in
+                 let strings lines = `List (List.map (fun line -> `String line) lines) in
+                 `Assoc
+                   [
+                     ("id", `String (Session.id session));
+                     ("cols", `Int screen.size.cols);
+                     ("rows", `Int screen.size.rows);
+                     ("cursor", `Assoc [ ("row", `Int screen.cursor.row); ("column", `Int screen.cursor.column) ]);
+                     ("buffer", `String (match screen.buffer with Screen.Main -> "main" | Screen.Alternate -> "alternate"));
+                     ("lines", strings screen.lines);
+                     ("scrollback", strings screen.scrollback);
+                   ])
+               (session arguments)));
+    };
+    {
+      name = "pty_resize";
+      about = "Resize a session's terminal; its program gets SIGWINCH.";
+      access = Tool.Changes;
+      fields = id_field :: size_fields `Required;
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.bind (session arguments) (fun session ->
+                 Result.map
+                   (fun size ->
+                     Session.resize session size;
+                     described session)
+                   (Size.of_arguments arguments))));
+    };
+    {
+      name = "pty_close";
+      about = "End a session and everything it started: SIGHUP to its shell, then SIGKILL after 2 seconds.";
+      access = Tool.Changes;
+      fields = [ id_field ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.map
+               (fun session ->
+                 ignore (Session.finish session ~signal:Sys.sighup ~grace:2.);
+                 let final = described session in
+                 (match owner session with Some _ -> () | None -> forgotten session);
+                 final)
+               (session arguments)));
+    };
+    {
+      name = "pty_run";
+      about =
+        "Run a command (/bin/sh -c) on a fresh terminal in the project root, wait for it, and return what the terminal showed, as a person \
+         would read it.";
+      access = Tool.Changes;
+      fields = (Tool.required "command" `String "The command" :: timeout_field :: size_fields `Optional);
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.bind (Tool.argument arguments "command") (fun command ->
+                 Result.bind (if String.trim command = "" then Error (`Terminal Empty_command) else Size.of_arguments arguments) (fun size ->
+                     let started = Unix.gettimeofday () and limit = seconds arguments in
+                     Result.map
+                       (fun session ->
+                         let timed_out =
+                           match Session.settle session ~until:(started +. float_of_int limit) with
+                           | Session.Ended _ -> `Null
+                           | Session.Running | Session.Ending ->
+                               ignore (Session.finish session ~signal:Sys.sigkill ~grace:2.);
+                               `Assoc [ ("seconds", `Int limit) ]
+                         in
+                         forgotten session;
+                         `Assoc
+                           [
+                             ( "exitCode",
+                               `Int
+                                 (match ((Session.view session).state, timed_out) with
+                                 | Session.Ended { code; _ }, `Null -> code
+                                 | _ -> 124) );
+                             ("transcript", `String (String.concat "\n" (Session.transcript session)));
+                             ("durationMs", `Int (int_of_float ((Unix.gettimeofday () -. started) *. 1000.)));
+                             ("timedOut", timed_out);
+                           ])
+                       (opened root size (Session.Command command))))));
+    };
+    {
+      name = "pty_stream";
+      about = "Where to stream sessions live: a local port and its key (see the IDE's /pty endpoint, which relays browsers to it).";
+      access = Tool.Reads;
+      fields = [];
+      run =
+        (fun _ ->
+          Result.map_error failure
+            (Result.map
+               (fun (stream : Stream.t) -> `Assoc [ ("port", `Int stream.port); ("key", `String stream.key) ])
+               (Result.map_error (fun (`Stream error) -> `Terminal (Stream_unavailable error)) stream)));
     };
   ]
 

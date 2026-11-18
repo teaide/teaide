@@ -14,6 +14,8 @@ import edit from "@carbon/icons/es/edit/16.js";
 import trashCan from "@carbon/icons/es/trash-can/16.js";
 import search from "@carbon/icons/es/search/16.js";
 import time from "@carbon/icons/es/time/16.js";
+import subtractAlt from "@carbon/icons/es/subtract--alt/16.js";
+import circleDash from "@carbon/icons/es/circle-dash/16.js";
 import overflowMenuVertical from "@carbon/icons/es/overflow-menu--vertical/16.js";
 import inProgress from "@carbon/icons/es/in-progress/16.js";
 import pendingFilled from "@carbon/icons/es/pending--filled/16.js";
@@ -54,6 +56,8 @@ const icons = {
   "trash-can": trashCan,
   "search": search,
   "time": time,
+  "subtract--alt": subtractAlt,
+  "circle-dash": circleDash,
   "overflow-menu--vertical": overflowMenuVertical,
   "in-progress": inProgress,
   "pending--filled": pendingFilled,

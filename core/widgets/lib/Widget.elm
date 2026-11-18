@@ -7,6 +7,7 @@ module Widget exposing
     , Edge
     , Empty(..)
     , Entry
+    , Fold(..)
     , Icon(..)
     , Lane
     , Loading(..)
@@ -61,6 +62,7 @@ module Widget exposing
     , grid
     , heading
     , icon
+    , iconBranch
     , kanban
     , keyValue
     , keyValueWith
@@ -106,6 +108,8 @@ module Widget exposing
     , tabsOn
     , tabsWith
     , tag
+    , terminal
+    , terminalNew
     , text
     , textArea
     , tile
@@ -207,7 +211,7 @@ type Chart
     | HeatmapChart
 
 
-{-| A Carbon icon from @carbon/icons.
+{-| A Carbon icon from @carbon/icons; the status icons (success, failure, running, skipped, not run) carry their status colour.
 -}
 type Icon
     = FolderIcon
@@ -225,6 +229,11 @@ type Icon
     | DeleteIcon
     | SearchIcon
     | TimeIcon
+    | SuccessIcon
+    | FailureIcon
+    | RunningIcon
+    | SkippedIcon
+    | NotRunIcon
 
 
 {-| What an empty state says is missing.
@@ -253,7 +262,14 @@ type Mark
 {-| A node of a tree view; built with `branch`, `folder` or `file`.
 -}
 type Branch
-    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch }
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold }
+
+
+{-| Whether a tree node shows its children from the start.
+-}
+type Fold
+    = Expanded
+    | Collapsed
 
 
 {-| One data point of a chart: `group` is the series, `key` the x label.
@@ -314,6 +330,13 @@ type alias Notice =
 -}
 type alias Dialog msg =
     { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
+
+
+{-| Which session a terminal shows first: a new login shell in the project root, or a session that already runs, by the id from `Terminal.ptyOpen`, `Terminal.ptyListFeed` or a process's `session` in `Terminal.listProcessesFeed`.
+-}
+type Attach
+    = NewShell
+    | Session String
 
 
 type Widget msg
@@ -386,6 +409,8 @@ type Widget msg
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
       -- A live page of the project; only http://localhost:PORT and http://127.0.0.1:PORT addresses are shown.
     | Preview { url : String, title : String }
+      -- A real terminal (x-terminal): tabs, split, find, clear with Cmd+K, copy and paste; tabs survive a reload.
+    | Terminal Attach
 
 
 panel : String -> List (Widget msg) -> Widget msg
@@ -481,6 +506,16 @@ embed name =
 preview : { url : String, title : String } -> Widget msg
 preview page =
     Preview page
+
+
+terminal : { session : String } -> Widget msg
+terminal attach =
+    Terminal (Session attach.session)
+
+
+terminalNew : Widget msg
+terminalNew =
+    Terminal NewShell
 
 
 sticky : Support -> String -> Widget msg
@@ -625,17 +660,22 @@ tree name branches toMsg =
 
 branch : String -> String -> List Branch -> Branch
 branch id name children =
-    Branch { id = id, label = name, icon = Nothing, children = children }
+    Branch { id = id, label = name, icon = Nothing, children = children, fold = Collapsed }
 
 
 folder : String -> String -> List Branch -> Branch
 folder id name children =
-    Branch { id = id, label = name, icon = Just FolderIcon, children = children }
+    Branch { id = id, label = name, icon = Just FolderIcon, children = children, fold = Collapsed }
 
 
 file : String -> String -> Branch
 file id name =
-    Branch { id = id, label = name, icon = Just DocumentIcon, children = [] }
+    Branch { id = id, label = name, icon = Just DocumentIcon, children = [], fold = Collapsed }
+
+
+iconBranch : Icon -> Fold -> String -> String -> List Branch -> Branch
+iconBranch shape fold id name children =
+    Branch { id = id, label = name, icon = Just shape, children = children, fold = fold }
 
 
 pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg

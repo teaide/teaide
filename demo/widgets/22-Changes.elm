@@ -13,6 +13,7 @@ type Change
     | Deleted
     | Renamed
     | Untracked
+    | Conflicted
 
 
 type alias Changed =
@@ -113,6 +114,9 @@ update msg model =
                                     "untracked" ->
                                         Decode.succeed Untracked
 
+                                    "conflicted" ->
+                                        Decode.succeed Conflicted
+
                                     _ ->
                                         Decode.fail tag
                             )
@@ -191,6 +195,9 @@ view model =
 
                 Untracked ->
                     Widget.tag Widget.Gray "new"
+
+                Conflicted ->
+                    Widget.tag Widget.Magenta "conflicted"
 
         files =
             case model.status of

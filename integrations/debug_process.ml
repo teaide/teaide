@@ -1,5 +1,4 @@
-(** An adapter process alone in its process group. A watchdog in the group ends the group and the debuggees noted to it when
-    this server goes away, even by SIGKILL. *)
+(** An adapter alone in its process group, whose watchdog ends the group and the noted debuggees when this server dies. *)
 type t = {
   pid : int;
   stdin : Unix.file_descr;

@@ -24,6 +24,10 @@ Collaboration (two browsers on one core, see `docs/collaboration.md`): `cd test/
 
 Processes and the Preview (needs `python3`): `cd test/e2e && node preview.mjs`.
 
+The terminal (runs your login shell): `cd test/e2e && node terminal.mjs`. It prints the measured keystroke latency.
+
+Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
+
 Debugging (needs `node`; the first run downloads js-debug into the cache, see below): `cd test/e2e && node debug.mjs`.
 A Next.js route under the debugger (heavy: the first run clones taxonomy with its mocks and installs about 700 MB of npm packages into `$TMPDIR/teaide-taxonomy-debug`): `cd test/e2e && node debug-next.mjs`.
 

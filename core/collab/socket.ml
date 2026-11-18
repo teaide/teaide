@@ -1,6 +1,10 @@
-type t = { input : Lwt_io.input_channel; output : Lwt_io.output_channel; writing : Lwt_mutex.t }
 type message = Binary of string | Text of string
 type ending = Done | Refused
+
+(** Whether this side already sent its close frame; a second one would break the closing handshake. *)
+type phase = Open | Closed
+
+type t = { input : Lwt_io.input_channel; output : Lwt_io.output_channel; writing : Lwt_mutex.t; mutable phase : phase }
 
 (** One frame as read: its opcode, whether it ends a message, and the unmasked payload. *)
 type frame = { opcode : int; final : [ `Final | `Continued ]; payload : string }
@@ -20,7 +24,7 @@ let accept ~key input output =
        (Printf.sprintf
           "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n"
           accept))
-    (fun () -> Lwt.map (fun () -> { input; output; writing = Lwt_mutex.create () }) (Lwt_io.flush output))
+    (fun () -> Lwt.map (fun () -> { input; output; writing = Lwt_mutex.create (); phase = Open }) (Lwt_io.flush output))
 
 let write t opcode payload =
   let length = String.length payload in
@@ -40,9 +44,13 @@ let send t = function Binary payload -> write t 0x2 payload | Text payload -> wr
 
 let close t ending =
   let code = match ending with Done -> 1000 | Refused -> 4400 in
-  Lwt.catch
-    (fun () -> write t 0x8 (Printf.sprintf "%c%c" (Char.chr (code lsr 8)) (Char.chr (code land 0xff))))
-    (fun _ -> Lwt.return_unit)
+  match t.phase with
+  | Closed -> Lwt.return_unit
+  | Open ->
+      t.phase <- Closed;
+      Lwt.catch
+        (fun () -> write t 0x8 (Printf.sprintf "%c%c" (Char.chr (code lsr 8)) (Char.chr (code land 0xff))))
+        (fun _ -> Lwt.return_unit)
 
 let receive t =
   let limit = 32 * 1024 * 1024 in

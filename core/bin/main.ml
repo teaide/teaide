@@ -84,7 +84,7 @@ let () =
       in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab
+           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub)
               { handle = Kernel.handle kernel elsewhere })
            (fun started ->
              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);

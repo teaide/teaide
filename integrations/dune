@@ -2,7 +2,10 @@
  (name teaide_mcp)
  (public_name teaide-mcp)
  (package teaide)
- (libraries yojson unix threads.posix teaide.telemetry))
+ (foreign_stubs
+  (language c)
+  (names pty_stubs))
+ (libraries yojson unix str threads.posix teaide.telemetry))
 
 (rule
  (targets catalog_json.ml)
