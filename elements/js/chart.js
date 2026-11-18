@@ -74,16 +74,33 @@ export const create = (host, kind, title, rows, marks) => {
   const holder = document.createElement("div");
   host.append(holder);
   const spec = kinds[kind];
-  const chart = new spec.make(holder, { data: spec.data(rows), options: optionsOf(spec, title, rows, marks) });
-  return { chart, holder, spec };
+  const made = { chart: null, holder, spec, plot: { title, rows, marks }, sized: null };
+  const draw = () => {
+    const { title, rows, marks } = made.plot;
+    made.chart = new spec.make(holder, { data: spec.data(rows), options: optionsOf(spec, title, rows, marks) });
+  };
+  if (host.clientWidth > 0) draw();
+  else {
+    made.sized = new ResizeObserver(() => {
+      if (host.clientWidth === 0) return;
+      made.sized.disconnect();
+      made.sized = null;
+      draw();
+    });
+    made.sized.observe(host);
+  }
+  return made;
 };
 
 export const update = (made, title, rows, marks) => {
+  made.plot = { title, rows, marks };
+  if (!made.chart) return;
   made.chart.model.setOptions(optionsOf(made.spec, title, rows, marks));
   made.chart.model.setData(made.spec.data(rows));
 };
 
 export const destroy = (made) => {
-  made.chart.destroy();
+  made.sized?.disconnect();
+  made.chart?.destroy();
   made.holder.remove();
 };

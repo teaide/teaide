@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Direction(..), State(..), Tone(..), Widget(..), Wiring, compact, fromWire, glyph, view)
+module Widget exposing (Access(..), Direction(..), State(..), Support(..), Tone(..), Widget(..), Wiring, compact, fromWire, glyph, icon, page, pageHeader, stateWord, statusTag, view)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -197,7 +197,6 @@ type Widget msg
     | Screen { title : String, body : Widget msg }
     | Canvas { scene : Decode.Value, nodes : List { id : String, body : Widget msg } }
     | Embedded { name : String, body : Widget msg }
-    | Choices (List (Item msg))
     | PageHeader { title : String, subtitle : String, actions : List (Widget msg) }
     | Card { title : String, body : Widget msg, footer : List (Widget msg) }
     | EmptyState { kind : Empty, title : String, text : String, actions : List (Widget msg) }
@@ -254,29 +253,6 @@ view widget =
         picked eventName decoder onPick =
             Html.Events.on eventName (Decode.map onPick decoder)
 
-        quiet size danger plain content =
-            case content of
-                Button button ->
-                    Html.node "cds-button"
-                        [ attribute "kind"
-                            (case button.tone of
-                                Danger ->
-                                    danger
-
-                                Accent ->
-                                    plain
-
-                                _ ->
-                                    "ghost"
-                            )
-                        , attribute "size" size
-                        , Html.Events.onClick button.onPress
-                        ]
-                        [ Html.text button.label ]
-
-                _ ->
-                    view content
-
         cell content =
             case content of
                 Button _ ->
@@ -328,9 +304,6 @@ view widget =
 
         isOn state =
             Encode.bool (state == On)
-
-        tagged color label =
-            Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ color) ] [ Html.span [ class "cds--tag__label", attribute "title" label ] [ Html.text label ] ]
 
         switchName state =
             case state of
@@ -487,14 +460,30 @@ view widget =
                 ]
 
         Status state text ->
-            Html.div [ class "cds--stack-horizontal cds--stack-scale-2" ]
-                [ tagged (stateTag state) (stateSign state ++ " " ++ stateWord state)
+            Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                [ statusTag state (stateWord state)
                 , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text text ]
                 ]
 
         Button button ->
             Html.node "cds-button"
-                [ attribute "kind" (toneKind button.tone), attribute "size" "md", Html.Events.onClick button.onPress ]
+                [ attribute "kind"
+                    (case button.tone of
+                        Normal ->
+                            "tertiary"
+
+                        Muted ->
+                            "ghost"
+
+                        Danger ->
+                            "danger"
+
+                        _ ->
+                            "primary"
+                    )
+                , attribute "size" "md"
+                , Html.Events.onClick button.onPress
+                ]
                 [ Html.text button.label ]
 
         Input input ->
@@ -504,7 +493,7 @@ view widget =
                 , attribute "label" input.placeholder
                 , attribute "hide-label" ""
                 , attribute "placeholder" input.placeholder
-                , attribute "size" "lg"
+                , attribute "size" "md"
                 , property "value" (Encode.string input.value)
                 , Html.Events.on "input" (Decode.map input.onInput (Decode.at [ "target", "value" ] Decode.string))
                 , Html.Events.on "keydown"
@@ -573,14 +562,16 @@ view widget =
                 ]
 
         Table table ->
-            Html.node "cds-table"
-                [ attribute "size" "sm" ]
-                [ Html.node "cds-table-head"
-                    []
-                    [ Html.node "cds-table-header-row" [] (List.map (\name -> Html.node "cds-table-header-cell" [] [ Html.text name ]) table.columns) ]
-                , Html.node "cds-table-body"
-                    []
-                    (List.map (\row -> Html.node "cds-table-row" [] (List.map (\item -> Html.node "cds-table-cell" [] [ cell item ]) row)) table.rows)
+            Html.div [ class "w-table" ]
+                [ Html.node "cds-table"
+                    [ attribute "size" "sm" ]
+                    [ Html.node "cds-table-head"
+                        []
+                        [ Html.node "cds-table-header-row" [] (List.map (\name -> Html.node "cds-table-header-cell" [] [ Html.text name ]) table.columns) ]
+                    , Html.node "cds-table-body"
+                        []
+                        (List.map (\row -> Html.node "cds-table-row" [] (List.map (\item -> Html.node "cds-table-cell" [] [ cell item ]) row)) table.rows)
+                    ]
                 ]
 
         Code code ->
@@ -588,6 +579,9 @@ view widget =
                 [ attribute "type"
                     (if String.contains "\n" code then
                         "multi"
+
+                     else if String.length code > 32 then
+                        "single"
 
                      else
                         "inline"
@@ -618,21 +612,24 @@ view widget =
                 []
 
         Tile children ->
-            Html.div [ class "cds--tile" ] [ Html.div [ class "cds--layer-two" ] [ stack Column children ] ]
+            Html.div [ class "cds--tile w-tile" ] [ Html.div [ class "cds--layer-two" ] [ stack Column children ] ]
 
         ClickableTile tile ->
             Html.node "cds-clickable-tile" [ attribute "href" "#", pressing tile.onPress ] [ stack Column tile.body ]
 
         Grid cells ->
-            Html.div [ class "cds--css-grid cds--css-grid--condensed cds--css-grid--full-width" ]
+            Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
                 (List.map
                     (\item ->
                         Html.div
                             [ class
-                                ("cds--css-grid-column cds--sm:col-span-"
-                                    ++ String.fromInt (max 1 (item.span // 4))
-                                    ++ " cds--md:col-span-"
-                                    ++ String.fromInt (max 1 (item.span // 2))
+                                ("cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-"
+                                    ++ (if item.span >= 6 then
+                                            "8"
+
+                                        else
+                                            "4"
+                                       )
                                     ++ " cds--lg:col-span-"
                                     ++ String.fromInt (clamp 1 16 item.span)
                                 )
@@ -666,7 +663,7 @@ view widget =
             Html.node "cds-link" [ attribute "href" "#", pressing link.onPress ] [ Html.text link.label ]
 
         Tag tag ->
-            tagged (colorName tag.color) tag.label
+            Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ colorName tag.color) ] [ Html.span [ class "cds--tag__label", attribute "title" tag.label ] [ Html.text tag.label ] ]
 
         Notification notification ->
             Html.div
@@ -677,16 +674,16 @@ view widget =
                     [ icon
                         (case notification.kind of
                             Info ->
-                                "information--filled"
+                                "information--filled/20"
 
                             Success ->
-                                "checkmark--filled"
+                                "checkmark--filled/20"
 
                             Warning ->
-                                "warning--filled"
+                                "warning--filled/20"
 
                             Error ->
-                                "error--filled"
+                                "error--filled/20"
                         )
                         [ class "cds--inline-notification__icon" ]
                     , Html.div [ class "cds--inline-notification__text-wrapper" ]
@@ -806,8 +803,8 @@ view widget =
         Toggle toggle ->
             Html.node "cds-toggle"
                 [ attribute "label-text" toggle.label
-                , attribute "label-a" "вкл"
-                , attribute "label-b" "выкл"
+                , attribute "label-a" "On"
+                , attribute "label-b" "Off"
                 , property "toggled" (isOn toggle.state)
                 , switchedBy "cds-toggle-changed" "toggled" toggle.onToggle
                 ]
@@ -841,7 +838,7 @@ view widget =
         Dropdown choice ->
             Html.node "cds-dropdown"
                 [ attribute "title-text" choice.label
-                , attribute "label" "Выбери…"
+                , attribute "label" "Choose an option"
                 , attribute "value" choice.selected
                 , attribute "size" "md"
                 , picked "cds-dropdown-selected" (Decode.at [ "detail", "item", "value" ] Decode.string) choice.onPick
@@ -851,7 +848,7 @@ view widget =
         ComboBox choice ->
             Html.node "cds-combo-box"
                 [ attribute "title-text" choice.label
-                , attribute "label" "Найди…"
+                , attribute "label" "Filter…"
                 , attribute "value" choice.selected
                 , attribute "size" "md"
                 , picked "cds-combo-box-selected"
@@ -863,7 +860,7 @@ view widget =
         MultiSelect choice ->
             Html.node "cds-multi-select"
                 [ attribute "title-text" choice.label
-                , attribute "label" "Выбери…"
+                , attribute "label" "Choose options"
                 , attribute "size" "md"
                 , picked "cds-multi-select-selected" (Decode.at [ "target", "value" ] Decode.string) choice.onPick
                 ]
@@ -910,12 +907,12 @@ view widget =
             Html.div [ class "w-date", picked "cds-date-picker-changed" (Decode.at [ "target", "value" ] Decode.string) picker.onDate ]
                 [ Html.node "cds-date-picker"
                     [ attribute "date-format" "Y-m-d", attribute "value" picker.value ]
-                    [ Html.node "cds-date-picker-input" [ attribute "kind" "single", attribute "label-text" picker.label, attribute "placeholder" "гггг-мм-дд" ] [] ]
+                    [ Html.node "cds-date-picker-input" [ attribute "kind" "single", attribute "label-text" picker.label, attribute "placeholder" "yyyy-mm-dd" ] [] ]
                 ]
 
         OverflowMenu items ->
             Html.node "cds-overflow-menu"
-                [ attribute "enable-v12-overflowmenu" "", attribute "label" "Действия", attribute "size" "md" ]
+                [ attribute "enable-v12-overflowmenu" "", attribute "label" "Options", attribute "size" "md" ]
                 [ glyph "overflow-menu--vertical"
                 , menuItems items
                 ]
@@ -927,7 +924,7 @@ view widget =
             Html.node "x-chart" [ class "w-chart", property "plot" plot ] []
 
         Sticky sticky ->
-            Html.div [ class ("cds--tile w-sticky " ++ supportName sticky.kind) ] [ Html.text sticky.text ]
+            Html.div [ class ("cds--tile w-sticky cds--type-body-compact-01 " ++ supportName sticky.kind) ] [ Html.text sticky.text ]
 
         Screen screen ->
             stack Column [ Heading screen.title, screen.body ]
@@ -935,7 +932,30 @@ view widget =
         Canvas board ->
             Html.Keyed.node "x-canvas"
                 [ class "w-canvas", property "scene" board.scene ]
-                (List.map (\node -> ( node.id, Html.div [ attribute "slot" ("node-" ++ node.id), class "w-board-node" ] [ view node.body ] )) board.nodes)
+                (List.map
+                    (\node ->
+                        ( node.id
+                        , Html.div [ attribute "slot" ("node-" ++ node.id), class "w-board-node" ]
+                            [ case node.body of
+                                Sticky _ ->
+                                    view node.body
+
+                                Tile _ ->
+                                    view node.body
+
+                                ClickableTile _ ->
+                                    view node.body
+
+                                Card _ ->
+                                    view node.body
+
+                                _ ->
+                                    Html.div [ class "cds--tile w-tile" ] [ Html.div [ class "cds--layer-two" ] [ view node.body ] ]
+                            ]
+                        )
+                    )
+                    board.nodes
+                )
 
         Glyph shape ->
             icon (iconName shape) []
@@ -986,38 +1006,32 @@ view widget =
                 [ property "state" (Encode.string (switchName toggle.state)) ]
                 [ Html.node "cds-toggle"
                     [ attribute "label-text" toggle.label
-                    , attribute "label-a" "вкл"
-                    , attribute "label-b" "выкл"
+                    , attribute "label-a" "On"
+                    , attribute "label-b" "Off"
                     , property "toggled" (isOn toggle.state)
                     , switchedBy "cds-toggle-changed" "toggled" toggle.onToggle
                     ]
                     []
                 ]
 
-        Choices items ->
-            Html.node "cds-button-set"
-                [ attribute "stacked" "" ]
-                (List.map (\item -> Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", Html.Events.onClick item.onPress ] [ Html.text item.label ]) items)
-
         Embedded embedded ->
             Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ view embedded.body ]
 
         PageHeader header ->
-            Html.node "cds-page-header"
-                []
-                [ Html.node "cds-page-header-content"
-                    [ attribute "title" header.title ]
-                    (Html.node "cds-page-header-content-text" [ attribute "subtitle" header.subtitle ] []
-                        :: List.map (\action -> Html.div [ attribute "slot" "page-actions" ] [ quiet "md" "danger-tertiary" "primary" action ]) header.actions
-                    )
-                ]
+            pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
 
         Card card ->
-            Html.node "cds-card"
-                []
-                [ Html.node "cds-card-header" [] [ Html.node "cds-card-title" [ attribute "title-truncate" "" ] [ Html.text card.title ] ]
-                , Html.node "cds-card-body" [] [ view card.body ]
-                , Html.node "cds-card-footer" [] [ stack Row card.footer ]
+            Html.div [ class "cds--tile w-tile w-card" ]
+                [ Html.div [ class "cds--layer-two cds--stack-vertical cds--stack-scale-5 w-card-content" ]
+                    (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text card.title ]
+                        :: Html.div [ class "w-card-body" ] [ view card.body ]
+                        :: (if List.isEmpty card.footer then
+                                []
+
+                            else
+                                [ Html.div [ class "w-card-footer cds--stack-horizontal cds--stack-scale-3" ] (List.map view card.footer) ]
+                           )
+                    )
                 ]
 
         EmptyState empty ->
@@ -1084,10 +1098,108 @@ view widget =
                 , Html.node "cds-modal-body" [] [ view modal.body ]
                 , Html.node "cds-modal-footer"
                     []
-                    [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", attribute "data-modal-close" "" ] [ Html.text "Отмена" ]
+                    [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", attribute "data-modal-close" "" ] [ Html.text "Cancel" ]
                     , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", Html.Events.onClick modal.onConfirm ] [ Html.text modal.confirm ]
                     ]
                 ]
+
+
+quiet : String -> String -> String -> Widget msg -> Html msg
+quiet size danger plain content =
+    case content of
+        Button button ->
+            Html.node "cds-button"
+                [ attribute "kind"
+                    (case button.tone of
+                        Danger ->
+                            danger
+
+                        Accent ->
+                            plain
+
+                        _ ->
+                            "ghost"
+                    )
+                , attribute "size" size
+                , Html.Events.onClick button.onPress
+                ]
+                [ Html.text button.label ]
+
+        _ ->
+            view content
+
+
+pageHeader : { title : String, description : String, aside : List (Html msg), actions : List (Html msg) } -> Html msg
+pageHeader header =
+    Html.node "cds-page-header"
+        [ attribute "full-width-grid" "" ]
+        [ Html.node "cds-page-header-content"
+            [ attribute "title" header.title ]
+            (Html.node "cds-page-header-content-text"
+                []
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-4 w-page-lede" ]
+                    ((if String.isEmpty header.description then
+                        []
+
+                      else
+                        [ Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text header.description ] ]
+                     )
+                        ++ (if List.isEmpty header.aside then
+                                []
+
+                            else
+                                [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ] header.aside ]
+                           )
+                    )
+                ]
+                :: List.map (\action -> Html.div [ attribute "slot" "page-actions" ] [ action ]) header.actions
+            )
+        ]
+
+
+page : Widget msg -> Html msg
+page widget =
+    let
+        ( title, inner ) =
+            case widget of
+                Screen screen ->
+                    ( screen.title, screen.body )
+
+                other ->
+                    ( "", other )
+
+        ( header, sections ) =
+            case inner of
+                Stack Column ((PageHeader found) :: rest) ->
+                    ( found, rest )
+
+                other ->
+                    ( { title = title, subtitle = "", actions = [] }, [ other ] )
+
+        flat =
+            List.concatMap
+                (\section ->
+                    case section of
+                        Stack Column items ->
+                            items
+
+                        other ->
+                            [ other ]
+                )
+                sections
+    in
+    Html.div [ class "w-page" ]
+        [ pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
+        , case flat of
+            [ Canvas _ ] ->
+                Html.div [ class "w-page-canvas" ] (List.map view flat)
+
+            _ ->
+                Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
+                    [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
+                        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ] (List.map view flat) ]
+                    ]
+        ]
 
 
 fromWire : Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
@@ -1710,80 +1822,68 @@ supportName support =
 
 
 
-stateSign : State -> String
-stateSign state =
-    case state of
-        Running ->
-            "●"
-
-        Queued ->
-            "○"
-
-        Done ->
-            "✓"
-
-        NeedsYou ->
-            "!"
-
-        Failed ->
-            "×"
-
-
 stateWord : State -> String
 stateWord state =
     case state of
         Running ->
-            "работает"
+            "Running"
 
         Queued ->
-            "ждёт"
+            "Queued"
 
         Done ->
-            "готово"
+            "Done"
 
         NeedsYou ->
-            "ждёт тебя"
+            "Needs you"
 
         Failed ->
-            "упал"
+            "Failed"
 
 
-toneKind : Tone -> String
-toneKind tone =
-    case tone of
-        Normal ->
-            "tertiary"
+statusTag : State -> String -> Html msg
+statusTag state label =
+    Html.div
+        [ class
+            ("cds--tag cds--tag--sm cds--tag--"
+                ++ (case state of
+                        Running ->
+                            "blue"
 
-        Muted ->
-            "ghost"
+                        Queued ->
+                            "gray"
 
-        Accent ->
-            "primary"
+                        Done ->
+                            "green"
 
-        Good ->
-            "primary"
+                        NeedsYou ->
+                            "magenta"
 
-        Attention ->
-            "primary"
+                        Failed ->
+                            "red"
+                   )
+            )
+        ]
+        [ Html.div [ class "cds--tag__custom-icon" ]
+            [ icon
+                (case state of
+                    Running ->
+                        "in-progress"
 
-        Danger ->
-            "danger"
+                    Queued ->
+                        "pending--filled"
 
+                    Done ->
+                        "checkmark--filled"
 
-stateTag : State -> String
-stateTag state =
-    case state of
-        Running ->
-            "blue"
+                    NeedsYou ->
+                        "warning--alt--filled"
 
-        Queued ->
-            "gray"
+                    Failed ->
+                        "error--filled"
+                )
+                []
+            ]
+        , Html.span [ class "cds--tag__label", attribute "title" label ] [ Html.text label ]
+        ]
 
-        Done ->
-            "green"
-
-        NeedsYou ->
-            "magenta"
-
-        Failed ->
-            "red"

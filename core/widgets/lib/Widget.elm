@@ -800,7 +800,27 @@ page spec =
 
 dashboard : List (Widget msg) -> Widget msg
 dashboard cards =
-    Grid (List.map (\body -> { span = 4, body = body }) cards)
+    Grid
+        (List.map
+            (\body ->
+                { span = 4
+                , body =
+                    case body of
+                        Card _ ->
+                            body
+
+                        Tile _ ->
+                            body
+
+                        ClickableTile _ ->
+                            body
+
+                        _ ->
+                            Tile [ body ]
+                }
+            )
+            cards
+        )
 
 
 card : String -> Widget msg -> List (Widget msg) -> Widget msg
@@ -924,6 +944,6 @@ live source view =
     Live.program
         { init = ( Nothing, Cmd.none )
         , update = \data _ -> ( Just data, Cmd.none )
-        , view = \model -> Maybe.withDefault (Text Muted "жду данные…") (Maybe.map view model)
+        , view = \model -> Maybe.withDefault (Skeleton 3) (Maybe.map view model)
         , subscriptions = \_ -> Bus.on source identity
         }

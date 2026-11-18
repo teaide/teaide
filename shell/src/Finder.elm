@@ -1,8 +1,10 @@
 module Finder exposing (Actions, Choice(..), Finder, chosenPath, view)
 
 import Html exposing (Html)
+import Html.Attributes exposing (attribute, class)
+import Html.Events
 import Modal
-import Widget exposing (Direction(..), Tone(..), Widget(..))
+import Widget exposing (Widget(..))
 
 
 type Choice
@@ -29,37 +31,56 @@ chosenPath finder =
 
 view : Actions msg -> Finder -> Html msg
 view actions finder =
-    Modal.view { name = "finder", label = "↑↓ — выбрать · Enter — открыть", heading = "Файл проекта", size = Modal.Medium, close = actions.close }
-        [ Widget.view
-            (Stack Column
-                [ Input
+    Modal.view { name = "finder", label = "Project files", heading = "Find a file", size = Modal.Medium, close = actions.close }
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+            [ Widget.view
+                (Input
                     { name = "file-search"
-                    , placeholder = "Часть пути, например router"
+                    , placeholder = "Part of a path, for example router"
                     , value = finder.query
                     , onInput = actions.typed
                     , onSubmit = actions.submit
                     }
-                , if List.isEmpty finder.paths then
-                    Text Muted "Ничего не нашлось."
+                )
+            , case ( finder.paths, finder.answered == Just finder.query ) of
+                ( [], True ) ->
+                    Html.node "clabs-empty-state"
+                        [ attribute "title" "No matching files"
+                        , attribute "subtitle" "Try a shorter or different part of the path."
+                        , attribute "kind" "notFound"
+                        , attribute "size" "sm"
+                        ]
+                        []
 
-                  else
-                    Stack Column
-                        (List.indexedMap
-                            (\index path ->
-                                Button
-                                    { label = path
-                                    , tone =
-                                        if index == finder.chosen then
-                                            Accent
+                _ ->
+                    Html.div [ class "cds--list-box cds--list-box--expanded w-results" ]
+                        [ Html.div [ class "cds--list-box__menu", attribute "role" "listbox", attribute "aria-label" "Files" ]
+                            (List.indexedMap
+                                (\index path ->
+                                    Html.div
+                                        [ class
+                                            (if index == finder.chosen then
+                                                "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
 
-                                        else
-                                            Muted
-                                    , onPress = actions.pick path
-                                    }
+                                             else
+                                                "cds--list-box__menu-item"
+                                            )
+                                        , attribute "role" "option"
+                                        , attribute "aria-selected"
+                                            (if index == finder.chosen then
+                                                "true"
+
+                                             else
+                                                "false"
+                                            )
+                                        , Html.Events.onClick (actions.pick path)
+                                        ]
+                                        [ Html.div [ class "cds--list-box__menu-item__option cds--type-code-02" ] [ Html.text path ] ]
+                                )
+                                finder.paths
                             )
-                            finder.paths
-                        )
-                ]
-            )
+                        ]
+            , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "↑ ↓ to choose · Enter to open · Esc to close" ]
+            ]
         ]
         []
