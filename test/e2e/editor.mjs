@@ -37,7 +37,7 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 const generated = Array.from({ length: 2000 }, (_, at) => `export const value${at} = (input: number): number => input * ${at} + ${at % 7}`).join("\n") + "\n";
 writeFileSync(join(project, "lib/generated.ts"), generated);
 mkdirSync(join(project, "widgets"));
-for (const file of ["20-Explorer.elm", "22-Changes.elm", "24-Search.elm", "26-Problems.elm", "50-Incident.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of ["20-Explorer.elm", "22-Changes.elm", "24-Search.elm", "29-Problems.elm", "50-Incident.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
 
 const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],

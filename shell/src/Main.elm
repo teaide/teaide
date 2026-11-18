@@ -19,7 +19,6 @@ import Pin
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), DecisionId, DiffId, Inbound(..), Reply(..), WidgetId, widgetIdToString)
 import Queue
-import Set exposing (Set)
 import Task
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
 
@@ -129,7 +128,7 @@ type alias Model =
     , embedding : List WidgetId
     , pins : Pin.Pins
     , code : Code.Model
-    , expanded : Set String
+    , folds : Dict String Widget.Fold
     }
 
 
@@ -182,7 +181,7 @@ main =
                   , embedding = []
                   , pins = Pin.empty
                   , code = Code.empty
-                  , expanded = Set.empty
+                  , folds = Dict.empty
                   }
                 , Cmd.none
                 )
@@ -520,17 +519,7 @@ update msg model =
                     update (Pressing FindSymbol) { model | code = code }
 
         Folded key fold ->
-            ( { model
-                | expanded =
-                    case fold of
-                        Widget.Expanded ->
-                            Set.insert key model.expanded
-
-                        Widget.Collapsed ->
-                            Set.remove key model.expanded
-              }
-            , Cmd.none
-            )
+            ( { model | folds = Dict.insert key fold model.folds }, Cmd.none )
 
         Saved text ->
             case model.overlay of
@@ -1398,7 +1387,7 @@ view model =
                                         (List.map
                                             (\hosted ->
                                                 Html.Lazy.lazy4 card
-                                                    model.expanded
+                                                    model.folds
                                                     (if List.member hosted.id model.embedding then
                                                         model.board.hosted
 
@@ -1421,7 +1410,7 @@ view model =
                     ]
 
                 ( _, Just page ) ->
-                    [ Html.Lazy.lazy3 screenBody model.expanded model.board.hosted page.id ]
+                    [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ]
 
                 _ ->
                     []
@@ -1513,8 +1502,8 @@ view model =
         )
 
 
-card : Set String -> Dict String Hosted -> Sight -> Hosted -> Html Msg
-card expanded all sight hosted =
+card : Dict String Widget.Fold -> Dict String Hosted -> Sight -> Hosted -> Html Msg
+card folds all sight hosted =
     Html.div
         [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8" ]
         [ Html.div
@@ -1529,7 +1518,7 @@ card expanded all sight hosted =
                     )
                 , case sight of
                     Seen ->
-                        Widget.view (drawn expanded all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted)
+                        Widget.view (drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted)
 
                     Unseen ->
                         Html.node "x-lazy"
@@ -1540,16 +1529,16 @@ card expanded all sight hosted =
         ]
 
 
-screenBody : Set String -> Dict String Hosted -> WidgetId -> Html Msg
-screenBody expanded all widget =
+screenBody : Dict String Widget.Fold -> Dict String Hosted -> WidgetId -> Html Msg
+screenBody folds all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page (drawn expanded all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page (drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
 
-drawn : Set String -> Dict String Hosted -> List WidgetId -> String -> Hosted -> Widget Msg
-drawn expanded all visited scope hosted =
+drawn : Dict String Widget.Fold -> Dict String Hosted -> List WidgetId -> String -> Hosted -> Widget Msg
+drawn folds all visited scope hosted =
     case hosted.shown of
         Building ->
             Skeleton 4
@@ -1561,7 +1550,7 @@ drawn expanded all visited scope hosted =
                         { scope = scope
                         , press = \path -> Interacted hosted.id path Nothing
                         , submit = \path text -> Interacted hosted.id path (Just text)
-                        , expanded = expanded
+                        , folds = folds
                         , fold = Folded
                         , embed =
                             \site name ->
@@ -1572,7 +1561,7 @@ drawn expanded all visited scope hosted =
                                                 Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
 
                                             else
-                                                Widget.compact (drawn expanded all (hosted.id :: visited) (site ++ "~" ++ name) embedded)
+                                                Widget.compact (drawn folds all (hosted.id :: visited) (site ++ "~" ++ name) embedded)
                                         )
                                         (Dict.get name all)
                                     )

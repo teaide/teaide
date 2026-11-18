@@ -1,0 +1,673 @@
+diff --git a/app/(auth)/login/page.tsx b/app/(auth)/login/page.tsx
+index 501384c..b003dbc 100644
+--- a/app/(auth)/login/page.tsx
++++ b/app/(auth)/login/page.tsx
+@@ -1,6 +1,7 @@
+ import { Metadata } from "next"
+ import Link from "next/link"
+ 
++import { demo } from "@/lib/demo"
+ import { cn } from "@/lib/utils"
+ import { buttonVariants } from "@/components/ui/button"
+ import { Icons } from "@/components/icons"
+@@ -36,7 +37,7 @@ export default function LoginPage() {
+             Enter your email to sign in to your account
+           </p>
+         </div>
+-        <UserAuthForm />
++        <UserAuthForm demoUser={demo?.user} />
+         <p className="px-8 text-center text-sm text-muted-foreground">
+           <Link
+             href="/register"
+diff --git a/app/(auth)/register/page.tsx b/app/(auth)/register/page.tsx
+index 1b61ff0..49ea42a 100644
+--- a/app/(auth)/register/page.tsx
++++ b/app/(auth)/register/page.tsx
+@@ -1,5 +1,6 @@
+ import Link from "next/link"
+ 
++import { demo } from "@/lib/demo"
+ import { cn } from "@/lib/utils"
+ import { buttonVariants } from "@/components/ui/button"
+ import { Icons } from "@/components/icons"
+@@ -34,7 +35,7 @@ export default function RegisterPage() {
+               Enter your email below to create your account
+             </p>
+           </div>
+-          <UserAuthForm />
++          <UserAuthForm demoUser={demo?.user} />
+           <p className="px-8 text-center text-sm text-muted-foreground">
+             By clicking continue, you agree to our{" "}
+             <Link
+diff --git a/app/api/demo/stripe/route.ts b/app/api/demo/stripe/route.ts
+new file mode 100644
+index 0000000..ce437e8
+--- /dev/null
++++ b/app/api/demo/stripe/route.ts
+@@ -0,0 +1,51 @@
++import { getServerSession } from "next-auth/next"
++import * as z from "zod"
++
++import { proPlan } from "@/config/subscriptions"
++import { authOptions } from "@/lib/auth"
++import { db } from "@/lib/db"
++import { demo } from "@/lib/demo"
++
++export async function POST(req: Request) {
++  if (!demo) {
++    return new Response(null, { status: 404 })
++  }
++
++  const session = await getServerSession(authOptions)
++
++  if (!session) {
++    return new Response("Unauthorized", { status: 403 })
++  }
++
++  const plan = z
++    .enum(["pro", "free"])
++    .safeParse((await req.formData()).get("plan"))
++
++  if (!plan.success) {
++    return new Response(JSON.stringify(plan.error.issues), { status: 422 })
++  }
++
++  await db.user.update({
++    where: {
++      id: session.user.id,
++    },
++    data:
++      plan.data === "pro"
++        ? {
++            stripeCustomerId: `cus_demo_${session.user.id}`,
++            stripeSubscriptionId: `sub_demo_${session.user.id}`,
++            stripePriceId: proPlan.stripePriceId,
++            stripeCurrentPeriodEnd: new Date(Date.now() + 2_592_000_000),
++          }
++        : {
++            stripeSubscriptionId: null,
++            stripePriceId: null,
++            stripeCurrentPeriodEnd: null,
++          },
++  })
++
++  return new Response(null, {
++    status: 303,
++    headers: { Location: "/dashboard/billing" },
++  })
++}
+diff --git a/app/api/posts/[postId]/route.ts b/app/api/posts/[postId]/route.ts
+index 0614640..278dc85 100644
+--- a/app/api/posts/[postId]/route.ts
++++ b/app/api/posts/[postId]/route.ts
+@@ -66,7 +66,7 @@ export async function PATCH(
+       },
+       data: {
+         title: body.title,
+-        content: body.content,
++        content: JSON.stringify(body.content),
+       },
+     })
+ 
+diff --git a/app/demo/stripe/page.tsx b/app/demo/stripe/page.tsx
+new file mode 100644
+index 0000000..6eb91b4
+--- /dev/null
++++ b/app/demo/stripe/page.tsx
+@@ -0,0 +1,80 @@
++import Link from "next/link"
++import { notFound, redirect } from "next/navigation"
++
++import { authOptions } from "@/lib/auth"
++import { demo } from "@/lib/demo"
++import { getCurrentUser } from "@/lib/session"
++import { getUserSubscriptionPlan } from "@/lib/subscription"
++import { cn, formatDate } from "@/lib/utils"
++import { buttonVariants } from "@/components/ui/button"
++import {
++  Card,
++  CardContent,
++  CardDescription,
++  CardFooter,
++  CardHeader,
++  CardTitle,
++} from "@/components/ui/card"
++
++export const metadata = {
++  title: "Demo checkout",
++  description: "A local stand-in for Stripe Checkout and the billing portal.",
++}
++
++export default async function DemoStripePage() {
++  if (!demo) {
++    notFound()
++  }
++
++  const user = await getCurrentUser()
++
++  if (!user) {
++    redirect(authOptions?.pages?.signIn || "/login")
++  }
++
++  const subscriptionPlan = await getUserSubscriptionPlan(user.id)
++  const offer = subscriptionPlan.isPro
++    ? {
++        title: "Manage subscription",
++        text: `You are on the PRO plan. It renews on ${formatDate(
++          subscriptionPlan.stripeCurrentPeriodEnd
++        )}.`,
++        plan: "free",
++        action: "Cancel plan",
++      }
++    : {
++        title: "Upgrade to PRO",
++        text: "The PRO plan: unlimited posts for $19 a month.",
++        plan: "pro",
++        action: "Subscribe",
++      }
++
++  return (
++    <div className="container flex h-screen w-screen flex-col items-center justify-center">
++      <Card className="w-full sm:w-[420px]">
++        <CardHeader>
++          <CardTitle>{offer.title}</CardTitle>
++          <CardDescription>
++            Demo mode: this page stands in for Stripe. No card is needed and
++            nothing is charged.
++          </CardDescription>
++        </CardHeader>
++        <CardContent>{offer.text}</CardContent>
++        <CardFooter className="flex justify-between">
++          <Link
++            href="/dashboard/billing"
++            className={cn(buttonVariants({ variant: "ghost" }))}
++          >
++            Back to billing
++          </Link>
++          <form method="post" action="/api/demo/stripe">
++            <input type="hidden" name="plan" value={offer.plan} />
++            <button type="submit" className={cn(buttonVariants())}>
++              {offer.action}
++            </button>
++          </form>
++        </CardFooter>
++      </Card>
++    </div>
++  )
++}
+diff --git a/components/editor.tsx b/components/editor.tsx
+index a683e75..91e7ff0 100644
+--- a/components/editor.tsx
++++ b/components/editor.tsx
+@@ -42,8 +42,6 @@ export function Editor({ post }: EditorProps) {
+     const LinkTool = (await import("@editorjs/link")).default
+     const InlineCode = (await import("@editorjs/inline-code")).default
+ 
+-    const body = postPatchSchema.parse(post)
+-
+     if (!ref.current) {
+       const editor = new EditorJS({
+         holder: "editor",
+@@ -52,7 +50,7 @@ export function Editor({ post }: EditorProps) {
+         },
+         placeholder: "Type here to write your post...",
+         inlineToolbar: true,
+-        data: body.content,
++        data: post.content ? JSON.parse(post.content) : undefined,
+         tools: {
+           header: Header,
+           linkTool: LinkTool,
+diff --git a/components/mdx-components.tsx b/components/mdx-components.tsx
+index 35d6d36..3257f6b 100644
+--- a/components/mdx-components.tsx
++++ b/components/mdx-components.tsx
+@@ -1,3 +1,5 @@
++"use client"
++
+ import * as React from "react"
+ import Image from "next/image"
+ import { useMDXComponent } from "next-contentlayer/hooks"
+diff --git a/components/sidebar-nav.tsx b/components/sidebar-nav.tsx
+index a8c844c..6f8ad95 100644
+--- a/components/sidebar-nav.tsx
++++ b/components/sidebar-nav.tsx
+@@ -57,7 +57,10 @@ export function DocsSidebarNavItems({
+             {item.title}
+           </Link>
+         ) : (
+-          <span className="flex w-full cursor-not-allowed items-center rounded-md p-2 opacity-60">
++          <span
++            key={index}
++            className="flex w-full cursor-not-allowed items-center rounded-md p-2 opacity-60"
++          >
+             {item.title}
+           </span>
+         )
+diff --git a/components/user-auth-form.tsx b/components/user-auth-form.tsx
+index af745b3..d7d79a5 100644
+--- a/components/user-auth-form.tsx
++++ b/components/user-auth-form.tsx
+@@ -15,11 +15,21 @@ import { Label } from "@/components/ui/label"
+ import { toast } from "@/components/ui/use-toast"
+ import { Icons } from "@/components/icons"
+ 
+-interface UserAuthFormProps extends React.HTMLAttributes<HTMLDivElement> {}
++interface UserAuthFormProps extends React.HTMLAttributes<HTMLDivElement> {
++  // The seeded user the demo button signs in as; set only in demo mode.
++  demoUser?: { name: string; email: string }
++}
+ 
+ type FormData = z.infer<typeof userAuthSchema>
+ 
+-export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
++// The sign-in method waiting for an answer.
++type Pending = "none" | "email" | "github" | "demo"
++
++export function UserAuthForm({
++  demoUser,
++  className,
++  ...props
++}: UserAuthFormProps) {
+   const {
+     register,
+     handleSubmit,
+@@ -27,20 +37,20 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
+   } = useForm<FormData>({
+     resolver: zodResolver(userAuthSchema),
+   })
+-  const [isLoading, setIsLoading] = React.useState<boolean>(false)
+-  const [isGitHubLoading, setIsGitHubLoading] = React.useState<boolean>(false)
++  const [pending, setPending] = React.useState<Pending>("none")
+   const searchParams = useSearchParams()
++  const callbackUrl = searchParams?.get("from") || "/dashboard"
+ 
+   async function onSubmit(data: FormData) {
+-    setIsLoading(true)
++    setPending("email")
+ 
+     const signInResult = await signIn("email", {
+       email: data.email.toLowerCase(),
+       redirect: false,
+-      callbackUrl: searchParams?.get("from") || "/dashboard",
++      callbackUrl,
+     })
+ 
+-    setIsLoading(false)
++    setPending("none")
+ 
+     if (!signInResult?.ok) {
+       return toast({
+@@ -58,6 +68,28 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
+ 
+   return (
+     <div className={cn("grid gap-6", className)} {...props}>
++      {demoUser && (
++        <div className="grid gap-2">
++          <button
++            type="button"
++            className={cn(buttonVariants())}
++            onClick={() => {
++              setPending("demo")
++              signIn("demo", { callbackUrl })
++            }}
++            disabled={pending !== "none"}
++          >
++            {pending === "demo" && (
++              <Icons.spinner className="mr-2 h-4 w-4 animate-spin" />
++            )}
++            Sign in as demo user
++          </button>
++          <p className="px-1 text-center text-xs text-muted-foreground">
++            Demo mode: signs in as {demoUser.name} ({demoUser.email}), no
++            password or email needed.
++          </p>
++        </div>
++      )}
+       <form onSubmit={handleSubmit(onSubmit)}>
+         <div className="grid gap-2">
+           <div className="grid gap-1">
+@@ -71,7 +103,7 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
+               autoCapitalize="none"
+               autoComplete="email"
+               autoCorrect="off"
+-              disabled={isLoading || isGitHubLoading}
++              disabled={pending !== "none"}
+               {...register("email")}
+             />
+             {errors?.email && (
+@@ -80,8 +112,11 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
+               </p>
+             )}
+           </div>
+-          <button className={cn(buttonVariants())} disabled={isLoading}>
+-            {isLoading && (
++          <button
++            className={cn(buttonVariants())}
++            disabled={pending !== "none"}
++          >
++            {pending === "email" && (
+               <Icons.spinner className="mr-2 h-4 w-4 animate-spin" />
+             )}
+             Sign In with Email
+@@ -102,12 +137,12 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
+         type="button"
+         className={cn(buttonVariants({ variant: "outline" }))}
+         onClick={() => {
+-          setIsGitHubLoading(true)
++          setPending("github")
+           signIn("github")
+         }}
+-        disabled={isLoading || isGitHubLoading}
++        disabled={pending !== "none"}
+       >
+-        {isGitHubLoading ? (
++        {pending === "github" ? (
+           <Icons.spinner className="mr-2 h-4 w-4 animate-spin" />
+         ) : (
+           <Icons.gitHub className="mr-2 h-4 w-4" />
+diff --git a/env.mjs b/env.mjs
+index b3e960a..4d5f1c0 100644
+--- a/env.mjs
++++ b/env.mjs
+@@ -3,6 +3,8 @@ import { z } from "zod"
+ 
+ export const env = createEnv({
+   server: {
++    // Demo mode: "1" mocks sign-in, Stripe and Postmark (see lib/demo.ts).
++    DEMO: z.enum(["0", "1"]).optional(),
+     // This is optional because it's only used in development.
+     // See https://next-auth.js.org/deployment.
+     NEXTAUTH_URL: z.string().url().optional(),
+@@ -23,6 +25,7 @@ export const env = createEnv({
+     NEXT_PUBLIC_APP_URL: z.string().min(1),
+   },
+   runtimeEnv: {
++    DEMO: process.env.DEMO,
+     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
+     GITHUB_CLIENT_ID: process.env.GITHUB_CLIENT_ID,
+diff --git a/lib/auth.ts b/lib/auth.ts
+index f4fbd79..1f3b950 100644
+--- a/lib/auth.ts
++++ b/lib/auth.ts
+@@ -1,5 +1,6 @@
+ import { PrismaAdapter } from "@next-auth/prisma-adapter"
+ import { NextAuthOptions } from "next-auth"
++import CredentialsProvider from "next-auth/providers/credentials"
+ import EmailProvider from "next-auth/providers/email"
+ import GitHubProvider from "next-auth/providers/github"
+ import { Client } from "postmark"
+@@ -7,8 +8,25 @@ import { Client } from "postmark"
+ import { env } from "@/env.mjs"
+ import { siteConfig } from "@/config/site"
+ import { db } from "@/lib/db"
++import { demo } from "@/lib/demo"
+ 
+-const postmarkClient = new Client(env.POSTMARK_API_TOKEN)
++const postmarkClient: Pick<Client, "sendEmailWithTemplate"> = demo
++  ? {
++      sendEmailWithTemplate: async ({ To, TemplateModel }) => {
++        console.info(
++          `Demo mode: no email sent to ${To}`,
++          JSON.stringify(TemplateModel)
++        )
++        return {
++          To,
++          SubmittedAt: new Date().toISOString(),
++          MessageID: "demo",
++          ErrorCode: 0,
++          Message: "OK",
++        }
++      },
++    }
++  : new Client(env.POSTMARK_API_TOKEN)
+ 
+ export const authOptions: NextAuthOptions = {
+   // huh any! I know.
+@@ -68,8 +86,27 @@ export const authOptions: NextAuthOptions = {
+         }
+       },
+     }),
++    ...(demo ? [demo.user] : []).map((user) =>
++      CredentialsProvider({
++        id: "demo",
++        name: "Demo user",
++        credentials: {},
++        authorize: () =>
++          db.user.upsert({
++            where: { email: user.email },
++            update: {},
++            create: user,
++          }),
++      })
++    ),
+   ],
+   callbacks: {
++    ...(demo && {
++      async redirect({ url, baseUrl }) {
++        const target = new URL(url, baseUrl)
++        return `${target.pathname}${target.search}${target.hash}`
++      },
++    }),
+     async session({ token, session }) {
+       if (token) {
+         session.user.id = token.id
+diff --git a/lib/demo.ts b/lib/demo.ts
+new file mode 100644
+index 0000000..f8e0567
+--- /dev/null
++++ b/lib/demo.ts
+@@ -0,0 +1,7 @@
++// Demo mode (DEMO=1): the seeded user signs in without a password; Stripe and Postmark are stubs.
++import { env } from "@/env.mjs"
++
++export const demo =
++  env.DEMO === "1"
++    ? { user: { name: "Anya", email: "anya@taxonomy.dev" } }
++    : null
+diff --git a/lib/stripe.ts b/lib/stripe.ts
+index f112822..5728e96 100644
+--- a/lib/stripe.ts
++++ b/lib/stripe.ts
+@@ -1,8 +1,47 @@
+ import Stripe from "stripe"
+ 
+ import { env } from "@/env.mjs"
++import { demo } from "@/lib/demo"
+ 
+ export const stripe = new Stripe(env.STRIPE_API_KEY, {
+   apiVersion: "2022-11-15",
+   typescript: true,
++  httpClient: demo
++    ? Stripe.createFetchHttpClient(async (url: string) => {
++        const path = new URL(url).pathname
++        const subscriptionId = path.match(/^\/v1\/subscriptions\/([^/]+)$/)?.[1]
++        const [status, body]: [number, object] =
++          path === "/v1/checkout/sessions" ||
++          path === "/v1/billing_portal/sessions"
++            ? [200, { id: "demo_session", url: "/demo/stripe" }]
++            : subscriptionId
++            ? [
++                200,
++                {
++                  id: subscriptionId,
++                  object: "subscription",
++                  customer: "cus_demo",
++                  cancel_at_period_end: false,
++                  current_period_end: Math.floor(Date.now() / 1000) + 2_592_000,
++                  items: {
++                    object: "list",
++                    data: [{ price: { id: env.STRIPE_PRO_MONTHLY_PLAN_ID } }],
++                  },
++                },
++              ]
++            : [
++                404,
++                {
++                  error: {
++                    type: "invalid_request_error",
++                    message: `Demo mode: no Stripe stub for ${path}`,
++                  },
++                },
++              ]
++        return new Response(JSON.stringify(body), {
++          status,
++          headers: { "Content-Type": "application/json" },
++        })
++      })
++    : undefined,
+ })
+diff --git a/middleware.ts b/middleware.ts
+index 9f05fd1..ea1c631 100644
+--- a/middleware.ts
++++ b/middleware.ts
+@@ -2,8 +2,14 @@ import { getToken } from "next-auth/jwt"
+ import { withAuth } from "next-auth/middleware"
+ import { NextResponse } from "next/server"
+ 
++import { demo } from "@/lib/demo"
++
+ export default withAuth(
+   async function middleware(req) {
++    const redirect = (path: string) =>
++      NextResponse.redirect(
++        new URL(path, demo ? `http://127.0.0.1:${req.nextUrl.port}` : req.url)
++      )
+     const token = await getToken({ req })
+     const isAuth = !!token
+     const isAuthPage =
+@@ -12,7 +18,7 @@ export default withAuth(
+ 
+     if (isAuthPage) {
+       if (isAuth) {
+-        return NextResponse.redirect(new URL("/dashboard", req.url))
++        return redirect("/dashboard")
+       }
+ 
+       return null
+@@ -24,9 +30,7 @@ export default withAuth(
+         from += req.nextUrl.search;
+       }
+ 
+-      return NextResponse.redirect(
+-        new URL(`/login?from=${encodeURIComponent(from)}`, req.url)
+-      );
++      return redirect(`/login?from=${encodeURIComponent(from)}`)
+     }
+   },
+   {
+diff --git a/next.config.mjs b/next.config.mjs
+index b2078dc..6789f34 100644
+--- a/next.config.mjs
++++ b/next.config.mjs
+@@ -1,10 +1,12 @@
+ import { withContentlayer } from "next-contentlayer"
+ 
+-import "./env.mjs"
++import { env } from "./env.mjs"
+ 
+ /** @type {import('next').NextConfig} */
+ const nextConfig = {
+   reactStrictMode: true,
++  // Demo mode: keep middleware redirects on 127.0.0.1, so Next turns them into paths.
++  skipMiddlewareUrlNormalize: env.DEMO === "1",
+   images: {
+     domains: ["avatars.githubusercontent.com"],
+   },
+diff --git a/package.json b/package.json
+index 00460d2..f75c3ae 100644
+--- a/package.json
++++ b/package.json
+@@ -7,14 +7,17 @@
+     "url": "https://twitter.com/shadcn"
+   },
+   "scripts": {
+-    "dev": "concurrently \"contentlayer dev\" \"next dev\"",
+-    "build": "contentlayer build && next build",
++    "dev": "next dev -H 127.0.0.1",
++    "build": "next build",
+     "turbo": "next dev --turbo",
+     "start": "next start",
+     "lint": "next lint",
+     "preview": "next build && next start",
+     "postinstall": "prisma generate"
+   },
++  "prisma": {
++    "seed": "node prisma/seed.mjs"
++  },
+   "dependencies": {
+     "@editorjs/code": "^2.8.0",
+     "@editorjs/editorjs": "^2.26.5",
+@@ -30,13 +33,13 @@
+     "@prisma/client": "^4.13.0",
+     "@radix-ui/react-accessible-icon": "^1.0.2",
+     "@radix-ui/react-accordion": "^1.1.1",
+-    "@radix-ui/react-alert-dialog": "^1.0.3",
++    "@radix-ui/react-alert-dialog": "1.0.3",
+     "@radix-ui/react-aspect-ratio": "^1.0.2",
+     "@radix-ui/react-avatar": "^1.0.2",
+     "@radix-ui/react-checkbox": "^1.0.3",
+     "@radix-ui/react-collapsible": "^1.0.2",
+     "@radix-ui/react-context-menu": "^2.1.3",
+-    "@radix-ui/react-dialog": "^1.0.3",
++    "@radix-ui/react-dialog": "1.0.3",
+     "@radix-ui/react-dropdown-menu": "^2.0.4",
+     "@radix-ui/react-hover-card": "^1.0.5",
+     "@radix-ui/react-label": "^2.0.1",
+@@ -67,7 +70,7 @@
+     "contentlayer": "^0.3.1",
+     "date-fns": "^2.29.3",
+     "lucide-react": "^0.92.0",
+-    "next": "13.3.2-canary.13",
++    "next": "13.4.19",
+     "next-auth": "4.22.1",
+     "next-contentlayer": "^0.3.1",
+     "next-themes": "^0.2.1",
+@@ -101,7 +104,7 @@
+     "eslint-config-next": "13.0.0",
+     "eslint-config-prettier": "^8.8.0",
+     "eslint-plugin-react": "^7.32.2",
+-    "eslint-plugin-tailwindcss": "^3.11.0",
++    "eslint-plugin-tailwindcss": "3.11.0",
+     "husky": "^8.0.3",
+     "mdast-util-toc": "^6.1.1",
+     "postcss": "^8.4.23",
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 12d8a44..b2b3436 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -6,7 +6,7 @@ generator client {
+ }
+ 
+ datasource db {
+-  provider = "mysql"
++  provider = "sqlite"
+   url      = env("DATABASE_URL")
+ }
+ 
+@@ -16,12 +16,12 @@ model Account {
+   type              String
+   provider          String
+   providerAccountId String
+-  refresh_token     String?  @db.Text
+-  access_token      String?  @db.Text
++  refresh_token     String?
++  access_token      String?
+   expires_at        Int?
+   token_type        String?
+   scope             String?
+-  id_token          String?  @db.Text
++  id_token          String?
+   session_state     String?
+   createdAt         DateTime @default(now()) @map(name: "created_at")
+   updatedAt         DateTime @default(now()) @map(name: "updated_at")
+@@ -75,7 +75,8 @@ model VerificationToken {
+ model Post {
+   id        String   @id @default(cuid())
+   title     String
+-  content   Json?
++  // Editor.js data as JSON text: Prisma 4 has no Json type on SQLite.
++  content   String?
+   published Boolean  @default(false)
+   createdAt DateTime @default(now()) @map(name: "created_at")
+   updatedAt DateTime @default(now()) @map(name: "updated_at")

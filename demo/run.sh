@@ -3,9 +3,12 @@
 # Usage: demo/run.sh [--project kaiten|taxonomy] [--drip] [--install]
 #   --project  kaiten (default): the fictional Kaiten app and the Kaiten demo world;
 #              taxonomy: shadcn-ui/taxonomy, a real open-source Next.js full-stack app (submodule),
-#              with the demo world that tells its story (TEAIDE_DEMO_WORLD=taxonomy unless set).
+#              with the demo world that tells its story (TEAIDE_DEMO_WORLD=taxonomy unless set)
+#              and the local mocks of demo/projects/taxonomy-mocks applied and committed.
 #   --drip     adds the widgets one by one instead of all at once.
-#   --install  installs the project's npm dependencies, so TypeScript LSP resolves imports.
+#   --install  installs the project's npm dependencies, so TypeScript LSP resolves imports;
+#              for taxonomy also creates and seeds its SQLite database.
+# The taxonomy app is not started here: the DevServer and Preview widgets start its `npm: dev` task.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
@@ -34,13 +37,21 @@ case "$project" in
     fi
     rmdir "$work"
     git clone -q "$source" "$work"
-    printf '.teaide/\nwidgets/\npackage-lock.json\nsrc/report.ml\nsrc/csv.ml\nsrc/auth/\nsrc/http/\n' >> "$work/.git/info/exclude"
+    printf '.teaide/\nwidgets/\npackage-lock.json\nprisma/dev.db\nprisma/dev.db-journal\nsrc/report.ml\nsrc/csv.ml\nsrc/auth/\nsrc/http/\n' >> "$work/.git/info/exclude"
+    mocks="$here/projects/taxonomy-mocks"
+    git -C "$work" apply "$mocks/taxonomy.patch"
+    cp -R "$mocks/files/." "$work/"
+    git -C "$work" add -A
+    git -C "$work" -c user.name=Taxonomy -c user.email=dev@example.com commit -qm "Run locally on mocks (DEMO=1)"
     export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-taxonomy}"
     ;;
   *) echo "unknown project: $project" >&2; exit 2 ;;
 esac
 if [ "$install" = yes ]; then
   (cd "$work" && npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps >/dev/null 2>&1) || echo "npm install failed; LSP will run without dependencies" >&2
+  if [ "$project" = taxonomy ]; then
+    (cd "$work" && node_modules/.bin/prisma db push && node_modules/.bin/prisma db seed) >/dev/null 2>&1 || echo "prisma db push or seed failed; the taxonomy app will have no demo data" >&2
+  fi
 fi
 mkdir -p "$work/widgets"
 if [ "$drip" = yes ]; then

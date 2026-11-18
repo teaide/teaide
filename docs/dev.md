@@ -26,6 +26,8 @@ Processes and the Preview (needs `python3`): `cd test/e2e && node preview.mjs`.
 
 The Code screen and the editor's speed budgets (needs the taxonomy submodule; the TypeScript server runs through `npx`): `cd test/e2e && node editor.mjs`. It installs taxonomy's npm dependencies once into `$TMPDIR/teaide-taxonomy-modules` and links them into each scratch copy.
 
+Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
+
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
 A sandbox to play with screens without teagent:
@@ -63,5 +65,8 @@ Running `npm run kit` before the first `dune build` bundles stale or missing ele
   [shadcn-ui/taxonomy](https://github.com/shadcn-ui/taxonomy) (MIT, Next.js 13 full stack: React, Node API routes,
   Prisma, NextAuth, Stripe). The script clones it into a scratch dir with its full history; `--install` runs
   `npm install` so the TypeScript language server resolves imports (about 700 MB, a few minutes).
+- The taxonomy copy runs without any account: `demo/projects/taxonomy-mocks` (patch, `.env`, seed) switches it to
+  SQLite, a "Sign in as demo user" button and Stripe/Postmark stubs, committed on top of upstream. With `--install` the
+  database is created and seeded; the DevServer and Preview widgets start its `npm: dev` task. See that folder's README.
 - The sandbox's scripted agents write a few OCaml files (`src/report.ml`, `src/auth/`, `src/http/`); for taxonomy they
   are excluded from git via `.git/info/exclude`, so the Changes widget shows only real edits.

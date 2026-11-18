@@ -6,7 +6,7 @@ import Html.Events
 import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Set exposing (Set)
+import Dict exposing (Dict)
 
 
 type Direction
@@ -93,6 +93,11 @@ type Icon
     | DeleteIcon
     | SearchIcon
     | TimeIcon
+    | SuccessIcon
+    | FailureIcon
+    | RunningIcon
+    | SkippedIcon
+    | NotRunIcon
 
 
 type Empty
@@ -105,7 +110,14 @@ type Empty
 
 
 type Branch
-    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch }
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold }
+
+
+{-| Whether a branch of a tree shows its children: the widget's choice until the person folds it.
+-}
+type Fold
+    = Expanded
+    | Collapsed
 
 
 {-| A titled part of tabs or an accordion, with small widgets after the title.
@@ -132,21 +144,14 @@ type alias Item msg =
     { label : String, onPress : msg }
 
 
-{-| Whether a branch of a tree shows its children.
--}
-type Fold
-    = Expanded
-    | Collapsed
-
-
-{-| How a decoded tree reaches the core: its id scope, its events, the trees it embeds, and the tree branches the person expanded.
+{-| How a decoded tree reaches the core: its id scope, its events, the trees it embeds, and how the person folded tree branches.
 -}
 type alias Wiring msg =
     { scope : String
     , press : List Encode.Value -> msg
     , submit : List Encode.Value -> String -> msg
     , embed : String -> String -> Widget msg
-    , expanded : Set String
+    , folds : Dict String Fold
     , fold : String -> Fold -> msg
     }
 
@@ -184,7 +189,7 @@ type Widget msg
     | ContainedList { label : String, items : List (Widget msg) }
     | Bullets (List (Widget msg))
     | Numbered (List (Widget msg))
-    | Tree { label : String, branches : List Branch, onSelect : String -> msg, key : String, expanded : Set String, onFold : String -> Fold -> msg }
+    | Tree { label : String, branches : List Branch, onSelect : String -> msg, key : String, folds : Dict String Fold, onFold : String -> Fold -> msg }
     | Pagination { page : Int, size : Int, total : Int, onPage : String -> msg }
     | Breadcrumb (List (Item msg))
     | TextArea { placeholder : String, onSubmit : String -> msg }
@@ -309,9 +314,26 @@ view widget =
                                  , Html.Keyed.node "cds-tree-node"
                                     [ attribute "label" branch.label
                                     , attribute "data-branch" branch.id
-                                    , property "isExpanded" (Encode.bool (Set.member (tree.key ++ " " ++ branch.id) tree.expanded))
+                                    , attribute "data-fold"
+                                        (case branch.fold of
+                                            Expanded ->
+                                                "expanded"
+
+                                            Collapsed ->
+                                                "collapsed"
+                                        )
+                                    , property "isExpanded"
+                                        (Encode.bool
+                                            (case Maybe.withDefault branch.fold (Dict.get (tree.key ++ " " ++ branch.id) tree.folds) of
+                                                Expanded ->
+                                                    True
+
+                                                Collapsed ->
+                                                    False
+                                            )
+                                        )
                                     ]
-                                    (Maybe.withDefault [] (Maybe.map (\shape -> [ ( " icon", glyph (iconName shape) ) ]) branch.icon)
+                                    (Maybe.withDefault [] (Maybe.map (\shape -> [ ( " icon", icon (iconName shape) (attribute "slot" "icon" :: iconTone shape) ) ]) branch.icon)
                                         ++ branchViews tree branch.children
                                     )
                                  )
@@ -782,15 +804,28 @@ view widget =
                             )
                     )
                 , Html.Events.on "cds-tree-node-toggled"
-                    (Decode.map2 Tuple.pair branchOfTarget (Decode.at [ "detail", "expanded" ] Decode.bool)
-                        |> Decode.andThen
-                            (\( branch, open ) ->
-                                case ( open, Set.member (tree.key ++ " " ++ branch) tree.expanded ) of
-                                    ( True, False ) ->
-                                        Decode.succeed (tree.onFold (tree.key ++ " " ++ branch) Expanded)
+                    (Decode.map3
+                        (\branch open given ->
+                            ( tree.key ++ " " ++ branch
+                            , open
+                            , if given == "expanded" then
+                                Expanded
 
-                                    ( False, True ) ->
-                                        Decode.succeed (tree.onFold (tree.key ++ " " ++ branch) Collapsed)
+                              else
+                                Collapsed
+                            )
+                        )
+                        branchOfTarget
+                        (Decode.at [ "detail", "expanded" ] Decode.bool)
+                        (Decode.at [ "target", "dataset", "fold" ] Decode.string)
+                        |> Decode.andThen
+                            (\( key, open, given ) ->
+                                case ( open, Maybe.withDefault given (Dict.get key tree.folds) ) of
+                                    ( True, Collapsed ) ->
+                                        Decode.succeed (tree.onFold key Expanded)
+
+                                    ( False, Expanded ) ->
+                                        Decode.succeed (tree.onFold key Collapsed)
 
                                     _ ->
                                         Decode.fail "unchanged"
@@ -1023,7 +1058,7 @@ view widget =
                 )
 
         Glyph shape ->
-            icon (iconName shape) []
+            icon (iconName shape) (iconTone shape)
 
         ExternalLink link ->
             Html.node "cds-link" [ attribute "href" link.url, attribute "target" "_blank", attribute "rel" "noopener noreferrer" ] [ Html.text link.label ]
@@ -1399,6 +1434,11 @@ fromWire wiring path =
                 , ( "DeleteIcon", DeleteIcon )
                 , ( "SearchIcon", SearchIcon )
                 , ( "TimeIcon", TimeIcon )
+                , ( "SuccessIcon", SuccessIcon )
+                , ( "FailureIcon", FailureIcon )
+                , ( "RunningIcon", RunningIcon )
+                , ( "SkippedIcon", SkippedIcon )
+                , ( "NotRunIcon", NotRunIcon )
                 ]
 
         items steps =
@@ -1428,11 +1468,12 @@ fromWire wiring path =
 
         branchOf _ =
             at 1
-                (Decode.map4 (\id label shape branches -> Branch { id = id, label = label, icon = shape, children = branches })
+                (Decode.map5 (\id label shape branches fold -> Branch { id = id, label = label, icon = shape, children = branches, fold = fold })
                     (text "id")
                     (text "label")
                     (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
                     (Decode.field "children" (Decode.list (Decode.lazy branchOf)))
+                    (Decode.oneOf [ Decode.field "fold" (nullary [ ( "Expanded", Expanded ), ( "Collapsed", Collapsed ) ]), Decode.succeed Collapsed ])
                 )
     in
     at 0 Decode.string
@@ -1562,7 +1603,7 @@ fromWire wiring path =
 
                     "Tree" ->
                         at 1
-                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, expanded = wiring.expanded, onFold = wiring.fold })
+                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.folds, onFold = wiring.fold })
                                 (text "label")
                                 (Decode.field "branches" (Decode.list (branchOf ())))
                             )
@@ -1835,6 +1876,43 @@ iconName shape =
 
         TimeIcon ->
             "time"
+
+        SuccessIcon ->
+            "checkmark--filled"
+
+        FailureIcon ->
+            "error--filled"
+
+        RunningIcon ->
+            "in-progress"
+
+        SkippedIcon ->
+            "subtract--alt"
+
+        NotRunIcon ->
+            "circle-dash"
+
+
+iconTone : Icon -> List (Html.Attribute msg)
+iconTone shape =
+    case shape of
+        SuccessIcon ->
+            [ class "tone-good" ]
+
+        FailureIcon ->
+            [ class "tone-danger" ]
+
+        RunningIcon ->
+            [ class "tone-accent" ]
+
+        SkippedIcon ->
+            [ class "tone-muted" ]
+
+        NotRunIcon ->
+            [ class "tone-muted" ]
+
+        _ ->
+            []
 
 
 accessName : Access -> String

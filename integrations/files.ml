@@ -357,7 +357,7 @@ let tools root =
       fields =
         [
           Tool.required "path" `String "Path from the project root";
-          Tool.required "edits" `Array "[{line, column, endLine, endColumn, newText}]";
+          Tool.required "edits" `Objects "[{line, column, endLine, endColumn, newText}]";
           Tool.optional "base" `String "sha256 (hex) of the text the edits were made against";
         ];
       run =

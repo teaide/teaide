@@ -1051,7 +1051,12 @@ array look key items =
             Widget.emptyState Widget.NoData "Nothing here" ("No " ++ String.toLower (humanize key) ++ " yet.") []
 
         ( _, Just objects ) ->
-            table look key objects
+            case diffed items of
+                Just ( before, after ) ->
+                    Widget.diff "" before after
+
+                Nothing ->
+                    table look key objects
 
         ( _, Nothing ) ->
             if List.all (\item -> shape item == Leaf) items then
@@ -1398,20 +1403,82 @@ table look key rows =
                         []
                     ]
                 )
+
+        hunks =
+            List.foldr
+                (\row acc ->
+                    Maybe.map2 (::)
+                        (Maybe.map (\pair -> ( row, pair ))
+                            (case find "lines" row of
+                                Just (Array lines) ->
+                                    diffed lines
+
+                                _ ->
+                                    Nothing
+                            )
+                        )
+                        acc
+                )
+                (Just [])
+                rows
     in
-    case ( timeKey, measured, outline ) of
-        ( Just time, _ :: _, _ ) ->
+    case ( hunks, ( timeKey, measured, outline ) ) of
+        ( Just ((_ :: _) as cards), _ ) ->
+            Widget.column
+                (List.map
+                    (\( row, ( before, after ) ) ->
+                        Widget.card
+                            (Maybe.withDefault (named row) (Maybe.map written (find "header" row)))
+                            (Widget.diff "" before after)
+                            []
+                    )
+                    cards
+                )
+
+        ( _, ( Just time, _ :: _, _ ) ) ->
             if List.length rows >= 2 then
                 chart time
 
             else
                 grid ()
 
-        ( _, _, Just entries ) ->
+        ( _, ( _, _, Just entries ) ) ->
             tree entries
 
         _ ->
             grid ()
+
+
+diffed : List Json -> Maybe ( String, String )
+diffed lines =
+    case lines of
+        [] ->
+            Nothing
+
+        _ ->
+            List.foldr
+                (\line acc ->
+                    case ( line, acc ) of
+                        ( Object fields, Just ( before, after ) ) ->
+                            case ( List.filterMap (textAt "kind") fields, List.filterMap (textAt "text") fields ) of
+                                ( [ "context" ], [ text ] ) ->
+                                    Just ( text :: before, text :: after )
+
+                                ( [ "added" ], [ text ] ) ->
+                                    Just ( before, text :: after )
+
+                                ( [ "removed" ], [ text ] ) ->
+                                    Just ( text :: before, after )
+
+                                _ ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+                )
+                (Just ( [], [] ))
+                lines
+                |> Maybe.map (\( before, after ) -> ( String.join "\n" before, String.join "\n" after ))
 
 
 cell : String -> Json -> Widget msg
