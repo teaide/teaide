@@ -22,6 +22,8 @@ cd test/e2e && npm install && node shell.mjs
 
 Collaboration (two browsers on one core, see `docs/collaboration.md`): `cd test/e2e && node collab.mjs`.
 
+Processes and the Preview (needs `python3`): `cd test/e2e && node preview.mjs`.
+
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
 A sandbox to play with screens without teagent:

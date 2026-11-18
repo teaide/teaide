@@ -102,7 +102,7 @@
       "docs": "",
       "license": "built in",
       "verified": true,
-      "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile."
+      "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile, and long-running processes such as dev servers with their logs."
     },
     {
       "name": "telemetry",

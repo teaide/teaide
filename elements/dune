@@ -1,7 +1,7 @@
 (melange.emit
  (target out)
  (alias elements)
- (modules x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy collab_people collab_watchers collab_comments)
+ (modules x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy x_preview collab_people collab_watchers collab_comments)
  (preprocess
   (pps melange.ppx))
  (module_systems
