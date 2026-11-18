@@ -112,8 +112,17 @@ let near executable =
   let dir = Filename.dirname executable in
   dir :: Option.to_list (build dir)
 
+let reserved =
+  [
+    "Bus"; "Widget"; "Feed"; "Auto"; "Live"; "Main"; "Agent"; "Basics"; "List"; "Maybe"; "Result"; "String"; "Char"; "Tuple"; "Dict";
+    "Set"; "Array"; "Platform"; "Task"; "Json"; "Debug"; "Time"; "Random"; "Http"; "Html"; "Svg"; "Browser"; "Url"; "Parser"; "Bitwise";
+  ]
+
 let module_name name =
-  String.concat "" (List.map String.capitalize_ascii (String.split_on_char '_' (String.map (fun c -> if c = '-' then '_' else c) name)))
+  let joined =
+    String.concat "" (List.map String.capitalize_ascii (String.split_on_char '_' (String.map (fun c -> if c = '-' then '_' else c) name)))
+  in
+  if List.mem joined reserved then joined ^ "Tools" else joined
 
 let function_name tool =
   let words =

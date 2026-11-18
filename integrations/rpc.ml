@@ -23,6 +23,14 @@ let serve ~name tools =
         `Assoc [ ("code", `Int number); ("message", `String message); ("data", `Assoc [ ("code", `String code); ("id", about) ]) ] )
   in
   let content text = `List [ `Assoc [ ("type", `String "text"); ("text", `String text) ] ] in
+  let rec typed (kind : Tool.kind) =
+    match kind with
+    | `String -> [ ("type", `String "string") ]
+    | `Integer -> [ ("type", `String "integer") ]
+    | `Boolean -> [ ("type", `String "boolean") ]
+    | `Object -> [ ("type", `String "object") ]
+    | `Array items -> [ ("type", `String "array"); ("items", `Assoc (typed items)) ]
+  in
   let listed (tool : Tool.t) =
     `Assoc
       [
@@ -37,13 +45,7 @@ let serve ~name tools =
                 `Assoc
                   (List.map
                      (fun (field : Tool.field) ->
-                       ( field.key,
-                         `Assoc
-                           [
-                             ( "type",
-                               `String (match field.kind with `String -> "string" | `Integer -> "integer" | `Object -> "object") );
-                             ("description", `String field.about);
-                           ] ))
+                       (field.key, `Assoc (typed field.kind @ [ ("description", `String field.about) ])))
                      tool.fields) );
               ( "required",
                 `List

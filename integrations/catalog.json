@@ -105,6 +105,31 @@
       "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile, and long-running processes such as dev servers with their logs."
     },
     {
+      "name": "debug",
+      "title": "Debugger (DAP)",
+      "category": "Code",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "debug"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "debug"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://microsoft.github.io/debug-adapter-protocol/",
+      "license": "MIT (protocol); js-debug, debugpy and earlybird are MIT, lldb-dap is Apache-2.0 with LLVM exceptions",
+      "verified": true,
+      "notes": "Built in: launches or attaches js-debug (Node, TypeScript), debugpy (Python), earlybird (OCaml bytecode) or lldb-dap (C, C++, Rust, Swift); js-debug and debugpy install into TeaIDE's cache on first use."
+    },
+    {
       "name": "telemetry",
       "title": "Telemetry",
       "category": "Monitoring",

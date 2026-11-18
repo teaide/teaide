@@ -10,7 +10,7 @@ let () =
       let root = Sys.getcwd () in
       let servers =
         [ ("workspace", fun () -> Files.tools root); ("git", fun () -> Git.tools root) ]
-        @ Demo.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Lsp.servers @ Terminal.servers @ Telemetry_server.servers
+        @ Demo.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Lsp.servers @ Terminal.servers @ Debug.servers @ Telemetry_server.servers
       in
       match arguments with
       | [ _; name ] when List.mem_assoc name servers -> Rpc.serve ~name ((List.assoc name servers) ())

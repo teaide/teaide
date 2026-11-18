@@ -24,6 +24,17 @@ Collaboration (two browsers on one core, see `docs/collaboration.md`): `cd test/
 
 Processes and the Preview (needs `python3`): `cd test/e2e && node preview.mjs`.
 
+Debugging (needs `node`; the first run downloads js-debug into the cache, see below): `cd test/e2e && node debug.mjs`.
+A Next.js route under the debugger (heavy: the first run clones taxonomy with its mocks and installs about 700 MB of npm packages into `$TMPDIR/teaide-taxonomy-debug`): `cd test/e2e && node debug-next.mjs`.
+
+### Debug adapters
+The `debug` integration (`teaide-mcp debug`) starts an adapter per session, found or installed on first use:
+- Node and TypeScript: Microsoft's js-debug (MIT) in DAP server mode, `node dapDebugServer.js 0 127.0.0.1`. The first launch downloads release v1.140.0 (`js-debug-dap-v1.140.0.tar.gz` from github.com/microsoft/vscode-js-debug, SHA-256 checked) and unpacks it into `~/Library/Caches/teaide/js-debug-1.140.0` (`$TEAIDE_CACHE`, else `$XDG_CACHE_HOME/teaide`, else `~/.cache/teaide` off macOS). `TEAIDE_JS_DEBUG=/path/to/dapDebugServer.js` uses another copy.
+- Python: debugpy (MIT). The project's `.venv`/`venv` Python or `python3` runs the program; the adapter is that Python when it imports `debugpy`, else a virtual environment the first launch creates in the cache (`debugpy-1.8.22`, `pip install debugpy==1.8.22`). While it installs, launches answer `adapter_installing`.
+- OCaml: earlybird (MIT), `opam install earlybird`; it debugs bytecode (`dune build ./main.bc`) and cannot evaluate expressions.
+- C, C++, Rust, Swift: `lldb-dap` from the Xcode command line tools (Apache-2.0 with LLVM exceptions); `xcode-select --install`.
+`debug_adapters` tells which are ready, missing (with the install command) or installable.
+
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
 A sandbox to play with screens without teagent:

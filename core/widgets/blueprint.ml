@@ -174,6 +174,9 @@ let written hub ~project ~taken order =
             | "lsp", "lsp_diagnostics" -> { title = "Problems"; fallback = "Problems"; layout = Across "path"; queries = []; hidden = [ "text" ] }
             | "lsp", "lsp_document_symbols" -> { title = "Outline"; fallback = "Outline"; layout = Listen; queries = []; hidden = [ "text" ] }
             | "lsp", "lsp_references" -> { title = "References"; fallback = "References"; layout = Listen; queries = []; hidden = [ "text" ] }
+            | "debug", "debug_state" -> { title = "Debugger"; fallback = "DebugState"; layout = Listen; queries = []; hidden = [ "session" ] }
+            | "debug", "debug_output" -> { title = "Debug console"; fallback = "DebugConsole"; layout = Listen; queries = []; hidden = [ "session" ] }
+            | "debug", "debug_breakpoints" -> { title = "Breakpoints"; fallback = "Breakpoints"; layout = Listen; queries = []; hidden = [] }
             | "lsp", "lsp_workspace_symbols" ->
                 { title = "Workspace symbols"; fallback = "WorkspaceSymbols"; layout = Listen; queries = [ "query" ]; hidden = [] }
             | _ ->
