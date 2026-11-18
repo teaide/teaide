@@ -15,6 +15,14 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   input_submit : text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  widget_create :
+    name:string option ->
+    integration:string ->
+    tool:string ->
+    arguments:Yojson.Safe.t ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -69,6 +77,8 @@ let handle t elsewhere ~reply (command : Protocol.command) =
   | Widget_event { widget; path; text } -> elsewhere.widget_event ~widget ~path ~text ~reply
   | Tool_call { call; integration; tool; arguments } -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply
   | Input_submit { text } -> elsewhere.input_submit ~text ~reply
+  | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply
+  | Widget_create_from_bus { name; source } -> elsewhere.widget_create_from_bus ~name ~source ~reply
   | Diff_accept { diff } -> (
       match diff_state diff with
       | Open (Protocol.By_agent _, _) -> append (Diff_accepted { diff })

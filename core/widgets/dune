@@ -5,6 +5,7 @@
   protocol
   log
   integration
+  workspace
   lwt
   lwt.unix
   yojson
@@ -19,7 +20,7 @@
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm)
  (action
   (with-stdout-to
    library.ml
@@ -30,6 +31,8 @@
     (cat lib/Bus.elm)
     (echo "|elm}\n\nlet feed = {elm|")
     (cat lib/Feed.elm)
+    (echo "|elm}\n\nlet auto = {elm|")
+    (cat lib/Auto.elm)
     (echo "|elm}\n")))))
 
 (data_only_dirs lib)
