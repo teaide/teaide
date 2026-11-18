@@ -257,7 +257,7 @@ Imported first by `shell/kit/kit.js`, before the elements are defined. It sets u
 
 ## Wiring patch
 
-`docs/observability-wiring.patch` applies with `git apply` to this branch (main as of bcb848c plus this branch) and touches:
+`docs/observability-wiring.patch` applies with `git apply` to this branch (main as of cad399a plus this branch) and touches:
 
 - `core/bin/main.ml`, `test/sandbox/sandbox.ml`: `Telemetry.start ~service:Core`.
 - `core/server/server.ml`: POST bodies in `Request`, `POST /v1/traces`, `command <kind>` spans from the frame's `traceparent`, socket frame and byte counters.
