@@ -52,4 +52,7 @@ app.ports.outbound.subscribe((command) => {
   if (socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(command));
 });
 app.ports.reconnect.subscribe(() => setTimeout(open, 500));
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "p") event.preventDefault();
+});
 open();

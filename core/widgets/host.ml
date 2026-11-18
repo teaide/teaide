@@ -506,10 +506,10 @@ let watch t ~sources ~reply =
   let rec followed sent =
     let seen = Log.last t.log in
     let read = Integration.Hub.read t.hub sources in
-    let found =
+    let found, woken =
       match List.filter (fun source -> not (List.mem_assoc source read)) sources with
-      | [] -> read
-      | _ :: _ -> read @ Rows.sources (Log.since t.log 0)
+      | [] -> (read, [])
+      | _ :: _ -> (read @ Rows.sources (Log.since t.log 0), [ Lwt.map ignore (Log.after t.log seen) ])
     in
     let fresh =
       List.filter_map
@@ -522,7 +522,7 @@ let watch t ~sources ~reply =
     in
     Lwt.bind (Lwt_list.iter_s (fun (source, value) -> reply (Protocol.Source_changed { source; value })) fresh) (fun () ->
         Lwt.bind
-          (Lwt.pick [ Integration.Hub.changed t.hub; Lwt.map ignore (Log.after t.log seen); Lwt_unix.sleep 3. ])
+          (Lwt.pick (Integration.Hub.changed t.hub :: Lwt_unix.sleep 3. :: woken))
           (fun () -> followed (fresh @ List.filter (fun (source, _) -> not (List.mem_assoc source fresh)) sent)))
   in
   Lwt.finalize

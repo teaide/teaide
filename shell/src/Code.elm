@@ -431,7 +431,7 @@ answered call result model =
                     settled
 
                 Stepped ->
-                    Tuple.first (paused (Debugging.state result) settled)
+                    settled
         )
         (Dict.get call model.calls)
 

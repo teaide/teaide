@@ -335,7 +335,19 @@ await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill("#absoluteUrl");
 check("# in the finder finds workspace symbols", await settled(() => /absoluteUrl/.test(document.querySelector("#finder .w-results")?.innerText ?? ""), null, 15000));
 await page.locator("#file-search input").press("Enter");
-check("a workspace symbol opens at its line", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000));
+const symbolLine = lineOf("lib/utils.ts", "export function absoluteUrl");
+check(
+  "a workspace symbol opens at its line",
+  await settled(
+    ({ selector, line }) => {
+      const view = document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts" && !document.querySelector("#finder") && document.querySelector(`${selector} .cm-content`)?.cmTile.root.view;
+      return !!view && view.state.doc.lineAt(view.state.selection.main.head).number === line;
+    },
+    { selector: activeEditor, line: symbolLine },
+    10000,
+  ),
+  `line ${symbolLine}`,
+);
 
 await toEnd();
 await page.keyboard.press("Enter");

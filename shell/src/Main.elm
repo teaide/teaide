@@ -1249,10 +1249,16 @@ hotkey overlay =
                                 Decode.succeed chosen
                 in
                 case ( overlay, String.toLower press.key, ( press.chord, press.shift ) ) of
-                    ( _, "p", ( Command, Shifted ) ) ->
+                    ( Bare, "p", ( Command, Shifted ) ) ->
                         Decode.succeed (Summon ">")
 
-                    ( _, "p", ( Command, Unshifted ) ) ->
+                    ( Searching _, "p", ( Command, Shifted ) ) ->
+                        Decode.succeed (Summon ">")
+
+                    ( Bare, "p", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Summon "")
+
+                    ( Searching _, "p", ( Command, Unshifted ) ) ->
                         Decode.succeed (Summon "")
 
                     ( Bare, "t", ( Command, _ ) ) ->
