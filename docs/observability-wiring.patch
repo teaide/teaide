@@ -1,6 +1,6 @@
 --- a/core/widgets/host.ml
 +++ b/core/widgets/host.ml
-@@ -94,13 +94,34 @@
+@@ -153,13 +153,34 @@
    in
    go 64 live tasks
  
@@ -35,7 +35,7 @@
          append t (Widget_tree { widget; tree });
          Some { tree; version; since_full = 0 }
        in
-@@ -116,6 +137,7 @@
+@@ -175,6 +196,7 @@
                  if previous.since_full >= 50 || String.length (Yojson.Safe.to_string edits) * 2 > String.length (Yojson.Safe.to_string tree)
                  then full version
                  else begin
@@ -43,7 +43,7 @@
                    append t (Widget_patch { widget; version; edits });
                    Some { tree; version; since_full = previous.since_full + 1 }
                  end)
-@@ -123,6 +145,7 @@
+@@ -182,6 +204,7 @@
        Ok { running with view = Some view; drawn }
  
  let broken t name failure =
@@ -51,7 +51,7 @@
    append t (Widget_failed { widget = Widget_id name; failure });
    Broken
  
-@@ -141,9 +164,18 @@
+@@ -203,9 +226,18 @@
      | None -> Lwt.return_ok running
      | Some _ when fuel = 0 -> Lwt.return_error Protocol.Restless_subscriptions
      | Some listening ->
@@ -73,7 +73,7 @@
          listened (fuel - 1)
            {
              running with
-@@ -161,6 +193,11 @@
+@@ -223,6 +255,11 @@
      (listened 32 running)
  
  let build (t : t) name file =
@@ -83,9 +83,9 @@
 +      built)
 +  @@
    let main = { Value.module_name = name; name = "main" } in
-   let devices = Integration.Hub.devices t.hub in
-   if List.mem name [ "Bus"; "Widget"; "Feed"; "Live"; "Main"; "Agent" ] then
-@@ -270,6 +307,11 @@
+   if List.mem name (taken t) then
+     Lwt.return (broken t name Name_taken)
+@@ -355,6 +392,11 @@
      | _ -> None
    in
    Lwt_mutex.with_lock t.lock (fun () ->
@@ -104,12 +104,12 @@
    log
    integration
 +  telemetry
+   workspace
    lwt
    lwt.unix
-   yojson
 --- a/core/integration/hub.ml
 +++ b/core/integration/hub.ml
-@@ -163,6 +163,13 @@
+@@ -169,6 +169,13 @@
             ])
         t.entries)
  
@@ -123,7 +123,7 @@
  let fetch t name source =
    match List.find_opt (fun entry -> entry.config.name = source.integration) t.entries with
    | Some { link = Ready { client; _ }; _ } ->
-@@ -173,7 +180,7 @@
+@@ -179,7 +186,7 @@
              Hashtbl.replace t.cache name value;
              Lwt_condition.broadcast t.signal ()
            end)
@@ -132,7 +132,7 @@
    | Some _ | None -> Lwt.return_unit
  
  let start ~project ~path =
-@@ -291,7 +298,7 @@
+@@ -312,7 +319,7 @@
                      (List.of_seq (Hashtbl.to_seq t.wanted)))
            | Some { access = Reads; _ } | None -> ());
            result)
@@ -356,7 +356,7 @@
 + (libraries protocol log server kernel workspace widgets integration maker telemetry lwt lwt.unix))
 --- a/core/maker/maker.ml
 +++ b/core/maker/maker.ml
-@@ -71,6 +71,7 @@
+@@ -72,6 +72,7 @@
      Lwt.pick [ watch seen; Lwt.map (fun () -> Silent) (Lwt_unix.sleep (Float.of_int patience)) ]
    in
    let rec attempt model number prompt =

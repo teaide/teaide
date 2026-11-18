@@ -193,14 +193,14 @@ Histogram buckets: 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 
 - **Shell → core.** `telemetry.js` adds a top-level `"traceparent"` to every command frame (`{"kind", "payload", "traceparent"}`); `Protocol.command_of_json` ignores unknown top-level fields, and `Server` continues the trace from it. The protocol schema does not change.
 - **Shell spans → core.** The browser exports OTLP/JSON to `POST /v1/traces?token=<session token>` on the core. The core checks the token (and `Origin` when sent), appends the body to `spans.jsonl` as it came, keeping `service.name = teaide-shell`, and relays the same body to `$OTEL_EXPORTER_OTLP_ENDPOINT/v1/traces` when it is set.
 
-A trace from one click, as recorded in a sandbox run (offsets in ms from `traces_search` and `trace_get`):
+A trace from one shell command, as the `telemetry` integration returns it from a sandbox run (offset and duration in ms):
 
 ```
- 0.0  43.1  teaide-shell  ws.command tool.call
- 8.8  34.0  teaide        └ command tool.call
- 8.8  33.9  teaide          └ integration.call git.git_status
-31.7  10.7  teaide-mcp        └ mcp.server git_status
-43.9   3.1  teaide-shell  └ ui.render
+ 0.0  11.7  teaide-shell  ws.command tool.call
+ 1.7   9.7  teaide        └ command tool.call
+ 1.8   9.5  teaide          └ integration.call git.git_status
+ 2.2   9.1  teaide-mcp        └ mcp.server git_status
+11.5   0.5  teaide-shell  └ ui.render
 ```
 
 ## Export over OTLP
@@ -257,7 +257,7 @@ Imported first by `shell/kit/kit.js`, before the elements are defined. It sets u
 
 ## Wiring patch
 
-`docs/observability-wiring.patch` applies with `git apply` to this branch (main as of 9b27448 plus this branch) and touches:
+`docs/observability-wiring.patch` applies with `git apply` to this branch (main as of b9e8ac2 plus this branch) and touches:
 
 - `core/bin/main.ml`, `test/sandbox/sandbox.ml`: `Telemetry.start ~service:Core`.
 - `core/server/server.ml`: POST bodies in `Request`, `POST /v1/traces`, `command <kind>` spans from the frame's `traceparent`, socket frame and byte counters.
