@@ -294,6 +294,8 @@ type Problem
     | WidgetNotRunning { widget : WidgetId }
     | IntegrationUnknown { integration : String }
     | IntegrationUnavailable { integration : String }
+    | IntegrationNeedsLogin { integration : String, url : String }
+    | IntegrationNeedsSecrets { integration : String, variables : List String }
     | ToolFailed { integration : String, tool : String, report : String }
     | ModelNotConfigured { setup : ModelSetup }
     | ModelFailed { fault : ModelFault }
@@ -402,6 +404,18 @@ problemDecoder =
                         Decode.map
                             (\integration -> IntegrationUnavailable { integration = integration })
                             (Decode.field "integration" Decode.string)
+
+                    "integration_needs_login" ->
+                        Decode.map2
+                            (\integration url -> IntegrationNeedsLogin { integration = integration, url = url })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "url" Decode.string)
+
+                    "integration_needs_secrets" ->
+                        Decode.map2
+                            (\integration variables -> IntegrationNeedsSecrets { integration = integration, variables = variables })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "variables" (Decode.list Decode.string))
 
                     "tool_failed" ->
                         Decode.map3

@@ -1,82 +1,222 @@
+type credential = Anonymous | Bearer of string | Unset of string | Oauth of Oauth.client
+type token = { variable : string; value : string }
+
 type transport =
   | Stdio of { command : string; args : string list; env : (string * string) list }
-  | Http of { url : string; token : string option }
+  | Http of { url : string; credential : credential }
+  | Sse of { url : string; credential : credential }
+  | Openapi of { spec : string; base : string option; token : token option }
 
-type use = Demo of transport | Live of transport | Off of string
+type error =
+  | Unset_variables of string list
+  | Unknown_transport of string
+  | Unknown_auth of string
+  | No_transport
+  | No_list
+  | Unknown_integration of string
+  | Unknown_use of string
 
+type use = Demo of (transport, [ `Config of error ]) result | Live of (transport, [ `Config of error ]) result | Off
 type live = { needs : string list; reach : string; docs : string }
 
-type t = { name : string; title : string; category : string; use : use; live : live }
+type t = {
+  name : string;
+  title : string;
+  category : string;
+  use : use;
+  sides : [ `Demo | `Live ] list;
+  live : live;
+}
 
-let parse json =
-  let open Yojson.Safe.Util in
-  let text key json = Option.value ~default:"" (to_string_option (member key json)) in
-  let expanded value =
-    let rec go acc rest =
-      match String.index_opt rest '$' with
-      | Some i when i + 1 < String.length rest && rest.[i + 1] = '{' -> (
-          match String.index_from_opt rest i '}' with
-          | None -> Ok (acc ^ rest)
-          | Some j -> (
-              let variable = String.sub rest (i + 2) (j - i - 2) in
-              match Sys.getenv_opt variable with
-              | None | Some "" -> Error variable
-              | Some found -> go (acc ^ String.sub rest 0 i ^ found) (String.sub rest (j + 1) (String.length rest - j - 1))))
-      | _ -> Ok (acc ^ rest)
-    in
-    go "" value
+let json_of_error error =
+  let tagged tag fields = `Assoc (("error", `String tag) :: fields) in
+  match error with
+  | Unset_variables names -> tagged "unset_variables" [ ("variables", `List (List.map (fun name -> `String name) names)) ]
+  | Unknown_transport kind -> tagged "unknown_transport" [ ("transport", `String kind) ]
+  | Unknown_auth kind -> tagged "unknown_auth" [ ("auth", `String kind) ]
+  | No_transport -> tagged "no_transport" []
+  | No_list -> tagged "no_list" []
+  | Unknown_integration name -> tagged "unknown_integration" [ ("name", `String name) ]
+  | Unknown_use word -> tagged "unknown_use" [ ("use", `String word) ]
+
+let member key json = match json with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
+let text key json = match member key json with `String text -> text | _ -> ""
+
+let parse ~lookup json =
+  let strings key json =
+    match member key json with `List items -> List.filter_map (function `String text -> Some text | _ -> None) items | _ -> []
   in
-  let transport json =
-    let strings key = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member key json))) in
-    let env =
-      List.fold_right
-        (fun (key, value) acc ->
-          Result.bind acc (fun acc -> Result.map (fun value -> (key, value) :: acc) (expanded (Option.value ~default:"" (to_string_option value)))))
-        (Option.value ~default:[] (to_option to_assoc (member "env" json)))
-        (Ok [])
+  let expanded value =
+    let n = String.length value and buffer = Buffer.create (String.length value) in
+    let rec go i missing =
+      if i >= n then missing
+      else if value.[i] = '$' && i + 1 < n && value.[i + 1] = '{' then
+        match String.index_from_opt value i '}' with
+        | None ->
+            Buffer.add_string buffer (String.sub value i (n - i));
+            missing
+        | Some j ->
+            let variable = String.sub value (i + 2) (j - i - 2) in
+            go (j + 1)
+              (Option.fold ~none:(variable :: missing)
+                 ~some:(fun found ->
+                   Buffer.add_string buffer found;
+                   missing)
+                 (lookup variable))
+      else begin
+        Buffer.add_char buffer value.[i];
+        go (i + 1) missing
+      end
     in
-    let token () =
-      Option.fold ~none:(Ok None) ~some:(fun token -> Result.map Option.some (expanded token)) (to_string_option (member "token" json))
+    match go 0 [] with [] -> Ok (Buffer.contents buffer) | missing -> Error (List.rev missing)
+  in
+  let gathered results =
+    List.fold_right
+      (fun result acc ->
+        match (result, acc) with
+        | Ok value, Ok values -> Ok (value :: values)
+        | Error missing, Ok _ | Ok _, Error missing -> Error missing
+        | Error missing, Error more -> Error (missing @ more))
+      results (Ok [])
+  in
+  let unset names = Error (`Config (Unset_variables (List.sort_uniq compare names))) in
+  let transport needs json =
+    let credential () =
+      match text "auth" json with
+      | "" | "none" -> Ok Anonymous
+      | "bearer" -> (
+          match member "token" json with
+          | `String token -> (
+              match expanded token with
+              | Ok value -> Ok (Bearer value)
+              | Error [ variable ] -> Ok (Unset variable)
+              | Error names -> Error (`Unset names))
+          | _ -> Ok Anonymous)
+      | "oauth" -> (
+          let named suffix =
+            match member ("client_" ^ suffix) json with
+            | `String given -> Some given
+            | _ ->
+                List.find_map
+                  (fun need ->
+                    if String.ends_with ~suffix:("_CLIENT_" ^ String.uppercase_ascii suffix) need then Some ("${" ^ need ^ "}") else None)
+                  needs
+          in
+          match named "id" with
+          | None -> Ok (Oauth Oauth.Registered)
+          | Some id -> (
+              match (expanded id, Option.map expanded (named "secret")) with
+              | Ok id, None -> Ok (Oauth (Oauth.Configured { id; secret = None }))
+              | Ok id, Some (Ok secret) -> Ok (Oauth (Oauth.Configured { id; secret = Some secret }))
+              | Error missing, Some (Error more) -> Error (`Unset (missing @ more))
+              | Error missing, (None | Some (Ok _)) | Ok _, Some (Error missing) -> Error (`Unset missing)))
+      | other -> Error (`Auth other)
     in
-    let missing variable = Error ("нет переменной окружения " ^ variable) in
-    match text "transport" json with
-    | "" | "stdio" -> (
-        match env with
-        | Error variable -> missing variable
-        | Ok env -> Ok (Stdio { command = text "command" json; args = strings "args"; env }))
-    | "http" -> Result.fold ~error:missing ~ok:(fun token -> Ok (Http { url = text "url" json; token })) (token ())
-    | other -> Error ("транспорт " ^ other ^ " пока не подключён")
+    let remote wrap =
+      match (expanded (text "url" json), credential ()) with
+      | Ok url, Ok credential -> Ok (wrap url credential)
+      | _, Error (`Auth other) -> Error (`Config (Unknown_auth other))
+      | Error missing, Ok _ | Ok _, Error (`Unset missing) -> unset missing
+      | Error missing, Error (`Unset more) -> unset (missing @ more)
+    in
+    match json with
+    | `Assoc _ -> (
+        match text "transport" json with
+        | "" | "stdio" -> (
+            let env =
+              match member "env" json with
+              | `Assoc pairs ->
+                  List.map
+                    (fun (key, value) -> Result.map (fun value -> (key, value)) (expanded (match value with `String text -> text | _ -> "")))
+                    pairs
+              | _ -> []
+            in
+            match (gathered (List.map expanded (text "command" json :: strings "args" json)), gathered env) with
+            | Ok (command :: args), Ok env -> Ok (Stdio { command; args; env })
+            | Ok [], _ -> Error (`Config No_transport)
+            | Error missing, Ok _ | Ok _, Error missing -> unset missing
+            | Error missing, Error more -> unset (missing @ more))
+        | "http" -> remote (fun url credential -> Http { url; credential })
+        | "sse" -> remote (fun url credential -> Sse { url; credential })
+        | "openapi" -> (
+            let variable token =
+              let n = String.length token in
+              if n > 3 && String.starts_with ~prefix:"${" token && String.index_opt token '}' = Some (n - 1) then String.sub token 2 (n - 3)
+              else "TEAIDE_" ^ String.uppercase_ascii (String.map (fun c -> if c = '-' then '_' else c) (text "name" json)) ^ "_TOKEN"
+            in
+            let token =
+              match (text "auth" json, member "token" json) with
+              | ("bearer" | "header"), `String token -> Result.map (fun value -> Some { variable = variable token; value }) (expanded token)
+              | _ -> Ok None
+            in
+            let base = match member "base" json with `String base -> Result.map Option.some (expanded base) | _ -> Ok None in
+            match (expanded (text "spec" json), base, token) with
+            | Ok spec, Ok base, Ok token -> Ok (Openapi { spec; base; token })
+            | spec, base, token ->
+                unset
+                  (List.concat_map
+                     (function Error missing -> missing | Ok () -> [])
+                     [ Result.map ignore spec; Result.map ignore base; Result.map ignore token ]))
+        | other -> Error (`Config (Unknown_transport other)))
+    | _ -> Error (`Config No_transport)
   in
   let entry json =
-    let name = text "name" json in
-    let chosen key wrap = Result.fold ~ok:wrap ~error:(fun reason -> Off reason) (transport (member key json)) in
-    let use =
-      match text "use" json with
-      | "demo" -> chosen "demo" (fun transport -> Demo transport)
-      | "live" -> chosen "live" (fun transport -> Live transport)
-      | _ -> Off "выключена"
-    in
+    let name = text "name" json and needs = strings "needs" json in
     let live = member "live" json in
-    let reach =
-      match text "transport" live with
-      | "http" | "sse" -> text "url" live ^ (match text "auth" live with "" | "none" -> "" | auth -> ", " ^ auth)
-      | "openapi" -> "OpenAPI " ^ text "spec" live
-      | "stdio" -> String.concat " " (text "command" live :: List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" live))))
-      | _ -> ""
-    in
     {
       name;
-      title = Option.value ~default:name (to_string_option (member "title" json));
+      title = (match member "title" json with `String title -> title | _ -> name);
       category = text "category" json;
-      use;
+      use =
+        (match text "use" json with
+        | "demo" -> Demo (transport needs (member "demo" json))
+        | "live" -> Live (transport needs live)
+        | _ -> Off);
+      sides =
+        List.filter_map
+          (fun (key, side) -> match member key json with `Assoc _ -> Some side | _ -> None)
+          [ ("demo", `Demo); ("live", `Live) ];
       live =
         {
-          needs = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "needs" json)));
-          reach;
+          needs;
+          reach =
+            (match text "transport" live with
+            | "http" | "sse" -> text "url" live ^ (match text "auth" live with "" | "none" -> "" | auth -> ", " ^ auth)
+            | "openapi" -> "OpenAPI " ^ text "spec" live
+            | "stdio" -> String.concat " " (text "command" live :: strings "args" live)
+            | _ -> "");
           docs = text "docs" json;
         };
     }
   in
   match member "integrations" json with
   | `List entries -> Ok (List.map entry (List.filter (fun json -> text "name" json <> "") entries))
-  | _ | (exception Type_error _) -> Error (`Config "нет списка integrations")
+  | _ -> Error (`Config No_list)
+
+let choice = function
+  | "demo" -> Ok `Demo
+  | "live" -> Ok `Live
+  | "off" -> Ok `Off
+  | other -> Error (`Config (Unknown_use other))
+
+let chosen ~name choice json =
+  let replaced key value = function
+    | `Assoc fields when List.mem_assoc key fields ->
+        `Assoc (List.map (fun (field, old) -> (field, if field = key then value else old)) fields)
+    | `Assoc fields -> `Assoc (fields @ [ (key, value) ])
+    | other -> other
+  in
+  match member "integrations" json with
+  | `List entries -> (
+      match List.find_opt (fun entry -> text "name" entry = name) entries with
+      | None -> Error (`Config (Unknown_integration name))
+      | Some entry -> (
+          let word = match choice with `Demo -> "demo" | `Live -> "live" | `Off -> "off" in
+          match (choice, member word entry) with
+          | `Off, _ | (`Demo | `Live), `Assoc _ ->
+              Ok
+                (replaced "integrations"
+                   (`List (List.map (fun entry -> if text "name" entry = name then replaced "use" (`String word) entry else entry) entries))
+                   json)
+          | (`Demo | `Live), _ -> Error (`Config No_transport)))
+  | _ -> Error (`Config No_list)

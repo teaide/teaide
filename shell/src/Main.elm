@@ -496,6 +496,12 @@ problemText problem =
         Protocol.IntegrationUnavailable p ->
             p.integration ++ " is not connected."
 
+        Protocol.IntegrationNeedsLogin p ->
+            p.integration ++ " needs you to sign in: open Integrations and press Connect."
+
+        Protocol.IntegrationNeedsSecrets p ->
+            p.integration ++ " needs " ++ String.join ", " p.variables ++ ": set them in Integrations."
+
         Protocol.ToolFailed p ->
             p.integration ++ "." ++ p.tool ++ ": " ++ p.report
 
