@@ -10,8 +10,6 @@ type t = {
 type refusal = Stale | Unshareable
 type left = Occupied | Deserted
 
-let text_root = "text"
-
 let open_ ~dir doc =
   Result.bind (Store.open_ ~dir doc) (fun store ->
       let seeded =
@@ -20,7 +18,7 @@ let open_ ~dir doc =
             match Workspace.read path with
             | Workspace.Text { text; version = current } when current = version -> (
                 match
-                  Update.seed ~client:(int_of_string ("0x" ^ String.sub (Doc.key doc) 0 7)) ~root:text_root text
+                  Update.seed ~client:(int_of_string ("0x" ^ String.sub (Doc.key doc) 0 7)) ~root:"text" text
                 with
                 | Update.Nothing -> Ok ()
                 | Update.Changes update -> Store.append store update)

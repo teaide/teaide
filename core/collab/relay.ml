@@ -8,10 +8,13 @@ type t = {
   rooms : (string, Room.t) Hashtbl.t;
 }
 
-let create ~log ~session ~project ~dir ~owner ~remote =
+type settings = { owner : Person.Name.t; remote : Origin.t option }
+type request = { path : string; query : (string * string) list; headers : (string * string) list }
+
+let create ~log ~session ~dir { owner; remote } =
   {
     log;
-    project;
+    project = Workspace.at dir;
     dir = Filename.concat (Filename.concat dir ".teaide") "collab";
     remote;
     people = People.create log ~session ~owner;
@@ -21,13 +24,13 @@ let create ~log ~session ~project ~dir ~owner ~remote =
 
 let own t token = People.own t.people token
 
-let origin t ~local sent =
+let origin (t : t) ~local sent =
   if String.equal sent local then Some sent
   else Option.map Origin.to_string (Option.bind t.remote (fun remote -> Origin.matches remote sent))
 
 let person t token = People.holder t.people token
 
-let serve t ~local ~path ~query ~headers input output =
+let serve (t : t) ~local { path; query; headers } input output =
   let decoded text =
     let rec from at found =
       match String.index_from_opt text at '%' with

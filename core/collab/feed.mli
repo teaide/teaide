@@ -1,8 +1,4 @@
-(** The people channel, [/collab/feed]: the same frames as [/ws], for the collaboration part of the log.
-    Out: a [person.admitted] reply first, then every [person.invited], [comment.added] and [thread.resolved]
-    event, an [invite.minted] reply per invite, and a [problem] reply per refused command.
-    In: [comment.on_file], [comment.on_widget], [comment.on_node], [comment.reply], [thread.resolve] and
-    [person.invite]. *)
+(** The people channel [/collab/feed]: [/ws] frames for the people and comments of the log. *)
 
 type command =
   | Start of { target : Protocol.target; text : Threads.Text.t }

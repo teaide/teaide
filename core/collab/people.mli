@@ -1,5 +1,4 @@
-(** Everyone who may join: the owner with the core's launch token, and the guests the owner invited.
-    People are logged as [person.invited] the first time they matter; tokens live only in memory. *)
+(** Who may join: the owner by the launch token, invited guests by theirs; tokens live only in memory. *)
 
 type t
 
