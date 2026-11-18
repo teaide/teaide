@@ -36,14 +36,15 @@ module Event : sig
   type t =
     | Attached of { id : string; title : string }
     | Exited of Js.Json.t  (** The exit code, or null when the core did not say. *)
-    | Refused of string  (** The code the core or the terminal integration refused with. *)
+    | Gone  (** The session no longer exists. *)
+    | Refused of string  (** Any other code the core or the terminal integration refused with. *)
     | Lost  (** The socket closed with no exit or refusal: the core went away. *)
     | Typed  (** A key pressed in a pane whose session ended. *)
     | Focused
 
   val of_json : Js.Json.t -> t option
 end = struct
-  type t = Attached of { id : string; title : string } | Exited of Js.Json.t | Refused of string | Lost | Typed | Focused
+  type t = Attached of { id : string; title : string } | Exited of Js.Json.t | Gone | Refused of string | Lost | Typed | Focused
 
   let of_json json =
     Option.bind (Js.Json.decodeObject json) (fun fields ->
@@ -51,7 +52,7 @@ end = struct
         match text "kind" with
         | Some "attached" -> Option.bind (text "id") (fun id -> Option.map (fun title -> Attached { id; title }) (text "title"))
         | Some "exited" -> Some (Exited (Option.value ~default:Js.Json.null (Js.Dict.get fields "code")))
-        | Some "refused" -> Option.map (fun code -> Refused code) (text "code")
+        | Some "refused" -> Option.map (function "unknown_session" -> Gone | code -> Refused code) (text "code")
         | Some "lost" -> Some Lost
         | Some "typed" -> Some Typed
         | Some "focused" -> Some Focused
@@ -194,7 +195,7 @@ let () =
                 | Event.Exited code, (Opening | Joining _ | Ended _ | Broken _) ->
                     ended view code;
                     ignore (relinked model key (Ended { title = "Terminal" }))
-                | Event.Refused "unknown_session", _ ->
+                | Event.Gone, _ ->
                     dispose view;
                     ignore (removed model key)
                 | Event.Refused code, _ ->
@@ -308,5 +309,5 @@ let () =
                 match !state with
                 | Detached waiting -> state := Detached { waiting with session = Some session }
                 | Shown model -> ignore (attached model session))
-              (Js.Json.decodeString json));
+              (Option.bind (Js.Json.decodeString json) (function "" -> None | session -> Some session)));
       })
