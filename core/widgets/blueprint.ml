@@ -176,6 +176,8 @@ let written hub ~project ~taken order =
             | "lsp", "lsp_references" -> { title = "References"; fallback = "References"; layout = Listen; queries = []; hidden = [ "text" ] }
             | "lsp", "lsp_workspace_symbols" ->
                 { title = "Workspace symbols"; fallback = "WorkspaceSymbols"; layout = Listen; queries = [ "query" ]; hidden = [] }
+            | "tests", "tests_results" -> { title = "Test results"; fallback = "TestResults"; layout = Listen; queries = []; hidden = [] }
+            | "tests", "tests_runs" -> { title = "Test runs"; fallback = "TestRuns"; layout = Listen; queries = []; hidden = [] }
             | _ ->
                 let size = String.length reach.module_name in
                 let rest =

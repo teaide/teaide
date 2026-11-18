@@ -144,7 +144,8 @@ module Process : sig
   type view = { order : order; pid : int; started : float; state : state; address : string option }
 
   val order : Yojson.Safe.t -> (order, [> `Tool of Tool.failure | `Terminal of error ]) result
-  val start : root:string -> order -> (t, [> `Terminal of error ]) result
+  val ordered : name:string -> command:string -> (order, [> `Terminal of error ]) result
+  val start : ?lines:int -> root:string -> order -> (t, [> `Terminal of error ]) result
   val stop : t -> state
   val view : t -> view
   val tail : t -> int -> string list
@@ -248,15 +249,20 @@ end = struct
       scan `Unlabelled (List.filter (fun token -> token <> "") (String.split_on_char ' ' (String.map (function '\t' -> ' ' | c -> c) t)))
   end
 
+  let ordered ~name ~command =
+    match (String.trim name, String.trim command) with
+    | "", _ -> Error (`Terminal Empty_name)
+    | _, "" -> Error (`Terminal Empty_command)
+    | _, _ -> Ok { name; command; port = None }
+
   let order arguments =
     Result.bind (Tool.argument arguments "name") (fun name ->
         Result.bind (Tool.argument arguments "command") (fun command ->
-            match (String.trim name, String.trim command, Yojson.Safe.Util.member "port" arguments) with
-            | "", _, _ -> Error (`Terminal Empty_name)
-            | _, "", _ -> Error (`Terminal Empty_command)
-            | _, _, `Null -> Ok { name; command; port = None }
-            | _, _, `Int port when port > 0 && port < 65536 -> Ok { name; command; port = Some port }
-            | _, _, other -> Error (`Terminal (Invalid_port other))))
+            Result.bind (ordered ~name ~command) (fun order ->
+                match Yojson.Safe.Util.member "port" arguments with
+                | `Null -> Ok order
+                | `Int port when port > 0 && port < 65536 -> Ok { order with port = Some port }
+                | other -> Error (`Terminal (Invalid_port other)))))
 
   let view t =
     Mutex.protect t.lock (fun () ->
@@ -273,8 +279,7 @@ end = struct
         let skipped = Queue.length t.lines - max 0 count in
         List.filteri (fun i _ -> i >= skipped) (List.of_seq (Queue.to_seq t.lines)))
 
-  let start ~root order =
-    let capacity = 2000 in
+  let start ?(lines = 2000) ~root order =
     match
       let reading, writing = Unix.pipe ~cloexec:true () in
       let watched, lifeline = Unix.pipe ~cloexec:true () in
@@ -317,7 +322,7 @@ end = struct
             Buffer.clear pending;
             Mutex.protect t.lock (fun () ->
                 Queue.push (Line.to_string line) t.lines;
-                if Queue.length t.lines > capacity then ignore (Queue.pop t.lines);
+                if Queue.length t.lines > lines then ignore (Queue.pop t.lines);
                 t.heard <- Option.fold ~none:(Line.address line) ~some:Option.some t.heard)
           in
           let rec drain () =
