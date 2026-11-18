@@ -133,6 +133,16 @@ Guidance: [modal](https://carbondesignsystem.com/components/modal/usage/), [list
 - [x] **Finder results** use Carbon's list-box menu markup: the highlighted item follows ↑/↓, and each option is `role="option"`.
 - [x] **The portal's mode** is a tag: "Read only" with the view icon, or "Editing" with the edit icon. Unsent edits raise a warning inline notification.
 
+### Code screen
+Guidance: [tabs](https://carbondesignsystem.com/components/tabs/usage/), [content switcher](https://carbondesignsystem.com/components/content-switcher/usage/), [tree view](https://carbondesignsystem.com/components/tree-view/usage/), [notification](https://carbondesignsystem.com/components/notification/usage/)
+
+- [x] **A page header** titled "Code", with the active file's path as the description, error and warning counts as status tags, and "Go to symbol" as a ghost page action.
+- [x] **Open files are dismissable line tabs.** An unsaved file shows the 16 px `circle--filled` icon before its name, as Carbon's tabs with icons do; the close button stays Carbon's.
+- [x] **The side pane is a small content switcher** over Outline (a `cds-tree-view`, size xs), References and Problems (contained lists with clickable items; problems carry `error--filled` and `warning--alt--filled`).
+- [x] **A save conflict is a low-contrast inline actionable notification** above the editor, with Overwrite as its action and Reload as a ghost button.
+- [x] **Rename preview and code actions are medium modals** with the files or actions as a contained list; the footer pairs Cancel with Apply.
+- [x] **Inside the editor**, tooltips, the completion list, lint marks and the find panel use Carbon tokens (layer-02, support colours for diagnostics, IBM Plex Mono); the rename prompt and the find panel are `cds-text-input`s and ghost `cds-button`s.
+
 ### Canvases (agents board, screen canvases)
 Guidance: Carbon has no canvas component; X6 renders the canvas, and everything on it is Carbon (see `decisions.md`).
 

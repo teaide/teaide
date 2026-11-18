@@ -20,7 +20,7 @@ external place : people -> Js.Json.t -> unit = "place" [@@mel.module "@teaide/fa
 external resume : people -> unit = "resume" [@@mel.module "@teaide/facades/collab-people"]
 external pause : people -> unit = "pause" [@@mel.module "@teaide/facades/collab-people"]
 
-(** Where a person is: the screen under the header, the file in the portal, and the queue item they face. *)
+(** Where a person is: the screen under the header, the file in the portal or the Code screen, and the queue item they face. *)
 module Here : sig
   type t
 
@@ -29,7 +29,7 @@ module Here : sig
   val followed : t -> Js.Json.t
 end = struct
   (** The screen under the header. *)
-  type screen = Board | Widgets | Screen of string
+  type screen = Board | Widgets | Code | Screen of string
 
   (** What a person does with the queue item in front of them. *)
   type doing = Looking | Answering
@@ -44,6 +44,7 @@ end = struct
           Option.bind (text "screen") (function
             | "board" -> Some Board
             | "widgets" -> Some Widgets
+            | "code" -> Some Code
             | name when String.length name > String.length prefix && String.sub name 0 (String.length prefix) = prefix
               ->
                 Some (Screen (String.sub name (String.length prefix) (String.length name - String.length prefix)))
@@ -63,7 +64,7 @@ end = struct
 
   let named { screen; file; _ } =
     [
-      ("screen", Js.Json.string (match screen with Board -> "board" | Widgets -> "widgets" | Screen id -> "widget:" ^ id));
+      ("screen", Js.Json.string (match screen with Board -> "board" | Widgets -> "widgets" | Code -> "code" | Screen id -> "widget:" ^ id));
       ("file", Option.fold ~none:Js.Json.null ~some:Js.Json.string file);
     ]
 

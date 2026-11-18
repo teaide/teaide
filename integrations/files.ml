@@ -16,6 +16,7 @@ type error =
   | Uncreatable of { path : string; report : string }  (** The system's report. *)
   | Not_directory of string
   | Unrenamable of { path : string; report : string }  (** The system's report. *)
+  | Edits_malformed of int  (** The edit at this index lacks a number or the new text. *)
 
 let skipped = [ ".git"; "_build"; "node_modules"; ".teaide"; "_opam"; "dist" ]
 
@@ -45,6 +46,7 @@ let failure = function
         | Uncreatable { path; report } -> ("uncreatable", reported path report, "Cannot create " ^ path ^ ": " ^ report)
         | Not_directory path -> ("not_directory", `String path, "This is a file, not a folder: " ^ path)
         | Unrenamable { path; report } -> ("unrenamable", reported path report, "Cannot rename " ^ path ^ ": " ^ report)
+        | Edits_malformed index -> ("edits_malformed", `Int index, Printf.sprintf "Edit %d needs line, column, endLine, endColumn and newText" index)
       in
       { Tool.code; id; text }
 
@@ -346,6 +348,44 @@ let tools root =
                      | Some base, Some version when version = base -> saved ()
                      | Some _, Some version -> Error (`Files (Conflict { path; version }))
                      | Some _, None -> Error (`Files (Vanished path))))));
+    };
+    {
+      name = "edit_file";
+      about =
+        "Replace ranges of a project file: each edit has line, column, endLine and endColumn (from 1, columns in characters, the end excluded) and newText; base is the sha256 of the text the edits were made against.";
+      access = Tool.Changes;
+      fields =
+        [
+          Tool.required "path" `String "Path from the project root";
+          Tool.required "edits" `Array "[{line, column, endLine, endColumn, newText}]";
+          Tool.optional "base" `String "sha256 (hex) of the text the edits were made against";
+        ];
+      run =
+        (fun arguments ->
+          let ranges =
+            let open Yojson.Safe.Util in
+            let edits = match member "edits" arguments with `List edits -> edits | _ -> [] in
+            List.fold_right
+              (fun (index, edit) rest ->
+                Result.bind rest (fun rest ->
+                    let number key = to_int_option (member key edit) in
+                    match (number "line", number "column", number "endLine", number "endColumn", to_string_option (member "newText" edit)) with
+                    | Some line, Some column, Some end_line, Some end_column, Some text ->
+                        Ok (({ Lsp_text.line; column }, { Lsp_text.line = end_line; column = end_column }, text) :: rest)
+                    | _ -> Error (`Files (Edits_malformed index))))
+              (List.mapi (fun index edit -> (index, edit)) edits)
+              (Ok [])
+          in
+          Result.map_error failure
+            (Result.bind (needed_path arguments "path") (fun path ->
+                 Result.bind ranges (fun ranges ->
+                     match (current path, Tool.text arguments "base") with
+                     | None, _ -> Error (`Files (Vanished path))
+                     | Some text, Some base when sha256 text <> base -> Error (`Files (Conflict { path; version = sha256 text }))
+                     | Some text, (Some _ | None) ->
+                         Result.map
+                           (fun version -> `Assoc [ ("path", `String path); ("version", `String version); ("edits", `Int (List.length ranges)) ])
+                           (write path (Lsp_text.replaced (Lsp_text.of_string text) ranges))))));
     };
     {
       name = "create_file";

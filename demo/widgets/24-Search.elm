@@ -3,6 +3,7 @@ module Search exposing (main)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
+import Teaide
 import Widget
 import Workspace
 
@@ -23,6 +24,8 @@ type Model
 type Msg
     = Asked String
     | Answered String (Result String Decode.Value)
+    | Open Hit
+    | Opened (Result String Decode.Value)
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
@@ -48,6 +51,15 @@ update msg model =
                     , Live.attempt (Answered pattern)
                         (Workspace.grep (Encode.object [ ( "pattern", Encode.string pattern ) ]))
                     )
+
+        Open hit ->
+            ( model
+            , Live.attempt Opened
+                (Teaide.openFile (Encode.object [ ( "path", Encode.string hit.path ), ( "line", Encode.int hit.line ), ( "column", Encode.int 1 ) ]))
+            )
+
+        Opened _ ->
+            ( model, Cmd.none )
 
         Answered pattern result ->
             let
@@ -103,9 +115,9 @@ view model =
                 Found pattern hits ->
                     Widget.column
                         [ Widget.muted (String.fromInt (List.length hits) ++ " matches for \"" ++ pattern ++ "\"")
-                        , Widget.structuredList [ "File", "Line", "Text" ]
+                        , Widget.structuredList [ "Where", "Text" ]
                             (List.map
-                                (\hit -> [ Widget.text hit.path, Widget.muted (String.fromInt hit.line), Widget.code hit.text ])
+                                (\hit -> [ Widget.link (hit.path ++ ":" ++ String.fromInt hit.line) (Open hit), Widget.code hit.text ])
                                 hits
                             )
                         ]

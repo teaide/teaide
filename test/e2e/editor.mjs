@@ -1,0 +1,399 @@
+import { chromium } from "playwright-core";
+import { spawn, execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const build = resolve(process.argv[2] ?? join(root, "_build/default"));
+const shots = process.argv[3];
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? " — " + detail : ""}`);
+};
+const budget = (name, measured, limit) => check(`${name} < ${limit} ms`, measured !== null && measured < limit, measured === null ? "not measured" : `${measured.toFixed(1)} ms`);
+
+const source = join(root, "demo/projects/taxonomy");
+if (!existsSync(join(source, "package.json"))) {
+  console.error("demo/projects/taxonomy is empty: run git submodule update --init demo/projects/taxonomy");
+  process.exit(2);
+}
+const modules = join(tmpdir(), "teaide-taxonomy-modules");
+if (!existsSync(join(modules, "node_modules/typescript/package.json"))) {
+  console.log("installing the taxonomy dependencies once into " + modules);
+  mkdirSync(modules, { recursive: true });
+  copyFileSync(join(source, "package.json"), join(modules, "package.json"));
+  execFileSync("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", "--legacy-peer-deps"], { cwd: modules, stdio: "ignore" });
+}
+const project = mkdtempSync(join(tmpdir(), "teaide-editor-"));
+rmdirSync(project);
+execFileSync("git", ["clone", "-q", source, project]);
+symlinkSync(join(modules, "node_modules"), join(project, "node_modules"));
+writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modules\nlib/generated.ts\n", { flag: "a" });
+const generated = Array.from({ length: 2000 }, (_, at) => `export const value${at} = (input: number): number => input * ${at} + ${at % 7}`).join("\n") + "\n";
+writeFileSync(join(project, "lib/generated.ts"), generated);
+mkdirSync(join(project, "widgets"));
+for (const file of ["20-Explorer.elm", "22-Changes.elm", "24-Search.elm", "26-Problems.elm", "50-Incident.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+
+const child = spawn(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
+  stdio: ["ignore", "pipe", "inherit"],
+  env: { ...process.env, TEAIDE_DEMO_WORLD: "taxonomy" },
+});
+process.on("exit", () => child.kill());
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", r));
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+const cdp = await page.context().newCDPSession(page);
+await page.goto(url);
+await page.evaluate(() => {
+  window.paintedWhen = (probe, timeout = 15000) =>
+    new Promise((resolve) => {
+      const done = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+        requestAnimationFrame(() => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => resolve(performance.now());
+          channel.port2.postMessage(null);
+        });
+      };
+      const observer = new MutationObserver(() => probe() && done());
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        resolve(null);
+      }, timeout);
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      if (probe()) done();
+    });
+  window.answered = (tool) => performance.getEntriesByName(`teaide:answered:${tool}`).at(-1)?.startTime ?? null;
+});
+
+const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+const activeEditor = "#code .code-editor:not([hidden])";
+const editorText = () => page.evaluate((selector) => document.querySelector(`${selector} .cm-content`)?.innerText ?? "", activeEditor);
+const activeTab = () => page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value") ?? "");
+const showCode = () => page.locator("cds-side-nav-link", { hasText: "Code" }).click();
+const selectTab = async (path) => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.locator(`#code-tabs cds-tab[value="${path}"]`).click();
+    const shown = await settled(
+      (path) => document.querySelector("#code-tabs")?.getAttribute("value") === path && !!document.querySelector(`#code .code-editor[data-path="${path}"]:not([hidden]) .cm-content`)?.checkVisibility(),
+      path,
+      3000,
+    );
+    if (shown) return;
+  }
+};
+const lineOf = (path, needle) => readFileSync(join(project, path), "utf8").split("\n").findIndex((line) => line.includes(needle)) + 1;
+const goTo = async (line, column) => {
+  await page.locator(`${activeEditor} .cm-content`).click();
+  await page.evaluate(
+    ({ selector, line, column }) => {
+      const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+      const at = view.state.doc.line(line).from + column - 1;
+      view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+      view.focus();
+    },
+    { selector: activeEditor, line, column },
+  );
+};
+const coordsOf = (line, column) =>
+  page.evaluate(
+    ({ selector, line, column }) => {
+      const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+      const box = view.coordsAtPos(view.state.doc.line(line).from + column - 1);
+      return { x: box.left + 2, y: (box.top + box.bottom) / 2 };
+    },
+    { selector: activeEditor, line, column },
+  );
+
+check("the Code screen is in the side navigation", await settled(() => [...document.querySelectorAll("cds-side-nav-link")].some((n) => n.innerText.trim() === "Code"), null, 30000));
+
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+const explorer = page.locator("#w-Explorer");
+await settled(() => !!document.querySelector("#w-Explorer"), null, 60000);
+await explorer.scrollIntoViewIfNeeded();
+check("the Explorer draws the project tree", await settled(() => !!document.querySelector('#w-Explorer cds-tree-node[data-branch="lib"]'), null, 60000));
+const lib = page.locator('#w-Explorer cds-tree-node[data-branch="lib"]');
+await lib.locator(".cds--tree-parent-node__toggle").first().click();
+check("expanding a folder shows its files", await settled(() => !!document.querySelector('#w-Explorer cds-tree-node[data-branch="lib/utils.ts"]')?.checkVisibility(), null, 5000));
+writeFileSync(join(project, "aaa-first.md"), "# first\n");
+mkdirSync(join(project, "aab"));
+writeFileSync(join(project, "aab/inside.ts"), 'export const inside: number = "one"\n');
+const shifted = await settled(() => !!document.querySelector('#w-Explorer cds-tree-node[data-branch="aab"]'), null, 15000);
+const expansion = await page.evaluate(() => [...document.querySelectorAll("#w-Explorer cds-tree-node")].filter((node) => node.isExpanded).map((node) => node.dataset.branch));
+check("a re-render that inserts entries keeps the expanded folder expanded, and only it", shifted && JSON.stringify(expansion) === JSON.stringify(["lib"]), JSON.stringify(expansion));
+await page.locator('#w-Explorer cds-tree-node[data-branch="lib/utils.ts"]').locator("#label").click();
+check("selecting a nested file in the Explorer opens it in the Code screen", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 15000), await activeTab());
+check("the opened file shows its text", await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("export function cn"), activeEditor, 10000));
+if (shots) await page.screenshot({ path: join(shots, "editor-opened.png") });
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.locator('#w-Explorer cds-tree-node[data-branch="lib/utils.ts"]').locator("#label").click();
+check("selecting the same file again brings the Code screen back", await settled(() => !document.querySelector("#code")?.hidden, null, 10000));
+await page.locator("cds-side-nav-link", { hasText: "Agents" }).click();
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await explorer.scrollIntoViewIfNeeded();
+check("the Explorer keeps its expansion after it is drawn again", await settled(() => document.querySelector('#w-Explorer cds-tree-node[data-branch="lib"]')?.isExpanded === true && !document.querySelector('#w-Explorer cds-tree-node[data-branch="components"]')?.isExpanded, null, 10000));
+await showCode();
+
+const utilsLine = lineOf("lib/utils.ts", "export function cn");
+let hover = "";
+for (let attempt = 0; attempt < 40 && !hover.includes("function cn(...inputs: ClassValue[]): string"); attempt++) {
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(200);
+  const at = await coordsOf(utilsLine, 18);
+  await page.mouse.move(at.x, at.y);
+  await page.waitForSelector(".cm-tooltip-hover", { timeout: 4000 }).catch(() => {});
+  hover = await page.evaluate(() => document.querySelector(".cm-tooltip-hover")?.innerText ?? "");
+  if (!hover.includes("string")) await page.waitForTimeout(1000);
+}
+check("hover on cn shows its signature", hover.includes("function cn(...inputs: ClassValue[]): string"), JSON.stringify(hover));
+check("the outline lists the file's symbols", await settled(() => ["cn", "formatDate", "absoluteUrl"].every((name) => !!document.querySelector(`#code-outline cds-tree-node[label="${name}"]`)), null, 15000));
+
+await page.mouse.move(5, 5);
+await page.keyboard.press("Escape");
+await page.keyboard.press(" ");
+await page.waitForSelector("#finder", { timeout: 5000 });
+await page.locator("#file-search input").fill("ui/button");
+await settled(() => /components\/ui\/button\.tsx/.test(document.querySelector("#finder")?.innerText ?? ""), null, 5000);
+await page.locator("#file-search input").press("Enter");
+check("the finder opens a file in a new tab", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "components/ui/button.tsx", null, 10000), await activeTab());
+await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("buttonVariants"), activeEditor, 10000);
+await page.locator('#code-tabs cds-tab[value="lib/utils.ts"]').evaluate((tab) => tab.shadowRoot.querySelector(".cds--tabs__nav-item--close").click());
+check("closing a tab removes it", await settled(() => !document.querySelector('#code-tabs cds-tab[value="lib/utils.ts"]'), null, 5000));
+const usage = lineOf("components/ui/button.tsx", "cn(buttonVariants");
+const usageColumn = readFileSync(join(project, "components/ui/button.tsx"), "utf8").split("\n")[usage - 1].indexOf("cn(") + 2;
+await goTo(usage, usageColumn);
+const definitionPainted = page.evaluate(() => paintedWhen(() => {
+  const editor = document.querySelector('#code .code-editor[data-path="lib/utils.ts"]:not([hidden])');
+  return (editor?.querySelector(".cm-activeLine")?.textContent ?? "").includes("export function cn");
+}, 20000));
+await page.keyboard.press("F12");
+const definitionAt = await definitionPainted;
+const definitionAnswer = await page.evaluate(() => answered("lsp_definition"));
+check("F12 on a use of cn opens lib/utils.ts", (await activeTab()) === "lib/utils.ts", await activeTab());
+const cursor = await page.evaluate((selector) => {
+  const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+  const head = view.state.selection.main.head;
+  return view.state.doc.lineAt(head).number;
+}, activeEditor);
+check("F12 puts the cursor on the definition, line 6", cursor === 6, `line ${cursor}`);
+budget("go to definition: the answer to the new tab painted", definitionAt !== null && definitionAnswer !== null ? definitionAt - definitionAnswer : null, 200);
+
+await selectTab("components/ui/button.tsx");
+await goTo(usage, usageColumn);
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+await page.locator('#code-tabs cds-tab[value="lib/utils.ts"]').evaluate((tab) => tab.shadowRoot.querySelector(".cds--tabs__nav-item--close").click());
+await settled(() => !document.querySelector('#code-tabs cds-tab[value="lib/utils.ts"]'), null, 5000);
+const clickAt = await coordsOf(usage, usageColumn);
+await page.keyboard.down(mod);
+await page.mouse.click(clickAt.x, clickAt.y);
+await page.keyboard.up(mod);
+check(`${mod}+click on a use of cn goes to its definition`, await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000), await activeTab());
+
+await goTo(utilsLine, 18);
+await page.keyboard.press("Shift+F12");
+check("Shift+F12 lists the references of cn in the side pane", await settled(() => document.querySelectorAll("#code-references cds-contained-list-item").length >= 10, null, 15000), String(await page.evaluate(() => document.querySelectorAll("#code-references cds-contained-list-item").length)));
+await page.locator("#code-references cds-contained-list-item", { hasText: "components/ui/toast.tsx" }).first().click();
+check("a reference opens its file", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "components/ui/toast.tsx", null, 10000), await activeTab());
+
+await selectTab("lib/utils.ts");
+await goTo(utilsLine, 18);
+await page.keyboard.press("F2");
+await page.waitForSelector(".cm-teaide-rename cds-text-input", { timeout: 5000 });
+await page.keyboard.press(`${mod}+a`);
+await page.keyboard.type("classNames");
+await page.keyboard.press("Enter");
+check("F2 previews the rename across files", await settled(() => /Rename cn to classNames/.test(document.querySelector("#code-rename")?.innerText ?? "") && document.querySelectorAll("#code-rename cds-contained-list-item").length >= 5, null, 15000), await page.evaluate(() => document.querySelector("#code-rename")?.innerText.slice(0, 200) ?? "no preview"));
+if (shots) await page.screenshot({ path: join(shots, "editor-rename.png") });
+await page.locator("#code-rename cds-modal-footer-button", { hasText: "Cancel" }).click();
+await settled(() => !document.querySelector("#code-rename"), null, 5000);
+
+const formatLine = lineOf("lib/utils.ts", "export function formatDate");
+await goTo(formatLine, 30);
+await page.keyboard.press("F2");
+await page.waitForSelector(".cm-teaide-rename cds-text-input", { timeout: 5000 });
+await page.keyboard.press(`${mod}+a`);
+await page.keyboard.type("value");
+await page.keyboard.press("Enter");
+await settled(() => /Rename input to value/.test(document.querySelector("#code-rename")?.innerText ?? ""), null, 15000);
+await page.locator("#code-rename-apply").click();
+check("applying a rename changes the open buffer", await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("new Date(value)"), activeEditor, 10000), (await editorText()).slice(0, 300));
+check("the edited tab is marked unsaved", await settled(() => !!document.querySelector('#code-tabs cds-tab[value="lib/utils.ts"] .code-dirty'), null, 5000));
+
+const toEnd = () =>
+  page.evaluate((selector) => {
+    const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    view.focus();
+  }, activeEditor);
+await toEnd();
+await page.keyboard.press("Enter");
+await page.keyboard.type("const broken: number = ");
+await page.keyboard.type('"text"');
+check("a type error shows as a lint mark", await settled(() => !!document.querySelector("#code .cm-lintRange-error"), null, 20000));
+check("the problem count shows in the header", await settled(() => /1 error\b/.test(document.querySelector("#code .cds--page-header")?.innerText ?? ""), null, 10000), await page.evaluate(() => document.querySelector("#code .cds--page-header")?.innerText ?? ""));
+await page.locator("#code-side cds-content-switcher-item", { hasText: "Problems" }).click();
+check("the problems pane lists it", await settled(() => /not assignable to type 'number'/.test(document.querySelector("#code-problems")?.innerText ?? ""), null, 5000));
+if (shots) await page.screenshot({ path: join(shots, "editor-problems.png") });
+
+await toEnd();
+await page.keyboard.press("Enter");
+await page.keyboard.type("const total = c");
+await page.evaluate(() => performance.clearMarks("teaide:answered:lsp_completion"));
+const popupPainted = page.evaluate(() => paintedWhen(() => [...document.querySelectorAll(".cm-tooltip-autocomplete li")].some((item) => item.textContent.includes("cn")), 15000));
+await page.keyboard.type("n");
+const popupAt = await popupPainted;
+const completionAnswer = await page.evaluate(() => answered("lsp_completion"));
+check("completion offers cn while typing", popupAt !== null);
+budget("completion popup painted after the server answers", popupAt !== null && completionAnswer !== null ? popupAt - completionAnswer : null, 150);
+await page.keyboard.press("Enter");
+await page.keyboard.type("(");
+check("signature help shows the parameters of cn", await settled(() => /inputs: ClassValue\[\]/.test(document.querySelector(".cm-teaide-signature")?.innerText ?? ""), null, 10000));
+await page.keyboard.type('"a")');
+
+await page.evaluate((selector) => {
+  const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+  window.typed = [];
+  view.contentDOM.addEventListener(
+    "keydown",
+    (event) =>
+      requestAnimationFrame(() => {
+        const frame = performance.now();
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => window.typed.push({ start: event.timeStamp, frame, painted: performance.now() });
+        channel.port2.postMessage(null);
+      }),
+    true,
+  );
+}, activeEditor);
+await page.keyboard.press("Enter");
+await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline", transferMode: "ReturnAsStream" });
+await page.keyboard.type("// a comment typed to time each keystroke from input to paint", { delay: 40 });
+const traced = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
+await cdp.send("Tracing.end");
+const { stream } = await traced;
+let raw = "";
+for (;;) {
+  const { data, eof } = await cdp.send("IO.read", { handle: stream });
+  raw += data;
+  if (eof) break;
+}
+await cdp.send("IO.close", { handle: stream });
+const events = JSON.parse(raw).traceEvents ?? JSON.parse(raw);
+const main = events.find((event) => event.name === "thread_name" && event.args?.name === "CrRendererMain" && events.some((other) => other.tid === event.tid && other.name === "EventDispatch"));
+const onMain = events.filter((event) => main && event.pid === main.pid && event.tid === main.tid && event.ph === "X").sort((a, b) => a.ts - b.ts);
+const keydowns = onMain.filter((event) => event.name === "EventDispatch" && event.args?.data?.type === "keydown");
+const latencies = keydowns.map((keydown, index) => {
+  const next = keydowns[index + 1]?.ts ?? Infinity;
+  const input = onMain.filter((event) => event.name === "EventDispatch" && event.ts >= keydown.ts && event.ts < next && ["input", "textInput", "keypress", "beforeinput"].includes(event.args?.data?.type)).at(-1) ?? keydown;
+  const paint = onMain.find((event) => (event.name === "Paint" || event.name === "PaintImage" || event.name === "Commit") && event.ts >= input.ts + input.dur);
+  if (paint === undefined) return null;
+  const end = paint.ts + paint.dur;
+  const busy = onMain
+    .filter((event) => event.name === "RunTask" && event.ts < end && event.ts + event.dur > keydown.ts)
+    .reduce((total, event) => total + Math.min(end, event.ts + event.dur) - Math.max(keydown.ts, event.ts), 0);
+  return { wall: (end - keydown.ts) / 1000, busy: busy / 1000 };
+}).filter((value) => value !== null);
+const sorted = (values) => [...values].sort((a, b) => a - b);
+const percentile = (values, p) => sorted(values)[Math.min(values.length - 1, Math.floor(values.length * p))];
+const busy = latencies.map((value) => value.busy);
+const wall = latencies.map((value) => value.wall);
+console.log(`keystrokes traced: ${latencies.length}, main-thread work p50 ${percentile(busy, 0.5)?.toFixed(2)} ms, p95 ${percentile(busy, 0.95)?.toFixed(2)} ms, max ${Math.max(...busy).toFixed(2)} ms; input to paint p50 ${percentile(wall, 0.5)?.toFixed(2)} ms, p95 ${percentile(wall, 0.95)?.toFixed(2)} ms`);
+check("every keystroke was traced to a paint", latencies.length >= 50, String(latencies.length));
+budget("keystroke to paint, main-thread work of the slowest keystroke", busy.length > 0 ? Math.max(...busy) : null, 16);
+budget("keystroke to paint, input to painted frame (p95)", percentile(wall, 0.95) ?? null, 16);
+
+const savedText = await page.evaluate((selector) => document.querySelector(`${selector} .cm-content`).cmTile.root.view.state.doc.toString(), activeEditor);
+await page.keyboard.press(`${mod}+s`);
+check("⌘S writes the file through the workspace", await settled(() => !document.querySelector('#code-tabs cds-tab[value="lib/utils.ts"] .code-dirty'), null, 10000) && readFileSync(join(project, "lib/utils.ts"), "utf8") === savedText);
+writeFileSync(join(project, "lib/utils.ts"), readFileSync(join(project, "lib/utils.ts"), "utf8") + "// changed on disk\n");
+await page.keyboard.type(" ");
+await page.keyboard.press(`${mod}+s`);
+check("saving over a file changed on disk shows the conflict", await settled(() => /changed on disk/.test(document.querySelector("#code cds-actionable-notification")?.getAttribute("title") ?? ""), null, 10000));
+if (shots) await page.screenshot({ path: join(shots, "editor-conflict.png") });
+await page.locator("#code cds-actionable-notification-button", { hasText: "Overwrite" }).click();
+check("Overwrite writes the editor's text over the disk", await settled(() => !document.querySelector("#code cds-actionable-notification"), null, 10000) && !readFileSync(join(project, "lib/utils.ts"), "utf8").includes("// changed on disk"));
+
+await page.locator("#code-symbols").click();
+await page.waitForSelector("#finder", { timeout: 5000 });
+await page.locator("#file-search input").fill("#absoluteUrl");
+check("# in the finder finds workspace symbols", await settled(() => /absoluteUrl/.test(document.querySelector("#finder .w-results")?.innerText ?? ""), null, 15000));
+await page.locator("#file-search input").press("Enter");
+check("a workspace symbol opens at its line", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000));
+
+await toEnd();
+await page.keyboard.press("Enter");
+await page.keyboard.type("const  spaced  =  [1,2]");
+await page.keyboard.press("Shift+Alt+F");
+check("Shift+Alt+F formats the document", await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("const spaced = [1, 2]"), activeEditor, 15000));
+await toEnd();
+await page.keyboard.press("Enter");
+await page.keyboard.type("const merged = extendTailwindMerge");
+await page.keyboard.press("Escape");
+await settled(() => [...document.querySelectorAll("#code .cm-lintRange-error")].some((mark) => mark.textContent.includes("extendTailwindMerge")), null, 20000);
+await page.keyboard.press("ArrowLeft");
+await page.keyboard.press(`${mod}+.`);
+check("⌘. lists the code actions", await settled(() => /tailwind-merge/.test(document.querySelector("#code-actions")?.innerText ?? ""), null, 15000), await page.evaluate(() => document.querySelector("#code-actions")?.innerText.slice(0, 300) ?? "no list"));
+await page.locator("#code-actions cds-contained-list-item:not([disabled])", { hasText: "tailwind-merge" }).first().click();
+check("a code action with edits applies them", await settled((selector) => /import \{[^}]*extendTailwindMerge[^}]*\} from "tailwind-merge"/.test(document.querySelector(`${selector} .cm-content`)?.innerText ?? ""), activeEditor, 10000), (await editorText()).split("\n").slice(0, 3).join(" / "));
+await page.keyboard.press(`${mod}+s`);
+await settled(() => !document.querySelector('#code-tabs cds-tab[value="lib/utils.ts"] .code-dirty'), null, 10000);
+
+await page.keyboard.press("Escape");
+await page.evaluate(() => document.activeElement?.blur());
+await page.mouse.click(1500, 980);
+await page.keyboard.press(" ");
+await page.waitForSelector("#finder", { timeout: 5000 });
+await page.locator("#file-search input").fill("lib/generated");
+await settled(() => /lib\/generated\.ts/.test(document.querySelector("#finder .w-results")?.innerText ?? ""), null, 5000);
+const bigPainted = page.evaluate(() => paintedWhen(() => (document.querySelector('#code .code-editor[data-path="lib/generated.ts"]:not([hidden]) .cm-content')?.textContent ?? "").includes("value0 =")));
+const pressed = await page.evaluate(() => performance.now());
+await page.locator("#file-search input").press("Enter");
+const bigAt = await bigPainted;
+check("a 2,000-line file opens", bigAt !== null && (await page.evaluate(() => document.querySelector('#code .code-editor[data-path="lib/generated.ts"] .cm-content').cmTile.root.view.state.doc.lines)) >= 2000);
+budget("opening a 2,000-line file, Enter to painted", bigAt !== null ? bigAt - pressed : null, 100);
+
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.locator("#w-Search").scrollIntoViewIfNeeded();
+await page.locator("#w-Search cds-search input").fill("twMerge(");
+await page.locator("#w-Search cds-search input").press("Enter");
+await settled(() => /lib\/utils\.ts:\d+/.test(document.querySelector("#w-Search")?.innerText ?? ""), null, 15000);
+await page.locator("#w-Search cds-link", { hasText: "lib/utils.ts" }).first().click();
+check("a search hit opens its file in the Code screen", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000));
+
+await page.locator("cds-side-nav-link", { hasText: "Incident" }).click().catch(() => {});
+const frame = page.locator("#screen cds-link", { hasText: "app/api/posts/route.ts:23" }).first();
+const framed = await frame.waitFor({ timeout: 30000 }).then(() => true, () => false);
+if (framed) await frame.click();
+check("a Sentry stack frame opens its file at the line", framed && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "app/api/posts/route.ts", null, 10000)));
+
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.locator("#w-Problems").scrollIntoViewIfNeeded();
+const problem = page.locator("#w-Problems cds-link", { hasText: "aab/inside.ts:1" }).first();
+const listed = await problem.waitFor({ timeout: 60000 }).then(() => true, () => false);
+if (listed) await problem.click();
+check("a problem in the Problems widget opens its file", listed && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "aab/inside.ts", null, 10000)), await activeTab());
+
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.locator("#w-Changes").scrollIntoViewIfNeeded();
+const changed = page.locator("#w-Changes cds-table-row", { hasText: "lib/utils.ts" }).locator("cds-button", { hasText: "Open" });
+const shown = await changed.waitFor({ timeout: 20000 }).then(() => true, () => false);
+if (shown) await changed.click();
+check("Open on a changed file in the Changes widget opens it", shown && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000)), await activeTab());
+
+check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
+await browser.close();
+child.kill();
+process.exit(results.every((r) => r.ok) ? 0 : 1);

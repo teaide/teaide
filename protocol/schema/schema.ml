@@ -180,6 +180,7 @@ let protocol =
               case "name_too_long" [ field "name" String ];
               case "name_not_text" [ field "name" String ];
               case "owner_only" [];
+              case "version_conflict" [ field "path" String; field "version" String ];
             ];
         };
         {
@@ -346,6 +347,10 @@ let protocol =
           kind = "person.admitted";
           fields =
             [ field "person" (Id "person"); field "name" String; field "colour" String; field "role" (Variant "role") ];
+        };
+        {
+          kind = "editor.open";
+          fields = [ field "path" String; field "line" (Option Int); field "column" (Option Int) ];
         };
         {
           kind = "invite.minted";

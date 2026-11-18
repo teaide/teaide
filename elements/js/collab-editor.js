@@ -3,7 +3,7 @@ import { EditorView, Decoration, ViewPlugin, keymap, showPanel, showTooltip } fr
 import { StateField, StateEffect } from "@codemirror/state";
 import { history, historyKeymap } from "@codemirror/commands";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
-import { open } from "./editor.js";
+import { open, replaced } from "./editor.js";
 import { join, leave, watch, admitted, threadsWhere, hex, comment, personOf } from "./collab.js";
 import { el, threadsView } from "./collab-thread.js";
 
@@ -131,7 +131,7 @@ export const show = (editor, path, text, version, language) => {
       if (editor.shared !== sharing || sharing.standing === "bound" || room.standing === "refused" || !room.provider.synced) return;
       sharing.standing = "bound";
       const view = editor.view;
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: room.text.toString() } });
+      replaced(view, room.text.toString(), undefined);
       view.dispatch({
         effects: editor.undo.reconfigure([
           yCollab(room.text, room.awareness, { undoManager: new Y.UndoManager(room.text) }),

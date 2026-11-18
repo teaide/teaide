@@ -6,6 +6,7 @@ html, body { block-size: 100%; overflow: hidden; background: var(--cds-backgroun
 .place { position: fixed; inset: var(--cds-spacing-09) 0 0 0; display: flex; flex-direction: column; overflow: auto; background: var(--cds-background); }
 @media (min-width: 66rem) { .place { inset-inline-start: 16rem; } }
 .place.screen:empty { display: none; }
+.place.code[hidden] { display: none; }
 .place > x-canvas, .w-page-canvas { flex: 1; min-block-size: 0; }
 .board-empty { flex: 1; padding: var(--cds-spacing-09) var(--cds-spacing-07); }
 #notices { position: fixed; inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-05)); inset-inline-end: var(--cds-spacing-05); z-index: 9000; display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
@@ -77,3 +78,20 @@ x-preview [hidden] { display: none !important; }
 /* Finder results: the Carbon list-box menu, laid in the modal instead of floating */
 .w-results.cds--list-box { block-size: auto; max-block-size: none; border-block-end: 0; background: transparent; cursor: default; }
 .w-results .cds--list-box__menu { position: static; box-shadow: none; max-block-size: 22rem; }
+
+/* Code screen: open files as Carbon tabs, the editor, and a side pane of outline, references and problems */
+.code { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
+.code > .cds--page-header { flex: none; }
+.code-main { display: flex; flex-direction: column; flex: 1; min-block-size: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-05); }
+.code-tabs { flex: none; }
+.code-dirty { margin-inline-end: var(--cds-spacing-02); color: var(--cds-icon-secondary); vertical-align: middle; }
+.code-body { display: flex; flex: 1; min-block-size: 0; gap: var(--cds-spacing-05); }
+.code-editors { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
+.code-editor { flex: 1; min-block-size: 0; display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
+.code-editor[hidden] { display: none; }
+.code-editor-surface { flex: 1; min-block-size: 0; block-size: auto; }
+.code-conflict { max-inline-size: none; }
+.code-side { flex: none; inline-size: 20rem; display: flex; flex-direction: column; gap: var(--cds-spacing-03); overflow: auto; }
+.code-side-empty { padding: var(--cds-spacing-03) 0; }
+.code-line { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+cds-tree-node x-icon { pointer-events: none; }

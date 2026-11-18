@@ -185,10 +185,47 @@ await page.waitForFunction(() => /src\/http\/router\.ml/.test(document.querySele
   () => check("the core answers the search with project files", false),
 );
 await page.locator("#file-search input").press("Enter");
-await page.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.textContent.includes("routes"), null, { timeout: 5000 }).then(
-  () => check("Enter opens the file in the portal", true),
-  async () => check("Enter opens the file in the portal", false, JSON.stringify(await page.evaluate(() => ({ finder: !!document.querySelector("#finder"), finderText: document.querySelector("#finder")?.innerText.slice(0, 120), portal: document.querySelector("#portal")?.innerText.slice(0, 120), notices: [...document.querySelectorAll(".notice")].map((n) => n.getAttribute("subtitle")), active: document.activeElement?.tagName })))),
+await page.waitForFunction(() => !document.querySelector("#code")?.hidden && document.querySelector("#code .code-editor:not([hidden]) .cm-content")?.textContent.includes("routes"), null, { timeout: 5000 }).then(
+  () => check("Enter opens the file in a tab of the Code screen", true),
+  async () => check("Enter opens the file in a tab of the Code screen", false, JSON.stringify(await page.evaluate(() => ({ finder: !!document.querySelector("#finder"), code: document.querySelector("#code")?.innerText.slice(0, 160), notices: [...document.querySelectorAll(".notice")].map((n) => n.getAttribute("subtitle")) })))),
 );
+check("the Code screen edits right away", (await page.getAttribute("#code .code-editor:not([hidden]) .cm-content", "contenteditable", { timeout: 5000 }).catch(() => "missing")) === "true");
+if (shots) await page.screenshot({ path: join(shots, "sandbox-code.png") });
+await page.locator("#code .code-editor:not([hidden]) .cm-content").click();
+await page.keyboard.press("Meta+ArrowDown");
+await page.keyboard.type("(* fixed in Code *)\n");
+await page.waitForSelector('#code-tabs cds-tab[value="src/http/router.ml"] .code-dirty', { timeout: 3000 }).then(
+  () => check("an edit marks the tab unsaved", true),
+  () => check("an edit marks the tab unsaved", false),
+);
+await page.keyboard.press("Meta+s");
+await page.waitForFunction(() => !document.querySelector('#code-tabs cds-tab[value="src/http/router.ml"] .code-dirty'), null, { timeout: 5000 }).then(
+  () => check("⌘S saves the tab", true),
+  () => check("⌘S saves the tab", false),
+);
+const written = readFileSync(join(project, "src/http/router.ml"), "utf8");
+check("⌘S writes exactly what was typed through the workspace", written.endsWith("(* fixed in Code *)\n") && written.startsWith("let routes"), JSON.stringify(written));
+
+await openQueue();
+let peeked = "";
+for (let i = 0; i < 30 && peeked === ""; i++) {
+  if ((await kind()) === "diff") {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(" ");
+
+    const opened = await page.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.textContent.length > 0, null, { timeout: 3000 }).then(() => true, () => false);
+    if (opened) peeked = await page.evaluate(() => document.querySelector("#portal cds-modal-heading")?.innerText ?? "");
+    else {
+      await page.keyboard.press("Escape");
+      await openQueue();
+    }
+  }
+  if (peeked === "") {
+    await page.keyboard.press("j");
+    await page.waitForTimeout(800);
+  }
+}
+check("Space on a diff in the queue opens its file in the portal", peeked !== "", peeked);
 check("the portal opens read-only", (await page.getAttribute("#portal .cm-content", "contenteditable", { timeout: 5000 }).catch(() => "missing")) === "false");
 if (shots) await page.screenshot({ path: join(shots, "sandbox-portal.png") });
 await page.evaluate(() => document.activeElement?.blur());
@@ -199,8 +236,8 @@ await page.keyboard.press("Meta+ArrowDown");
 await page.keyboard.type("(* fixed by hand *)\n");
 await page.keyboard.press("Meta+s");
 await page.waitForFunction(() => [...document.querySelectorAll("#notices .notice")].some((n) => /decision queue/.test(n.getAttribute("subtitle") ?? "")), null, { timeout: 5000 }).then(
-  () => check("⌘S stages the edit as a diff", true),
-  () => check("⌘S stages the edit as a diff", false),
+  () => check("⌘S in the portal stages the edit as a diff", true),
+  () => check("⌘S in the portal stages the edit as a diff", false),
 );
 await page.keyboard.press("Escape");
 await page.waitForTimeout(200);
@@ -215,11 +252,11 @@ for (let i = 0; i < 30 && !found; i++) {
   }
 }
 check("the human edit waits in the queue like an agent diff", found, await page.evaluate(() => (document.querySelector("#queue")?.innerText ?? "no queue").slice(0, 200)));
-if (found) {
+if (found && peeked !== "") {
   await page.keyboard.press("a");
   await page.waitForTimeout(800);
-  const written = readFileSync(join(project, "src/http/router.ml"), "utf8");
-  check("accepting the human edit writes exactly what was typed", written.endsWith("(* fixed by hand *)\n") && written.startsWith("let routes"), JSON.stringify(written));
+  const accepted = readFileSync(join(project, peeked), "utf8");
+  check("accepting the human edit writes exactly what was typed", accepted.endsWith("(* fixed by hand *)\n"), JSON.stringify(accepted));
 }
 await page.keyboard.press("Escape");
 await showWidgets();

@@ -7,6 +7,10 @@ type instance = {
   disconnected : (unit -> unit[@u]);
   doc : (Js.Json.t -> unit[@u]);
   mode : (Js.Json.t -> unit[@u]);
+  assist : (Js.Json.t -> unit[@u]);
+  reveal : (Js.Json.t -> unit[@u]);
+  edits : (Js.Json.t -> unit[@u]);
+  base : (Js.Json.t -> unit[@u]);
 }
 
 external define : string -> string array -> (host -> instance) -> unit = "define"
@@ -14,7 +18,7 @@ external define : string -> string array -> (host -> instance) -> unit = "define
 
 external emit : host -> string -> string -> unit = "emit" [@@mel.module "@teaide/facades/define"]
 
-external create : host -> (string -> unit) -> (string -> unit) -> editor = "create"
+external create : host -> (string -> unit) -> (string -> unit) -> (string -> unit) -> editor = "create"
 [@@mel.module "@teaide/facades/editor"]
 
 external show : editor -> string -> string -> string -> string -> unit = "show"
@@ -24,6 +28,11 @@ external release : editor -> unit = "release" [@@mel.module "@teaide/facades/col
 external read : editor -> unit = "read" [@@mel.module "@teaide/facades/editor"]
 external edit : editor -> unit = "edit" [@@mel.module "@teaide/facades/editor"]
 external destroy : editor -> unit = "destroy" [@@mel.module "@teaide/facades/editor"]
+external saved : editor -> unit = "saved" [@@mel.module "@teaide/facades/editor"]
+external move : editor -> int -> int -> unit = "reveal" [@@mel.module "@teaide/facades/editor"]
+external apply : editor -> Js.Json.t array -> unit = "apply" [@@mel.module "@teaide/facades/editor"]
+external enable : editor -> host -> unit = "enable" [@@mel.module "@teaide/facades/lsp"]
+external disable : editor -> unit = "disable" [@@mel.module "@teaide/facades/lsp"]
 
 (** The file the element shows, as the core sent it; an empty language means by the path. *)
 module Doc : sig
@@ -58,14 +67,57 @@ end = struct
     match Js.Json.decodeString json with Some "edit" -> Editing | Some _ | None -> Reading
 end
 
+(** Whether a language server assists the editor: completion, hover, diagnostics and navigation. *)
+module Assist : sig
+  type t = Plain | Language
+
+  val of_json : Js.Json.t -> t
+end = struct
+  type t = Plain | Language
+
+  let of_json json =
+    match Js.Json.decodeString json with Some "language" -> Language | Some _ | None -> Plain
+end
+
+(** A request the shell makes once per stamp, so that asking for the same thing again does it again. *)
+module Stamped : sig
+  type 'a t
+
+  val of_json : (Js.Json.t Js.Dict.t -> 'a option) -> Js.Json.t -> 'a t option
+  val value : 'a t -> 'a
+  val fresh : 'a t option -> 'a t -> 'a t option
+end = struct
+  type 'a t = { stamp : float; value : 'a }
+
+  let of_json read json =
+    Option.bind (Js.Json.decodeObject json) (fun fields ->
+        Option.bind (Option.bind (Js.Dict.get fields "stamp") Js.Json.decodeNumber) (fun stamp ->
+            Option.map (fun value -> { stamp; value }) (read fields)))
+
+  let value t = t.value
+  let fresh before after = Option.fold ~none:(Some after) ~some:(fun before -> if before.stamp = after.stamp then None else Some after) before
+end
+
+(** A line and a column, from 1, the column in characters. *)
+type place = { line : int; column : int }
+
 (** What the element should show, whether or not CodeMirror exists yet. *)
-type shown = { file : Doc.t option; mode : Mode.t }
+type shown = {
+  file : Doc.t option;
+  mode : Mode.t;
+  assist : Assist.t;
+  reveal : place Stamped.t option;
+  edits : Js.Json.t array Stamped.t option;
+  base : string option;
+}
 
 type state = Detached of shown | Attached of { editor : editor; shown : shown }
 
 let () =
-  define "x-editor" [| "doc"; "mode" |] (fun host ->
-      let state = ref (Detached { file = None; mode = Mode.Reading }) in
+  define "x-editor" [| "doc"; "mode"; "assist"; "reveal"; "edits"; "base" |] (fun host ->
+      let state =
+        ref (Detached { file = None; mode = Mode.Reading; assist = Assist.Plain; reveal = None; edits = None; base = None })
+      in
       let pending = ref None in
       let changed text =
         emit host "editor-changed" "";
@@ -79,9 +131,18 @@ let () =
                400)
       in
       let apply_mode editor (mode : Mode.t) = match mode with Reading -> read editor | Editing -> edit editor in
+      let apply_assist editor (assist : Assist.t) = match assist with Plain -> disable editor | Language -> enable editor host in
       let apply_file editor =
         Option.iter (fun ({ path; text; version; language } : Doc.t) -> show editor path text version language)
       in
+      let apply_reveal editor = Option.iter (fun reveal -> move editor (Stamped.value reveal).line (Stamped.value reveal).column) in
+      let updated change =
+        match !state with
+        | Detached shown -> state := Detached (change shown)
+        | Attached { editor; shown } -> state := Attached { editor; shown = change shown }
+      in
+      let attached act = match !state with Detached _ -> () | Attached { editor; shown } -> act editor shown in
+      let number fields name = Option.map int_of_float (Option.bind (Js.Dict.get fields name) Js.Json.decodeNumber) in
       {
         connected =
           (fun [@u] () ->
@@ -89,10 +150,12 @@ let () =
             | Attached _ -> ()
             | Detached shown ->
                 let editor =
-                  create host (fun text -> emit host "editor-save" text) changed
+                  create host (fun text -> emit host "editor-save" text) changed (fun dirty -> emit host "editor-dirty" dirty)
                 in
                 apply_file editor shown.file;
                 apply_mode editor shown.mode;
+                apply_assist editor shown.assist;
+                apply_reveal editor shown.reveal;
                 state := Attached { editor; shown });
         disconnected =
           (fun [@u] () ->
@@ -105,20 +168,47 @@ let () =
         doc =
           (fun [@u] json ->
             let file = Doc.of_json json in
-            match !state with
-            | Detached shown -> state := Detached { shown with file }
-            | Attached { editor; shown } ->
-                let unchanged = Option.bind shown.file (fun before -> Option.bind file (Doc.same before)) in
-                if Option.is_none unchanged then apply_file editor file;
-                state := Attached { editor; shown = { shown with file } });
+            attached (fun editor shown ->
+                if Option.is_none (Option.bind shown.file (fun before -> Option.bind file (Doc.same before))) then apply_file editor file);
+            updated (fun shown -> { shown with file }));
         mode =
           (fun [@u] json ->
             let mode = Mode.of_json json in
-            match !state with
-            | Detached shown -> state := Detached { shown with mode }
-            | Attached { editor; shown } ->
-                (match (shown.mode, mode) with
+            attached (fun editor shown ->
+                match (shown.mode, mode) with
                 | Reading, Editing | Editing, Reading -> apply_mode editor mode
                 | Reading, Reading | Editing, Editing -> ());
-                state := Attached { editor; shown = { shown with mode } });
+            updated (fun shown -> { shown with mode }));
+        assist =
+          (fun [@u] json ->
+            let assist = Assist.of_json json in
+            attached (fun editor shown ->
+                match (shown.assist, assist) with
+                | Plain, Language | Language, Plain -> apply_assist editor assist
+                | Plain, Plain | Language, Language -> ());
+            updated (fun shown -> { shown with assist }));
+        reveal =
+          (fun [@u] json ->
+            Option.iter
+              (fun reveal ->
+                attached (fun editor shown -> apply_reveal editor (Stamped.fresh shown.reveal reveal));
+                updated (fun shown -> { shown with reveal = Some reveal }))
+              (Stamped.of_json
+                 (fun fields -> Option.bind (number fields "line") (fun line -> Option.map (fun column -> { line; column }) (number fields "column")))
+                 json));
+        edits =
+          (fun [@u] json ->
+            Option.iter
+              (fun edits ->
+                attached (fun editor shown -> Option.iter (fun edits -> apply editor (Stamped.value edits)) (Stamped.fresh shown.edits edits));
+                updated (fun shown -> { shown with edits = Some edits }))
+              (Stamped.of_json (fun fields -> Option.bind (Js.Dict.get fields "edits") Js.Json.decodeArray) json));
+        base =
+          (fun [@u] json ->
+            let base = Js.Json.decodeString json in
+            attached (fun editor shown ->
+                match (shown.base, base) with
+                | Some before, Some after when before <> after -> saved editor
+                | Some _, Some _ | None, _ | Some _, None -> ());
+            updated (fun shown -> { shown with base }));
       })

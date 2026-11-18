@@ -5,6 +5,7 @@ import Board exposing (Board, Diff, Hosted, Pending(..), Shown(..))
 import Browser
 import Browser.Dom
 import Browser.Events
+import Code
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -18,6 +19,7 @@ import Pin
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), DecisionId, DiffId, Inbound(..), Reply(..), WidgetId, widgetIdToString)
 import Queue
+import Set exposing (Set)
 import Task
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
 
@@ -44,11 +46,12 @@ type Overlay
     | Viewing Portal
 
 
-{-| What fills the screen under the header: the agents board or a screen widget.
+{-| What fills the screen under the header: the agents board, the widgets, the code editor or a screen widget.
 -}
 type Place
     = OnBoard
     | OnWidgets
+    | OnCode
     | OnScreen WidgetId
 
 
@@ -84,11 +87,19 @@ type Hotkey
     | ChooseNext
     | ChoosePrevious
     | StartEditing
+    | FindSymbol
 
 
 type Focus
     = InField
     | Elsewhere
+
+
+{-| Whether a key came with Command (or Control) held.
+-}
+type Chord
+    = Plain
+    | Command
 
 
 {-| How a toast reads: news, a caution about what the person did, or a failure.
@@ -117,6 +128,8 @@ type alias Model =
     , revealed : List WidgetId
     , embedding : List WidgetId
     , pins : Pin.Pins
+    , code : Code.Model
+    , expanded : Set String
     }
 
 
@@ -134,7 +147,8 @@ type Msg
     | Pressing Hotkey
     | Focused
     | Typed String
-    | Pick String
+    | Pick Finder.Target
+    | Peek String
     | Saved String
     | Changed
     | External
@@ -147,6 +161,8 @@ type Msg
     | Dismissed Int
     | Pinned Pin.Msg
     | Followed { screen : String, file : Maybe String }
+    | FromCode Code.Msg
+    | Folded String Widget.Fold
 
 
 main : Program () Model Msg
@@ -165,6 +181,8 @@ main =
                   , revealed = []
                   , embedding = []
                   , pins = Pin.empty
+                  , code = Code.empty
+                  , expanded = Set.empty
                   }
                 , Cmd.none
                 )
@@ -202,6 +220,28 @@ update msg model =
             )
 
         FromSocket (Received (Replied (Problem reply))) ->
+            let
+                unopened =
+                    case reply.problem of
+                        Protocol.FileMissing p ->
+                            Just p.path
+
+                        Protocol.FileBinary p ->
+                            Just p.path
+
+                        Protocol.FileTooLarge p ->
+                            Just p.path
+
+                        Protocol.PathOutside p ->
+                            Just p.path
+
+                        _ ->
+                            Nothing
+
+                code =
+                    Maybe.withDefault model.code (Maybe.map (\path -> Code.unopenable path (problemText reply.problem) model.code) unopened)
+            in
+            Tuple.mapFirst (\next -> { next | code = code }) <|
             case model.overlay of
                 Viewing portal ->
                     case portal.file of
@@ -242,7 +282,36 @@ update msg model =
             ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
-            ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
+            case ( Code.answered answered.call answered.result model.code, model.overlay ) of
+                ( Just code, _ ) ->
+                    ( { model | code = code }, Cmd.none )
+
+                ( Nothing, Searching finder ) ->
+                    if answered.call == "symbols:" ++ finder.query then
+                        case Decode.decodeValue Finder.symbolsDecoder answered.result of
+                            Ok found ->
+                                case ( finder.choice, Finder.chosen { finder | found = found, answered = Just finder.query, chosen = 0 } ) of
+                                    ( Finder.OpenFirstWhenAnswered, Just target ) ->
+                                        update (Pick target) model
+
+                                    _ ->
+                                        ( { model | overlay = Searching { finder | answered = Just finder.query, found = found, chosen = 0, choice = Finder.Browsing } }, Cmd.none )
+
+                            Err _ ->
+                                ( { model | overlay = Searching { finder | answered = Just finder.query, found = Finder.Symbols [], chosen = 0 } }, Cmd.none )
+
+                    else
+                        ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
+
+                ( Nothing, _ ) ->
+                    ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
+
+        FromSocket (Received (Replied (EditorOpen opening))) ->
+            let
+                ( code, commands ) =
+                    Code.open opening.path (Maybe.map (\line -> { line = line, column = Maybe.withDefault 1 opening.column }) opening.line) model.code
+            in
+            ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
 
         FromSocket (Received (Replied (PersonAdmitted _))) ->
             ( model, Cmd.none )
@@ -251,7 +320,24 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            ( notice (severity refused.problem) (problemText refused.problem) model, Cmd.none )
+            case ( Code.refused refused.call refused.problem model.code, refused.problem ) of
+                ( Just code, Protocol.VersionConflict _ ) ->
+                    ( { model | code = code }, Cmd.none )
+
+                ( Just code, _ ) ->
+                    ( notice (severity refused.problem) (problemText refused.problem) { model | code = code }, Cmd.none )
+
+                ( Nothing, _ ) ->
+                    case model.overlay of
+                        Searching finder ->
+                            if refused.call == "symbols:" ++ finder.query then
+                                ( notice (severity refused.problem) (problemText refused.problem) { model | overlay = Searching { finder | answered = Just finder.query, found = Finder.Symbols [], chosen = 0 } }, Cmd.none )
+
+                            else
+                                ( notice (severity refused.problem) (problemText refused.problem) model, Cmd.none )
+
+                        _ ->
+                            ( notice (severity refused.problem) (problemText refused.problem) model, Cmd.none )
 
         FromSocket (Received (Replied (FileListed listed))) ->
             case model.overlay of
@@ -259,10 +345,10 @@ update msg model =
                     if finder.query == listed.query then
                         case ( finder.choice, listed.paths ) of
                             ( Finder.OpenFirstWhenAnswered, first :: _ ) ->
-                                update (Pick first) model
+                                update (Pick { path = first, at = Nothing }) model
 
                             _ ->
-                                ( { model | overlay = Searching { finder | answered = Just listed.query, paths = listed.paths, chosen = 0, choice = Finder.Browsing } }, Cmd.none )
+                                ( { model | overlay = Searching { finder | answered = Just listed.query, found = Finder.Paths listed.paths, chosen = 0, choice = Finder.Browsing } }, Cmd.none )
 
                     else
                         ( model, Cmd.none )
@@ -271,6 +357,7 @@ update msg model =
                     ( model, Cmd.none )
 
         FromSocket (Received (Replied (FileOpened opened))) ->
+            Tuple.mapFirst (\next -> { next | code = Code.opened opened model.code }) <|
             case model.overlay of
                 Viewing portal ->
                     if portal.path == opened.path then
@@ -360,14 +447,19 @@ update msg model =
                     ( { model | overlay = Bare }, Cmd.none )
 
         Pressing Find ->
-            ( { model | overlay = Searching { query = "", answered = Nothing, paths = [], chosen = 0, choice = Finder.Browsing } }
+            ( { model | overlay = Searching { query = "", answered = Nothing, found = Finder.Paths [], chosen = 0, choice = Finder.Browsing } }
             , Cmd.batch [ send (FileList { query = "" }), focus "file-search" ]
+            )
+
+        Pressing FindSymbol ->
+            ( { model | overlay = Searching { query = "#", answered = Nothing, found = Finder.Symbols [], chosen = 0, choice = Finder.Browsing } }
+            , focus "file-search"
             )
 
         Pressing OpenCurrentFile ->
             case Maybe.andThen (\diff -> List.head diff.hunks) (currentReview model) of
                 Just hunk ->
-                    update (Pick hunk.file) model
+                    update (Peek hunk.file) model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -392,14 +484,52 @@ update msg model =
         Typed query ->
             case model.overlay of
                 Searching finder ->
-                    ( { model | overlay = Searching { finder | query = query } }, send (FileList { query = query }) )
+                    ( { model | overlay = Searching { finder | query = query } }
+                    , if String.startsWith "#" query then
+                        send (ToolCall { call = "symbols:" ++ query, integration = "lsp", tool = "lsp_workspace_symbols", arguments = Encode.object [ ( "query", Encode.string (String.dropLeft 1 query) ) ] })
+
+                      else
+                        send (FileList { query = query })
+                    )
 
                 _ ->
                     ( model, Cmd.none )
 
-        Pick path ->
+        Pick target ->
+            let
+                ( code, commands ) =
+                    Code.open target.path target.at model.code
+            in
+            ( { model | overlay = Bare, code = code, place = OnCode }, Cmd.batch (List.map send commands) )
+
+        Peek path ->
             ( { model | overlay = Viewing { path = path, file = Loading, access = ReadOnly, edits = Clean } }
             , send (FileOpen { path = path })
+            )
+
+        FromCode coding ->
+            let
+                ( code, effect ) =
+                    Code.update coding model.code
+            in
+            case effect of
+                Code.Commands commands ->
+                    ( { model | code = code }, Cmd.batch (List.map send commands) )
+
+                Code.FindSymbols ->
+                    update (Pressing FindSymbol) { model | code = code }
+
+        Folded key fold ->
+            ( { model
+                | expanded =
+                    case fold of
+                        Widget.Expanded ->
+                            Set.insert key model.expanded
+
+                        Widget.Collapsed ->
+                            Set.remove key model.expanded
+              }
+            , Cmd.none
             )
 
         Saved text ->
@@ -470,9 +600,9 @@ update msg model =
         Chose ->
             case model.overlay of
                 Searching finder ->
-                    case Finder.chosenPath finder of
-                        Just path ->
-                            update (Pick path) model
+                    case Finder.chosen finder of
+                        Just target ->
+                            update (Pick target) model
 
                         Nothing ->
                             ( { model | overlay = Searching { finder | choice = Finder.OpenFirstWhenAnswered } }, Cmd.none )
@@ -488,6 +618,9 @@ update msg model =
                             if followed.screen == "widgets" then
                                 OnWidgets
 
+                            else if followed.screen == "code" then
+                                OnCode
+
                             else if String.startsWith "widget:" followed.screen then
                                 OnScreen (Protocol.WidgetId (String.dropLeft 7 followed.screen))
 
@@ -495,25 +628,36 @@ update msg model =
                                 OnBoard
                     }
             in
-            case ( followed.file, model.overlay ) of
-                ( Just path, Viewing portal ) ->
+            case ( followed.file, model.overlay, moved.place ) of
+                ( Just path, _, OnCode ) ->
+                    if Code.activePath model.code == Just path then
+                        ( moved, Cmd.none )
+
+                    else
+                        let
+                            ( code, commands ) =
+                                Code.open path Nothing moved.code
+                        in
+                        ( { moved | code = code }, Cmd.batch (List.map send commands) )
+
+                ( Just path, Viewing portal, _ ) ->
                     if portal.path == path then
                         ( moved, Cmd.none )
 
                     else
-                        update (Pick path) moved
+                        update (Peek path) moved
 
-                ( Just path, _ ) ->
-                    update (Pick path) moved
+                ( Just path, _, _ ) ->
+                    update (Peek path) moved
 
-                ( Nothing, Viewing portal ) ->
+                ( Nothing, Viewing portal, _ ) ->
                     if portal.edits == Clean then
                         ( { moved | overlay = Bare }, Cmd.none )
 
                     else
                         ( moved, Cmd.none )
 
-                ( Nothing, _ ) ->
+                ( Nothing, _, _ ) ->
                     ( moved, Cmd.none )
 
 
@@ -546,14 +690,20 @@ here model current =
                     OnWidgets ->
                         "widgets"
 
+                    OnCode ->
+                        "code"
+
                     OnScreen widget ->
                         "widget:" ++ widgetIdToString widget
                 )
           )
         , ( "file"
-          , case model.overlay of
-                Viewing portal ->
+          , case ( model.overlay, current ) of
+                ( Viewing portal, _ ) ->
                     Encode.string portal.path
+
+                ( _, OnCode ) ->
+                    Maybe.withDefault Encode.null (Maybe.map Encode.string (Code.activePath model.code))
 
                 _ ->
                     Encode.null
@@ -589,6 +739,9 @@ severity problem =
             Caution
 
         Protocol.FileChanged _ ->
+            Caution
+
+        Protocol.VersionConflict _ ->
             Caution
 
         Protocol.DiffOutdated _ ->
@@ -746,6 +899,9 @@ problemText problem =
         Protocol.OwnerOnly ->
             "Only the owner of the session can do that."
 
+        Protocol.VersionConflict p ->
+            "The file changed on disk after you opened it: " ++ p.path
+
 
 infoText : Protocol.Info -> String
 infoText info =
@@ -834,7 +990,7 @@ choose : Int -> Model -> Model
 choose delta model =
     case model.overlay of
         Searching finder ->
-            { model | overlay = Searching { finder | chosen = clamp 0 (max 0 (List.length finder.paths - 1)) (finder.chosen + delta) } }
+            { model | overlay = Searching { finder | chosen = clamp 0 (max 0 (Finder.count finder - 1)) (finder.chosen + delta) } }
 
         _ ->
             model
@@ -889,9 +1045,15 @@ subscriptions model =
 
 hotkey : Overlay -> Decode.Decoder Hotkey
 hotkey overlay =
-    Decode.map3
-        (\key tag editable ->
+    Decode.map4
+        (\key tag editable held ->
             { key = key
+            , chord =
+                if held then
+                    Command
+
+                else
+                    Plain
             , focus =
                 if List.member tag [ "INPUT", "TEXTAREA", "CDS-TEXT-INPUT", "CDS-SEARCH", "CDS-TEXTAREA", "CDS-NUMBER-INPUT", "CDS-COMBO-BOX", "CDS-MULTI-SELECT", "CDS-DATE-PICKER", "CDS-DATE-PICKER-INPUT", "X-EDITOR" ] || editable then
                     InField
@@ -903,6 +1065,7 @@ hotkey overlay =
         (Decode.field "key" Decode.string)
         (Decode.at [ "target", "tagName" ] Decode.string)
         (Decode.oneOf [ Decode.at [ "target", "isContentEditable" ] Decode.bool, Decode.succeed False ])
+        (Decode.map2 (||) (Decode.oneOf [ Decode.field "metaKey" Decode.bool, Decode.succeed False ]) (Decode.oneOf [ Decode.field "ctrlKey" Decode.bool, Decode.succeed False ]))
         |> Decode.andThen
             (\press ->
                 let
@@ -914,32 +1077,35 @@ hotkey overlay =
                             Elsewhere ->
                                 Decode.succeed chosen
                 in
-                case ( overlay, press.key ) of
-                    ( Bare, " " ) ->
+                case ( overlay, press.key, press.chord ) of
+                    ( Bare, "t", Command ) ->
+                        plain FindSymbol
+
+                    ( Bare, " ", Plain ) ->
                         plain Find
 
-                    ( Reviewing _, "j" ) ->
+                    ( Reviewing _, "j", Plain ) ->
                         plain Next
 
-                    ( Reviewing _, "k" ) ->
+                    ( Reviewing _, "k", Plain ) ->
                         plain Previous
 
-                    ( Reviewing _, "a" ) ->
+                    ( Reviewing _, "a", Plain ) ->
                         plain AcceptCurrent
 
-                    ( Reviewing _, "r" ) ->
+                    ( Reviewing _, "r", Plain ) ->
                         plain ReturnCurrent
 
-                    ( Reviewing _, " " ) ->
+                    ( Reviewing _, " ", Plain ) ->
                         plain OpenCurrentFile
 
-                    ( Searching _, "ArrowDown" ) ->
+                    ( Searching _, "ArrowDown", _ ) ->
                         Decode.succeed ChooseNext
 
-                    ( Searching _, "ArrowUp" ) ->
+                    ( Searching _, "ArrowUp", _ ) ->
                         Decode.succeed ChoosePrevious
 
-                    ( Viewing _, "e" ) ->
+                    ( Viewing _, "e", Plain ) ->
                         plain StartEditing
 
                     _ ->
@@ -1022,6 +1188,9 @@ view model =
                 OnWidgets ->
                     Nothing
 
+                OnCode ->
+                    Nothing
+
                 OnScreen widget ->
                     List.head (List.filter (\page -> page.id == widget) pages)
 
@@ -1029,6 +1198,9 @@ view model =
             case ( model.place, shown ) of
                 ( OnWidgets, _ ) ->
                     OnWidgets
+
+                ( OnCode, _ ) ->
+                    OnCode
 
                 ( _, Just page ) ->
                     OnScreen page.id
@@ -1164,6 +1336,7 @@ view model =
                     []
                     (navLink "Agents" OnBoard
                         :: navLink "Widgets" OnWidgets
+                        :: navLink "Code" OnCode
                         :: (if List.isEmpty pages then
                                 []
 
@@ -1177,6 +1350,17 @@ view model =
             [ Html.map FromBoard (Agents.header model.board)
             , Html.map FromBoard (Html.Lazy.lazy5 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.order)
             ]
+         , Html.div
+            (class "place code"
+                :: id "code"
+                :: (if current == OnCode then
+                        []
+
+                    else
+                        [ attribute "hidden" "" ]
+                   )
+            )
+            [ Html.map FromCode (Html.Lazy.lazy Code.view model.code) ]
          , Html.div [ class "place screen", id "screen" ]
             (case ( current, shown ) of
                 ( OnWidgets, _ ) ->
@@ -1213,7 +1397,8 @@ view model =
                                     [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
                                         (List.map
                                             (\hosted ->
-                                                Html.Lazy.lazy3 card
+                                                Html.Lazy.lazy4 card
+                                                    model.expanded
                                                     (if List.member hosted.id model.embedding then
                                                         model.board.hosted
 
@@ -1236,7 +1421,7 @@ view model =
                     ]
 
                 ( _, Just page ) ->
-                    [ Html.Lazy.lazy2 screenBody model.board.hosted page.id ]
+                    [ Html.Lazy.lazy3 screenBody model.expanded model.board.hosted page.id ]
 
                 _ ->
                     []
@@ -1328,8 +1513,8 @@ view model =
         )
 
 
-card : Dict String Hosted -> Sight -> Hosted -> Html Msg
-card all sight hosted =
+card : Set String -> Dict String Hosted -> Sight -> Hosted -> Html Msg
+card expanded all sight hosted =
     Html.div
         [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8" ]
         [ Html.div
@@ -1344,7 +1529,7 @@ card all sight hosted =
                     )
                 , case sight of
                     Seen ->
-                        Widget.view (drawn all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted)
+                        Widget.view (drawn expanded all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted)
 
                     Unseen ->
                         Html.node "x-lazy"
@@ -1355,16 +1540,16 @@ card all sight hosted =
         ]
 
 
-screenBody : Dict String Hosted -> WidgetId -> Html Msg
-screenBody all widget =
+screenBody : Set String -> Dict String Hosted -> WidgetId -> Html Msg
+screenBody expanded all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page (drawn all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page (drawn expanded all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
 
-drawn : Dict String Hosted -> List WidgetId -> String -> Hosted -> Widget Msg
-drawn all visited scope hosted =
+drawn : Set String -> Dict String Hosted -> List WidgetId -> String -> Hosted -> Widget Msg
+drawn expanded all visited scope hosted =
     case hosted.shown of
         Building ->
             Skeleton 4
@@ -1376,6 +1561,8 @@ drawn all visited scope hosted =
                         { scope = scope
                         , press = \path -> Interacted hosted.id path Nothing
                         , submit = \path text -> Interacted hosted.id path (Just text)
+                        , expanded = expanded
+                        , fold = Folded
                         , embed =
                             \site name ->
                                 Maybe.withDefault (Status Widget.Failed ("No widget named " ++ name))
@@ -1385,7 +1572,7 @@ drawn all visited scope hosted =
                                                 Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
 
                                             else
-                                                Widget.compact (drawn all (hosted.id :: visited) (site ++ "~" ++ name) embedded)
+                                                Widget.compact (drawn expanded all (hosted.id :: visited) (site ++ "~" ++ name) embedded)
                                         )
                                         (Dict.get name all)
                                     )

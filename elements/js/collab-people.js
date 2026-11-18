@@ -27,7 +27,7 @@ export const pause = (handle) => handle.pause();
 export const people = (host, followed) => {
   const screenName = (here) => {
     if (here === null || here === undefined) return "away";
-    const screen = here.screen === "board" ? "Agents" : here.screen === "widgets" ? "Widgets" : here.screen.replace(/^widget:/, "");
+    const screen = here.screen === "board" ? "Agents" : here.screen === "widgets" ? "Widgets" : here.screen === "code" ? "Code" : here.screen.replace(/^widget:/, "");
     const parts = [screen];
     if (here.file) parts.push(here.file);
     if (here.item) parts.push(`${here.doing === "answering" ? "answering" : "looking at"} ${here.item}`);

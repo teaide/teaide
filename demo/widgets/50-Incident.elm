@@ -8,6 +8,7 @@ import Live
 import Pagerduty
 import Sentry
 import Slack
+import Teaide
 import Widget
 
 
@@ -37,6 +38,12 @@ type alias Oncall =
 
 type alias Issue =
     { id : String, title : String, culprit : String, count : Int, users : Int, level : String, lastSeen : String }
+
+
+{-| One frame of a Sentry stack trace: file, function, line, column.
+-}
+type alias Frame =
+    { file : String, function : String, line : Int, column : Int }
 
 
 type alias Channel =
@@ -89,7 +96,16 @@ type alias Model =
     , channels : Feed (List Channel)
     , messages : Feed (List Message)
     , outcome : Outcome
+    , stack : Feed (List Frame)
+    , jumped : Jump
     }
+
+
+{-| Whether the last file the person opened from the incident reached the Code screen.
+-}
+type Jump
+    = Steady
+    | Unopened String String
 
 
 type Msg
@@ -104,6 +120,9 @@ type Msg
     | Watch String
     | Run Action
     | Ran Action (Result String Decode.Value)
+    | GotStack (Feed (List Frame))
+    | Open String Int Int
+    | Opened String (Result String Decode.Value)
 
 
 main =
@@ -118,6 +137,8 @@ main =
               , tail = Waiting
               , channels = Waiting
               , messages = Waiting
+              , stack = Waiting
+              , jumped = Steady
               , outcome = Quiet
               }
             , Cmd.none
@@ -340,6 +361,37 @@ subscriptions model =
                     |> Maybe.map (\name -> [ Kubernetes.podsLogFeed (Encode.object [ ( "name", Encode.string name ) ]) (\value -> GotTail (feed tail value)) ])
                     |> Maybe.withDefault []
                )
+            ++ (case model.issues of
+                    Ready issues ->
+                        issues
+                            |> List.filter (\one -> one.level == "error")
+                            |> List.head
+                            |> Maybe.map
+                                (\one ->
+                                    [ Sentry.getIssueDetailsFeed (Encode.object [ ( "issueId", Encode.string one.id ) ])
+                                        (\value ->
+                                            GotStack
+                                                (feed
+                                                    (Decode.field "stacktrace"
+                                                        (Decode.list
+                                                            (Decode.map4 Frame
+                                                                (Decode.field "filename" Decode.string)
+                                                                (Decode.field "function" Decode.string)
+                                                                (Decode.field "lineno" Decode.int)
+                                                                (Decode.field "colno" Decode.int)
+                                                            )
+                                                        )
+                                                    )
+                                                    value
+                                                )
+                                        )
+                                    ]
+                                )
+                            |> Maybe.withDefault []
+
+                    _ ->
+                        []
+               )
         )
 
 
@@ -412,6 +464,21 @@ update msg model =
         Ran action (Err why) ->
             ( { model | outcome = Refused action why }, Cmd.none )
 
+        GotStack stack ->
+            ( { model | stack = stack }, Cmd.none )
+
+        Open path line column ->
+            ( model
+            , Live.attempt (Opened path)
+                (Teaide.openFile (Encode.object [ ( "path", Encode.string path ), ( "line", Encode.int line ), ( "column", Encode.int column ) ]))
+            )
+
+        Opened _ (Ok _) ->
+            ( { model | jumped = Steady }, Cmd.none )
+
+        Opened path (Err why) ->
+            ( { model | jumped = Unopened path why }, Cmd.none )
+
 
 shown : (a -> Widget.Widget Msg) -> Feed a -> Widget.Widget Msg
 shown draw data =
@@ -453,6 +520,40 @@ view model =
 
         culprit issues =
             issues |> List.filter (\one -> one.level == "error") |> List.head
+
+        place written =
+            case List.reverse (String.split ":" written) of
+                number :: rest ->
+                    case String.toInt number of
+                        Just line ->
+                            Widget.link written (Open (String.join ":" (List.reverse rest)) line 1)
+
+                        Nothing ->
+                            Widget.code written
+
+                [] ->
+                    Widget.code written
+
+        frames =
+            case model.stack of
+                Ready stack ->
+                    Widget.list "Stack trace"
+                        (List.map
+                            (\frame ->
+                                if String.startsWith "node_modules/" frame.file then
+                                    Widget.muted (frame.function ++ " · " ++ frame.file ++ ":" ++ String.fromInt frame.line)
+
+                                else
+                                    Widget.line [ Widget.link (frame.file ++ ":" ++ String.fromInt frame.line) (Open frame.file frame.line frame.column), Widget.muted frame.function ]
+                            )
+                            stack
+                        )
+
+                Waiting ->
+                    Widget.none
+
+                Broken why ->
+                    Widget.muted ("No stack trace: " ++ why)
 
         buttons one =
             case one.status of
@@ -576,9 +677,16 @@ view model =
                                                         (\one ->
                                                             Widget.column
                                                                 [ Widget.notification Widget.Error one.id one.title
+                                                                , Widget.line [ Widget.muted "Where", place one.culprit ]
+                                                                , frames
+                                                                , case model.jumped of
+                                                                    Steady ->
+                                                                        Widget.none
+
+                                                                    Unopened path why ->
+                                                                        Widget.notification Widget.Error ("Could not open " ++ path) why
                                                                 , Widget.keyValue
-                                                                    [ ( "Where", one.culprit )
-                                                                    , ( "Events", String.fromInt one.count )
+                                                                    [ ( "Events", String.fromInt one.count )
                                                                     , ( "Users", String.fromInt one.users )
                                                                     , ( "Last seen", one.lastSeen )
                                                                     ]

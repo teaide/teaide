@@ -4,6 +4,7 @@ import Git
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
+import Teaide
 import Widget
 
 
@@ -48,6 +49,8 @@ type Msg
     = GotStatus Decode.Value
     | GotDiff Decode.Value
     | Picked String
+    | Open String
+    | Opened (Result String Decode.Value)
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
@@ -171,6 +174,12 @@ update msg model =
         Picked path ->
             ( { model | compared = Comparing path }, Cmd.none )
 
+        Open path ->
+            ( model, Live.attempt Opened (Teaide.openFile (Encode.object [ ( "path", Encode.string path ) ])) )
+
+        Opened _ ->
+            ( model, Cmd.none )
+
 
 view : Model -> Widget.Widget Msg
 view model =
@@ -206,8 +215,21 @@ view model =
                 Listed branch changed ->
                     Widget.column
                         [ Widget.line [ Widget.muted "Branch", Widget.tag Widget.Teal branch ]
-                        , Widget.table [ "File", "Change" ]
-                            (List.map (\file -> [ Widget.link file.path (Picked file.path), badge file.change ]) changed)
+                        , Widget.table [ "File", "Change", "" ]
+                            (List.map
+                                (\file ->
+                                    [ Widget.link file.path (Picked file.path)
+                                    , badge file.change
+                                    , case file.change of
+                                        Deleted ->
+                                            Widget.none
+
+                                        _ ->
+                                            Widget.button "Open" (Open file.path)
+                                    ]
+                                )
+                                changed
+                            )
                         ]
 
                 Unlisted reason ->

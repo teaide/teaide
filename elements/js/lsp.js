@@ -1,0 +1,401 @@
+import { EditorView, hoverTooltip, keymap, showTooltip, ViewPlugin } from "@codemirror/view";
+import { StateField, StateEffect, Prec } from "@codemirror/state";
+import { autocompletion } from "@codemirror/autocomplete";
+import { linter, lintGutter, lintKeymap } from "@codemirror/lint";
+import { language } from "@codemirror/language";
+import { highlightCode } from "@lezer/highlight";
+import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import { call } from "./tools.js";
+import { offsetOf, placeOf, reveal, replaced } from "./editor.js";
+
+const look = EditorView.theme({
+  ".cm-tooltip": { backgroundColor: "var(--cds-layer-02)", color: "var(--cds-text-primary)", border: "1px solid var(--cds-border-subtle-01)" },
+  ".cm-tooltip-hover, .cm-teaide-signature": { maxInlineSize: "40rem", maxBlockSize: "20rem", overflow: "auto", padding: "var(--cds-spacing-03) var(--cds-spacing-04)" },
+  ".cm-teaide-code": { margin: "0", fontFamily: "\"IBM Plex Mono\", monospace", fontSize: "12px", whiteSpace: "pre-wrap" },
+  ".cm-teaide-prose": { margin: "var(--cds-spacing-03) 0 0", fontSize: "12px", color: "var(--cds-text-secondary)", whiteSpace: "pre-wrap" },
+  ".cm-teaide-active": { fontWeight: "600", color: "var(--cds-link-primary)" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "\"IBM Plex Mono\", monospace", fontSize: "12px", maxBlockSize: "16rem" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--cds-layer-selected-02)", color: "var(--cds-text-primary)" },
+  ".cm-completionDetail": { color: "var(--cds-text-secondary)", fontStyle: "normal" },
+  ".cm-completionMatchedText": { textDecoration: "none", color: "var(--cds-link-primary)" },
+  ".cm-teaide-rename": { padding: "var(--cds-spacing-03)", inlineSize: "18rem" },
+  ".cm-diagnostic": { padding: "var(--cds-spacing-03) var(--cds-spacing-04)", fontSize: "12px" },
+  ".cm-diagnostic-error": { borderLeft: "3px solid var(--cds-support-error)" },
+  ".cm-diagnostic-warning": { borderLeft: "3px solid var(--cds-support-warning)" },
+  ".cm-diagnostic-info, .cm-diagnostic-hint": { borderLeft: "3px solid var(--cds-support-info)" },
+  ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--cds-support-error)", textUnderlineOffset: "3px" },
+  ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--cds-support-warning)", textUnderlineOffset: "3px" },
+  ".cm-lintRange-info, .cm-lintRange-hint": { backgroundImage: "none", textDecoration: "underline dotted var(--cds-support-info)", textUnderlineOffset: "3px" },
+  ".cm-gutter-lint": { inlineSize: "1rem" },
+});
+
+const kinds = {
+  method: "method",
+  function: "function",
+  constructor: "class",
+  field: "property",
+  variable: "variable",
+  class: "class",
+  interface: "interface",
+  module: "namespace",
+  property: "property",
+  unit: "constant",
+  value: "constant",
+  enum: "enum",
+  keyword: "keyword",
+  constant: "constant",
+  struct: "class",
+  enumMember: "enum",
+  typeParameter: "type",
+};
+
+const word = /[\w$']+/;
+
+const rendered = (view, contents) => {
+  const dom = document.createElement("div");
+  const parser = view.state.facet(language)?.parser;
+  contents.split(/```[\w-]*\n?/).forEach((part, index) => {
+    const text = part.replace(/\n+$/, "");
+    if (text.trim() === "") return;
+    if (index % 2 === 1) {
+      const code = document.createElement("pre");
+      code.className = "cm-teaide-code";
+      if (parser === undefined) code.textContent = text;
+      else
+        highlightCode(
+          text,
+          parser.parse(text),
+          oneDarkHighlightStyle,
+          (piece, classes) => {
+            const span = document.createElement("span");
+            span.textContent = piece;
+            if (classes) span.className = classes;
+            code.append(span);
+          },
+          () => code.append("\n"),
+        );
+      dom.append(code);
+    } else {
+      const prose = document.createElement("p");
+      prose.className = "cm-teaide-prose";
+      prose.textContent = text.trim();
+      dom.append(prose);
+    }
+  });
+  return dom;
+};
+
+const signed = (signature) => {
+  const dom = document.createElement("div");
+  const code = document.createElement("pre");
+  code.className = "cm-teaide-code";
+  const label = signature.label;
+  const open = label.indexOf("(");
+  const parts = [];
+  if (open >= 0) {
+    let depth = 0;
+    let start = open + 1;
+    for (let at = open + 1; at < label.length; at += 1) {
+      const character = label[at];
+      if ("([{<".includes(character)) depth += 1;
+      else if (")]}>".includes(character)) {
+        if (depth === 0) {
+          parts.push([start, at]);
+          break;
+        }
+        depth -= 1;
+      } else if (character === "," && depth === 0) {
+        parts.push([start, at]);
+        start = at + 1;
+      }
+    }
+  }
+  const active = parts[signature.activeParameter ?? -1];
+  if (active === undefined) code.textContent = label;
+  else {
+    const strong = document.createElement("span");
+    strong.className = "cm-teaide-active";
+    strong.textContent = label.slice(active[0], active[1]);
+    code.append(label.slice(0, active[0]), strong, label.slice(active[1]));
+  }
+  dom.append(code);
+  if (signature.documentation) {
+    const prose = document.createElement("p");
+    prose.className = "cm-teaide-prose";
+    prose.textContent = signature.documentation;
+    dom.append(prose);
+  }
+  return dom;
+};
+
+const showSignature = StateEffect.define();
+
+const signatures = StateField.define({
+  create: () => null,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(showSignature)) return effect.value;
+    if (value === null) return null;
+    const head = transaction.state.selection.main.head;
+    const moved = transaction.docChanged ? { ...value, pos: transaction.changes.mapPos(value.pos) } : value;
+    return transaction.state.doc.lineAt(head).number === transaction.state.doc.lineAt(moved.pos).number ? moved : null;
+  },
+  provide: (field) =>
+    showTooltip.from(field, (value) =>
+      value === null ? null : { pos: value.pos, above: true, create: () => ({ dom: Object.assign(signed(value.signature), { className: "cm-teaide-signature" }) }) },
+    ),
+});
+
+const renaming = StateEffect.define();
+
+const assist = (editor, host) => {
+  const emit = (name, detail) => host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true }));
+  const at = (view, position, extra = {}) => ({ path: editor.path, ...placeOf(view.state.doc, position), text: view.state.doc.toString(), ...extra });
+  const ask = (tool, view, position, extra) => call("lsp", tool, at(view, position, extra));
+  const wordAt = (view, position) => {
+    const line = view.state.doc.lineAt(position);
+    const offset = position - line.from;
+    let from = offset;
+    let to = offset;
+    while (from > 0 && word.test(line.text[from - 1])) from -= 1;
+    while (to < line.text.length && word.test(line.text[to])) to += 1;
+    return { from: line.from + from, to: line.from + to, text: line.text.slice(from, to) };
+  };
+  const quietly = (promise) => promise.catch(() => null);
+
+  const completions = async (context) => {
+    const typed = context.matchBefore(word);
+    const before = context.state.sliceDoc(Math.max(0, context.pos - 1), context.pos);
+    if (!context.explicit && typed === null && !/[.>:/"'@<]/.test(before)) return null;
+    const from = typed === null ? context.pos : typed.from;
+    const prefix = (typed === null ? "" : typed.text).toLowerCase();
+    const result = await quietly(ask("lsp_completion", context.view ?? editor.view, context.pos));
+    if (result === null || context.aborted) return null;
+    return {
+      from,
+      options: result.items.map((item, index) => ({
+        label: item.label,
+        type: kinds[item.kind] ?? "text",
+        detail: item.detail === "" ? undefined : item.detail,
+        apply: item.insertText,
+        boost: Math.max(-99, 50 - index),
+      })),
+      validFor: (text) => /^[\w$']*$/.test(text) && text.toLowerCase().startsWith(prefix),
+    };
+  };
+
+  const hover = hoverTooltip(
+    async (view, position) => {
+      const result = await quietly(ask("lsp_hover", view, position));
+      if (result === null || !result.contents) return null;
+      const doc = view.state.doc;
+      const range = result.range;
+      return {
+        pos: range ? offsetOf(doc, range.line, range.column) : position,
+        end: range ? offsetOf(doc, range.endLine, range.endColumn) : position,
+        above: true,
+        create: () => ({ dom: rendered(view, result.contents) }),
+      };
+    },
+    { hoverTime: 250 },
+  );
+
+  const signature = (view) => {
+    const position = view.state.selection.main.head;
+    quietly(ask("lsp_signature_help", view, position)).then((result) => {
+      const first = result?.signatures?.[0];
+      if (view.state.selection.main.head !== position) return;
+      view.dispatch({ effects: showSignature.of(first === undefined ? null : { pos: position, signature: first }) });
+    });
+  };
+
+  const signing = ViewPlugin.define((view) => ({
+    update(update) {
+      if (!update.docChanged || !update.transactions.some((t) => t.isUserEvent("input.type"))) return;
+      let typed = "";
+      update.changes.iterChanges((_, __, ___, ____, inserted) => (typed += inserted.toString()));
+      if (/[(,]/.test(typed)) setTimeout(() => signature(view), 0);
+      else if (typed.includes(")")) setTimeout(() => view.dispatch({ effects: showSignature.of(null) }), 0);
+    },
+  }));
+
+  const problems = linter(
+    async (view) => {
+      const doc = view.state.doc;
+      const result = await quietly(call("lsp", "lsp_diagnostics", { path: editor.path, text: doc.toString() }));
+      if (result === null || view.state.doc !== doc) return [];
+      const found = result.diagnostics.map((item) => {
+        const from = offsetOf(doc, item.line, item.column);
+        return {
+          from,
+          to: Math.max(from, offsetOf(doc, item.endLine, item.endColumn)),
+          severity: ["error", "warning", "info", "hint"].includes(item.severity) ? item.severity : "error",
+          message: item.message,
+          source: item.source || undefined,
+        };
+      });
+      emit("editor-problems", {
+        path: editor.path,
+        items: result.diagnostics.map((item) => ({ line: item.line, column: item.column, severity: item.severity, message: item.message })),
+      });
+      return found;
+    },
+    { delay: 400 },
+  );
+
+  const outline = ViewPlugin.define((view) => {
+    let timer = 0;
+    const fetch = () => {
+      const doc = view.state.doc;
+      quietly(call("lsp", "lsp_document_symbols", { path: editor.path, text: doc.toString() })).then((result) => {
+        if (result !== null && view.state.doc === doc) emit("editor-symbols", { path: editor.path, symbols: result.symbols });
+      });
+    };
+    timer = setTimeout(fetch, 50);
+    return {
+      update(update) {
+        if (!update.docChanged) return;
+        clearTimeout(timer);
+        timer = setTimeout(fetch, 900);
+      },
+      destroy: () => clearTimeout(timer),
+    };
+  });
+
+  const definition = (view, position) => {
+    quietly(ask("lsp_definition", view, position)).then((result) => {
+      const target = result?.locations?.[0];
+      if (target === undefined) return;
+      if (target.path === editor.path) reveal(editor, target.line, target.column);
+      else emit("editor-open", { path: target.path, line: target.line, column: target.column });
+    });
+    return true;
+  };
+
+  const references = (view) => {
+    const position = view.state.selection.main.head;
+    const symbol = wordAt(view, position).text;
+    quietly(ask("lsp_references", view, position)).then((result) => {
+      if (result !== null) emit("editor-references", { path: editor.path, symbol, locations: result.locations });
+    });
+    return true;
+  };
+
+  const format = (view) => {
+    const doc = view.state.doc;
+    quietly(call("lsp", "lsp_format", { path: editor.path, text: doc.toString() })).then((result) => {
+      if (result !== null && view.state.doc === doc) replaced(view, result.text, "input.format");
+    });
+    return true;
+  };
+
+  const actions = (view) => {
+    const position = view.state.selection.main.head;
+    quietly(ask("lsp_code_actions", view, position)).then((result) => {
+      if (result !== null) emit("editor-actions", { path: editor.path, ...placeOf(view.state.doc, position), actions: result.actions });
+    });
+    return true;
+  };
+
+  const prompt = StateField.define({
+    create: () => null,
+    update(value, transaction) {
+      for (const effect of transaction.effects) if (effect.is(renaming)) return effect.value;
+      return value !== null && transaction.docChanged ? null : value;
+    },
+    provide: (field) =>
+      showTooltip.from(field, (value) =>
+        value === null
+          ? null
+          : {
+              pos: value.from,
+              above: false,
+              create: (view) => {
+                const input = document.createElement("cds-text-input");
+                input.setAttribute("size", "sm");
+                input.setAttribute("label", `Rename ${value.text}`);
+                input.value = value.text;
+                const close = () => {
+                  view.dispatch({ effects: renaming.of(null) });
+                  view.focus();
+                };
+                input.addEventListener("keydown", (event) => {
+                  event.stopPropagation();
+                  if (event.key !== "Enter" && event.key !== "Escape") return;
+                  event.preventDefault();
+                  if (event.key === "Escape") return close();
+                  const name = (input.value ?? "").trim();
+                  close();
+                  if (name === "" || name === value.text) return;
+                  quietly(ask("lsp_rename", view, value.from, { newName: name })).then((result) => {
+                    if (result !== null) emit("editor-rename", { path: editor.path, from: value.text, to: name, edits: result.edits });
+                  });
+                });
+                const dom = document.createElement("div");
+                dom.className = "cm-teaide-rename";
+                dom.append(input);
+                return {
+                  dom,
+                  mount: () =>
+                    customElements.whenDefined("cds-text-input").then(() =>
+                      input.updateComplete?.then(() => {
+                        const inner = input.shadowRoot?.querySelector("input");
+                        inner?.focus();
+                        inner?.select();
+                      }),
+                    ),
+                };
+              },
+            },
+      ),
+  });
+
+  const rename = (view) => {
+    const found = wordAt(view, view.state.selection.main.head);
+    if (found.text === "") return false;
+    view.dispatch({ effects: renaming.of(found) });
+    return true;
+  };
+
+  return [
+    look,
+    autocompletion({ override: [completions], activateOnTypingDelay: 60, icons: false }),
+    hover,
+    signatures,
+    signing,
+    problems,
+    lintGutter(),
+    outline,
+    prompt,
+    EditorView.domEventHandlers({
+      keydown(event, view) {
+        if (event.code !== "KeyF" || !event.shiftKey || !event.altKey || event.metaKey || event.ctrlKey) return false;
+        event.preventDefault();
+        return format(view);
+      },
+      mousedown(event, view) {
+        if (event.button !== 0 || !(event.metaKey || event.ctrlKey)) return false;
+        const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (position === null) return false;
+        event.preventDefault();
+        view.dispatch({ selection: { anchor: position } });
+        return definition(view, position);
+      },
+    }),
+    Prec.high(
+      keymap.of([
+        { key: "F12", run: (view) => definition(view, view.state.selection.main.head) },
+        { key: "Shift-F12", run: references },
+        { key: "F2", run: rename },
+        { key: "Mod-.", run: actions },
+        { key: "Mod-Shift-Space", run: (view) => (signature(view), true) },
+        { key: "Mod-t", run: () => (emit("editor-command", "symbols"), true) },
+        { key: "Escape", run: (view) => (view.state.field(signatures) === null ? false : (view.dispatch({ effects: showSignature.of(null) }), true)) },
+        ...lintKeymap,
+      ]),
+    ),
+  ];
+};
+
+export const enable = (editor, host) => editor.view.dispatch({ effects: editor.assistant.reconfigure(assist(editor, host)) });
+
+export const disable = (editor) => editor.view.dispatch({ effects: editor.assistant.reconfigure([]) });

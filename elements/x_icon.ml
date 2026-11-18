@@ -32,6 +32,7 @@ end = struct
       "warning";
       "checkmark";
       "information";
+      "circle--filled";
       "launch";
       "add";
       "edit";

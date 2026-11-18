@@ -6,9 +6,9 @@ Several people work in one TeaIDE session: the owner who started the core, and g
 | --- | --- |
 | Presence | Avatars in the header, each with where that person is: screen, open file, queue item. |
 | Live cursors | Other people's pointers on the canvas (X6) and their carets and selections in the editor. |
-| Co-editing | The file portal is a shared Yjs document; undo only undoes your own typing. |
+| Co-editing | Each file open in the Code screen (or the portal) is a shared Yjs document; undo only undoes your own typing. |
 | Comments | Threads on a text span (anchored to Yjs relative positions), on a widget, on a canvas node. |
-| Follow mode | Click an avatar: your screen and portal follow that person until you stop. |
+| Follow mode | Click an avatar: your screen, the file in their Code screen and their portal follow that person until you stop. |
 | Shared decisions | The queue shows who else is looking at or answering the item; the first answer wins. |
 
 ## How it works
@@ -94,7 +94,7 @@ Never use `tailscale funnel`, an `ngrok`-style public tunnel or a forward bound 
 
 ## Saving
 
-Co-editing does not write files. ⌘S still sends `file.save` with the room's version as the base, so the kernel's conflict check applies: if the file changed on disk since that version, the save is refused with `file_changed`. Otherwise the edit goes to the decision queue as a person's diff, as before. Unsaved shared edits survive closing the portal and restarting the core: they live in the document's update log and come back when someone opens the same version again.
+Co-editing does not write files. In the Code screen ⌘S calls `workspace.write_file` with the version the tab writes against as the base; if the file changed on disk since, the save is refused with `version_conflict` and the tab offers Overwrite or Reload. In the portal ⌘S still sends `file.save`, so the kernel's conflict check applies (`file_changed`) and the edit goes to the decision queue as a person's diff. Unsaved shared edits survive closing the tab and restarting the core: they live in the document's update log and come back when someone opens the same version again. A room stays open while anyone is in it, and newcomers join that same room (the relay used to reopen it from disk on every join, which lost the edits of people still connected).
 
 ## Shell pieces
 
@@ -129,7 +129,7 @@ All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), 
 
 - Update logs grow without compaction; a long-lived document replays every keystroke.
 - Guests have the owner's command rights.
-- Follow mode follows the screen and the portal, not the canvas camera.
+- Follow mode follows the screen, the Code screen's file and the portal, not the canvas camera.
 - Comments on widgets are reachable from the widget grid; widgets drawn on the agents canvas get node comments instead.
 
 ## Tests

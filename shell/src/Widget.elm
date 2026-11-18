@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Direction(..), State(..), Support(..), Tone(..), Widget(..), Wiring, compact, fromWire, glyph, icon, page, pageHeader, stateWord, statusTag, view)
+module Widget exposing (Access(..), Direction(..), Fold(..), State(..), Support(..), Tone(..), Widget(..), Wiring, compact, fromWire, glyph, icon, page, pageHeader, stateWord, statusTag, view)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -6,6 +6,7 @@ import Html.Events
 import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Set exposing (Set)
 
 
 type Direction
@@ -131,13 +132,22 @@ type alias Item msg =
     { label : String, onPress : msg }
 
 
-{-| How a decoded tree reaches the core: its id scope, its events and the trees it embeds.
+{-| Whether a branch of a tree shows its children.
+-}
+type Fold
+    = Expanded
+    | Collapsed
+
+
+{-| How a decoded tree reaches the core: its id scope, its events, the trees it embeds, and the tree branches the person expanded.
 -}
 type alias Wiring msg =
     { scope : String
     , press : List Encode.Value -> msg
     , submit : List Encode.Value -> String -> msg
     , embed : String -> String -> Widget msg
+    , expanded : Set String
+    , fold : String -> Fold -> msg
     }
 
 
@@ -174,7 +184,7 @@ type Widget msg
     | ContainedList { label : String, items : List (Widget msg) }
     | Bullets (List (Widget msg))
     | Numbered (List (Widget msg))
-    | Tree { label : String, branches : List Branch, onSelect : String -> msg }
+    | Tree { label : String, branches : List Branch, onSelect : String -> msg, key : String, expanded : Set String, onFold : String -> Fold -> msg }
     | Pagination { page : Int, size : Int, total : Int, onPage : String -> msg }
     | Breadcrumb (List (Item msg))
     | TextArea { placeholder : String, onSubmit : String -> msg }
@@ -281,11 +291,35 @@ view widget =
         menuItems items =
             Html.node "cds-menu" [] (List.map (\item -> Html.node "cds-menu-item" [ attribute "label" item.label, Html.Events.onClick item.onPress ] []) items)
 
-        branchView (Branch branch) =
-            Html.node "cds-tree-node"
-                [ attribute "label" branch.label, attribute "data-branch" branch.id ]
-                (Maybe.withDefault [] (Maybe.map (\shape -> [ glyph (iconName shape) ]) branch.icon)
-                    ++ List.map branchView branch.children
+        branchViews tree branches =
+            Tuple.second
+                (List.foldl
+                    (\(Branch branch) ( seen, built ) ->
+                        let
+                            twins =
+                                List.length (List.filter (\other -> other == branch.id) seen)
+                        in
+                        ( branch.id :: seen
+                        , built
+                            ++ [ ( if twins == 0 then
+                                    branch.id
+
+                                   else
+                                    branch.id ++ " #" ++ String.fromInt twins
+                                 , Html.Keyed.node "cds-tree-node"
+                                    [ attribute "label" branch.label
+                                    , attribute "data-branch" branch.id
+                                    , property "isExpanded" (Encode.bool (Set.member (tree.key ++ " " ++ branch.id) tree.expanded))
+                                    ]
+                                    (Maybe.withDefault [] (Maybe.map (\shape -> [ ( " icon", glyph (iconName shape) ) ]) branch.icon)
+                                        ++ branchViews tree branch.children
+                                    )
+                                 )
+                               ]
+                        )
+                    )
+                    ( [], [] )
+                    branches
                 )
 
         switchedBy eventName detail onSwitch =
@@ -728,12 +762,42 @@ view widget =
             Html.ol [ class "cds--list--ordered" ] (List.map (\item -> Html.li [ class "cds--list__item" ] [ view item ]) items)
 
         Tree tree ->
-            Html.node "cds-tree-view"
+            let
+                branchOfTarget =
+                    Decode.at [ "target", "dataset", "branch" ] Decode.string
+            in
+            Html.Keyed.node "cds-tree-view"
                 [ attribute "label" tree.label
                 , attribute "size" "sm"
-                , picked "cds-tree-node-selected" (Decode.at [ "target", "dataset", "branch" ] Decode.string) tree.onSelect
+                , Html.Events.on "click" (Decode.map tree.onSelect branchOfTarget)
+                , Html.Events.on "keydown"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\pressedKey ->
+                                if pressedKey == "Enter" || pressedKey == " " then
+                                    Decode.map tree.onSelect branchOfTarget
+
+                                else
+                                    Decode.fail pressedKey
+                            )
+                    )
+                , Html.Events.on "cds-tree-node-toggled"
+                    (Decode.map2 Tuple.pair branchOfTarget (Decode.at [ "detail", "expanded" ] Decode.bool)
+                        |> Decode.andThen
+                            (\( branch, open ) ->
+                                case ( open, Set.member (tree.key ++ " " ++ branch) tree.expanded ) of
+                                    ( True, False ) ->
+                                        Decode.succeed (tree.onFold (tree.key ++ " " ++ branch) Expanded)
+
+                                    ( False, True ) ->
+                                        Decode.succeed (tree.onFold (tree.key ++ " " ++ branch) Collapsed)
+
+                                    _ ->
+                                        Decode.fail "unchanged"
+                            )
+                    )
                 ]
-                (List.map branchView tree.branches)
+                (branchViews tree tree.branches)
 
         Pagination pagination ->
             Html.node "cds-pagination"
@@ -1498,7 +1562,7 @@ fromWire wiring path =
 
                     "Tree" ->
                         at 1
-                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ] })
+                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, expanded = wiring.expanded, onFold = wiring.fold })
                                 (text "label")
                                 (Decode.field "branches" (Decode.list (branchOf ())))
                             )

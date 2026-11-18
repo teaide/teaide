@@ -99,6 +99,11 @@ let problem ~integration ~tool (error : error) : Protocol.problem =
   | `Hub (Unavailable integration) -> Integration_unavailable { integration }
   | `Hub (Needs_login { integration; url }) -> Integration_needs_login { integration; url }
   | `Hub (Needs_secrets { integration; variables }) -> Integration_needs_secrets { integration; variables }
+  | `Client
+      (Client.Tool_failed
+         { error = `Assoc [ ("code", `String "version_conflict"); ("id", `Assoc [ ("path", `String path); ("version", `String version) ]) ]; _ })
+    ->
+      Version_conflict { path; version }
   | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = text }
   | `Client (Client.Tool_failed { error; _ }) -> Tool_failed { integration; tool; report = Yojson.Safe.to_string error }
   | other -> Tool_failed { integration; tool; report = Yojson.Safe.to_string (json_of_error other) }

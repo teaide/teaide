@@ -1,67 +1,280 @@
-import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from "@codemirror/view";
+import {
+  EditorView,
+  keymap,
+  lineNumbers,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  drawSelection,
+  dropCursor,
+  rectangularSelection,
+  crosshairCursor,
+} from "@codemirror/view";
 import { EditorState, Compartment } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import { StreamLanguage, syntaxHighlighting, foldGutter, foldKeymap, indentOnInput, bracketMatching } from "@codemirror/language";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import {
+  search,
+  searchKeymap,
+  highlightSelectionMatches,
+  SearchQuery,
+  setSearchQuery,
+  getSearchQuery,
+  findNext,
+  findPrevious,
+  replaceNext,
+  replaceAll,
+  closeSearchPanel,
+} from "@codemirror/search";
 import { oCaml } from "@codemirror/legacy-modes/mode/mllike";
 import { elm } from "@codemirror/legacy-modes/mode/elm";
-import { javascript } from "@codemirror/legacy-modes/mode/javascript";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import { css } from "@codemirror/lang-css";
+import { markdown } from "@codemirror/lang-markdown";
+import { python } from "@codemirror/lang-python";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 
 const look = EditorView.theme(
   {
     "&": { height: "100%", backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "13px" },
     ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", caretColor: "var(--cds-focus)" },
+    ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--cds-focus)" },
     ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-secondary)", border: "none" },
     ".cm-activeLine": { backgroundColor: "var(--cds-layer-hover-01)" },
+    ".cm-activeLineGutter": { backgroundColor: "var(--cds-layer-hover-01)", color: "var(--cds-text-primary)" },
     ".cm-scroller": { overflow: "auto" },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--cds-highlight)" },
+    ".cm-selectionMatch": { backgroundColor: "var(--cds-layer-selected-01)" },
+    ".cm-searchMatch": { backgroundColor: "var(--cds-layer-selected-hover-01)", outline: "1px solid var(--cds-border-strong-01)" },
+    ".cm-searchMatch-selected": { backgroundColor: "var(--cds-highlight)" },
+    "&.cm-focused .cm-matchingBracket": { backgroundColor: "var(--cds-layer-selected-01)", outline: "1px solid var(--cds-border-strong-01)" },
+    ".cm-foldPlaceholder": { backgroundColor: "var(--cds-layer-02)", border: "none", color: "var(--cds-text-secondary)" },
+    ".cm-panels": { backgroundColor: "var(--cds-layer-02)", color: "var(--cds-text-primary)" },
+    ".cm-panels-top": { borderBottom: "1px solid var(--cds-border-subtle-01)" },
+    ".cm-teaide-find": { display: "flex", flexWrap: "wrap", alignItems: "end", gap: "var(--cds-spacing-03)", padding: "var(--cds-spacing-03) var(--cds-spacing-05)" },
+    ".cm-teaide-find cds-text-input": { inlineSize: "16rem" },
   },
   { dark: true },
 );
 
 const languages = [
-  ["ocaml", /\.mli?$/, () => StreamLanguage.define(oCaml)],
-  ["elm", /\.elm$/, () => StreamLanguage.define(elm)],
-  ["javascript", /\.m?js$/, () => StreamLanguage.define(javascript)],
+  [/\.(ml|mli|mll|mly)$/, "ocaml", () => StreamLanguage.define(oCaml)],
+  [/\.elm$/, "elm", () => StreamLanguage.define(elm)],
+  [/\.(ts|mts|cts)$/, "typescript", () => javascript({ typescript: true })],
+  [/\.tsx$/, "tsx", () => javascript({ typescript: true, jsx: true })],
+  [/\.(js|mjs|cjs)$/, "javascript", () => javascript()],
+  [/\.jsx$/, "jsx", () => javascript({ jsx: true })],
+  [/\.json$/, "json", () => json()],
+  [/\.(css|scss)$/, "css", () => css()],
+  [/\.mdx?$/, "markdown", () => markdown()],
+  [/\.pyi?$/, "python", () => python()],
 ];
 
 export const languageOf = (path, language) => {
-  const found = languages.find(([name, pattern]) => name === language || (language === "" && pattern.test(path)));
+  const found = languages.find(([pattern]) => pattern.test(path)) ?? languages.find(([, name]) => name === language);
   return found ? [found[2]()] : [];
 };
 
-export const create = (parent, onSave, onChange) => {
+const finder = (view) => {
+  const field = (label, value) => {
+    const input = document.createElement("cds-text-input");
+    input.setAttribute("size", "sm");
+    input.setAttribute("label", label);
+    input.value = value;
+    return input;
+  };
+  const button = (label, act) => {
+    const pressed = document.createElement("cds-button");
+    pressed.setAttribute("kind", "ghost");
+    pressed.setAttribute("size", "sm");
+    pressed.textContent = label;
+    pressed.addEventListener("click", () => act(view));
+    return pressed;
+  };
+  const query = getSearchQuery(view.state);
+  const sought = field("Find", query.search);
+  const replacement = field("Replace", query.replace);
+  sought.setAttribute("main-field", "");
+  const commit = () => {
+    const next = new SearchQuery({ search: sought.value ?? "", replace: replacement.value ?? "", caseSensitive: false });
+    if (!next.eq(getSearchQuery(view.state))) view.dispatch({ effects: setSearchQuery.of(next) });
+  };
+  for (const input of [sought, replacement]) {
+    input.addEventListener("input", commit);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+        (input === sought ? (event.shiftKey ? findPrevious : findNext) : replaceNext)(view);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeSearchPanel(view);
+        view.focus();
+      }
+    });
+  }
+  const dom = document.createElement("div");
+  dom.className = "cm-teaide-find";
+  dom.append(
+    sought,
+    button("Previous", findPrevious),
+    button("Next", findNext),
+    replacement,
+    button("Replace", replaceNext),
+    button("Replace all", replaceAll),
+    button("Close", (view) => {
+      closeSearchPanel(view);
+      view.focus();
+    }),
+  );
+  return {
+    dom,
+    top: true,
+    mount: () =>
+      customElements.whenDefined("cds-text-input").then(() =>
+        sought.updateComplete?.then(() => {
+          const inner = sought.shadowRoot?.querySelector("input");
+          inner?.focus();
+          inner?.select();
+        }),
+      ),
+    update: (update) => {
+      for (const transaction of update.transactions)
+        for (const effect of transaction.effects)
+          if (effect.is(setSearchQuery) && !effect.value.eq(new SearchQuery({ search: sought.value ?? "", replace: replacement.value ?? "" }))) {
+            sought.value = effect.value.search;
+            replacement.value = effect.value.replace;
+          }
+    },
+  };
+};
+
+export const create = (parent, onSave, onChange, onDirty) => {
   const editable = new Compartment();
   const language = new Compartment();
   const undo = new Compartment();
-  const view = new EditorView({
+  const assistant = new Compartment();
+  const editor = { view: null, editable, language, undo, assistant, path: "", baseline: null, pending: null, dirty: "clean" };
+  editor.settle = (doc) => {
+    const dirty = editor.baseline !== null && !doc.eq(editor.baseline) ? "dirty" : "clean";
+    if (dirty === editor.dirty) return;
+    editor.dirty = dirty;
+    onDirty(dirty);
+  };
+  editor.view = new EditorView({
     parent,
     root: parent.getRootNode(),
     state: EditorState.create({
       doc: "",
       extensions: [
         lineNumbers(),
+        foldGutter(),
+        highlightActiveLineGutter(),
+        highlightSpecialChars(),
         undo.of([history(), keymap.of(historyKeymap)]),
         drawSelection(),
+        dropCursor(),
+        EditorState.allowMultipleSelections.of(true),
+        indentOnInput(),
+        bracketMatching(),
+        closeBrackets(),
+        rectangularSelection(),
+        crosshairCursor(),
         highlightActiveLine(),
+        highlightSelectionMatches(),
+        search({ top: true, createPanel: finder }),
         syntaxHighlighting(oneDarkHighlightStyle),
         look,
         language.of([]),
         editable.of([EditorState.readOnly.of(true), EditorView.editable.of(false)]),
-        keymap.of([{ key: "Mod-s", preventDefault: true, run: (v) => (onSave(v.state.doc.toString()), true) }, indentWithTab, ...defaultKeymap]),
+        assistant.of([]),
+        keymap.of([
+          {
+            key: "Mod-s",
+            preventDefault: true,
+            run: (view) => {
+              editor.pending = view.state.doc;
+              onSave(view.state.doc.toString());
+              return true;
+            },
+          },
+          indentWithTab,
+          ...closeBracketsKeymap,
+          ...searchKeymap,
+          ...foldKeymap,
+          ...defaultKeymap,
+        ]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged && update.transactions.some((t) => t.isUserEvent("input") || t.isUserEvent("delete") || t.isUserEvent("undo") || t.isUserEvent("redo"))) onChange(update.state.doc.toString());
+          if (!update.docChanged) return;
+          if (update.transactions.some((t) => t.isUserEvent("input") || t.isUserEvent("delete") || t.isUserEvent("undo") || t.isUserEvent("redo")))
+            onChange(update.state.doc.toString());
+          editor.settle(update.state.doc);
         }),
       ],
     }),
   });
-  return { view, editable, language, undo };
+  return editor;
 };
 
 export const open = (editor, path, text, language) => {
+  editor.path = path;
   editor.view.dispatch({
     changes: { from: 0, to: editor.view.state.doc.length, insert: text },
     effects: editor.language.reconfigure(languageOf(path, language)),
   });
+  editor.baseline = editor.view.state.doc;
+  editor.pending = null;
+  editor.settle(editor.view.state.doc);
+};
+
+export const replaced = (view, after, userEvent) => {
+  const before = view.state.doc.toString();
+  if (before === after) return;
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
+  view.dispatch({ changes: { from: start, to: before.length - end, insert: after.slice(start, after.length - end) }, userEvent });
+};
+
+export const saved = (editor) => {
+  editor.baseline = editor.pending ?? editor.view.state.doc;
+  editor.pending = null;
+  editor.dirty = "unknown";
+  editor.settle(editor.view.state.doc);
+};
+
+export const offsetOf = (doc, line, column) => {
+  const found = doc.line(Math.min(Math.max(1, line), doc.lines));
+  let units = 0;
+  let characters = 1;
+  for (const character of found.text) {
+    if (characters >= column) break;
+    units += character.length;
+    characters += 1;
+  }
+  return found.from + units;
+};
+
+export const placeOf = (doc, position) => {
+  const found = doc.lineAt(position);
+  return { line: found.number, column: [...found.text.slice(0, position - found.from)].length + 1 };
+};
+
+export const reveal = (editor, line, column) => {
+  const position = offsetOf(editor.view.state.doc, line, column);
+  editor.view.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: "center" }) });
+  if (editor.view.dom.getClientRects().length > 0) editor.view.focus();
+};
+
+export const apply = (editor, edits) => {
+  const doc = editor.view.state.doc;
+  const changes = edits
+    .map((edit) => ({ from: offsetOf(doc, edit.line, edit.column), to: offsetOf(doc, edit.endLine, edit.endColumn), insert: edit.newText }))
+    .sort((a, b) => a.from - b.from);
+  editor.view.dispatch({ changes, userEvent: "input.edits" });
 };
 
 export const read = (editor) =>
@@ -69,7 +282,7 @@ export const read = (editor) =>
 
 export const edit = (editor) => {
   editor.view.dispatch({ effects: editor.editable.reconfigure([]) });
-  setTimeout(() => editor.view.focus(), 0);
+  setTimeout(() => editor.view.dom.getClientRects().length > 0 && editor.view.focus(), 0);
 };
 
 export const destroy = (editor) => editor.view.destroy();

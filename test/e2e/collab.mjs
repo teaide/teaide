@@ -58,7 +58,8 @@ const opened = async () => {
 };
 
 const people = (page) => page.evaluate(() => [...(document.querySelector("#people")?.shadowRoot?.querySelectorAll(".person") ?? [])].map((tag) => tag.getAttribute("title")));
-const editorText = (page) => page.evaluate(() => document.querySelector("#portal x-editor .cm-content")?.innerText ?? null);
+const editor = "#code .code-editor:not([hidden])";
+const editorText = (page) => page.evaluate((editor) => document.querySelector(`${editor} .cm-content`)?.innerText ?? null, editor);
 const openFile = async (page, query) => {
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press(" ");
@@ -66,7 +67,7 @@ const openFile = async (page, query) => {
   await page.locator("#file-search input").fill(query);
   await page.waitForFunction((query) => (document.querySelector("#finder")?.innerText ?? "").includes(query), query, { timeout: 3000 });
   await page.locator("#file-search input").press("Enter");
-  await page.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.innerText.includes("greet"), null, { timeout: 5000 });
+  await page.waitForFunction((editor) => document.querySelector(`${editor} .cm-content`)?.innerText.includes("greet"), editor, { timeout: 5000 });
 };
 
 let core = launch();
@@ -105,57 +106,52 @@ await openFile(a, "greet");
 await b.locator("#people .person:not([title*='(you)'])").click();
 await attempt(
   "follow mode: B follows A into the same file",
-  b.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.innerText.includes("greet"), null, { timeout: 5000 }),
+  b.waitForFunction((editor) => !document.querySelector("#code").hidden && document.querySelector(`${editor} .cm-content`)?.innerText.includes("greet"), editor, { timeout: 5000 }),
 );
 await attempt("B's presence shows where A is", b.waitForFunction(() => [...document.querySelector("#people").shadowRoot.querySelectorAll(".person")].some((t) => t.getAttribute("title").includes("src/greet.ml")), null, { timeout: 3000 }));
 
-await a.evaluate(() => document.activeElement?.blur());
-await a.keyboard.press("e");
-await a.waitForFunction(() => document.querySelector("#portal .cm-content")?.getAttribute("contenteditable") === "true", null, { timeout: 3000 });
+await a.waitForFunction((editor) => document.querySelector(`${editor} .cm-content`)?.getAttribute("contenteditable") === "true", editor, { timeout: 3000 });
 await a.waitForTimeout(300);
-await a.locator("#portal .cm-content").click();
+await a.locator(`${editor} .cm-content`).click();
 await a.keyboard.press("Meta+ArrowUp");
 await a.keyboard.type("(* from A *)\n");
 const typedAt = Date.now();
 const seenIn = await b
-  .waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.innerText.includes("(* from A *)"), null, { timeout: 5000, polling: 10 })
+  .waitForFunction((editor) => document.querySelector(`${editor} .cm-content`)?.innerText.includes("(* from A *)"), editor, { timeout: 5000, polling: 10 })
   .then(() => Date.now() - typedAt, () => null);
 check(`typing in A's editor shows up in B's within 500 ms (${seenIn} ms)`, seenIn !== null && seenIn < 500, `${seenIn}`);
 await attempt(
   "A's cursor renders in B's editor with A's name",
-  b.waitForFunction(() => [...document.querySelectorAll("#portal .cm-ySelectionCaret")].some((caret) => caret.textContent.includes("Owen")), null, { timeout: 3000 }),
+  b.waitForFunction((editor) => [...document.querySelectorAll(`${editor} .cm-ySelectionCaret`)].some((caret) => caret.textContent.includes("Owen")), editor, { timeout: 3000 }),
 );
 check("the file on disk is untouched until saved", readFileSync(join(project, "src/greet.ml"), "utf8") === original);
 
 await a.keyboard.press("Meta+z");
 await a.waitForTimeout(200);
-await b.locator("#portal .cm-content").click();
+await b.locator(`${editor} .cm-content`).click();
 check("undo is per person: A's undo removes only A's typing", !(await editorText(a)).includes("(* from A *)"), await editorText(a));
 await a.keyboard.type("(* from A *)\n");
-await b.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.innerText.includes("(* from A *)"), null, { timeout: 3000 });
+await b.waitForFunction((editor) => document.querySelector(`${editor} .cm-content`)?.innerText.includes("(* from A *)"), editor, { timeout: 3000 });
 
-await a.locator("#portal .cm-line", { hasText: "let greet name" }).dblclick({ position: { x: 40, y: 5 } });
-await attempt("selecting text offers a Comment button", a.waitForSelector("#portal .collab-ask", { timeout: 3000 }));
-await a.locator("#portal .collab-ask").click();
-await a.locator("#portal .collab-compose textarea").fill("Should this take a title?");
-await a.locator("#portal .collab-send").click();
+await a.locator(`${editor} .cm-line`, { hasText: "let greet name" }).dblclick({ position: { x: 40, y: 5 } });
+await attempt("selecting text offers a Comment button", a.waitForSelector(`${editor} .collab-ask`, { timeout: 3000 }));
+await a.locator(`${editor} .collab-ask`).click();
+await a.locator(`${editor} .collab-compose textarea`).fill("Should this take a title?");
+await a.locator(`${editor} .collab-send`).click();
 await attempt(
   "a file comment by A is anchored in B's editor",
-  b.waitForSelector("#portal .cm-teaide-comment", { timeout: 3000 }),
+  b.waitForSelector(`${editor} .cm-teaide-comment`, { timeout: 3000 }),
 );
-await b.locator("#portal .cm-teaide-comment").first().click();
+await b.locator(`${editor} .cm-teaide-comment`).first().click();
 await attempt(
   "B opens the anchored thread and reads A's comment",
-  b.waitForFunction(() => document.querySelector("#portal .collab-thread")?.innerText.includes("Should this take a title?"), null, { timeout: 3000 }),
+  b.waitForFunction((editor) => document.querySelector(`${editor} .collab-thread`)?.innerText.includes("Should this take a title?"), editor, { timeout: 3000 }),
 );
 
-await b.locator("#portal cds-modal-close-button").click();
-await b.waitForSelector("#portal", { state: "detached", timeout: 3000 });
 await b.locator("#people .unfollow").click();
-await a.locator("#portal cds-modal-close-button").click();
-await a.waitForTimeout(100);
-await a.locator("#portal cds-modal-close-button").click();
-await a.waitForSelector("#portal", { state: "detached", timeout: 3000 });
+await b.locator("cds-side-nav-link", { hasText: "Agents" }).click();
+await a.locator("cds-side-nav-link", { hasText: "Agents" }).click();
+await a.waitForFunction(() => document.querySelector("#code").hidden, null, { timeout: 3000 });
 
 const box = await a.locator("x-canvas#canvas").boundingBox();
 for (let step = 0; step < 6; step += 1) await a.mouse.move(box.x + 200 + step * 20, box.y + 300 + step * 10);
@@ -215,7 +211,7 @@ await b.waitForSelector(".node.goal", { timeout: 10000 });
 await openFile(b, "greet");
 await attempt(
   "a reconnect replays the doc: B reloads and sees A's unsaved edit",
-  b.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.innerText.includes("(* from A *)"), null, { timeout: 5000 }),
+  b.waitForFunction((editor) => document.querySelector(`${editor} .cm-content`)?.innerText.includes("(* from A *)"), editor, { timeout: 5000 }),
 );
 await b.keyboard.press("Escape");
 
@@ -229,7 +225,7 @@ await a.waitForSelector(".node.goal", { timeout: 10000 });
 await openFile(a, "greet");
 await attempt(
   "after a core restart the doc replays from .teaide/collab",
-  a.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.innerText.includes("(* from A *)"), null, { timeout: 5000 }),
+  a.waitForFunction((editor) => document.querySelector(`${editor} .cm-content`)?.innerText.includes("(* from A *)"), editor, { timeout: 5000 }),
 );
 check("the update log lives under .teaide/collab", readdirSync(join(project, ".teaide/collab")).some((name) => name.endsWith(".ylog")));
 const logged = readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line).kind);

@@ -17,6 +17,7 @@ type elsewhere = {
     arguments:Yojson.Safe.t ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
+      (** Runs in the background, so the socket reads the next command while a tool works; an answer whose socket closed is dropped. *)
   input_submit : text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
     name:string option ->

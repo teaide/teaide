@@ -8,6 +8,7 @@ import settings from "@carbon/icons/es/settings/16.js";
 import warning from "@carbon/icons/es/warning/16.js";
 import checkmark from "@carbon/icons/es/checkmark/16.js";
 import information from "@carbon/icons/es/information/16.js";
+import circleFilled from "@carbon/icons/es/circle--filled/16.js";
 import launch from "@carbon/icons/es/launch/16.js";
 import add from "@carbon/icons/es/add/16.js";
 import edit from "@carbon/icons/es/edit/16.js";
@@ -48,6 +49,7 @@ const icons = {
   "warning": warning,
   "checkmark": checkmark,
   "information": information,
+  "circle--filled": circleFilled,
   "launch": launch,
   "add": add,
   "edit": edit,

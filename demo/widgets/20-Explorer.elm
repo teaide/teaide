@@ -3,6 +3,7 @@ module Explorer exposing (main)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
+import Teaide
 import Widget
 import Workspace
 
@@ -16,10 +17,6 @@ type alias Entry =
     { path : String, name : String, kind : Kind, depth : Int }
 
 
-type alias Source =
-    { path : String, language : String, text : String }
-
-
 {-| The project tree as the feed last sent it.
 -}
 type Tree
@@ -28,13 +25,13 @@ type Tree
     | Unlisted String
 
 
-{-| The file picked in the tree, from the click to its text.
+{-| The file picked last, from the click to the Code screen taking it.
 -}
 type Opened
     = Closed
     | Opening String
-    | Showing Source
-    | Unreadable String String
+    | Opened String
+    | Unopened String String
 
 
 type alias Model =
@@ -43,8 +40,8 @@ type alias Model =
 
 type Msg
     = GotTree Decode.Value
-    | GotFile Decode.Value
     | Picked String
+    | Answered String (Result String Decode.Value)
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
@@ -53,36 +50,8 @@ main =
         { init = ( { tree = Waiting, opened = Closed }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = subscriptions
+        , subscriptions = \_ -> Workspace.directoryTreeFeed (Encode.object []) GotTree
         }
-
-
-openedPath : Opened -> Maybe String
-openedPath opened =
-    case opened of
-        Closed ->
-            Nothing
-
-        Opening path ->
-            Just path
-
-        Showing source ->
-            Just source.path
-
-        Unreadable path _ ->
-            Just path
-
-
-subscriptions : Model -> Sub Msg
-subscriptions model =
-    Sub.batch
-        [ Workspace.directoryTreeFeed (Encode.object []) GotTree
-        , Maybe.withDefault Sub.none
-            (Maybe.map
-                (\path -> Workspace.readFileFeed (Encode.object [ ( "path", Encode.string path ) ]) GotFile)
-                (openedPath model.opened)
-            )
-        ]
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -123,50 +92,27 @@ update msg model =
                 Err error ->
                     ( { model | tree = Unlisted (Decode.errorToString error) }, Cmd.none )
 
-        GotFile value ->
-            let
-                source =
-                    Decode.map3 Source
-                        (Decode.field "path" Decode.string)
-                        (Decode.field "language" Decode.string)
-                        (Decode.field "text" Decode.string)
-
-                wanted =
-                    Maybe.withDefault "" (openedPath model.opened)
-
-                opened =
-                    Decode.oneOf
-                        [ Decode.null model.opened
-                        , Decode.map
-                            (\file ->
-                                if file.path == wanted then
-                                    Showing file
-
-                                else
-                                    model.opened
-                            )
-                            source
-                        ]
-            in
-            case Decode.decodeValue opened value of
-                Ok next ->
-                    ( { model | opened = next }, Cmd.none )
-
-                Err error ->
-                    ( { model | opened = Unreadable wanted (Decode.errorToString error) }, Cmd.none )
-
         Picked path ->
             case model.tree of
                 Listed entries ->
-                    ( List.filter (\entry -> entry.path == path && entry.kind == File) entries
-                        |> List.head
-                        |> Maybe.map (\entry -> { model | opened = Opening entry.path })
-                        |> Maybe.withDefault model
-                    , Cmd.none
-                    )
+                    if List.any (\entry -> entry.path == path && entry.kind == File) entries then
+                        ( { model | opened = Opening path }
+                        , Live.attempt (Answered path) (Teaide.openFile (Encode.object [ ( "path", Encode.string path ) ]))
+                        )
+
+                    else
+                        ( model, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
+
+        Answered path result ->
+            case result of
+                Ok _ ->
+                    ( { model | opened = Opened path }, Cmd.none )
+
+                Err reason ->
+                    ( { model | opened = Unopened path reason }, Cmd.none )
 
 
 view : Model -> Widget.Widget Msg
@@ -185,8 +131,16 @@ view model =
 
                             ( siblings, remaining ) =
                                 nest depth afterChildren
+
+                            branch =
+                                case entry.kind of
+                                    Directory ->
+                                        Widget.folder entry.path entry.name children
+
+                                    File ->
+                                        Widget.file entry.path entry.name
                         in
-                        ( Widget.branch entry.path entry.name children :: siblings, remaining )
+                        ( branch :: siblings, remaining )
 
                 [] ->
                     ( [], [] )
@@ -202,18 +156,18 @@ view model =
                 Unlisted reason ->
                     Widget.notification Widget.Error "Could not read the project tree" reason
 
-        file =
+        status =
             case model.opened of
                 Closed ->
-                    Widget.muted "Pick a file in the tree"
+                    Widget.muted "Pick a file to open it in Code"
 
                 Opening path ->
                     Widget.loading Widget.Active ("Opening " ++ path)
 
-                Showing source ->
-                    Widget.editor source.path source.language source.text
+                Opened path ->
+                    Widget.muted ("Opened " ++ path ++ " in Code")
 
-                Unreadable path reason ->
+                Unopened path reason ->
                     Widget.notification Widget.Error ("Could not open " ++ path) reason
     in
-    Widget.panel "Explorer" [ tree, file ]
+    Widget.panel "Explorer" [ status, tree ]

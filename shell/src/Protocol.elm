@@ -387,6 +387,7 @@ type Problem
     | NameTooLong { name : String }
     | NameNotText { name : String }
     | OwnerOnly
+    | VersionConflict { path : String, version : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -617,6 +618,12 @@ problemDecoder =
                     "owner_only" ->
                         Decode.succeed OwnerOnly
 
+                    "version_conflict" ->
+                        Decode.map2
+                            (\path version -> VersionConflict { path = path, version = version })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "version" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -731,6 +738,7 @@ type Reply
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, problem : Problem }
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
+    | EditorOpen { path : String, line : Maybe Int, column : Maybe Int }
     | InviteMinted { person : PersonId, name : String, link : String }
 
 type Inbound
@@ -901,6 +909,12 @@ replyDecoder kind =
                 (Decode.field "name" Decode.string)
                 (Decode.field "colour" Decode.string)
                 (Decode.field "role" roleDecoder)
+        "editor.open" ->
+            Decode.map3
+                (\path line column -> EditorOpen { path = path, line = line, column = column })
+                (Decode.field "path" Decode.string)
+                (Decode.field "line" (Decode.nullable Decode.int))
+                (Decode.field "column" (Decode.nullable Decode.int))
         "invite.minted" ->
             Decode.map3
                 (\person name link -> InviteMinted { person = person, name = name, link = link })

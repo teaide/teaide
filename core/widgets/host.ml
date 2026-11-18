@@ -28,8 +28,11 @@ type t = {
   lock : Lwt_mutex.t;
 }
 
-(** What widgets can listen to at one moment: the log's rows, then the integrations' data, and the host that answers their calls. *)
-type bus = { rows : (string * Yojson.Safe.t) list; host : t }
+(** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
+type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
+
+(** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
+type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience }
 
 let create log ~hub ~project ~session =
   {
@@ -43,9 +46,9 @@ let create log ~hub ~project ~session =
            ~source:
              (String.concat "\n"
                 [
-                  "module Teaide exposing (createWidget)";
+                  "module Teaide exposing (createWidget, openFile)";
                   "";
-                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code.";
+                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed.";
                   "-}";
                   "";
                   "import Agent exposing (Task)";
@@ -57,9 +60,17 @@ let create log ~hub ~project ~session =
                   "createWidget arguments =";
                   "    Elm.Kernel.Agent.call \"teaide.create_widget\" arguments";
                   "";
+                  "";
+                  "openFile : Encode.Value -> Task String Decode.Value";
+                  "openFile arguments =";
+                  "    Elm.Kernel.Agent.call \"teaide.open_file\" arguments";
+                  "";
                 ])
            ~calls:
-             [ ("teaide.create_widget", Value.Irreversible { question = "teaide: create_widget"; declined = Value.V_string "declined" }) ]);
+             [
+               ("teaide.create_widget", Value.Irreversible { question = "teaide: create_widget"; declined = Value.V_string "declined" });
+               ("teaide.open_file", Value.Pure);
+             ]);
     brief = List.fold_left Filename.concat project [ ".teaide"; "brief.md" ];
     session;
     entries = Hashtbl.create 8;
@@ -87,7 +98,7 @@ let taken t =
 
 let made t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
 let make t order ~reply = reply (Blueprint.replied (made t order))
-let bus (t : t) = { rows = Rows.sources (Log.since t.log 0); host = t }
+let bus (t : t) = { rows = Rows.sources (Log.since t.log 0); host = t; audience = Nobody }
 
 let data bus source =
   match List.assoc_opt source bus.rows with
@@ -108,6 +119,19 @@ let ran bus program task =
            if String.starts_with ~prefix:"listen." name then
              Option.fold ~none:(unknown ()) ~some:(fun json -> Lwt.return_ok (Value.V_json json))
                (data bus (String.sub name 7 (String.length name - 7)))
+           else if name = "teaide.open_file" then
+             let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
+             let number key = Yojson.Safe.Util.(to_int_option (member key json)) in
+             Option.fold
+               ~none:(Lwt.return_error (Value.V_string "malformed"))
+               ~some:(fun path ->
+                 match bus.audience with
+                 | Nobody -> Lwt.return_error (Value.V_string "unattended")
+                 | Person reply ->
+                     Lwt.map
+                       (fun () -> Ok (Value.V_json (`Assoc [ ("path", `String path) ])))
+                       (reply (Protocol.Editor_open { path; line = number "line"; column = number "column" })))
+               Yojson.Safe.Util.(to_string_option (member "path" json))
            else if name = "teaide.create_widget" then
              let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
              Lwt.return
@@ -403,7 +427,7 @@ let event t ~widget ~path ~text ~reply =
           match Result.bind (Live.message running.live ~view steps arguments) (Live.updated running.live) with
           | Error error -> problem (Widget_rejected_event { widget; failure = failure error })
           | Ok (live, tasks) ->
-              Lwt.bind (settled (bus t) running.program live tasks) (function
+              Lwt.bind (settled { (bus t) with audience = Person reply } running.program live tasks) (function
                 | Error failure ->
                     Hashtbl.replace t.entries name { entry with built = broken t name failure };
                     Lwt.return_unit

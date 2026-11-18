@@ -24,6 +24,8 @@ Collaboration (two browsers on one core, see `docs/collaboration.md`): `cd test/
 
 Processes and the Preview (needs `python3`): `cd test/e2e && node preview.mjs`.
 
+The Code screen and the editor's speed budgets (needs the taxonomy submodule; the TypeScript server runs through `npx`): `cd test/e2e && node editor.mjs`. It installs taxonomy's npm dependencies once into `$TMPDIR/teaide-taxonomy-modules` and links them into each scratch copy.
+
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
 A sandbox to play with screens without teagent:
