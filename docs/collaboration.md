@@ -1,0 +1,138 @@
+# Collaboration
+
+Several people work in one TeaIDE session: the owner who started the core, and guests the owner invited. Each browser connection is a person with a name, a colour from Carbon's tag palette and an avatar initial.
+
+| Feature | What a person sees |
+| --- | --- |
+| Presence | Avatars in the header, each with where that person is: screen, open file, queue item. |
+| Live cursors | Other people's pointers on the canvas (X6) and their carets and selections in the editor. |
+| Co-editing | The file portal is a shared Yjs document; undo only undoes your own typing. |
+| Comments | Threads on a text span (anchored to Yjs relative positions), on a widget, on a canvas node. |
+| Follow mode | Click an avatar: your screen and portal follow that person until you stop. |
+| Shared decisions | The queue shows who else is looking at or answering the item; the first answer wins. |
+
+## How it works
+
+```
+browser ──/ws?token=…──────────────► server ──► kernel, log          (unchanged)
+browser ──/collab/feed?token=…─────► Collab.Relay ──► project log    (people, comments)
+browser ──/collab/<doc>?token=…────► Collab.Relay ──► .teaide/collab/<sha256(doc)>.ylog
+```
+
+The core is a relay and a store, not a CRDT. Yjs updates commute, so the relay appends every update it receives to the document's log and forwards it to everyone else on that document; a newcomer gets the whole log replayed.
+
+### Documents: `/collab/<doc>`
+
+The endpoint speaks the y-websocket wire protocol (`y-protocols` sync and awareness), so the stock `WebsocketProvider` from `y-websocket` connects to it.
+
+- **Names.** `session` carries only presence. `file:<path>@<sha256>` is one file as it was at that version on disk; the browser encodes the name with `encodeURIComponent`.
+- **Seeding.** The first time a file document is opened, the core reads the file, checks that it is still at that version and writes one Yjs update that inserts its text into the root `Y.Text` named `text`. If the file moved on, the socket is closed with code 4400 and the editor stays local.
+- **Sync step 1.** The client's state vector is ignored; the relay sends every logged update, then an empty sync step 2 (which marks the client synced).
+- **Sync step 2 and updates.** Appended to the log (the empty update is dropped) and forwarded to the other peers.
+- **The relay's own sync step 1.** On connect the relay sends a state vector so that a client returning with offline edits sends only what is missing. It is computed by reading the struct headers of each logged update (`Collab.Update.runs`), and counts only the gapless prefix of each client's clocks. If an update cannot be read it contributes nothing, and the client simply sends more.
+- **Awareness.** Each state is stamped by the relay with the person behind the connection (`person`, plus `user.name`/`user.color` for y-codemirror), so nobody can show up under another name. States go to everyone, the sender included, as y-websocket expects. When a socket closes, its clients are announced gone.
+- **Storage.** `.teaide/collab/<sha256 of the name>.ylog`, records of a 4-byte big-endian length and the update bytes, flushed per update. A torn last record is cut on open. Logs are never compacted yet.
+
+### People and comments: `/collab/feed`
+
+The feed uses the same frames as `/ws` (`{"event": …}`, `{"reply": …}`, commands as `{"kind", "payload"}`) but carries only the collaboration part of the log. It exists because `/ws` does not know which person sent a command; the feed's token does.
+
+- Out: a `person.admitted` reply, then every `person.invited`, `comment.added` and `thread.resolved` in the log, live. An `invite.minted` reply answers `person.invite`; a `problem` reply answers anything refused.
+- In: `comment.on_file`, `comment.on_widget`, `comment.on_node`, `comment.reply`, `thread.resolve`, `person.invite`. Any other command gets `problem wrong_channel`, and these six get the same problem on `/ws`.
+
+## Protocol additions
+
+| Kind | What |
+| --- | --- |
+| id `person`, id `comment` | `p<n>`, and `c<seq>` (the seq of the comment's own event). |
+| variant `role` | `owner`, `guest`. |
+| variant `target` | `file {path, room, anchor, head, quote}` (anchor and head are base64 `Y.encodeRelativePosition`), `widget {widget}`, `node {node}` with `node` = `<surface>/<cell id>`. |
+| event `person.invited` | `{person, name, colour, role}`: logged the first time a person matters (the owner when they first comment or invite). |
+| event `comment.added` | `{comment, thread, target, author, text}`; `thread` is `null` for the first comment of a thread. |
+| event `thread.resolved` | `{thread, by}`. |
+| commands | `comment.on_file {room, anchor, head, quote, text}`, `comment.on_widget {widget, text}`, `comment.on_node {node, text}`, `comment.reply {thread, text}`, `thread.resolve {thread}`, `person.invite {name}`. |
+| replies | `person.admitted {person, name, colour, role}`, `invite.minted {person, name, link}`. |
+| problems | `wrong_channel`, `comment_empty`, `comment_too_long`, `thread_not_found`, `thread_closed`, `room_invalid`, `target_invalid`, `name_empty`, `name_too_long`, `name_not_text`, `owner_only`. |
+
+Presence and cursors are not in the log: they travel as awareness on the `session` document, as section 10 of the spec asks.
+
+## People and invites
+
+- The owner is whoever holds the launch token the core prints. Their name comes from `TEAIDE_NAME`, else `USER`.
+- The owner invites from the header (**Invite**, a name, **Create link**). The core mints a 32-byte token for that person and answers with `http://127.0.0.1:<port>/?token=…`. Inviting the same name again gives the same person a fresh link and voids the old one.
+- Tokens live only in memory: every link dies when the core restarts, like the launch token. People themselves (id, name, colour) are in the log, so comments keep their authors.
+- Colours go round Carbon's tag palette: purple, teal, cyan, magenta, green, blue, red, gray.
+- A guest can do in the UI everything the owner can, and every effect runs on the owner's machine. Invite only people you would let type in your terminal.
+
+## Remote access
+
+The core listens on `127.0.0.1` only, on a random port, and nothing here opens another listener. To let someone on another machine in, carry their traffic to that loopback port through something that authenticates them first. The token is still required on every socket, and the `Origin` check still applies.
+
+### SSH tunnel
+
+The guest forwards the **same** port number, so that the page's origin is still `http://127.0.0.1:<port>`:
+
+```
+ssh -N -L <port>:127.0.0.1:<port> owner@owner-host
+```
+
+Then they open the invite link as it is. Nothing is exposed beyond the SSH server, which already authenticates them. This also works over a tailnet with Tailscale SSH.
+
+### Tailscale Serve
+
+`tailscale serve` publishes a local port as HTTPS on the tailnet only, behind the tailnet's identity and ACLs:
+
+```
+export TEAIDE_ORIGIN=https://owner-host.your-tailnet.ts.net
+teaide ~/project                      # prints http://127.0.0.1:<port>/?token=…
+tailscale serve --bg http://127.0.0.1:<port>
+```
+
+`TEAIDE_ORIGIN` is opt-in. It adds exactly that `https://` origin to the `Origin` check, and invite links are minted with it. Plain `http://` and origins with a path are refused at start. The browser then speaks `wss://` to Tailscale, which forwards to the loopback port.
+
+Never use `tailscale funnel`, an `ngrok`-style public tunnel or a forward bound to `0.0.0.0`: a token in a URL is all that would stand between the internet and a shell. Turn the tunnel off when the session ends (`tailscale serve reset`).
+
+## Saving
+
+Co-editing does not write files. ⌘S still sends `file.save` with the room's version as the base, so the kernel's conflict check applies: if the file changed on disk since that version, the save is refused with `file_changed`. Otherwise the edit goes to the decision queue as a person's diff, as before. Unsaved shared edits survive closing the portal and restarting the core: they live in the document's update log and come back when someone opens the same version again.
+
+## Shell pieces
+
+| Piece | Role |
+| --- | --- |
+| `elements/js/collab.js` | The browser session: the feed socket, presence on `session`, document rooms, the folded people and threads. |
+| `elements/js/collab-editor.js` | Binds `x-editor` to a room with `y-codemirror.next` (`yCollab`, its per-person `Y.UndoManager`), and draws comment spans, the selection's **Comment** button and the thread panel. |
+| `elements/js/collab-canvas.js` | Draws other people's pointers on `x-canvas` in graph coordinates, and the comment notes on nodes. |
+| `elements/js/collab-thread.js` | Threads as Carbon components: tiles, tags, text inputs, buttons, a modal. |
+| `elements/collab_people.ml`, `elements/js/collab-people.js` | `x-people`: avatars, follow, invite. Property `here` in, event `people-follow` out. |
+| `elements/collab_watchers.ml` | `x-watchers`: who else looks at or answers a queue item. Property `item`. |
+| `elements/collab_comments.ml` | `x-comments`: the comment action on a widget card. Property `target`. |
+
+## Wiring
+
+The changes to files owned by other branches are in `docs/collaboration-wiring.patch`, against `main` at `d88cd6f`: `/collab/*` routing and guest tokens in `core/server`, the relay in `core/bin/main.ml`, the schema additions, the kernel's `wrong_channel`, the new events in `Board.elm` and `core/widgets/rows.ml`, Yjs in `x-editor` (an `undo` compartment in `editor.js`), the overlay on `x-canvas`, `x-people` and follow in `Main.elm`, `x-watchers` in `Queue.elm`, `wss://` in `connect.js`, and the npm packages. Apply it with `git apply docs/collaboration-wiring.patch`, then `dune build`, `npm run kit`, `dune build`.
+
+## Libraries
+
+All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), `y-codemirror.next` 0.3.6, `lib0` 0.2.119, and `isomorphic.js` 0.2.5 under `lib0`. The relay is our own OCaml (about 1,250 lines with its interfaces), so no Node server runs next to the core.
+
+## Decisions
+
+- **Relay without a CRDT, plus a header reader.** The relay never merges. It reads update headers only to answer with a state vector; reading them wrong would only make clients resend.
+- **Documents are named by file version.** People who open the same version share a room; a newer version is a new room. Seeding from disk happens once, in the core, so two people opening a file at the same time cannot both insert its text.
+- **A separate feed for people and comments.** The comments are logged events, but their author must come from the socket's token, which `/ws` does not have. The feed reuses the protocol's frames and codecs.
+- **Presence stamped by the server.** The relay overwrites `person` and `user` in every awareness state.
+- **Invites in memory.** Same lifetime as the launch token; re-inviting rotates a person's link.
+- **Comment UI as elements.** Threads are drawn by the collab elements from the feed, so the Elm shell only places `x-people`, `x-watchers` and `x-comments` and ignores the new events.
+
+## Not done yet
+
+- Update logs grow without compaction; a long-lived document replays every keystroke.
+- Guests have the owner's command rights.
+- Follow mode follows the screen and the portal, not the canvas camera.
+- Comments on widgets are reachable from the widget grid; widgets drawn on the agents canvas get node comments instead.
+
+## Tests
+
+- `dune test`: `core/collab/test` checks the update reader and the state vector against updates written by Yjs itself (`yjs.json`), the seed byte for byte, awareness, documents, the store, people, threads and the feed's parsing.
+- `cd test/e2e && node collab.mjs`: two browser contexts on a real core. Presence for both, an invite link, follow mode, typing seen in the other editor within 500 ms, a remote caret, per-person undo, file, node and thread comments, who-is-looking in the queue, first answer wins, replay after a reload and after a core restart, a wrong token refused.
