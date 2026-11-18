@@ -5,6 +5,7 @@
   protocol
   log
   integration
+  workspace
   lwt
   lwt.unix
   yojson

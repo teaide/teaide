@@ -170,21 +170,24 @@ let () =
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project ~session in
       let handle ~reply (command : Protocol.command) =
-        match command with
-        | Input_submit { text } -> (
-            match Maker.wish text with
-            | Some wish ->
-                Lwt.async (fun () -> Maker.ask log ~project ~reply wish);
-                Lwt.return_unit
-            | None ->
-                Lwt.async (fun () -> goal text [ "Разобрать: " ^ text; "Реализовать: " ^ text; "Тесты: " ^ text ]);
-                reply (Protocol.Notice { text = "Песочница: маршрутизатор изображается, создана цель." }))
-        | Widget_event { widget; path; text } -> Widgets.Host.event host ~widget ~path ~text ~reply
-        | Tool_call { call; integration; tool; arguments } ->
-            Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
-              | Ok result -> reply (Protocol.Tool_answered { call; result })
-              | Error reason -> reply (Protocol.Tool_refused { call; reason }))
-        | _ -> Kernel.handle log files ~session ~reply command
+        match Widgets.Blueprint.ordered command with
+        | Some order -> reply (Widgets.Blueprint.replied (Widgets.Host.make host order))
+        | None -> (
+            match command with
+            | Input_submit { text } -> (
+                match Maker.wish text with
+                | Some wish ->
+                    Lwt.async (fun () -> Maker.ask log ~project ~reply wish);
+                    Lwt.return_unit
+                | None ->
+                    Lwt.async (fun () -> goal text [ "Разобрать: " ^ text; "Реализовать: " ^ text; "Тесты: " ^ text ]);
+                    reply (Protocol.Notice { text = "Песочница: маршрутизатор изображается, создана цель." }))
+            | Widget_event { widget; path; text } -> Widgets.Host.event host ~widget ~path ~text ~reply
+            | Tool_call { call; integration; tool; arguments } ->
+                Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
+                  | Ok result -> reply (Protocol.Tool_answered { call; result })
+                  | Error reason -> reply (Protocol.Tool_refused { call; reason }))
+            | _ -> Kernel.handle log files ~session ~reply command)
       in
       Lwt_main.run
         (Lwt.bind (Server.start ~root ~log { handle }) (fun started ->

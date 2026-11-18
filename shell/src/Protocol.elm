@@ -78,6 +78,50 @@ authorDecoder =
                         Decode.fail ("unknown author " ++ tag)
             )
 
+type WidgetRejection
+    = NameInvalid
+    | NameTaken
+    | WidgetExists
+    | NoIntegration
+    | NotConnected
+    | NoTool
+    | NoSource
+    | Unwritable
+
+widgetRejectionDecoder : Decode.Decoder WidgetRejection
+widgetRejectionDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "name_invalid" ->
+                        Decode.succeed NameInvalid
+
+                    "name_taken" ->
+                        Decode.succeed NameTaken
+
+                    "exists" ->
+                        Decode.succeed WidgetExists
+
+                    "no_integration" ->
+                        Decode.succeed NoIntegration
+
+                    "not_connected" ->
+                        Decode.succeed NotConnected
+
+                    "no_tool" ->
+                        Decode.succeed NoTool
+
+                    "no_source" ->
+                        Decode.succeed NoSource
+
+                    "unwritable" ->
+                        Decode.succeed Unwritable
+
+                    _ ->
+                        Decode.fail ("unknown widget_rejection " ++ tag)
+            )
+
 type alias Event =
     { seq : Int, ts : Float, session : SessionId, body : Body }
 
@@ -111,6 +155,8 @@ type Command
     | FileExternal { path : String }
     | WidgetEvent { widget : WidgetId, path : Decode.Value, text : Maybe String }
     | ToolCall { call : String, integration : String, tool : String, arguments : Decode.Value }
+    | WidgetCreate { name : Maybe String, integration : String, tool : String, arguments : Decode.Value }
+    | WidgetCreateFromBus { name : Maybe String, source : String }
 
 type Reply
     = Notice { text : String }
@@ -118,6 +164,8 @@ type Reply
     | FileOpened { path : String, text : String, version : String }
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, reason : String }
+    | WidgetCreated { widget : WidgetId }
+    | WidgetRejected { reason : WidgetRejection }
 
 type Inbound
     = Logged Event
@@ -256,6 +304,14 @@ replyDecoder kind =
                 (\call reason -> ToolRefused { call = call, reason = reason })
                 (Decode.field "call" Decode.string)
                 (Decode.field "reason" Decode.string)
+        "widget.created" ->
+            Decode.map
+                (\widget -> WidgetCreated { widget = widget })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+        "widget.rejected" ->
+            Decode.map
+                (\reason -> WidgetRejected { reason = reason })
+                (Decode.field "reason" widgetRejectionDecoder)
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 
@@ -316,4 +372,14 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "tool.call" )
                 , ( "payload", Encode.object [ ( "call", Encode.string payload.call ), ( "integration", Encode.string payload.integration ), ( "tool", Encode.string payload.tool ), ( "arguments", payload.arguments ) ] )
+                ]
+        WidgetCreate payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.create" )
+                , ( "payload", Encode.object [ ( "name", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.name)) ), ( "integration", Encode.string payload.integration ), ( "tool", Encode.string payload.tool ), ( "arguments", payload.arguments ) ] )
+                ]
+        WidgetCreateFromBus payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.create_from_bus" )
+                , ( "payload", Encode.object [ ( "name", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.name)) ), ( "source", Encode.string payload.source ) ] )
                 ]

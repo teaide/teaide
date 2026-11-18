@@ -30,19 +30,22 @@ let () =
               {
                 handle =
                   (fun ~reply command ->
-                    match (command : Protocol.command) with
-                    | Widget_event { widget; path; text } -> Widgets.Host.event host ~widget ~path ~text ~reply
-                    | Tool_call { call; integration; tool; arguments } ->
-                        Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
-                          | Ok result -> reply (Protocol.Tool_answered { call; result })
-                          | Error reason -> reply (Protocol.Tool_refused { call; reason }))
-                    | Input_submit { text } -> (
-                        match Maker.wish text with
-                        | Some wish ->
-                            Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
-                            Lwt.return_unit
-                        | None -> Kernel.handle log project ~session ~reply command)
-                    | _ -> Kernel.handle log project ~session ~reply command);
+                    match Widgets.Blueprint.ordered command with
+                    | Some order -> reply (Widgets.Blueprint.replied (Widgets.Host.make host order))
+                    | None -> (
+                        match (command : Protocol.command) with
+                        | Widget_event { widget; path; text } -> Widgets.Host.event host ~widget ~path ~text ~reply
+                        | Tool_call { call; integration; tool; arguments } ->
+                            Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
+                              | Ok result -> reply (Protocol.Tool_answered { call; result })
+                              | Error reason -> reply (Protocol.Tool_refused { call; reason }))
+                        | Input_submit { text } -> (
+                            match Maker.wish text with
+                            | Some wish ->
+                                Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
+                                Lwt.return_unit
+                            | None -> Kernel.handle log project ~session ~reply command)
+                        | _ -> Kernel.handle log project ~session ~reply command));
               })
            (fun started ->
              Printf.printf "TeaIDE: %s\nлог: %d событий\n%!" started.url (Log.last log);

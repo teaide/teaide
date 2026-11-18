@@ -19,21 +19,47 @@ type entry = { stamp : float; generation : int; built : built }
 type t = {
   log : Log.t;
   hub : Integration.Hub.t;
+  project : string;
   folder : string;
+  teaide : Device.t list;
   brief : string;
   session : Protocol.session_id;
   entries : (string, entry) Hashtbl.t;
   lock : Lwt_mutex.t;
 }
 
-(** What widgets can listen to at one moment: the log's rows, then the integrations' data. *)
-type bus = { rows : (string * Yojson.Safe.t) list; hub : Integration.Hub.t }
+(** What widgets can listen to at one moment: the log's rows, then the integrations' data, and the host that answers their calls. *)
+type bus = { rows : (string * Yojson.Safe.t) list; host : t }
 
 let create log ~hub ~project ~session =
   {
     log;
     hub;
+    project;
     folder = Filename.concat project "widgets";
+    teaide =
+      Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
+        (Device.hosted ~name:"Teaide"
+           ~source:
+             (String.concat "\n"
+                [
+                  "module Teaide exposing (createWidget)";
+                  "";
+                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a reason code.";
+                  "-}";
+                  "";
+                  "import Agent exposing (Task)";
+                  "import Json.Decode as Decode";
+                  "import Json.Encode as Encode";
+                  "";
+                  "";
+                  "createWidget : Encode.Value -> Task String Decode.Value";
+                  "createWidget arguments =";
+                  "    Elm.Kernel.Agent.call \"teaide.create_widget\" arguments";
+                  "";
+                ])
+           ~calls:
+             [ ("teaide.create_widget", Value.Irreversible { question = "teaide: create_widget"; declined = Value.V_string "declined" }) ]);
     brief = List.fold_left Filename.concat project [ ".teaide"; "brief.md" ];
     session;
     entries = Hashtbl.create 8;
@@ -49,26 +75,62 @@ let explained = function
   | `Undeclared (global : Value.global) -> "Нет объявления " ^ global.module_name ^ "." ^ global.name
   | `Live reason -> reason
 
-let bus (t : t) = { rows = Rows.sources (Log.since t.log 0); hub = t.hub }
+let devices t = t.teaide @ Integration.Hub.devices t.hub
+
+let taken t =
+  [
+    "Bus"; "Widget"; "Feed"; "Auto"; "Live"; "Main"; "Agent"; "Basics"; "List"; "Maybe"; "Result"; "String"; "Char";
+    "Tuple"; "Dict"; "Set"; "Array"; "Platform"; "Task"; "Json"; "Debug"; "Time"; "Random"; "Http"; "Html"; "Svg";
+    "Browser"; "Url"; "Parser"; "Bitwise";
+  ]
+  @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | _ -> None) (devices t)
+
+let make t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
+let bus (t : t) = { rows = Rows.sources (Log.since t.log 0); host = t }
 
 let data bus source =
   match List.assoc_opt source bus.rows with
   | Some rows -> Some rows
-  | None -> List.assoc_opt source (Integration.Hub.read bus.hub [ source ])
+  | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
 let ran bus program task =
   let handler =
     Handler.booted Handler.Boot.standard
-      ~class_of:(Handler.class_of (Integration.Hub.devices bus.hub))
+      ~class_of:(Handler.class_of (devices bus.host))
       ~rules:(fun _ _ -> Handler.Allow)
-      ~person:(fun question -> Lwt.return (Integration.Hub.consent bus.hub question))
+      ~person:(fun question ->
+        Lwt.return
+          (if String.starts_with ~prefix:"teaide:" question then Device.Agrees else Integration.Hub.consent bus.host.hub question))
       ~journal:(fun handler -> handler)
       (Handler.answering (fun ~name argument ->
            let unknown () = Lwt.return_error (Value.V_string ("Нет такого источника: " ^ name)) in
            if String.starts_with ~prefix:"listen." name then
              Option.fold ~none:(unknown ()) ~some:(fun json -> Lwt.return_ok (Value.V_json json))
                (data bus (String.sub name 7 (String.length name - 7)))
-           else Option.value ~default:(unknown ()) (Integration.Hub.answer bus.hub ~name argument)))
+           else if name = "teaide.create_widget" then
+             Lwt.return
+               (Option.fold
+                  ~none:(Error (Value.V_string "malformed"))
+                  ~some:(fun order ->
+                    Result.fold
+                      ~ok:(fun (Protocol.Widget_id widget) -> Ok (Value.V_json (`Assoc [ ("widget", `String widget) ])))
+                      ~error:(fun (`Blueprint reason) ->
+                        Error
+                          (Value.V_string
+                             Yojson.Safe.Util.(
+                               Protocol.inbound_to_json (Replied (Widget_rejected { reason }))
+                               |> member "reply" |> member "payload" |> member "reason" |> member "tag" |> to_string)))
+                      (make bus.host order))
+                  (Option.bind
+                     (Result.to_option
+                        (Protocol.command_of_json
+                           (`Assoc
+                              [
+                                ("kind", `String "widget.create");
+                                ("payload", match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null);
+                              ])))
+                     Blueprint.ordered))
+           else Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
   in
   Lwt.map
     (fun (outcome, ()) ->
@@ -131,6 +193,9 @@ let moved t name running =
   let bus = bus t in
   let rec listened fuel (running : running) =
     let* listens = Lwt.return (Result.map_error explained (Live.listening running.live)) in
+    let running =
+      { running with fed = List.filter (fun (source, _) -> List.exists (fun (l : Live.listening) -> l.source = source) listens) running.fed }
+    in
     let fed source = Yojson.Safe.to_string (Option.value ~default:`Null (data bus source)) in
     let unfed (listening : Live.listening) =
       match data bus listening.source with
@@ -162,13 +227,12 @@ let moved t name running =
 
 let build (t : t) name file =
   let main = { Value.module_name = name; name = "main" } in
-  let devices = Integration.Hub.devices t.hub in
-  if List.mem name [ "Bus"; "Widget"; "Feed"; "Auto"; "Live"; "Main"; "Agent" ] then
+  if List.mem name (taken t) then
     Lwt.return (broken t name ("Имя " ^ name ^ " занято."))
   else
     match
       Lang.compile_modules
-        (Lang.Calls.plugging devices Lang.Calls.pure)
+        (Lang.Calls.plugging (devices t) Lang.Calls.pure)
         [
           ("Bus", Library.bus);
           ("Widget", Library.widget);
@@ -231,7 +295,7 @@ let run (t : t) =
       let modules =
         List.filter_map
           (function Device.Hosted hosted -> Some ("```elm\n" ^ hosted.source ^ "```") | _ -> None)
-          (Integration.Hub.devices t.hub)
+          (devices t)
       in
       Out_channel.with_open_bin t.brief (fun channel ->
           output_string channel
@@ -245,6 +309,9 @@ let run (t : t) =
                   "```elm\n" ^ Library.bus ^ "```";
                   "## Feed";
                   "```elm\n" ^ Library.feed ^ "```";
+                  "## Auto";
+                  "Start every widget from Auto, then customise it. `main = Auto.feed \"Sprint issues\" (Jira.searchJiraIssuesUsingJqlFeed (Encode.object []))` draws any source with no view to write: a list of flat objects as a table, a list of {time, value} as a line chart, an object as key-value pairs and metrics, nested objects as an accordion, status-like fields as tags, {error} as an error notification. `Auto.tool \"Outline\" [ Auto.required (Auto.text \"path\" \"src/x.ml\") ] Lsp.lspDocumentSymbolsFeed` adds a live form for the arguments (Auto.text, query, number, toggle, choice, values, json). `Auto.across \"Problems\" \"path\" [ \"src/a.ml\" ] [] Lsp.lspDiagnosticsFeed` merges one source per value of an argument. `Auto.action \"Title\" [ ... ] Jira.transitionJiraIssue` runs a changing tool by hand. `Auto.bus \"Agents\" \"agents\"` draws a Bus source. Inside your own view, `Auto.view value` draws any Decode.Value. When that is not enough, decode the fields you need and compose Widget patterns yourself.";
+                  "```elm\n" ^ Library.auto ^ "```";
                   "## Интеграции";
                 ]
                @ modules)))
@@ -254,7 +321,22 @@ let run (t : t) =
   let rec loop seen generation =
     Lwt.bind (Lwt.pick [ Lwt.map ignore (Log.after t.log seen); Integration.Hub.changed t.hub; Lwt_unix.sleep 0.7 ]) (fun () ->
         let now = Log.last t.log and generation = briefed generation in
-        Lwt.bind (Lwt_mutex.with_lock t.lock (fun () -> Lwt.bind (scan ()) draw)) (fun () -> loop now generation))
+        Lwt.bind
+          (Lwt_mutex.with_lock t.lock (fun () ->
+               Lwt.map
+                 (fun () ->
+                   Integration.Hub.keep t.hub
+                     (Hashtbl.fold
+                        (fun _ entry sources ->
+                          match entry.built with
+                          | Running running ->
+                              Result.fold ~error:(fun _ -> sources)
+                                ~ok:(List.fold_left (fun sources (l : Live.listening) -> l.source :: sources) sources)
+                                (Live.listening running.live)
+                          | Broken -> sources)
+                        t.entries []))
+                 (Lwt.bind (scan ()) draw)))
+          (fun () -> loop now generation))
   in
   if not (Sys.file_exists t.folder) then Sys.mkdir t.folder 0o755;
   Lwt.bind (Integration.Hub.connected t.hub) (fun () -> loop (Log.last t.log) (-1))

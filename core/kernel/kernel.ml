@@ -45,6 +45,7 @@ let handle log project ~session ~reply (command : Protocol.command) =
   | Log_since _ -> Lwt.return_unit
   | Widget_event _ -> notice "Событие виджета пришло не в тот обработчик."
   | Tool_call _ -> notice "Вызов интеграции пришёл не в тот обработчик."
+  | Widget_create _ | Widget_create_from_bus _ -> notice "A widget order reached the wrong handler."
   | Input_submit _ ->
       notice "Маршрутизатор ещё не подключён: ядро ждёт библиотеки teagent (docs/requests.md, R-T4)."
   | Diff_accept { diff } -> (

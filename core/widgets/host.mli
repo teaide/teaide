@@ -4,6 +4,7 @@ type t
 
 val create : Log.t -> hub:Integration.Hub.t -> project:string -> session:Protocol.session_id -> t
 val run : t -> unit Lwt.t
+val make : t -> Blueprint.order -> (Protocol.widget_id, [> `Blueprint of Protocol.widget_rejection ]) result
 
 val event :
   t ->

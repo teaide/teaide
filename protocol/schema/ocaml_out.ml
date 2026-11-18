@@ -84,6 +84,7 @@ val event_to_json : event -> Yojson.Safe.t
 val event_of_json : Yojson.Safe.t -> (event, [> `Protocol of string ]) result
 val command_to_json : command -> Yojson.Safe.t
 val command_of_json : Yojson.Safe.t -> (command, [> `Protocol of string ]) result
+val reply_of_json : string -> Yojson.Safe.t -> (reply, [> `Protocol of string ]) result
 val inbound_to_json : inbound -> Yojson.Safe.t
 |}
 
@@ -196,6 +197,7 @@ let list decode = function
       to_json "reply_to_json" schema.replies;
       of_json "body_of_json" schema.events;
       of_json "command_of_json_by_kind" schema.commands;
+      of_json "reply_of_json" schema.replies;
       {|let event_to_json { seq; ts; session = Session_id session; body } =
   let kind, payload = body_to_json body in
   `Assoc
