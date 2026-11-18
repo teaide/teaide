@@ -29,6 +29,12 @@ and problem =
   | Unwritable of string  (** The integrations file could not be read or written. *)
   | Crashed of string  (** An exception, as OCaml prints it. *)
 
+(** Why a tool cannot be reached, with what was asked for. *)
+type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
+
+(** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
+type reach = { title : string; module_name : string; call : string; tool : Client.tool }
+
 val start : project:string -> path:string list -> t
 val near : string -> string list
 val serving : t -> origin:string -> unit
@@ -36,6 +42,8 @@ val callback : t -> (string * string) list -> string Lwt.t
 val devices : t -> Device.t list
 val generation : t -> int
 val read : t -> string list -> (string * Yojson.Safe.t) list
+val keep : t -> string list -> unit
+val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing ]) result
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
 val class_of : t -> Value.tool -> Value.class_
 val consent : t -> string -> Device.consent

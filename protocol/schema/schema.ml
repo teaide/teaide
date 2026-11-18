@@ -146,6 +146,12 @@ let protocol =
               case "widget_unanswered" [ field "widget" (Id "widget"); field "seconds" Int ];
               case "widget_build_failed"
                 [ field "widget" (Id "widget"); field "attempts" Int; field "failure" (Variant "widget_failure") ];
+              case "widget_name_invalid" [ field "name" String ];
+              case "widget_name_reserved" [ field "name" String ];
+              case "widget_exists" [ field "widget" (Id "widget") ];
+              case "widget_unwritable" [ field "widget" (Id "widget") ];
+              case "tool_unknown" [ field "integration" String; field "tool" String ];
+              case "source_unknown" [ field "source" String ];
             ];
         };
         {
@@ -158,6 +164,7 @@ let protocol =
               case "widget_retrying" [ field "widget" (Id "widget"); field "attempt" Int ];
               case "widget_ready" [ field "widget" (Id "widget"); field "attempt" Int ];
               case "goal_started" [ field "goal" (Id "goal") ];
+              case "widget_created" [ field "widget" (Id "widget") ];
             ];
         };
       ];
@@ -251,6 +258,17 @@ let protocol =
           fields =
             [ field "call" String; field "integration" String; field "tool" String; field "arguments" Json ];
         };
+        {
+          kind = "widget.create";
+          fields =
+            [
+              field "name" (Option String);
+              field "integration" String;
+              field "tool" String;
+              field "arguments" Json;
+            ];
+        };
+        { kind = "widget.create_from_bus"; fields = [ field "name" (Option String); field "source" String ] };
       ];
     replies =
       [

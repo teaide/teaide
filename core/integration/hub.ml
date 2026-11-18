@@ -43,6 +43,12 @@ type entry = { mutable config : Config.t; mutable link : link; mutable attempt :
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
 
+(** Why a tool cannot be reached, with what was asked for. *)
+type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
+
+(** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
+type reach = { title : string; module_name : string; call : string; tool : Client.tool }
+
 type t = {
   project : string;
   path : string list;
@@ -115,17 +121,17 @@ let clipped text limit =
 let module_name name =
   String.concat "" (List.map String.capitalize_ascii (String.split_on_char '_' (String.map (fun c -> if c = '-' then '_' else c) name)))
 
+let function_name tool =
+  let words =
+    List.filter (fun word -> word <> "") (String.split_on_char '_' (String.map (fun c -> if c = '-' || c = '.' then '_' else c) tool))
+  in
+  let joined = String.concat "" (List.mapi (fun i word -> if i = 0 then String.uncapitalize_ascii word else String.capitalize_ascii word) words) in
+  if List.mem joined [ "type"; "module"; "if"; "then"; "else"; "case"; "of"; "let"; "in"; "import"; "exposing"; "as"; "port"; "where"; "effect" ]
+  then joined ^ "_"
+  else joined
+
 let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) list) =
   let lower = String.lowercase_ascii (module_name config.name) in
-  let function_name tool =
-    let words =
-      List.filter (fun word -> word <> "") (String.split_on_char '_' (String.map (fun c -> if c = '-' || c = '.' then '_' else c) tool))
-    in
-    let joined = String.concat "" (List.mapi (fun i word -> if i = 0 then String.uncapitalize_ascii word else String.capitalize_ascii word) words) in
-    if List.mem joined [ "type"; "module"; "if"; "then"; "else"; "case"; "of"; "let"; "in"; "import"; "exposing"; "as"; "port"; "where"; "effect" ]
-    then joined ^ "_"
-    else joined
-  in
   let described ((tool : Client.tool), example) =
     let open Yojson.Safe.Util in
     let required = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" tool.schema))) in
@@ -596,6 +602,22 @@ let read t names =
              (name, Option.value ~default:`Null (Hashtbl.find_opt t.cache name)))
            (parsed name))
        names
+
+let keep t names =
+  Hashtbl.filter_map_inplace (fun name source -> if List.mem name names then Some source else None) t.wanted;
+  Hashtbl.filter_map_inplace (fun name value -> if Hashtbl.mem t.wanted name then Some value else None) t.cache
+
+let tool t ~integration ~tool =
+  match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
+  | None -> Error (`Hub (No_integration integration))
+  | Some { config; link = Ready { service = Mcp { tools; _ }; _ }; _ } ->
+      Option.to_result ~none:(`Hub (No_tool { integration; tool }))
+        (Option.map
+           (fun (found : Client.tool) ->
+             { title = config.title; module_name = module_name config.name; call = function_name found.name; tool = found })
+           (List.find_opt (fun (known : Client.tool) -> known.name = tool) tools))
+  | Some { link = Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _; _ } ->
+      Error (`Hub (Not_connected integration))
 
 let answer t ~name argument =
   let plain = snd (Value.plain argument) in
