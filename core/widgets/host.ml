@@ -163,13 +163,19 @@ let moved t name running =
 let build (t : t) name file =
   let main = { Value.module_name = name; name = "main" } in
   let devices = Integration.Hub.devices t.hub in
-  if List.mem name [ "Bus"; "Widget"; "Feed"; "Live"; "Main"; "Agent" ] then
+  if List.mem name [ "Bus"; "Widget"; "Feed"; "Auto"; "Live"; "Main"; "Agent" ] then
     Lwt.return (broken t name ("Имя " ^ name ^ " занято."))
   else
     match
       Lang.compile_modules
         (Lang.Calls.plugging devices Lang.Calls.pure)
-        [ ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); (name, In_channel.with_open_bin file In_channel.input_all) ]
+        [
+          ("Bus", Library.bus);
+          ("Widget", Library.widget);
+          ("Feed", Library.feed);
+          ("Auto", Library.auto);
+          (name, In_channel.with_open_bin file In_channel.input_all);
+        ]
         ~entries:[ main ]
     with
     | Error report -> Lwt.return (broken t name report)

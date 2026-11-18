@@ -50,6 +50,20 @@ let protocol =
               { tag = "person"; constructor = "by_person"; carries = None };
             ];
         };
+        {
+          name = "widget_rejection";
+          cases =
+            [
+              { tag = "name_invalid"; constructor = "name_invalid"; carries = None };
+              { tag = "name_taken"; constructor = "name_taken"; carries = None };
+              { tag = "exists"; constructor = "widget_exists"; carries = None };
+              { tag = "no_integration"; constructor = "no_integration"; carries = None };
+              { tag = "not_connected"; constructor = "not_connected"; carries = None };
+              { tag = "no_tool"; constructor = "no_tool"; carries = None };
+              { tag = "no_source"; constructor = "no_source"; carries = None };
+              { tag = "unwritable"; constructor = "unwritable"; carries = None };
+            ];
+        };
       ];
     events =
       [
@@ -138,6 +152,17 @@ let protocol =
           fields =
             [ field "call" String; field "integration" String; field "tool" String; field "arguments" Json ];
         };
+        {
+          kind = "widget.create";
+          fields =
+            [
+              field "name" (Option String);
+              field "integration" String;
+              field "tool" String;
+              field "arguments" Json;
+            ];
+        };
+        { kind = "widget.create_from_bus"; fields = [ field "name" (Option String); field "source" String ] };
       ];
     replies =
       [
@@ -149,5 +174,7 @@ let protocol =
         };
         { kind = "tool.answered"; fields = [ field "call" String; field "result" Json ] };
         { kind = "tool.refused"; fields = [ field "call" String; field "reason" String ] };
+        { kind = "widget.created"; fields = [ field "widget" (Id "widget") ] };
+        { kind = "widget.rejected"; fields = [ field "reason" (Variant "widget_rejection") ] };
       ];
   }
