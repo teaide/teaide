@@ -42,7 +42,7 @@ type Item
 
 type alias Model =
     { boards : Feed (List Board)
-    , chosen : String
+    , chosen : Maybe String
     , items : Feed (List Item)
     , paper : Paper
     , outbox : Outbox
@@ -62,16 +62,29 @@ type Msg
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { boards = Waiting, chosen = "B1", items = Waiting, paper = Yellow, outbox = Quiet }, Cmd.none )
+        { init = ( { boards = Waiting, chosen = Nothing, items = Waiting, paper = Yellow, outbox = Quiet }, Cmd.none )
         , update = update
         , view = view
         , subscriptions =
             \model ->
                 Sub.batch
-                    [ Miro.boardListFeed (Json.Encode.object []) GotBoards
-                    , Miro.boardListItemsFeed (board model.chosen) GotItems
-                    ]
+                    (Miro.boardListFeed (Json.Encode.object []) GotBoards
+                        :: List.map (\id -> Miro.boardListItemsFeed (board id) GotItems) (List.filterMap identity [ shown model ])
+                    )
         }
+
+
+shown : Model -> Maybe String
+shown model =
+    case ( model.chosen, model.boards ) of
+        ( Just id, _ ) ->
+            Just id
+
+        ( Nothing, Ready boards ) ->
+            Maybe.map .id (List.head boards)
+
+        _ ->
+            Nothing
 
 
 board : String -> Json.Encode.Value
@@ -194,7 +207,7 @@ update msg model =
             case model.boards of
                 Ready boards ->
                     Maybe.withDefault ( model, Cmd.none )
-                        (Maybe.map (\found -> ( { model | chosen = found.id, items = Waiting }, Cmd.none ))
+                        (Maybe.map (\found -> ( { model | chosen = Just found.id, items = Waiting }, Cmd.none ))
                             (List.head (List.filter (\one -> one.name == name) boards))
                         )
 
@@ -210,26 +223,32 @@ update msg model =
             )
 
         Add text ->
-            if String.isEmpty (String.trim text) then
-                ( model, Cmd.none )
+            case ( String.trim text, shown model ) of
+                ( "", _ ) ->
+                    ( model, Cmd.none )
 
-            else
-                ( { model | outbox = Adding text }
-                , Live.attempt Added
-                    (Miro.boardCreateSticky
-                        (Json.Encode.object
-                            [ ( "board_id", Json.Encode.string model.chosen )
-                            , ( "text", Json.Encode.string text )
-                            , ( "color"
-                              , Json.Encode.string (paperCode model.paper)
-                              )
-                            ]
+                ( _, Nothing ) ->
+                    ( model, Cmd.none )
+
+                ( _, Just id ) ->
+                    ( { model | outbox = Adding text }
+                    , Live.attempt Added
+                        (Miro.boardCreateSticky
+                            (Json.Encode.object
+                                [ ( "board_id", Json.Encode.string id )
+                                , ( "text", Json.Encode.string text )
+                                , ( "color"
+                                  , Json.Encode.string (paperCode model.paper)
+                                  )
+                                ]
+                            )
                         )
                     )
-                )
 
         Added (Ok _) ->
-            ( { model | outbox = Quiet }, Live.attempt Reread (Miro.boardListItems (board model.chosen)) )
+            ( { model | outbox = Quiet }
+            , Maybe.withDefault Cmd.none (Maybe.map (\id -> Live.attempt Reread (Miro.boardListItems (board id))) (shown model))
+            )
 
         Added (Err error) ->
             ( { model | outbox = Rejected error }, Cmd.none )
@@ -253,8 +272,8 @@ view model =
         Ready boards ->
             let
                 current =
-                    Maybe.withDefault model.chosen
-                        (Maybe.map .name (List.head (List.filter (\one -> one.id == model.chosen) boards)))
+                    Maybe.withDefault ""
+                        (Maybe.map .name (List.head (List.filter (\one -> Just one.id == shown model) boards)))
 
                 support paper =
                     case paper of

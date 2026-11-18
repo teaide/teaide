@@ -38,17 +38,22 @@ type alias Funnel =
 -}
 type Metric
     = ErrorRate
-    | SbpLatency
+    | Latency
     | ApiRps
-    | Orders
+    | Business
+
+
+type alias Insight =
+    { id : Int, kind : String }
 
 
 type alias Model =
     { errorRate : Feed Series
-    , sbpLatency : Feed Series
+    , latency : Feed Series
     , apiRps : Feed Series
-    , orders : Feed Series
+    , business : Feed Series
     , traffic : Feed Traffic
+    , insights : Feed (List Insight)
     , funnel : Feed Funnel
     }
 
@@ -56,13 +61,14 @@ type alias Model =
 type Msg
     = GotSeries Metric (Feed Series)
     | GotTraffic (Feed Traffic)
+    | GotInsights (Feed (List Insight))
     | GotFunnel (Feed Funnel)
 
 
 main =
     Live.program
         { init =
-            ( { errorRate = Waiting, sbpLatency = Waiting, apiRps = Waiting, orders = Waiting, traffic = Waiting, funnel = Waiting }
+            ( { errorRate = Waiting, latency = Waiting, apiRps = Waiting, business = Waiting, traffic = Waiting, insights = Waiting, funnel = Waiting }
             , Cmd.none
             )
         , update = update
@@ -87,7 +93,7 @@ points =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
+subscriptions model =
     let
         series named =
             Decode.map3 Series
@@ -97,14 +103,24 @@ subscriptions _ =
 
         datadog metric query =
             Datadog.queryMetricsFeed (Encode.object [ ( "query", Encode.string query ) ]) (\value -> GotSeries metric (feed (series "query") value))
+
+        funnels =
+            case model.insights of
+                Ready insights ->
+                    List.take 1 (List.filter (\insight -> insight.kind == "funnel") insights)
+
+                _ ->
+                    []
     in
     Sub.batch
-        [ datadog ErrorRate "error checkout"
-        , datadog SbpLatency "sbp latency p95"
-        , datadog ApiRps "rps api"
-        , Grafana.queryPrometheusFeed (Encode.object [ ( "expr", Encode.string "sum(rate(orders_created_total[5m])) * 60" ) ])
-            (\value -> GotSeries Orders (feed (series "expr") value))
-        , Cloudflare.getZoneAnalyticsFeed (Encode.object [ ( "zone", Encode.string "kaiten.ru" ) ])
+        ([ datadog ErrorRate "error"
+         , datadog Latency "latency p95"
+         , datadog ApiRps "rps"
+         , Grafana.queryPrometheusFeed (Encode.object [])
+            (\value -> GotSeries Business (feed (series "expr") value))
+         , Posthog.insightsGetAllFeed (Encode.object [])
+            (\value -> GotInsights (feed (Decode.field "insights" (Decode.list (Decode.map2 Insight (Decode.field "id" Decode.int) (Decode.field "kind" Decode.string)))) value))
+         , Cloudflare.getZoneAnalyticsFeed (Encode.object [])
             (\value ->
                 GotTraffic
                     (feed
@@ -116,8 +132,11 @@ subscriptions _ =
                         value
                     )
             )
-        , Posthog.insightGetFeed (Encode.object [ ( "insightId", Encode.int 301 ) ])
-            (\value ->
+         ]
+            ++ List.map
+                (\insight ->
+                    Posthog.insightGetFeed (Encode.object [ ( "insightId", Encode.int insight.id ) ])
+                        (\value ->
                 GotFunnel
                     (feed
                         (Decode.map2 Funnel
@@ -134,8 +153,10 @@ subscriptions _ =
                         )
                         value
                     )
-            )
-        ]
+                        )
+                )
+                funnels
+        )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -144,17 +165,20 @@ update msg model =
         GotSeries ErrorRate data ->
             ( { model | errorRate = data }, Cmd.none )
 
-        GotSeries SbpLatency data ->
-            ( { model | sbpLatency = data }, Cmd.none )
+        GotSeries Latency data ->
+            ( { model | latency = data }, Cmd.none )
 
         GotSeries ApiRps data ->
             ( { model | apiRps = data }, Cmd.none )
 
-        GotSeries Orders data ->
-            ( { model | orders = data }, Cmd.none )
+        GotSeries Business data ->
+            ( { model | business = data }, Cmd.none )
 
         GotTraffic data ->
             ( { model | traffic = data }, Cmd.none )
+
+        GotInsights data ->
+            ( { model | insights = data }, Cmd.none )
 
         GotFunnel data ->
             ( { model | funnel = data }, Cmd.none )
@@ -192,6 +216,22 @@ view model =
                 )
                 data
 
+        unit =
+            case model.business of
+                Ready series ->
+                    series.unit
+
+                _ ->
+                    "rate"
+
+        funnelName =
+            case model.funnel of
+                Ready funnel ->
+                    funnel.name
+
+                _ ->
+                    "funnel"
+
         line title data =
             Widget.card title
                 (shown (\series -> Widget.chart Widget.LineChart series.unit (plotted series.unit series.points)) data)
@@ -199,31 +239,31 @@ view model =
     in
     Widget.screen "Metrics"
         (Widget.page
-            { title = "Kaiten metrics"
-            , subtitle = "Last two hours: 2.4-rc3 rolled out at 08:44, checkout errors since 08:50, SBP 504s since 09:00"
+            { title = "Metrics"
+            , subtitle = "Datadog, Grafana, Cloudflare and PostHog over the last two hours"
             , actions = []
             , body =
                 Widget.column
                     [ Widget.dashboard
-                        [ latest "Checkout errors" model.errorRate
-                        , latest "SBP p95" model.sbpLatency
-                        , latest "Order rate" model.orders
+                        [ latest "Error rate" model.errorRate
+                        , latest "p95 latency" model.latency
+                        , latest "Rate" model.business
                         , shown
                             (\funnel ->
                                 funnel.steps
                                     |> List.reverse
                                     |> List.head
-                                    |> Maybe.map (\last -> Widget.metric "Onboarding → order, %" last.conversion)
+                                    |> Maybe.map (\last -> Widget.metric (funnel.name ++ ", %") last.conversion)
                                     |> Maybe.withDefault (Widget.emptyState Widget.NoData funnel.name "no steps" [])
                             )
                             model.funnel
                         ]
                     , Widget.grid
-                        [ ( 8, line "Datadog: checkout error rate" model.errorRate )
-                        , ( 8, line "Datadog: SBP p95 latency" model.sbpLatency )
+                        [ ( 8, line "Datadog: error rate" model.errorRate )
+                        , ( 8, line "Datadog: p95 latency" model.latency )
                         ]
                     , Widget.grid
-                        [ ( 8, line "Grafana: orders per minute" model.orders )
+                        [ ( 8, line ("Grafana: " ++ unit) model.business )
                         , ( 8
                           , Widget.card "Cloudflare: requests and 5xx"
                                 (shown
@@ -237,7 +277,7 @@ view model =
                         ]
                     , Widget.grid
                         [ ( 10
-                          , Widget.card "PostHog: onboarding funnel"
+                          , Widget.card ("PostHog: " ++ funnelName)
                                 (shown
                                     (\funnel -> Widget.chart Widget.BarChart funnel.name (List.map (\step -> { group = "users", key = step.name, value = toFloat step.count }) funnel.steps))
                                     model.funnel
@@ -264,7 +304,7 @@ view model =
                                     model.funnel
                                 ]
                           )
-                        , ( 6, line "Datadog: RPS api" model.apiRps )
+                        , ( 6, line "Datadog: requests per second" model.apiRps )
                         ]
                     ]
             }

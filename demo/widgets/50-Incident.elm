@@ -36,7 +36,11 @@ type alias Oncall =
 
 
 type alias Issue =
-    { id : String, title : String, culprit : String, count : Int, users : Int, lastSeen : String }
+    { id : String, title : String, culprit : String, count : Int, users : Int, level : String, lastSeen : String }
+
+
+type alias Channel =
+    { id : String, name : String }
 
 
 type alias Pod =
@@ -82,6 +86,7 @@ type alias Model =
     , pods : Feed (List Pod)
     , watched : Watched
     , tail : Feed Tail
+    , channels : Feed (List Channel)
     , messages : Feed (List Message)
     , outcome : Outcome
     }
@@ -94,6 +99,7 @@ type Msg
     | GotIssues (Feed (List Issue))
     | GotPods (Feed (List Pod))
     | GotTail (Feed Tail)
+    | GotChannels (Feed (List Channel))
     | GotMessages (Feed (List Message))
     | Watch String
     | Run Action
@@ -110,6 +116,7 @@ main =
               , pods = Waiting
               , watched = Crashing
               , tail = Waiting
+              , channels = Waiting
               , messages = Waiting
               , outcome = Quiet
               }
@@ -161,6 +168,46 @@ incident =
         (Decode.field "assignee" Decode.string)
 
 
+headline : Model -> Maybe Incident
+headline model =
+    case model.incidents of
+        Ready incidents ->
+            incidents |> List.filter (\one -> one.urgency == "high" && one.status /= Resolved) |> List.head
+
+        _ ->
+            Nothing
+
+
+incidentChannel : Model -> Maybe Channel
+incidentChannel model =
+    case model.channels of
+        Ready channels ->
+            List.head (List.filter (\channel -> String.contains "incident" channel.name) channels)
+
+        _ ->
+            Nothing
+
+
+service : Model -> String
+service model =
+    headline model |> Maybe.map .service |> Maybe.withDefault ""
+
+
+affected : Model -> Feed (List Pod)
+affected model =
+    case model.pods of
+        Ready pods ->
+            case List.filter (\one -> service model /= "" && String.startsWith (service model ++ "-") one.name) pods of
+                [] ->
+                    Ready pods
+
+                matching ->
+                    Ready matching
+
+        other ->
+            other
+
+
 subscriptions : Model -> Sub Msg
 subscriptions model =
     let
@@ -173,7 +220,7 @@ subscriptions model =
                     Just name
 
                 Crashing ->
-                    case model.pods of
+                    case affected model of
                         Ready pods ->
                             pods |> List.sortBy (\one -> negate one.restarts) |> List.head |> Maybe.map .name
 
@@ -204,12 +251,12 @@ subscriptions model =
                         value
                     )
             )
-         , Datadog.queryMetricsFeed (Encode.object [ ( "query", Encode.string "error checkout" ) ])
+         , Datadog.queryMetricsFeed (Encode.object [ ( "query", Encode.string ("error " ++ service model) ) ])
             (\value ->
                 GotErrors
                     (feed
                         (Decode.map2
-                            (\unit points -> List.map (\( time, rate ) -> { group = "checkout, " ++ unit, key = time, value = rate }) points)
+                            (\unit points -> List.map (\( time, rate ) -> { group = unit, key = time, value = rate }) points)
                             (Decode.field "unit" Decode.string)
                             (Decode.field "points"
                                 (Decode.list (Decode.map2 Tuple.pair (Decode.field "time" Decode.string) (Decode.field "value" Decode.float)))
@@ -224,12 +271,13 @@ subscriptions model =
                     (feed
                         (Decode.field "issues"
                             (Decode.list
-                                (Decode.map6 Issue
+                                (Decode.map7 Issue
                                     (Decode.field "id" Decode.string)
                                     (Decode.field "title" Decode.string)
                                     (Decode.field "culprit" Decode.string)
                                     (Decode.field "count" Decode.int)
                                     (Decode.field "users" Decode.int)
+                                    (Decode.field "level" Decode.string)
                                     (Decode.field "lastSeen" Decode.string)
                                 )
                             )
@@ -237,7 +285,7 @@ subscriptions model =
                         value
                     )
             )
-         , Kubernetes.podsListFeed (Encode.object [ ( "namespace", Encode.string "kaiten-prod" ) ])
+         , Kubernetes.podsListFeed none
             (\value ->
                 GotPods
                     (feed
@@ -252,13 +300,24 @@ subscriptions model =
                                     (Decode.field "node" Decode.string)
                                 )
                             )
-                            |> Decode.map (List.filter (\one -> String.startsWith "checkout-" one.name))
                         )
                         value
                     )
             )
-         , Slack.slackGetChannelHistoryFeed (Encode.object [ ( "channel_id", Encode.string "C03" ), ( "limit", Encode.int 20 ) ])
+         , Slack.slackListChannelsFeed none
             (\value ->
+                GotChannels
+                    (feed
+                        (Decode.field "channels" (Decode.list (Decode.map2 Channel (Decode.field "id" Decode.string) (Decode.field "name" Decode.string))))
+                        value
+                    )
+            )
+         ]
+            ++ (incidentChannel model
+                    |> Maybe.map
+                        (\channel ->
+                            [ Slack.slackGetChannelHistoryFeed (Encode.object [ ( "channel_id", Encode.string channel.id ), ( "limit", Encode.int 20 ) ])
+                                (\value ->
                 GotMessages
                     (feed
                         (Decode.field "messages"
@@ -272,8 +331,11 @@ subscriptions model =
                         )
                         value
                     )
-            )
-         ]
+                                )
+                            ]
+                        )
+                    |> Maybe.withDefault []
+               )
             ++ (pod
                     |> Maybe.map (\name -> [ Kubernetes.podsLogFeed (Encode.object [ ( "name", Encode.string name ) ]) (\value -> GotTail (feed tail value)) ])
                     |> Maybe.withDefault []
@@ -301,6 +363,9 @@ update msg model =
 
         GotTail tail ->
             ( { model | tail = tail }, Cmd.none )
+
+        GotChannels channels ->
+            ( { model | channels = channels }, Cmd.none )
 
         GotMessages messages ->
             ( { model | messages = messages }, Cmd.none )
@@ -387,7 +452,7 @@ view model =
                     [ Widget.notification Widget.Error (described action) why ]
 
         culprit issues =
-            issues |> List.filter (\one -> one.id == "S-881") |> List.head
+            issues |> List.filter (\one -> one.level == "error") |> List.head
 
         buttons one =
             case one.status of
@@ -402,13 +467,27 @@ view model =
                 Resolved ->
                     []
 
-        headline =
-            case model.incidents of
-                Ready incidents ->
-                    incidents |> List.filter (\one -> one.service == "checkout" && one.status /= Resolved) |> List.head
+        lead =
+            headline model
+
+        named =
+            service model
+
+        top =
+            case model.issues of
+                Ready issues ->
+                    culprit issues
 
                 _ ->
                     Nothing
+
+        story =
+            String.join " → "
+                (List.filterMap identity
+                    [ lead |> Maybe.map (\one -> "paged at " ++ one.created ++ " on " ++ one.service ++ ", assigned to " ++ one.assignee)
+                    , top |> Maybe.map (\one -> one.id ++ " in " ++ one.culprit ++ ", " ++ String.fromInt one.count ++ " events")
+                    ]
+                )
 
         statusTag status =
             case status of
@@ -434,16 +513,16 @@ view model =
     in
     Widget.screen "Incident"
         (Widget.page
-            { title = headline |> Maybe.map .title |> Maybe.withDefault "Incident: checkout"
-            , subtitle = "08:44 rollout of 2.4-rc3 → checkout errors since 08:50 → S-881, checkout.ts:88 'street' (KAI-111)"
-            , actions = headline |> Maybe.map buttons |> Maybe.withDefault []
+            { title = lead |> Maybe.map .title |> Maybe.withDefault "No open incident"
+            , subtitle = story
+            , actions = lead |> Maybe.map buttons |> Maybe.withDefault []
             , body =
                 Widget.column
                     (outcome
                         ++ [ Widget.dashboard
-                                [ shown (\points -> points |> List.reverse |> List.head |> Maybe.map (\last -> Widget.metric "Checkout errors, %" last.value) |> Maybe.withDefault (Widget.muted "no data points")) model.errors
-                                , shown (\issues -> culprit issues |> Maybe.map (\one -> Widget.metric "S-881, events" (toFloat one.count)) |> Maybe.withDefault (Widget.muted "No S-881")) model.issues
-                                , shown (\pods -> Widget.metric "Checkout pod restarts" (toFloat (List.sum (List.map .restarts pods)))) model.pods
+                                [ shown (\points -> points |> List.reverse |> List.head |> Maybe.map (\last -> Widget.metric ("Error rate, " ++ named) last.value) |> Maybe.withDefault (Widget.muted "no data points")) model.errors
+                                , shown (\issues -> culprit issues |> Maybe.map (\one -> Widget.metric (one.id ++ ", events") (toFloat one.count)) |> Maybe.withDefault (Widget.muted "No errors")) model.issues
+                                , shown (\pods -> Widget.metric "Pod restarts" (toFloat (List.sum (List.map .restarts pods)))) (affected model)
                                 , shown
                                     (\oncalls ->
                                         oncalls
@@ -484,9 +563,9 @@ view model =
                                 ]
                            , Widget.grid
                                 [ ( 11
-                                  , Widget.card "Datadog: checkout error rate"
-                                        (shown (Widget.chart Widget.LineChart "error rate, checkout") model.errors)
-                                        [ Widget.muted "08:44 rollout of 2.4-rc3 · 08:50 errors start rising" ]
+                                  , Widget.card ("Datadog: error rate, " ++ named)
+                                        (shown (Widget.chart Widget.LineChart ("error rate, " ++ named)) model.errors)
+                                        [ Widget.muted (lead |> Maybe.map (\one -> "Paged at " ++ one.created) |> Maybe.withDefault "") ]
                                   )
                                 , ( 5
                                   , Widget.card "Sentry"
@@ -505,7 +584,7 @@ view model =
                                                                     ]
                                                                 ]
                                                         )
-                                                    |> Maybe.withDefault (Widget.emptyState Widget.NotFound "No S-881" "The error is not among the unresolved ones" [])
+                                                    |> Maybe.withDefault (Widget.emptyState Widget.NotFound "No errors" "Sentry has no unresolved errors" [])
                                             )
                                             model.issues
                                         )
@@ -514,7 +593,7 @@ view model =
                                 ]
                            , Widget.grid
                                 [ ( 9
-                                  , Widget.card "Kubernetes: checkout pods"
+                                  , Widget.card "Kubernetes: pods"
                                         (Widget.column
                                             [ shown
                                                 (\pods ->
@@ -532,14 +611,14 @@ view model =
                                                             pods
                                                         )
                                                 )
-                                                model.pods
+                                                (affected model)
                                             , shown (\tail -> Widget.column [ Widget.label ("kubectl logs " ++ tail.pod), Widget.code (String.join "\n" tail.lines) ]) model.tail
                                             ]
                                         )
                                         []
                                   )
                                 , ( 7
-                                  , Widget.card "Slack #incidents"
+                                  , Widget.card ("Slack #" ++ (incidentChannel model |> Maybe.map .name |> Maybe.withDefault "incidents"))
                                         (shown (\messages -> Widget.feed (List.map (\one -> { title = one.user, text = one.text, meta = one.time }) messages)) model.messages)
                                         []
                                   )

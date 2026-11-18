@@ -56,8 +56,8 @@ dune build @default                 # copies the fresh kit into _build/default/s
 Running `npm run kit` before the first `dune build` bundles stale or missing elements (e.g. header icons render empty).
 
 ## Demo projects
-- `demo/run.sh` opens the fictional Kaiten app (`demo/project`), which the demo integrations talk about.
-- `demo/run.sh --project taxonomy [--install]` opens `demo/projects/taxonomy`, a git submodule of
+- `demo/run.sh` opens the fictional Kaiten app (`demo/project`), which the default demo world (`TEAIDE_DEMO_WORLD=kaiten`) talks about.
+- `demo/run.sh --project taxonomy [--install]` opens `demo/projects/taxonomy` with the `taxonomy` demo world, a git submodule of
   [shadcn-ui/taxonomy](https://github.com/shadcn-ui/taxonomy) (MIT, Next.js 13 full stack: React, Node API routes,
   Prisma, NextAuth, Stripe). The script clones it into a scratch dir with its full history; `--install` runs
   `npm install` so the TypeScript language server resolves imports (about 700 MB, a few minutes).

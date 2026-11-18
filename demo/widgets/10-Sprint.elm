@@ -56,7 +56,7 @@ issues =
 
 
 view model =
-    Widget.panel "Sprint 14"
+    Widget.panel "Sprint"
         [ Widget.table [ "Issue", "Status", "Who", "" ]
             (List.map
                 (\issue ->

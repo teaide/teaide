@@ -17,7 +17,11 @@ type Feed a
 
 
 type alias Balance =
-    { available : Int, pending : Int }
+    { available : Int, pending : Int, currency : String }
+
+
+type alias Grouping =
+    { table : String, column : String }
 
 
 {-| Where a payment stands; a paid one carries what can still be refunded, a declined one its error.
@@ -50,7 +54,8 @@ type Outcome
 type alias Model =
     { balance : Feed Balance
     , intents : Feed (List Intent)
-    , orders : Feed (List Slice)
+    , grouping : Feed (Maybe Grouping)
+    , slices : Feed (List Slice)
     , outcome : Outcome
     }
 
@@ -58,14 +63,15 @@ type alias Model =
 type Msg
     = GotBalance (Feed Balance)
     | GotIntents (Feed (List Intent))
-    | GotOrders (Feed (List Slice))
+    | GotGrouping (Feed (Maybe Grouping))
+    | GotSlices (Feed (List Slice))
     | Refund String
     | Refunding String (Result String Decode.Value)
 
 
 main =
     Live.program
-        { init = ( { balance = Waiting, intents = Waiting, orders = Waiting, outcome = Quiet }, Cmd.none )
+        { init = ( { balance = Waiting, intents = Waiting, grouping = Waiting, slices = Waiting, outcome = Quiet }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = subscriptions
@@ -82,13 +88,23 @@ feed decoder value =
             Broken (Decode.errorToString problem)
 
 
-sql : String
-sql =
-    "SELECT status, count(*) FROM orders GROUP BY status"
+sql : Grouping -> String
+sql grouping =
+    "SELECT " ++ grouping.column ++ ", count(*) FROM " ++ grouping.table ++ " GROUP BY " ++ grouping.column
+
+
+grouped : Model -> List Grouping
+grouped model =
+    case model.grouping of
+        Ready (Just grouping) ->
+            [ grouping ]
+
+        _ ->
+            []
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
+subscriptions model =
     let
         charge =
             Decode.map4
@@ -120,8 +136,8 @@ subscriptions _ =
                 |> Decode.andThen identity
     in
     Sub.batch
-        [ Stripe.retrieveBalanceFeed (Encode.object [])
-            (\value -> GotBalance (feed (Decode.map2 Balance (Decode.field "available" Decode.int) (Decode.field "pending" Decode.int)) value))
+        ([ Stripe.retrieveBalanceFeed (Encode.object [])
+            (\value -> GotBalance (feed (Decode.map3 Balance (Decode.field "available" Decode.int) (Decode.field "pending" Decode.int) (Decode.field "currency" Decode.string)) value))
         , Stripe.listPaymentIntentsFeed (Encode.object [])
             (\value ->
                 GotIntents
@@ -140,17 +156,68 @@ subscriptions _ =
                         value
                     )
             )
-        , Postgres.queryFeed (Encode.object [ ( "sql", Encode.string sql ) ])
+        , Postgres.listTablesFeed (Encode.object [])
             (\value ->
-                GotOrders
+                let
+                    scalar =
+                        [ "text", "integer", "bigint", "numeric", "date", "timestamp", "jsonb", "uuid" ]
+
+                    categorical name columns types =
+                        List.filter (\column -> List.any (\( typed, kind ) -> typed == column && not (List.member kind scalar)) types) columns
+                            |> List.head
+                            |> Maybe.map (Grouping name)
+                in
+                GotGrouping
                     (feed
-                        (Decode.field "rows"
-                            (Decode.list (Decode.map2 Slice (Decode.field "status" Decode.string) (Decode.field "count" Decode.int)))
+                        (Decode.field "tables"
+                            (Decode.list
+                                (Decode.map3 categorical
+                                    (Decode.field "name" Decode.string)
+                                    (Decode.field "columns" (Decode.list Decode.string))
+                                    (Decode.field "types" (Decode.list (Decode.map2 Tuple.pair (Decode.field "column" Decode.string) (Decode.field "type" Decode.string))))
+                                )
+                            )
+                            |> Decode.map (List.filterMap identity >> List.head)
                         )
                         value
                     )
             )
         ]
+            ++ List.map
+                (\grouping ->
+                    Postgres.queryFeed (Encode.object [ ( "sql", Encode.string (sql grouping) ) ])
+                        (\value ->
+                            GotSlices
+                                (feed
+                                    (Decode.field "rows"
+                                        (Decode.list
+                                            (Decode.map2 Slice
+                                                (Decode.field grouping.column
+                                                    (Decode.oneOf
+                                                        [ Decode.string
+                                                        , Decode.map
+                                                            (\truth ->
+                                                                if truth then
+                                                                    "true"
+
+                                                                else
+                                                                    "false"
+                                                            )
+                                                            Decode.bool
+                                                        , Decode.null "null"
+                                                        ]
+                                                    )
+                                                )
+                                                (Decode.field "count" Decode.int)
+                                            )
+                                        )
+                                    )
+                                    value
+                                )
+                        )
+                )
+                (grouped model)
+        )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -162,8 +229,11 @@ update msg model =
         GotIntents intents ->
             ( { model | intents = intents }, Cmd.none )
 
-        GotOrders orders ->
-            ( { model | orders = orders }, Cmd.none )
+        GotGrouping grouping ->
+            ( { model | grouping = grouping }, Cmd.none )
+
+        GotSlices slices ->
+            ( { model | slices = slices }, Cmd.none )
 
         Refund id ->
             ( { model | outcome = Asking id }
@@ -190,22 +260,46 @@ shown draw data =
             Widget.emptyState Widget.Unexpected "Could not read" why []
 
 
-rubles : Int -> String
-rubles kopecks =
+symbol : String -> String
+symbol currency =
+    case currency of
+        "usd" ->
+            "$"
+
+        "eur" ->
+            "€"
+
+        "rub" ->
+            "₽"
+
+        other ->
+            String.toUpper other
+
+
+money : String -> Int -> String
+money currency cents =
     let
-        grouped digits =
-            if String.length digits <= 3 then
-                digits
+        digits text =
+            if String.length text <= 3 then
+                text
 
             else
-                grouped (String.dropRight 3 digits) ++ " " ++ String.right 3 digits
+                digits (String.dropRight 3 text) ++ " " ++ String.right 3 text
     in
-    grouped (String.fromInt (kopecks // 100)) ++ " ₽"
+    digits (String.fromInt (cents // 100)) ++ " " ++ symbol currency
 
 
 view : Model -> Widget.Widget Msg
 view model =
     let
+        currency =
+            case model.balance of
+                Ready balance ->
+                    balance.currency
+
+                _ ->
+                    ""
+
         outcome =
             case model.outcome of
                 Quiet ->
@@ -273,7 +367,7 @@ view model =
         action intent =
             case intent.charge of
                 Paid left ->
-                    Widget.tonedButton Widget.Danger ("Refund " ++ rubles left) (Refund intent.id)
+                    Widget.tonedButton Widget.Danger ("Refund " ++ money currency left) (Refund intent.id)
 
                 _ ->
                     Widget.muted ""
@@ -281,7 +375,7 @@ view model =
     Widget.screen "Payments"
         (Widget.page
             { title = "Payments"
-            , subtitle = "Stripe and database orders for today"
+            , subtitle = "Stripe payments and the database for today"
             , actions = []
             , body =
                 Widget.column
@@ -290,14 +384,14 @@ view model =
                                 (\intents ->
                                     Widget.notifications
                                         (declined intents
-                                            |> List.map (\( intent, error ) -> { kind = Widget.Warning, title = intent.description ++ " · " ++ rubles intent.amount, text = error })
+                                            |> List.map (\( intent, error ) -> { kind = Widget.Warning, title = intent.description ++ " · " ++ money currency intent.amount, text = error })
                                         )
                                 )
                                 model.intents
                            , Widget.dashboard
-                                [ shown (\balance -> Widget.metric "Available, ₽" (toFloat (balance.available // 100))) model.balance
-                                , shown (\balance -> Widget.metric "Pending, ₽" (toFloat (balance.pending // 100))) model.balance
-                                , shown (\intents -> Widget.metric "Paid today, ₽" (toFloat (charged intents // 100))) model.intents
+                                [ shown (\balance -> Widget.metric ("Available, " ++ symbol currency) (toFloat (balance.available // 100))) model.balance
+                                , shown (\balance -> Widget.metric ("Pending, " ++ symbol currency) (toFloat (balance.pending // 100))) model.balance
+                                , shown (\intents -> Widget.metric ("Paid today, " ++ symbol currency) (toFloat (charged intents // 100))) model.intents
                                 , shown (\intents -> Widget.metric "Declined today" (toFloat (List.length (declined intents)))) model.intents
                                 ]
                            , Widget.grid
@@ -310,7 +404,7 @@ view model =
                                                         (\intent ->
                                                             [ Widget.code intent.id
                                                             , Widget.text intent.customer
-                                                            , Widget.text (rubles intent.amount)
+                                                            , Widget.text (money currency intent.amount)
                                                             , state intent
                                                             , detail intent
                                                             , action intent
@@ -324,12 +418,12 @@ view model =
                                         []
                                   )
                                 , ( 5
-                                  , Widget.card "Postgres: orders by status"
+                                  , Widget.card ("Postgres: " ++ (grouped model |> List.map (\one -> one.table ++ " by " ++ one.column) |> String.concat))
                                         (shown
-                                            (\slices -> Widget.chart Widget.DonutChart "orders" (List.map (\slice -> { group = slice.status, key = slice.status, value = toFloat slice.count }) slices))
-                                            model.orders
+                                            (\slices -> Widget.chart Widget.DonutChart "rows" (List.map (\slice -> { group = slice.status, key = slice.status, value = toFloat slice.count }) slices))
+                                            model.slices
                                         )
-                                        [ Widget.code sql ]
+                                        (List.map (\one -> Widget.code (sql one)) (grouped model))
                                   )
                                 ]
                            ]

@@ -24,6 +24,10 @@ type Outbox
     | Rejected String
 
 
+type alias Named =
+    { id : String, name : String }
+
+
 type alias Message =
     { ts : String, user : String, text : String }
 
@@ -45,7 +49,9 @@ type alias Pull =
 
 
 type alias Model =
-    { messages : Feed (List Message)
+    { channels : Feed (List Named)
+    , boards : Feed (List Named)
+    , messages : Feed (List Message)
     , issues : Feed (List Issue)
     , stickies : Feed (List Sticky)
     , events : Feed (List Event)
@@ -55,7 +61,9 @@ type alias Model =
 
 
 type Msg
-    = GotMessages Json.Decode.Value
+    = GotChannels Json.Decode.Value
+    | GotBoards Json.Decode.Value
+    | GotMessages Json.Decode.Value
     | GotIssues Json.Decode.Value
     | GotStickies Json.Decode.Value
     | GotEvents Json.Decode.Value
@@ -68,21 +76,46 @@ main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
         { init =
-            ( { messages = Waiting, issues = Waiting, stickies = Waiting, events = Waiting, pulls = Waiting, outbox = Quiet }
+            ( { channels = Waiting, boards = Waiting, messages = Waiting, issues = Waiting, stickies = Waiting, events = Waiting, pulls = Waiting, outbox = Quiet }
             , Cmd.none
             )
         , update = update
         , view = view
         , subscriptions =
-            \_ ->
+            \model ->
                 Sub.batch
-                    [ Slack.slackGetChannelHistoryFeed (Json.Encode.object [ ( "channel_id", Json.Encode.string "C01" ) ]) GotMessages
-                    , Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object []) GotIssues
-                    , Miro.boardListItemsFeed (Json.Encode.object [ ( "board_id", Json.Encode.string "B1" ) ]) GotStickies
-                    , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
-                    , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
-                    ]
+                    ([ Slack.slackListChannelsFeed (Json.Encode.object []) GotChannels
+                     , Miro.boardListFeed (Json.Encode.object []) GotBoards
+                     , Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object []) GotIssues
+                     , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
+                     , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
+                     ]
+                        ++ List.map (\channel -> Slack.slackGetChannelHistoryFeed (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ) ]) GotMessages)
+                            (List.filterMap identity [ development model ])
+                        ++ List.map (\board -> Miro.boardListItemsFeed (Json.Encode.object [ ( "board_id", Json.Encode.string board.id ) ]) GotStickies)
+                            (List.filterMap identity [ retro model ])
+                    )
         }
+
+
+first : (Named -> Bool) -> Feed (List Named) -> Maybe Named
+first wanted feed =
+    case feed of
+        Ready list ->
+            List.head (List.filter wanted list ++ list)
+
+        _ ->
+            Nothing
+
+
+development : Model -> Maybe Named
+development model =
+    first (\channel -> String.endsWith "-dev" channel.name) model.channels
+
+
+retro : Model -> Maybe Named
+retro model =
+    first (\board -> String.contains "retro" (String.toLower board.name)) model.boards
 
 
 received : String -> Json.Decode.Decoder a -> Json.Decode.Value -> Feed (List a)
@@ -103,6 +136,12 @@ text name =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        GotChannels value ->
+            ( { model | channels = received "channels" (Json.Decode.map2 Named (text "id") (text "name")) value }, Cmd.none )
+
+        GotBoards value ->
+            ( { model | boards = received "boards" (Json.Decode.map2 Named (text "id") (text "name")) value }, Cmd.none )
+
         GotMessages value ->
             ( { model | messages = received "messages" (Json.Decode.map3 Message (text "ts") (text "user") (text "text")) value }, Cmd.none )
 
@@ -150,12 +189,18 @@ update msg model =
             )
 
         Share summary ->
-            ( { model | outbox = Posting }
-            , Live.attempt Shared
-                (Slack.slackPostMessage
-                    (Json.Encode.object [ ( "channel_id", Json.Encode.string "C01" ), ( "text", Json.Encode.string summary ) ])
+            Maybe.withDefault ( model, Cmd.none )
+                (Maybe.map
+                    (\channel ->
+                        ( { model | outbox = Posting }
+                        , Live.attempt Shared
+                            (Slack.slackPostMessage
+                                (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ), ( "text", Json.Encode.string summary ) ])
+                            )
+                        )
+                    )
+                    (development model)
                 )
-            )
 
         Shared (Ok _) ->
             ( { model | outbox = Posted }, Cmd.none )
@@ -188,6 +233,12 @@ view model =
 
         messages =
             listed model.messages
+
+        channel =
+            Maybe.withDefault "the team channel" (Maybe.map (\one -> "#" ++ one.name) (development model))
+
+        board =
+            Maybe.withDefault "retro" (Maybe.map .name (retro model))
 
         issues =
             listed model.issues
@@ -257,7 +308,7 @@ view model =
             row Widget.Red "CI" ("#" ++ String.fromInt pull.number ++ " checks failed") pull.title
 
         stickyRow sticky =
-            row Widget.Teal "Miro" sticky.text "retro 13"
+            row Widget.Teal "Miro" sticky.text board
 
         messageRow message =
             row Widget.Cyan "Slack" message.text message.ts
@@ -289,7 +340,7 @@ view model =
                       )
                     , ( 8, section "Blocked by" (List.map blockerRow (mine blockers) ++ List.map checkRow (theirs failing)) )
                     , ( 8, section "Promised at retro" (List.map stickyRow (owned name)) )
-                    , ( 8, section "Wrote in #kaiten-dev" (List.map messageRow (List.filter (\message -> message.user == name) messages)) )
+                    , ( 8, section ("Wrote in " ++ channel) (List.map messageRow (List.filter (\message -> message.user == name) messages)) )
                     ]
                 ]
             )
@@ -339,13 +390,13 @@ view model =
         outbox =
             case model.outbox of
                 Quiet ->
-                    Widget.button "Post summary to #kaiten-dev" (Share summary)
+                    Widget.button ("Post summary to " ++ channel) (Share summary)
 
                 Posting ->
                     Widget.loading Widget.Active "Posting summary…"
 
                 Posted ->
-                    Widget.loading Widget.Finished "Summary posted to #kaiten-dev"
+                    Widget.loading Widget.Finished ("Summary posted to " ++ channel)
 
                 Rejected error ->
                     Widget.notification Widget.Warning "Summary not posted" error
@@ -356,7 +407,7 @@ view model =
                 [ ( 8, section "Release blockers" (List.map blockerRow blockers ++ List.map checkRow failing) )
                 , ( 8, section "PRs awaiting review" (List.map pullRow reviewing) )
                 , ( 8, section "Retro action items for everyone" (List.map stickyRow unowned) )
-                , ( 8, section "Latest in #kaiten-dev" (List.map messageRow (List.reverse (List.take 3 (List.reverse messages)))) )
+                , ( 8, section ("Latest in " ++ channel) (List.map messageRow (List.reverse (List.take 3 (List.reverse messages)))) )
                 ]
             )
     in
