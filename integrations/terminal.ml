@@ -164,4 +164,4 @@ let terminal () =
   ]
 
 (** terminal server; each entry is a server name for [teaide-mcp NAME] and its tools. *)
-let servers : (string * (unit -> Tool.t list)) list = [ ("terminal", terminal) ]
+let servers : (string * (unit -> string Tool.t list)) list = [ ("terminal", terminal) ]

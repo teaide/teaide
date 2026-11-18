@@ -104,16 +104,16 @@ paperLabel : Paper -> String
 paperLabel paper =
     case paper of
         Yellow ->
-            "Жёлтый"
+            "Yellow"
 
         Green ->
-            "Зелёный"
+            "Green"
 
         Red ->
-            "Красный"
+            "Red"
 
         Blue ->
-            "Синий"
+            "Blue"
 
 
 items : Json.Decode.Value -> Feed (List Item)
@@ -248,7 +248,7 @@ view model =
             Widget.panel "Miro" [ Widget.skeleton 5 ]
 
         Broken error ->
-            Widget.panel "Miro" [ Widget.notification Widget.Error "Доски не прочитать" error ]
+            Widget.panel "Miro" [ Widget.notification Widget.Error "Could not read boards" error ]
 
         Ready boards ->
             let
@@ -301,10 +301,10 @@ view model =
                             Widget.skeleton 8
 
                         Broken error ->
-                            Widget.notification Widget.Error "Доску не прочитать" error
+                            Widget.notification Widget.Error "Could not read the board" error
 
                         Ready [] ->
-                            Widget.muted "Доска пустая"
+                            Widget.muted "The board is empty"
 
                         Ready list ->
                             Widget.canvas (List.map drawn (List.sortBy rank list)) []
@@ -315,18 +315,18 @@ view model =
                             []
 
                         Adding text ->
-                            [ Widget.loading Widget.Active ("Клею стикер: " ++ text) ]
+                            [ Widget.loading Widget.Active ("Adding sticky: " ++ text) ]
 
                         Rejected error ->
-                            [ Widget.notification Widget.Warning "Стикер не добавлен" error ]
+                            [ Widget.notification Widget.Warning "Sticky not added" error ]
             in
             Widget.panel "Miro"
                 ([ Widget.line
-                    [ Widget.dropdown "Доска" (List.map .name boards) current Picked
-                    , Widget.dropdown "Цвет" (List.map paperLabel papers) (paperLabel model.paper) Painted
+                    [ Widget.dropdown "Board" (List.map .name boards) current Picked
+                    , Widget.dropdown "Color" (List.map paperLabel papers) (paperLabel model.paper) Painted
                     ]
                  , surface
                  ]
                     ++ outbox
-                    ++ [ Widget.field ("Новый стикер на «" ++ current ++ "»") Add ]
+                    ++ [ Widget.field ("New sticky on \"" ++ current ++ "\"") Add ]
                 )

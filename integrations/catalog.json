@@ -3,7 +3,7 @@
     {
       "name": "workspace",
       "title": "Files (workspace)",
-      "category": "Прочее",
+      "category": "Other",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -30,7 +30,7 @@
     {
       "name": "git",
       "title": "Git",
-      "category": "Код",
+      "category": "Code",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -56,8 +56,8 @@
     },
     {
       "name": "lsp",
-      "title": "Языковые серверы (LSP)",
-      "category": "Код",
+      "title": "Language servers (LSP)",
+      "category": "Code",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -75,14 +75,14 @@
       },
       "needs": [],
       "docs": "https://microsoft.github.io/language-server-protocol/",
-      "license": "MIT (протокол); серверы — свои лицензии",
+      "license": "MIT (protocol); each server has its own license",
       "verified": true,
-      "notes": "Встроенный: поднимает ocamllsp, typescript-language-server, pyright, clangd по расширению файла."
+      "notes": "Built in: starts ocamllsp, typescript-language-server, pyright or clangd by file extension."
     },
     {
       "name": "terminal",
-      "title": "Терминал и задачи",
-      "category": "Код",
+      "title": "Terminal and tasks",
+      "category": "Code",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -100,14 +100,14 @@
       },
       "needs": [],
       "docs": "",
-      "license": "встроенный",
+      "license": "built in",
       "verified": true,
-      "notes": "Встроенный: команды в корне проекта, задачи из dune, package.json, Makefile."
+      "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile."
     },
     {
       "name": "slack",
       "title": "Slack",
-      "category": "Чат",
+      "category": "Chat",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -129,7 +129,7 @@
     {
       "name": "jira",
       "title": "Jira",
-      "category": "Задачи",
+      "category": "Tasks",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -151,7 +151,7 @@
     {
       "name": "miro",
       "title": "Miro",
-      "category": "Доски",
+      "category": "Boards",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -173,7 +173,7 @@
     {
       "name": "github",
       "title": "GitHub",
-      "category": "Код",
+      "category": "Code",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -198,7 +198,7 @@
     {
       "name": "calendar",
       "title": "Google Calendar",
-      "category": "Календарь",
+      "category": "Calendar",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -220,7 +220,7 @@
     {
       "name": "sentry",
       "title": "Sentry",
-      "category": "Мониторинг",
+      "category": "Monitoring",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -242,7 +242,7 @@
     {
       "name": "notion",
       "title": "Notion",
-      "category": "Документы",
+      "category": "Docs",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -264,7 +264,7 @@
     {
       "name": "linear",
       "title": "Linear",
-      "category": "Задачи",
+      "category": "Tasks",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -286,7 +286,7 @@
     {
       "name": "asana",
       "title": "Asana",
-      "category": "Задачи",
+      "category": "Tasks",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -308,7 +308,7 @@
     {
       "name": "trello",
       "title": "Trello",
-      "category": "Доски",
+      "category": "Boards",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -330,7 +330,7 @@
     {
       "name": "confluence",
       "title": "Confluence",
-      "category": "Документы",
+      "category": "Docs",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -352,7 +352,7 @@
     {
       "name": "figma",
       "title": "Figma",
-      "category": "Дизайн",
+      "category": "Design",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -374,7 +374,7 @@
     {
       "name": "gdrive",
       "title": "Google Drive",
-      "category": "Документы",
+      "category": "Docs",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -396,7 +396,7 @@
     {
       "name": "gmail",
       "title": "Gmail",
-      "category": "Почта",
+      "category": "Mail",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -418,7 +418,7 @@
     {
       "name": "zoom",
       "title": "Zoom",
-      "category": "Чат",
+      "category": "Chat",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -440,7 +440,7 @@
     {
       "name": "discord",
       "title": "Discord",
-      "category": "Чат",
+      "category": "Chat",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -470,7 +470,7 @@
     {
       "name": "telegram",
       "title": "Telegram",
-      "category": "Чат",
+      "category": "Chat",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -531,7 +531,7 @@
     {
       "name": "zendesk",
       "title": "Zendesk",
-      "category": "Поддержка",
+      "category": "Support",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -558,7 +558,7 @@
     {
       "name": "intercom",
       "title": "Intercom",
-      "category": "Поддержка",
+      "category": "Support",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -580,7 +580,7 @@
     {
       "name": "airtable",
       "title": "Airtable",
-      "category": "Данные",
+      "category": "Data",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -602,7 +602,7 @@
     {
       "name": "gitlab",
       "title": "GitLab",
-      "category": "Код",
+      "category": "Code",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -624,7 +624,7 @@
     {
       "name": "vercel",
       "title": "Vercel",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -646,7 +646,7 @@
     {
       "name": "datadog",
       "title": "Datadog",
-      "category": "Мониторинг",
+      "category": "Monitoring",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -668,7 +668,7 @@
     {
       "name": "pagerduty",
       "title": "PagerDuty",
-      "category": "Инциденты",
+      "category": "Incidents",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -693,7 +693,7 @@
     {
       "name": "grafana",
       "title": "Grafana",
-      "category": "Мониторинг",
+      "category": "Monitoring",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -724,7 +724,7 @@
     {
       "name": "kubernetes",
       "title": "Kubernetes",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -750,7 +750,7 @@
     {
       "name": "postgres",
       "title": "PostgreSQL",
-      "category": "Данные",
+      "category": "Data",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -788,7 +788,7 @@
     {
       "name": "stripe",
       "title": "Stripe",
-      "category": "Платежи",
+      "category": "Payments",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -810,7 +810,7 @@
     {
       "name": "aws",
       "title": "AWS",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -832,7 +832,7 @@
     {
       "name": "cloudflare",
       "title": "Cloudflare",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -879,7 +879,7 @@
     {
       "name": "launchdarkly",
       "title": "LaunchDarkly",
-      "category": "Прочее",
+      "category": "Other",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -901,7 +901,7 @@
     {
       "name": "posthog",
       "title": "PostHog",
-      "category": "Аналитика",
+      "category": "Analytics",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -923,7 +923,7 @@
     {
       "name": "docker",
       "title": "Docker",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "demo",
       "demo": {
         "command": "teaide-mcp",
@@ -950,7 +950,7 @@
     {
       "name": "gsheets",
       "title": "Google Sheets",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "http",
@@ -969,7 +969,7 @@
     {
       "name": "gdocs",
       "title": "Google Docs",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -988,7 +988,7 @@
     {
       "name": "teams",
       "title": "Microsoft Teams",
-      "category": "Чат",
+      "category": "Chat",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1004,7 +1004,7 @@
     {
       "name": "outlook",
       "title": "Outlook",
-      "category": "Почта",
+      "category": "Mail",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1020,7 +1020,7 @@
     {
       "name": "onedrive",
       "title": "OneDrive",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1036,7 +1036,7 @@
     {
       "name": "sharepoint",
       "title": "SharePoint",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1052,7 +1052,7 @@
     {
       "name": "dropbox",
       "title": "Dropbox",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1068,7 +1068,7 @@
     {
       "name": "box",
       "title": "Box",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1105,7 +1105,7 @@
     {
       "name": "shopify",
       "title": "Shopify",
-      "category": "Прочее",
+      "category": "Other",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1125,7 +1125,7 @@
     {
       "name": "twilio",
       "title": "Twilio",
-      "category": "Чат",
+      "category": "Chat",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1150,7 +1150,7 @@
     {
       "name": "sendgrid",
       "title": "SendGrid",
-      "category": "Почта",
+      "category": "Mail",
       "use": "off",
       "live": {
         "transport": "openapi",
@@ -1170,7 +1170,7 @@
     {
       "name": "mailchimp",
       "title": "Mailchimp",
-      "category": "Почта",
+      "category": "Mail",
       "use": "off",
       "live": {
         "transport": "openapi",
@@ -1191,7 +1191,7 @@
     {
       "name": "supabase",
       "title": "Supabase",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1207,7 +1207,7 @@
     {
       "name": "firebase",
       "title": "Firebase",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1228,7 +1228,7 @@
     {
       "name": "mongodb",
       "title": "MongoDB",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1253,7 +1253,7 @@
     {
       "name": "redis",
       "title": "Redis",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1278,7 +1278,7 @@
     {
       "name": "snowflake",
       "title": "Snowflake",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1299,7 +1299,7 @@
     {
       "name": "bigquery",
       "title": "BigQuery",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1318,7 +1318,7 @@
     {
       "name": "elasticsearch",
       "title": "Elasticsearch",
-      "category": "Поиск",
+      "category": "Search",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1336,7 +1336,7 @@
     {
       "name": "todoist",
       "title": "Todoist",
-      "category": "Задачи",
+      "category": "Tasks",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1352,7 +1352,7 @@
     {
       "name": "clickup",
       "title": "ClickUp",
-      "category": "Задачи",
+      "category": "Tasks",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1368,7 +1368,7 @@
     {
       "name": "monday",
       "title": "monday.com",
-      "category": "Задачи",
+      "category": "Tasks",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1384,7 +1384,7 @@
     {
       "name": "webflow",
       "title": "Webflow",
-      "category": "Прочее",
+      "category": "Other",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1400,7 +1400,7 @@
     {
       "name": "contentful",
       "title": "Contentful",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1416,7 +1416,7 @@
     {
       "name": "sanity",
       "title": "Sanity",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1432,7 +1432,7 @@
     {
       "name": "algolia",
       "title": "Algolia",
-      "category": "Поиск",
+      "category": "Search",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1448,7 +1448,7 @@
     {
       "name": "paypal",
       "title": "PayPal",
-      "category": "Платежи",
+      "category": "Payments",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1464,7 +1464,7 @@
     {
       "name": "square",
       "title": "Square",
-      "category": "Платежи",
+      "category": "Payments",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1489,7 +1489,7 @@
     {
       "name": "neon",
       "title": "Neon",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1505,7 +1505,7 @@
     {
       "name": "playwright",
       "title": "Playwright",
-      "category": "Браузер",
+      "category": "Browser",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1525,7 +1525,7 @@
     {
       "name": "puppeteer",
       "title": "Chrome DevTools (Puppeteer)",
-      "category": "Браузер",
+      "category": "Browser",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1545,7 +1545,7 @@
     {
       "name": "brave-search",
       "title": "Brave Search",
-      "category": "Поиск",
+      "category": "Search",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1571,7 +1571,7 @@
     {
       "name": "exa",
       "title": "Exa",
-      "category": "Поиск",
+      "category": "Search",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1590,7 +1590,7 @@
     {
       "name": "perplexity",
       "title": "Perplexity",
-      "category": "Поиск",
+      "category": "Search",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1609,7 +1609,7 @@
     {
       "name": "tavily",
       "title": "Tavily",
-      "category": "Поиск",
+      "category": "Search",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1628,7 +1628,7 @@
     {
       "name": "firecrawl",
       "title": "Firecrawl",
-      "category": "Поиск",
+      "category": "Search",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1647,7 +1647,7 @@
     {
       "name": "fetch",
       "title": "Fetch",
-      "category": "Браузер",
+      "category": "Browser",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1666,7 +1666,7 @@
     {
       "name": "memory",
       "title": "Memory (knowledge graph)",
-      "category": "Прочее",
+      "category": "Other",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1690,7 +1690,7 @@
     {
       "name": "sequential-thinking",
       "title": "Sequential Thinking",
-      "category": "Прочее",
+      "category": "Other",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1710,7 +1710,7 @@
     {
       "name": "time",
       "title": "Time",
-      "category": "Прочее",
+      "category": "Other",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1729,7 +1729,7 @@
     {
       "name": "context7",
       "title": "Context7",
-      "category": "Документы",
+      "category": "Docs",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1748,7 +1748,7 @@
     {
       "name": "youtube",
       "title": "YouTube",
-      "category": "Прочее",
+      "category": "Other",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1772,7 +1772,7 @@
     {
       "name": "spotify",
       "title": "Spotify",
-      "category": "Прочее",
+      "category": "Other",
       "use": "off",
       "live": {
         "transport": "openapi",
@@ -1792,7 +1792,7 @@
     {
       "name": "newrelic",
       "title": "New Relic",
-      "category": "Мониторинг",
+      "category": "Monitoring",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1808,7 +1808,7 @@
     {
       "name": "honeycomb",
       "title": "Honeycomb",
-      "category": "Мониторинг",
+      "category": "Monitoring",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1824,7 +1824,7 @@
     {
       "name": "opsgenie",
       "title": "Opsgenie",
-      "category": "Инциденты",
+      "category": "Incidents",
       "use": "off",
       "live": {
         "transport": "openapi",
@@ -1844,7 +1844,7 @@
     {
       "name": "terraform",
       "title": "Terraform",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1872,7 +1872,7 @@
     {
       "name": "azure",
       "title": "Azure",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1894,7 +1894,7 @@
     {
       "name": "gcp",
       "title": "Google Cloud",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -1914,7 +1914,7 @@
     {
       "name": "huggingface",
       "title": "Hugging Face",
-      "category": "Модели",
+      "category": "Models",
       "use": "off",
       "live": {
         "transport": "http",
@@ -1933,7 +1933,7 @@
     {
       "name": "replicate",
       "title": "Replicate",
-      "category": "Модели",
+      "category": "Models",
       "use": "off",
       "live": {
         "transport": "sse",
@@ -1949,7 +1949,7 @@
     {
       "name": "ollama",
       "title": "Ollama",
-      "category": "Модели",
+      "category": "Models",
       "use": "off",
       "live": {
         "transport": "openapi",
@@ -1966,7 +1966,7 @@
     {
       "name": "openai",
       "title": "OpenAI API (OpenAI-compatible)",
-      "category": "Модели",
+      "category": "Models",
       "use": "off",
       "live": {
         "transport": "openapi",
@@ -1986,7 +1986,7 @@
     {
       "name": "netlify",
       "title": "Netlify",
-      "category": "Облако",
+      "category": "Cloud",
       "use": "off",
       "live": {
         "transport": "http",
@@ -2018,7 +2018,7 @@
     {
       "name": "snyk",
       "title": "Snyk",
-      "category": "Код",
+      "category": "Code",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -2043,7 +2043,7 @@
     {
       "name": "pinecone",
       "title": "Pinecone",
-      "category": "Данные",
+      "category": "Data",
       "use": "off",
       "live": {
         "transport": "stdio",
@@ -2067,7 +2067,7 @@
     {
       "name": "postman",
       "title": "Postman",
-      "category": "Код",
+      "category": "Code",
       "use": "off",
       "live": {
         "transport": "http",

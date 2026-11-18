@@ -92,18 +92,18 @@ view model =
         results =
             case model of
                 Idle ->
-                    Widget.muted "Введите текст, чтобы найти его в файлах проекта"
+                    Widget.muted "Type text to find it in the project files"
 
                 Searching pattern ->
-                    Widget.loading Widget.Active ("Ищу «" ++ pattern ++ "»")
+                    Widget.loading Widget.Active ("Searching for \"" ++ pattern ++ "\"")
 
                 Found pattern [] ->
-                    Widget.notification Widget.Info "Ничего не найдено" ("«" ++ pattern ++ "» нет ни в одном файле")
+                    Widget.notification Widget.Info "Nothing found" ("\"" ++ pattern ++ "\" is not in any file")
 
                 Found pattern hits ->
                     Widget.column
-                        [ Widget.muted (String.fromInt (List.length hits) ++ " совпадений для «" ++ pattern ++ "»")
-                        , Widget.structuredList [ "Файл", "Строка", "Текст" ]
+                        [ Widget.muted (String.fromInt (List.length hits) ++ " matches for \"" ++ pattern ++ "\"")
+                        , Widget.structuredList [ "File", "Line", "Text" ]
                             (List.map
                                 (\hit -> [ Widget.text hit.path, Widget.muted (String.fromInt hit.line), Widget.code hit.text ])
                                 hits
@@ -111,6 +111,6 @@ view model =
                         ]
 
                 Failed pattern reason ->
-                    Widget.notification Widget.Error ("Поиск «" ++ pattern ++ "» не удался") reason
+                    Widget.notification Widget.Error ("Search for \"" ++ pattern ++ "\" failed") reason
     in
-    Widget.panel "Поиск" [ Widget.search "Текст в файлах проекта" Asked, results ]
+    Widget.panel "Search" [ Widget.search "Text in project files" Asked, results ]

@@ -146,10 +146,10 @@ view : Model -> Widget.Widget Msg
 view model =
     case ( model.events, model.meetings ) of
         ( Broken error, _ ) ->
-            Widget.panel "Сегодня" [ Widget.notification Widget.Error "Календарь не прочитать" error ]
+            Widget.panel "Today" [ Widget.notification Widget.Error "Could not read the calendar" error ]
 
         ( _, Broken error ) ->
-            Widget.panel "Сегодня" [ Widget.notification Widget.Error "Zoom не прочитать" error ]
+            Widget.panel "Today" [ Widget.notification Widget.Error "Could not read Zoom" error ]
 
         ( Ready events, Ready meetings ) ->
             let
@@ -194,20 +194,20 @@ view model =
                 later =
                     List.filter (\meeting -> not (List.member meeting today) && Maybe.withDefault "" (Maybe.map day (List.head today)) < day meeting) meetings
             in
-            Widget.panel "Сегодня"
+            Widget.panel "Today"
                 [ Widget.columns
-                    [ Widget.stat "Встреч" (String.fromInt (List.length events))
-                    , Widget.stat "Из них в Zoom" (String.fromInt (List.length today))
-                    , Widget.stat "Занято" (String.fromInt (busy // 60) ++ " ч " ++ String.fromInt (modBy 60 busy) ++ " мин")
+                    [ Widget.stat "Meetings" (String.fromInt (List.length events))
+                    , Widget.stat "On Zoom" (String.fromInt (List.length today))
+                    , Widget.stat "Busy" (String.fromInt (busy // 60) ++ " h " ++ String.fromInt (modBy 60 busy) ++ " min")
                     ]
-                , Widget.structuredList [ "Когда", "Что", "Где", "Кто" ] (List.map row pairs)
-                , Widget.list "Дальше в Zoom"
+                , Widget.structuredList [ "When", "What", "Where", "Who" ] (List.map row pairs)
+                , Widget.list "Next on Zoom"
                     (List.map
                         (\meeting ->
                             Widget.line
                                 [ Widget.tag Widget.Blue (String.slice 8 10 meeting.startTime ++ "." ++ String.slice 5 7 meeting.startTime ++ " " ++ clock meeting)
                                 , Widget.text meeting.topic
-                                , Widget.muted (String.fromInt meeting.duration ++ " мин · ведёт " ++ meeting.host)
+                                , Widget.muted (String.fromInt meeting.duration ++ " min · hosted by " ++ meeting.host)
                                 ]
                         )
                         later
@@ -215,4 +215,4 @@ view model =
                 ]
 
         _ ->
-            Widget.panel "Сегодня" [ Widget.skeleton 5 ]
+            Widget.panel "Today" [ Widget.skeleton 5 ]

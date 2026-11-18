@@ -20,7 +20,7 @@ view _ =
         place name x y width height =
             { id = name, x = x, y = y, width = width, height = height, body = Widget.embed name }
     in
-    Widget.screen "Главная"
+    Widget.screen "Home"
         (Widget.canvas
             [ place "Explorer" 0 0 320 600
             , place "Editor" 360 0 760 600
@@ -31,11 +31,11 @@ view _ =
             , place "Standup" 0 1100 560 380
             , place "Metrics" 600 1100 1120 380
             ]
-            [ { from = "Explorer", to = "Editor", label = "открыть файл" }
-            , { from = "Sprint", to = "Release", label = "готовые задачи" }
-            , { from = "Incident", to = "Changes", label = "исправление" }
-            , { from = "Changes", to = "Release", label = "в релиз" }
-            , { from = "Standup", to = "Sprint", label = "план дня" }
-            , { from = "Metrics", to = "Incident", label = "алерт" }
+            [ { from = "Explorer", to = "Editor", label = "open file" }
+            , { from = "Sprint", to = "Release", label = "done issues" }
+            , { from = "Incident", to = "Changes", label = "fix" }
+            , { from = "Changes", to = "Release", label = "to release" }
+            , { from = "Standup", to = "Sprint", label = "today's plan" }
+            , { from = "Metrics", to = "Incident", label = "alert" }
             ]
         )

@@ -53,7 +53,7 @@ main =
 
 statuses : List String
 statuses =
-    [ "К работе", "В работе", "Ревью", "Тест", "Готово" ]
+    [ "To Do", "In Progress", "In Review", "Testing", "Done" ]
 
 
 received : Json.Decode.Value -> Feed (List Issue)
@@ -125,12 +125,12 @@ update msg model =
         Moved (Err error) ->
             case model.move of
                 Moving key _ ->
-                    ( { model | move = Refused ("Не перенесено " ++ key) error }
+                    ( { model | move = Refused ("Not moved: " ++ key) error }
                     , Live.attempt Reread (Jira.searchJiraIssuesUsingJql (Json.Encode.object []))
                     )
 
                 _ ->
-                    ( { model | move = Refused "Не перенесено" error }, Cmd.none )
+                    ( { model | move = Refused "Not moved" error }, Cmd.none )
 
         Reread (Ok value) ->
             ( { model | issues = received value }, Cmd.none )
@@ -143,30 +143,30 @@ view : Model -> Widget.Widget Msg
 view model =
     case model.issues of
         Waiting ->
-            Widget.panel "Доска спринта" [ Widget.skeleton 6 ]
+            Widget.panel "Sprint board" [ Widget.skeleton 6 ]
 
         Broken error ->
-            Widget.panel "Доска спринта" [ Widget.notification Widget.Error "Jira не ответила" error ]
+            Widget.panel "Sprint board" [ Widget.notification Widget.Error "Jira did not respond" error ]
 
         Ready issues ->
             let
                 kindTag kind =
                     case kind of
                         "Bug" ->
-                            Widget.tag Widget.Red "Баг"
+                            Widget.tag Widget.Red "Bug"
 
                         "Story" ->
-                            Widget.tag Widget.Green "История"
+                            Widget.tag Widget.Green "Story"
 
                         _ ->
-                            Widget.tag Widget.Blue "Задача"
+                            Widget.tag Widget.Blue "Task"
 
                 priorityTag priority =
                     case priority of
-                        "Критичный" ->
+                        "Critical" ->
                             [ Widget.tag Widget.Magenta priority ]
 
-                        "Высокий" ->
+                        "High" ->
                             [ Widget.tag Widget.Purple priority ]
 
                         _ ->
@@ -177,7 +177,7 @@ view model =
                         [ Widget.line ([ kindTag issue.kind, Widget.toned Widget.Accent issue.key ] ++ priorityTag issue.priority)
                         , Widget.text issue.summary
                         , Widget.line [ Widget.avatar issue.assignee, Widget.muted (issue.assignee ++ " · " ++ String.fromInt issue.points ++ " SP") ]
-                        , Widget.dropdown "Статус" statuses issue.status (Move issue.key)
+                        , Widget.dropdown "Status" statuses issue.status (Move issue.key)
                         ]
 
                 lane status =
@@ -191,7 +191,7 @@ view model =
                     Widget.column
                         (Widget.label (status ++ " · " ++ String.fromInt (List.length cards) ++ " · " ++ String.fromInt points ++ " SP")
                             :: (if List.isEmpty cards then
-                                    [ Widget.muted "пусто" ]
+                                    [ Widget.muted "empty" ]
 
                                 else
                                     List.map card cards
@@ -199,7 +199,7 @@ view model =
                         )
 
                 done =
-                    List.sum (List.map .points (List.filter (\issue -> issue.status == "Готово") issues))
+                    List.sum (List.map .points (List.filter (\issue -> issue.status == "Done") issues))
 
                 total =
                     List.sum (List.map .points issues)
@@ -215,8 +215,8 @@ view model =
                         Refused title error ->
                             [ Widget.notification Widget.Warning title error ]
             in
-            Widget.panel "Доска спринта"
-                ([ Widget.progress "Сделано" done total ]
+            Widget.panel "Sprint board"
+                ([ Widget.progress "Done" done total ]
                     ++ banner
                     ++ [ Widget.columns (List.map lane statuses) ]
                 )
