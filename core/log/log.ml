@@ -4,7 +4,8 @@ type t = {
   grown : unit Lwt_condition.t;
 }
 
-type error = Unreadable of string | Corrupt of { line : int; reason : string }
+type damage = Not_json of string | Not_event of Protocol.fault | Out_of_order of int
+type error = Unreadable of string | Corrupt of { line : int; damage : damage }
 
 let open_ ~dir =
   let folder = Filename.concat (Filename.concat dir ".teaide") "log" in
@@ -36,11 +37,9 @@ let open_ ~dir =
                    match Protocol.event_of_json (Yojson.Safe.from_string text) with
                    | Ok event when event.seq = Dynarray.length events + 1 ->
                        Ok (Dynarray.add_last events event)
-                   | Ok event ->
-                       Error
-                         (`Log (Corrupt { line; reason = Printf.sprintf "seq %d out of order" event.seq }))
-                   | Error (`Protocol reason) -> Error (`Log (Corrupt { line; reason }))
-                   | exception Yojson.Json_error reason -> Error (`Log (Corrupt { line; reason }))))
+                   | Ok event -> Error (`Log (Corrupt { line; damage = Out_of_order event.seq }))
+                   | Error (`Protocol fault) -> Error (`Log (Corrupt { line; damage = Not_event fault }))
+                   | exception Yojson.Json_error report -> Error (`Log (Corrupt { line; damage = Not_json report }))))
              (Ok ())
       in
       Result.bind loaded (fun () ->

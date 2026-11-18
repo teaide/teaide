@@ -2,6 +2,6 @@
 
 type t
 
-val read : project:string -> (t, [> `Model of string ]) result
-val describe : t -> string
-val answer : t -> system:string -> string -> (string, [> `Model of string ]) result Lwt.t
+val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
+val name : t -> string
+val answer : t -> system:string -> string -> (string, [> `Model of Protocol.model_fault ]) result Lwt.t

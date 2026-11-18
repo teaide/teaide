@@ -13,38 +13,46 @@ let () =
            [ Filename.parent_dir_name; Filename.parent_dir_name; "shell"; "www" ])
   in
   match Log.open_ ~dir:project with
-  | Error (`Log (Log.Unreadable reason)) -> prerr_endline ("teaide: cannot open the log: " ^ reason); exit 1
-  | Error (`Log (Log.Corrupt { line; reason })) ->
-      Printf.eprintf "teaide: log line %d is corrupt: %s\n" line reason;
+  | Error (`Log (Log.Unreadable report)) ->
+      prerr_endline ("teaide: cannot open the log: " ^ report);
+      exit 1
+  | Error (`Log (Log.Corrupt { line; damage })) ->
+      Printf.eprintf "teaide: log line %d is corrupt: %s\n" line
+        (match damage with
+        | Log.Not_json report -> "not JSON: " ^ report
+        | Log.Out_of_order seq -> Printf.sprintf "seq %d is out of order" seq
+        | Log.Not_event (Unknown_kind { kind }) -> "unknown event kind " ^ kind
+        | Log.Not_event (Mismatch { expected; got }) -> Printf.sprintf "expected %s, got %s" expected got
+        | Log.Not_event (Unknown_tag { variant; given }) -> Printf.sprintf "unknown %s tag %s" variant given);
       exit 1
   | Ok log ->
       Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
       let root_dir = project in
-      let project = Workspace.at project in
       let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
+      let kernel = Kernel.create log (Workspace.at project) ~session in
       let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
+      let elsewhere =
+        {
+          Kernel.widget_event = Widgets.Host.event host;
+          tool_call =
+            (fun ~call ~integration ~tool ~arguments ~reply ->
+              Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
+                | Ok result -> reply (Protocol.Tool_answered { call; result })
+                | Error report -> reply (Protocol.Tool_refused { call; problem = Tool_failed { integration; tool; report } })));
+          input_submit =
+            (fun ~text ~reply ->
+              match Maker.wish text with
+              | Some wish ->
+                  Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
+                  Lwt.return_unit
+              | None -> reply (Protocol.Problem { problem = Router_not_connected }));
+        }
+      in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~root ~log
-              {
-                handle =
-                  (fun ~reply command ->
-                    match (command : Protocol.command) with
-                    | Widget_event { widget; path; text } -> Widgets.Host.event host ~widget ~path ~text ~reply
-                    | Tool_call { call; integration; tool; arguments } ->
-                        Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
-                          | Ok result -> reply (Protocol.Tool_answered { call; result })
-                          | Error reason -> reply (Protocol.Tool_refused { call; reason }))
-                    | Input_submit { text } -> (
-                        match Maker.wish text with
-                        | Some wish ->
-                            Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
-                            Lwt.return_unit
-                        | None -> Kernel.handle log project ~session ~reply command)
-                    | _ -> Kernel.handle log project ~session ~reply command);
-              })
+           (Server.start ~root ~log { handle = Kernel.handle kernel elsewhere })
            (fun started ->
-             Printf.printf "TeaIDE: %s\nлог: %d событий\n%!" started.url (Log.last log);
+             Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
              Lwt.async (fun () -> Widgets.Host.run host);
              started.stopped))

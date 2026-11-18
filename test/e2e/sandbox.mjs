@@ -159,7 +159,7 @@ if (await returnable()) {
   check("R focuses the note field", focused === "return-note", String(focused));
   await page.keyboard.type("вынеси quote в отдельный модуль");
   await page.keyboard.press("Enter");
-  await page.waitForFunction(() => [...document.querySelectorAll(".node")].some((n) => /переделывает/.test(n.innerText)), null, { timeout: 8000 }).then(
+  await page.waitForFunction(() => [...document.querySelectorAll(".node")].some((n) => /reworking/.test(n.innerText)), null, { timeout: 8000 }).then(
     () => check("a returned diff goes back to its agent with the note", true),
     () => check("a returned diff goes back to its agent with the note", false),
   );
@@ -198,7 +198,7 @@ check("E switches the portal to editing", (await page.getAttribute("#portal .cm-
 await page.keyboard.press("Meta+ArrowDown");
 await page.keyboard.type("(* поправил руками *)\n");
 await page.keyboard.press("Meta+s");
-await page.waitForFunction(() => [...document.querySelectorAll("#notices .notice")].some((n) => /ушла в очередь/.test(n.getAttribute("title") ?? "")), null, { timeout: 5000 }).then(
+await page.waitForFunction(() => [...document.querySelectorAll("#notices .notice")].some((n) => /decision queue/.test(n.getAttribute("title") ?? "")), null, { timeout: 5000 }).then(
   () => check("⌘S stages the edit as a diff", true),
   () => check("⌘S stages the edit as a diff", false),
 );

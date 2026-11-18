@@ -42,12 +42,12 @@ let create log ~hub ~project ~session =
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 
-let explained = function
-  | `Interp Interp.Budget_exhausted -> "Виджет превысил бюджет шагов и остановлен."
-  | `Interp (Interp.Crashed reason) -> "Виджет упал: " ^ reason
-  | `Interp (Interp.Stuck reason) -> "Сбой интерпретатора: " ^ reason
-  | `Undeclared (global : Value.global) -> "Нет объявления " ^ global.module_name ^ "." ^ global.name
-  | `Live reason -> reason
+let failure : [< Live.error ] -> Protocol.widget_failure = function
+  | `Interp Interp.Budget_exhausted -> Budget_exhausted
+  | `Interp (Interp.Crashed report) -> Crashed { report }
+  | `Interp (Interp.Stuck report) -> Interpreter_stuck { report }
+  | `Undeclared (global : Value.global) -> Undeclared { module_name = global.module_name; name = global.name }
+  | `Live report -> Misshaped { report }
 
 let bus (t : t) = { rows = Rows.sources (Log.since t.log 0); hub = t.hub }
 
@@ -64,7 +64,7 @@ let ran bus program task =
       ~person:(fun question -> Lwt.return (Integration.Hub.consent bus.hub question))
       ~journal:(fun handler -> handler)
       (Handler.answering (fun ~name argument ->
-           let unknown () = Lwt.return_error (Value.V_string ("Нет такого источника: " ^ name)) in
+           let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
            if String.starts_with ~prefix:"listen." name then
              Option.fold ~none:(unknown ()) ~some:(fun json -> Lwt.return_ok (Value.V_json json))
                (data bus (String.sub name 7 (String.length name - 7)))
@@ -74,11 +74,11 @@ let ran bus program task =
     (fun (outcome, ()) ->
       match (outcome : Handler.outcome) with
       | Finished (Ok message) -> Ok message
-      | Finished (Error (`Interp error)) -> Error (explained (`Interp error))
-      | Finished (Error (`Failed _)) -> Error "Задача виджета закончилась ошибкой."
-      | Finished (Error `Exhausted) -> Error "Виджет исчерпал бюджет вызовов."
-      | Stopped _ -> Error "Вызов виджета заблокирован политикой."
-      | Reached _ -> Error "Виджет дошёл до дыры в программе.")
+      | Finished (Error (`Interp error)) -> Error (failure (`Interp error))
+      | Finished (Error (`Failed _)) -> Error Protocol.Task_failed
+      | Finished (Error `Exhausted) -> Error Protocol.Calls_exhausted
+      | Stopped _ -> Error Protocol.Call_blocked
+      | Reached _ -> Error Protocol.Hole_reached)
     (Handler.interpret handler program () task)
 
 let settled bus program live tasks =
@@ -86,17 +86,17 @@ let settled bus program live tasks =
   let rec go fuel live tasks =
     match tasks with
     | [] -> Lwt.return_ok live
-    | _ when fuel = 0 -> Lwt.return_error "Виджет порождает команды без конца."
+    | _ when fuel = 0 -> Lwt.return_error Protocol.Endless_commands
     | task :: rest ->
         let* message = ran bus program task in
-        let* live, more = Lwt.return (Result.map_error explained (Live.updated live message)) in
+        let* live, more = Lwt.return (Result.map_error failure (Live.updated live message)) in
         go (fuel - 1) live (rest @ more)
   in
   go 64 live tasks
 
 let redrawn t name running =
   match Live.drawn running.live with
-  | Error error -> Error (explained error)
+  | Error error -> Error (failure error)
   | Ok view ->
       let tree = Wire.json view in
       let widget = Protocol.Widget_id name in
@@ -122,15 +122,15 @@ let redrawn t name running =
       in
       Ok { running with view = Some view; drawn }
 
-let broken t name report =
-  append t (Widget_failed { widget = Widget_id name; report });
+let broken t name failure =
+  append t (Widget_failed { widget = Widget_id name; failure });
   Broken
 
 let moved t name running =
   let open Lwt_result.Syntax in
   let bus = bus t in
   let rec listened fuel (running : running) =
-    let* listens = Lwt.return (Result.map_error explained (Live.listening running.live)) in
+    let* listens = Lwt.return (Result.map_error failure (Live.listening running.live)) in
     let fed source = Yojson.Safe.to_string (Option.value ~default:`Null (data bus source)) in
     let unfed (listening : Live.listening) =
       match data bus listening.source with
@@ -139,10 +139,10 @@ let moved t name running =
     in
     match List.find_opt unfed listens with
     | None -> Lwt.return_ok running
-    | Some _ when fuel = 0 -> Lwt.return_error "Подписки виджета не успокаиваются."
+    | Some _ when fuel = 0 -> Lwt.return_error Protocol.Restless_subscriptions
     | Some listening ->
         let* message = ran bus running.program listening.task in
-        let* live, tasks = Lwt.return (Result.map_error explained (Live.updated running.live message)) in
+        let* live, tasks = Lwt.return (Result.map_error failure (Live.updated running.live message)) in
         let* live = settled bus running.program live tasks in
         listened (fuel - 1)
           {
@@ -157,14 +157,14 @@ let moved t name running =
     (fun result ->
       match Result.bind result (redrawn t name) with
       | Ok running -> Running running
-      | Error report -> broken t name report)
+      | Error failure -> broken t name failure)
     (listened 32 running)
 
 let build (t : t) name file =
   let main = { Value.module_name = name; name = "main" } in
   let devices = Integration.Hub.devices t.hub in
   if List.mem name [ "Bus"; "Widget"; "Feed"; "Live"; "Main"; "Agent" ] then
-    Lwt.return (broken t name ("Имя " ^ name ^ " занято."))
+    Lwt.return (broken t name Name_taken)
   else
     match
       Lang.compile_modules
@@ -172,15 +172,15 @@ let build (t : t) name file =
         [ ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); (name, In_channel.with_open_bin file In_channel.input_all) ]
         ~entries:[ main ]
     with
-    | Error report -> Lwt.return (broken t name report)
+    | Error report -> Lwt.return (broken t name (Compile_failed { report }))
     | Ok modules -> (
         let program = Interp.load ~budget:(Each 5_000_000) modules in
         match Live.started program main with
-        | Error error -> Lwt.return (broken t name (explained error))
+        | Error error -> Lwt.return (broken t name (failure error))
         | Ok (live, tasks) ->
             let running = { program; live; fed = []; view = None; drawn = None } in
             Lwt.bind (settled (bus t) program live tasks) (function
-              | Error report -> Lwt.return (broken t name report)
+              | Error failure -> Lwt.return (broken t name failure)
               | Ok live ->
                   let sources =
                     Result.fold ~error:(fun _ -> [])
@@ -231,15 +231,15 @@ let run (t : t) =
           output_string channel
             (String.concat "\n\n"
                ([
-                  "# Как писать виджет TeaIDE";
-                  "Виджет — файл widgets/Имя.elm на Dartea (Elm). Модуль выставляет main: `Widget.live источник view` или `Live.program { init, update, view, subscriptions }`. Рисовать только конструкторами модуля Widget. Читать журнал через Bus, интеграции через их модули: `ИмяFeed аргументы ToMsg` в subscriptions, действия `Live.attempt ToMsg (имя аргументы)`.";
+                  "# How to write a TeaIDE widget";
+                  "A widget is a file widgets/Name.elm in Dartea (Elm). The module exposes main: `Widget.live source view` or `Live.program { init, update, view, subscriptions }`. Draw only with the constructors of the Widget module. Read the log through Bus and the integrations through their modules: `nameFeed arguments ToMsg` in subscriptions, actions with `Live.attempt ToMsg (name arguments)`.";
                   "## Widget";
                   "```elm\n" ^ Library.widget ^ "```";
                   "## Bus";
                   "```elm\n" ^ Library.bus ^ "```";
                   "## Feed";
                   "```elm\n" ^ Library.feed ^ "```";
-                  "## Интеграции";
+                  "## Integrations";
                 ]
                @ modules)))
     end;
@@ -253,8 +253,9 @@ let run (t : t) =
   if not (Sys.file_exists t.folder) then Sys.mkdir t.folder 0o755;
   Lwt.bind (Integration.Hub.connected t.hub) (fun () -> loop (Log.last t.log) (-1))
 
-let event t ~widget:(Protocol.Widget_id name) ~path ~text ~reply =
-  let notice text = reply (Protocol.Notice { text }) in
+let event t ~widget ~path ~text ~reply =
+  let (Protocol.Widget_id name) = widget in
+  let problem problem = reply (Protocol.Problem { problem }) in
   let steps =
     match path with
     | `List items ->
@@ -273,15 +274,15 @@ let event t ~widget:(Protocol.Widget_id name) ~path ~text ~reply =
       | Some ({ built = Running ({ view = Some view; _ } as running); _ } as entry), Some steps -> (
           let arguments = Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text in
           match Result.bind (Live.message running.live ~view steps arguments) (Live.updated running.live) with
-          | Error error -> notice ("Виджет не принял событие: " ^ explained error)
+          | Error error -> problem (Widget_rejected_event { widget; failure = failure error })
           | Ok (live, tasks) ->
               Lwt.bind (settled (bus t) running.program live tasks) (function
-                | Error report ->
-                    Hashtbl.replace t.entries name { entry with built = broken t name report };
+                | Error failure ->
+                    Hashtbl.replace t.entries name { entry with built = broken t name failure };
                     Lwt.return_unit
                 | Ok live ->
                     Lwt.map
                       (fun built -> Hashtbl.replace t.entries name { entry with built })
                       (moved t name { running with live })))
-      | _, None -> notice "Путь события виджета не разобран."
-      | _ -> notice ("Виджет " ^ name ^ " сейчас не работает."))
+      | _, None -> problem (Widget_path_unreadable { widget })
+      | _ -> problem (Widget_not_running { widget }))
