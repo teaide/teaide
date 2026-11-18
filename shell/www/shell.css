@@ -68,6 +68,11 @@ x-editor { block-size: 100%; }
 .w-canvas { block-size: 30rem; }
 .w-board-node { inline-size: 100%; block-size: 100%; }
 .w-board-node > * { box-sizing: border-box; block-size: 100%; overflow: auto; }
+x-preview { display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
+x-preview [hidden] { display: none !important; }
+.w-preview-bar { display: flex; align-items: center; gap: var(--cds-spacing-02); }
+.w-preview-address { flex: 1; }
+.w-preview-frame { box-sizing: border-box; inline-size: 100%; block-size: max(24rem, calc(100vh - 20rem)); border: 1px solid var(--cds-border-subtle); background: #fff; }
 
 /* Finder results: the Carbon list-box menu, laid in the modal instead of floating */
 .w-results.cds--list-box { block-size: auto; max-block-size: none; border-block-end: 0; background: transparent; cursor: default; }

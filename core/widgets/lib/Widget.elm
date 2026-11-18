@@ -84,6 +84,7 @@ module Widget exposing
     , page
     , pagination
     , panel
+    , preview
     , progress
     , radio
     , screen
@@ -383,6 +384,8 @@ type Widget msg
     | Editable { path : String, language : String, text : String, onChange : String -> msg, onSave : String -> msg }
     | Journal (List { label : String, note : String, step : Step, actions : List (Widget msg) })
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
+      -- A live page of the project; only http://localhost:PORT and http://127.0.0.1:PORT addresses are shown.
+    | Preview { url : String, title : String }
 
 
 panel : String -> List (Widget msg) -> Widget msg
@@ -473,6 +476,11 @@ canvas nodes edges =
 embed : String -> Widget msg
 embed name =
     Embed name
+
+
+preview : { url : String, title : String } -> Widget msg
+preview page =
+    Preview page
 
 
 sticky : Support -> String -> Widget msg

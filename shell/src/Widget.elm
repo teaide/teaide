@@ -211,6 +211,7 @@ type Widget msg
     | Editable { path : String, language : String, text : String, onChange : String -> msg, onSave : String -> msg }
     | Journal (List { label : String, note : String, step : Step, actions : List (Widget msg) })
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
+    | Preview { url : String, title : String }
 
 
 view : Widget msg -> Html msg
@@ -1017,6 +1018,13 @@ view widget =
         Embedded embedded ->
             Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ view embedded.body ]
 
+        Preview preview ->
+            Html.node "x-preview"
+                [ class "w-preview"
+                , property "page" (Encode.object [ ( "url", Encode.string preview.url ), ( "title", Encode.string preview.title ) ])
+                ]
+                []
+
         PageHeader header ->
             pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
 
@@ -1659,6 +1667,9 @@ fromWire wiring path =
                                     )
                                 )
                             )
+
+                    "Preview" ->
+                        at 1 (Decode.map2 (\url title -> Preview { url = url, title = title }) (text "url") (text "title"))
 
                     "ControlledToggle" ->
                         at 1 (Decode.map2 (\label state -> ControlledToggle { label = label, state = state, onToggle = sent [ int 1, key "onToggle" ] }) (text "label") (Decode.field "state" switchOf))
