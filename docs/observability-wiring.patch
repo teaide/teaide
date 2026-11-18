@@ -109,21 +109,22 @@
    lwt.unix
 --- a/core/integration/hub.ml
 +++ b/core/integration/hub.ml
-@@ -169,6 +169,13 @@
-            ])
-        t.entries)
- 
+@@ -128,6 +128,14 @@
+   entry.link <- link;
+   incr t.generation;
+   Lwt_condition.broadcast t.signal ()
++
 +let called client ~integration ~tool ~cause arguments =
 +  let attributes = [ ("teaide.integration", `String integration); ("teaide.tool", `String tool) ] in
 +  Telemetry.Span.lwt ~measure:{ histogram = Integration_call; attributes } Nested
 +    ("integration.call " ^ integration ^ "." ^ tool)
 +    (("teaide.cause", `String cause) :: attributes)
-+    (fun span -> Lwt.map (Telemetry.Span.outcome span Fun.id) (Client.call client tool arguments))
-+
++    (fun span ->
++      Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Safe.to_string (json_of_error error))) (Client.call client tool arguments))
+ 
  let fetch t name source =
    match List.find_opt (fun entry -> entry.config.name = source.integration) t.entries with
-   | Some { link = Ready { client; _ }; _ } ->
-@@ -179,7 +186,7 @@
+@@ -151,7 +159,7 @@
              Hashtbl.replace t.cache name value;
              Lwt_condition.broadcast t.signal ()
            end)
@@ -131,36 +132,38 @@
 +        (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
    | Some _ | None -> Lwt.return_unit
  
- let start ~project ~path =
-@@ -312,7 +319,7 @@
+ let configured t =
+@@ -389,7 +397,7 @@
                      (List.of_seq (Hashtbl.to_seq t.wanted)))
-           | Some { access = Reads; _ } | None -> ());
+           | _, (Some { access = Reads; _ } | None) -> ());
            result)
 -        (Client.call client tool arguments)
 +        (called client ~integration ~tool ~cause:"call" arguments)
-   | Some { config; _ } -> Lwt.return_error (config.title ^ " сейчас не подключена.")
- 
- let answer t ~name argument =
+   | Some { link = Needs_auth { login; _ } | Authorizing { login; _ }; _ } ->
+       Lwt.return_error (`Hub (Needs_login { integration; url = Oauth.url login }))
+   | Some { link = Needs_secrets variables; _ } -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
 --- a/core/integration/client.ml
 +++ b/core/integration/client.ml
-@@ -161,7 +161,8 @@
-   Lwt.return_ok (t, tools)
+@@ -320,7 +320,8 @@
+       | Error _ as failed -> Lwt.map (fun () -> failed) (close t))
  
  let call t tool arguments =
 -  Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments) ])) (fun result ->
 +  let meta = `Assoc [ ("traceparent", `String (Telemetry.Context.traceparent (Telemetry.Context.current ()))) ] in
 +  Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments); ("_meta", meta) ])) (fun result ->
-       let open Yojson.Safe.Util in
        let text =
          String.concat "\n"
+           (List.filter_map
 --- a/core/integration/dune
 +++ b/core/integration/dune
-@@ -1,4 +1,4 @@
- (library
-  (name integration)
-  (public_name teaide.integration)
-- (libraries yojson lwt lwt.unix unix curl teagent.device teagent.value))
-+ (libraries yojson lwt lwt.unix unix curl telemetry teagent.device teagent.value))
+@@ -12,6 +12,7 @@
+   base64
+   eqaf
+   protocol
++  telemetry
+   teagent.api
+   teagent.tools
+   teagent.device
 --- a/core/server/server.ml
 +++ b/core/server/server.ml
 @@ -22,9 +22,13 @@
