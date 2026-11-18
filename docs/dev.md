@@ -26,6 +26,8 @@ Processes and the Preview (needs `python3`): `cd test/e2e && node preview.mjs`.
 
 The terminal (runs your login shell): `cd test/e2e && node terminal.mjs`. It prints the measured keystroke latency.
 
+Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
+
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
 A sandbox to play with screens without teagent:
