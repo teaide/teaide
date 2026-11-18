@@ -153,13 +153,34 @@ let settled bus program live tasks =
   in
   go 64 live tasks
 
+let failure_code : Protocol.widget_failure -> string = function
+  | Compile_failed _ -> "compile_failed"
+  | Name_taken -> "name_taken"
+  | Budget_exhausted -> "budget_exhausted"
+  | Crashed _ -> "crashed"
+  | Interpreter_stuck _ -> "interpreter_stuck"
+  | Undeclared { module_name; name } -> "undeclared " ^ module_name ^ "." ^ name
+  | Misshaped _ -> "misshaped"
+  | Task_failed -> "task_failed"
+  | Calls_exhausted -> "calls_exhausted"
+  | Call_blocked -> "call_blocked"
+  | Hole_reached -> "hole_reached"
+  | Endless_commands -> "endless_commands"
+  | Restless_subscriptions -> "restless_subscriptions"
+
 let redrawn t name running =
+  let widget_attribute = ("teaide.widget", `String name) in
+  Telemetry.Span.run ~measure:{ histogram = Widget_view; attributes = [ widget_attribute ] } Nested "widget.view" [ widget_attribute ]
+  @@ fun span ->
+  Telemetry.Span.outcome span failure_code
+  @@
   match Live.drawn running.live with
   | Error error -> Error (failure error)
   | Ok view ->
       let tree = Wire.json view in
       let widget = Protocol.Widget_id name in
       let full version =
+        Telemetry.Metric.add Widget_trees 1 [ widget_attribute ];
         append t (Widget_tree { widget; tree });
         Some { tree; version; since_full = 0 }
       in
@@ -175,6 +196,7 @@ let redrawn t name running =
                 if previous.since_full >= 50 || String.length (Yojson.Safe.to_string edits) * 2 > String.length (Yojson.Safe.to_string tree)
                 then full version
                 else begin
+                  Telemetry.Metric.add Widget_patches 1 [ widget_attribute ];
                   append t (Widget_patch { widget; version; edits });
                   Some { tree; version; since_full = previous.since_full + 1 }
                 end)
@@ -182,6 +204,7 @@ let redrawn t name running =
       Ok { running with view = Some view; drawn }
 
 let broken t name failure =
+  Telemetry.Log.write Error "widget.failed" [ ("teaide.widget", `String name); ("teaide.failure", `String (failure_code failure)) ];
   append t (Widget_failed { widget = Widget_id name; failure });
   Broken
 
@@ -203,9 +226,18 @@ let moved t name running =
     | None -> Lwt.return_ok running
     | Some _ when fuel = 0 -> Lwt.return_error Protocol.Restless_subscriptions
     | Some listening ->
-        let* message = ran bus running.program listening.task in
-        let* live, tasks = Lwt.return (Result.map_error failure (Live.updated running.live message)) in
-        let* live = settled bus running.program live tasks in
+        let* live =
+          Telemetry.Span.lwt
+            ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "listen") ] }
+            (if String.starts_with ~prefix:"mcp:telemetry/" listening.source then Nested else Entry)
+            "widget.listen"
+            [ ("teaide.widget", `String name); ("teaide.source", `String listening.source) ]
+            (fun span ->
+              Lwt.map (Telemetry.Span.outcome span failure_code)
+                (let* message = ran bus running.program listening.task in
+                 let* live, tasks = Lwt.return (Result.map_error failure (Live.updated running.live message)) in
+                 settled bus running.program live tasks))
+        in
         listened (fuel - 1)
           {
             running with
@@ -223,6 +255,11 @@ let moved t name running =
     (listened 32 running)
 
 let build (t : t) name file =
+  Telemetry.Span.lwt Entry "widget.build" [ ("teaide.widget", `String name) ] @@ fun span ->
+  Lwt.map (fun built ->
+      ignore (Telemetry.Span.outcome span Fun.id (match built with Running _ -> Ok () | Broken -> Error "widget.failed"));
+      built)
+  @@
   let main = { Value.module_name = name; name = "main" } in
   if List.mem name (taken t) then
     Lwt.return (broken t name Name_taken)
@@ -355,6 +392,11 @@ let event t ~widget ~path ~text ~reply =
     | _ -> None
   in
   Lwt_mutex.with_lock t.lock (fun () ->
+      Telemetry.Span.lwt
+        ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ] }
+        Entry "widget.update"
+        [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ]
+      @@ fun _ ->
       match (Hashtbl.find_opt t.entries name, steps) with
       | Some ({ built = Running ({ view = Some view; _ } as running); _ } as entry), Some steps -> (
           let arguments = Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text in

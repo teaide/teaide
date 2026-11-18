@@ -2,7 +2,7 @@ import { getAttributes, toSVG } from "@carbon/icon-helpers";
 import folder from "@carbon/icons/es/folder/16.js";
 import document from "@carbon/icons/es/document/16.js";
 import code from "@carbon/icons/es/code/16.js";
-import chart from "@carbon/icons/es/chart--bar/16.js";
+import chartBar from "@carbon/icons/es/chart--bar/16.js";
 import user from "@carbon/icons/es/user/16.js";
 import settings from "@carbon/icons/es/settings/16.js";
 import warning from "@carbon/icons/es/warning/16.js";
@@ -11,46 +11,72 @@ import information from "@carbon/icons/es/information/16.js";
 import launch from "@carbon/icons/es/launch/16.js";
 import add from "@carbon/icons/es/add/16.js";
 import edit from "@carbon/icons/es/edit/16.js";
-import trash from "@carbon/icons/es/trash-can/16.js";
+import trashCan from "@carbon/icons/es/trash-can/16.js";
 import search from "@carbon/icons/es/search/16.js";
 import time from "@carbon/icons/es/time/16.js";
-import overflow from "@carbon/icons/es/overflow-menu--vertical/16.js";
-import notification from "@carbon/icons/es/notification/20.js";
-import bot from "@carbon/icons/es/bot/20.js";
-import meter from "@carbon/icons/es/meter/20.js";
-import connect from "@carbon/icons/es/connect/20.js";
-import lost from "@carbon/icons/es/warning--alt/20.js";
-import errorFilled from "@carbon/icons/es/error--filled/20.js";
-import checkmarkFilled from "@carbon/icons/es/checkmark--filled/20.js";
-import warningFilled from "@carbon/icons/es/warning--filled/20.js";
-import informationFilled from "@carbon/icons/es/information--filled/20.js";
+import overflowMenuVertical from "@carbon/icons/es/overflow-menu--vertical/16.js";
+import inProgress from "@carbon/icons/es/in-progress/16.js";
+import pendingFilled from "@carbon/icons/es/pending--filled/16.js";
+import checkmarkFilled from "@carbon/icons/es/checkmark--filled/16.js";
+import warningAltFilled from "@carbon/icons/es/warning--alt--filled/16.js";
+import errorFilled from "@carbon/icons/es/error--filled/16.js";
+import flag from "@carbon/icons/es/flag/16.js";
+import arrowRight from "@carbon/icons/es/arrow--right/16.js";
+import view from "@carbon/icons/es/view/16.js";
+import editOff from "@carbon/icons/es/edit--off/16.js";
+import locked from "@carbon/icons/es/locked/16.js";
+import documentView from "@carbon/icons/es/document--view/16.js";
+import renew from "@carbon/icons/es/renew/16.js";
+import notification20 from "@carbon/icons/es/notification/20.js";
+import bot20 from "@carbon/icons/es/bot/20.js";
+import meter20 from "@carbon/icons/es/meter/20.js";
+import connect20 from "@carbon/icons/es/connect/20.js";
+import warningAlt20 from "@carbon/icons/es/warning--alt/20.js";
+import search20 from "@carbon/icons/es/search/20.js";
+import errorFilled20 from "@carbon/icons/es/error--filled/20.js";
+import checkmarkFilled20 from "@carbon/icons/es/checkmark--filled/20.js";
+import warningFilled20 from "@carbon/icons/es/warning--filled/20.js";
+import informationFilled20 from "@carbon/icons/es/information--filled/20.js";
 
 const icons = {
-  folder,
-  document,
-  code,
-  "chart--bar": chart,
-  user,
-  settings,
-  warning,
-  checkmark,
-  information,
-  launch,
-  add,
-  edit,
-  "trash-can": trash,
-  search,
-  time,
-  "overflow-menu--vertical": overflow,
-  notification,
-  bot,
-  meter,
-  connect,
-  "warning--alt": lost,
-  "error--filled": errorFilled,
+  "folder": folder,
+  "document": document,
+  "code": code,
+  "chart--bar": chartBar,
+  "user": user,
+  "settings": settings,
+  "warning": warning,
+  "checkmark": checkmark,
+  "information": information,
+  "launch": launch,
+  "add": add,
+  "edit": edit,
+  "trash-can": trashCan,
+  "search": search,
+  "time": time,
+  "overflow-menu--vertical": overflowMenuVertical,
+  "in-progress": inProgress,
+  "pending--filled": pendingFilled,
   "checkmark--filled": checkmarkFilled,
-  "warning--filled": warningFilled,
-  "information--filled": informationFilled,
+  "warning--alt--filled": warningAltFilled,
+  "error--filled": errorFilled,
+  "flag": flag,
+  "arrow--right": arrowRight,
+  "view": view,
+  "edit--off": editOff,
+  "locked": locked,
+  "document--view": documentView,
+  "renew": renew,
+  "notification/20": notification20,
+  "bot/20": bot20,
+  "meter/20": meter20,
+  "connect/20": connect20,
+  "warning--alt/20": warningAlt20,
+  "search/20": search20,
+  "error--filled/20": errorFilled20,
+  "checkmark--filled/20": checkmarkFilled20,
+  "warning--filled/20": warningFilled20,
+  "information--filled/20": informationFilled20,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

@@ -5,6 +5,7 @@
   protocol
   log
   integration
+  telemetry
   workspace
   lwt
   lwt.unix

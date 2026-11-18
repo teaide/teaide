@@ -320,7 +320,8 @@ let connect endpoint =
       | Error _ as failed -> Lwt.map (fun () -> failed) (close t))
 
 let call t tool arguments =
-  Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments) ])) (fun result ->
+  let meta = `Assoc [ ("traceparent", `String (Telemetry.Context.traceparent (Telemetry.Context.current ()))) ] in
+  Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments); ("_meta", meta) ])) (fun result ->
       let text =
         String.concat "\n"
           (List.filter_map

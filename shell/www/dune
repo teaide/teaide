@@ -13,7 +13,6 @@
  (name default)
  (deps
   index.html
-  theme.css
   shell.css
   connect.js
   kit.js

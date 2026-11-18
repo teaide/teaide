@@ -12,7 +12,7 @@ external define : string -> string array -> (host -> instance) -> unit = "define
 
 external draw : host -> string -> unit = "draw" [@@mel.module "@teaide/facades/icon"]
 
-(** One icon of @carbon/icons, by its Carbon name. *)
+(** One icon of @carbon/icons: its Carbon name, 16 px, or the name with [/20] for 20 px. *)
 module Glyph : sig
   type t
 
@@ -39,15 +39,28 @@ end = struct
       "search";
       "time";
       "overflow-menu--vertical";
-      "notification";
-      "bot";
-      "meter";
-      "connect";
-      "warning--alt";
-      "error--filled";
+      "in-progress";
+      "pending--filled";
       "checkmark--filled";
-      "warning--filled";
-      "information--filled";
+      "warning--alt--filled";
+      "error--filled";
+      "flag";
+      "arrow--right";
+      "view";
+      "edit--off";
+      "locked";
+      "document--view";
+      "renew";
+      "notification/20";
+      "bot/20";
+      "meter/20";
+      "connect/20";
+      "warning--alt/20";
+      "search/20";
+      "error--filled/20";
+      "checkmark--filled/20";
+      "warning--filled/20";
+      "information--filled/20";
     ]
 
   let of_json json = Option.bind (Js.Json.decodeString json) (fun name -> List.find_opt (String.equal name) known)

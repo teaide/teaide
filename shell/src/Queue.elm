@@ -3,7 +3,7 @@ module Queue exposing (Actions, view)
 import Board exposing (Board, Pending(..))
 import Dict
 import Html exposing (Html)
-import Html.Attributes
+import Html.Attributes exposing (attribute, class)
 import Html.Events
 import Modal
 import Protocol exposing (Author(..), DecisionId, DiffId, agentIdToString)
@@ -33,66 +33,77 @@ view actions at board =
             clamp 0 (max 0 (count - 1)) at.position
 
         author agent =
-            Maybe.withDefault "агент" (Maybe.map .task (Dict.get (agentIdToString agent) board.agents))
-
-        authored diff =
-            case diff.author of
-                ByAgent agent ->
-                    "Дифф от «" ++ author agent ++ "»"
-
-                ByPerson ->
-                    "Твоя правка руками"
+            Maybe.withDefault "an agent" (Maybe.map (\known -> "“" ++ known.task ++ "”") (Dict.get (agentIdToString agent) board.agents))
 
         place =
             if count == 0 then
-                "Очередь решений"
+                "Review queue"
 
             else
-                "Очередь решений · " ++ String.fromInt (position + 1) ++ " из " ++ String.fromInt count ++ " · J/K листать · A принять · R вернуть · Space файл"
+                "Review queue · " ++ String.fromInt (position + 1) ++ " of " ++ String.fromInt count
+
+        hint text =
+            Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text text ]
 
         footerButton kind label msg =
-            Html.node "cds-modal-footer-button" [ Html.Attributes.attribute "kind" kind, Html.Events.onClick msg ] [ Html.text label ]
+            Html.node "cds-modal-footer-button" [ attribute "kind" kind, Html.Events.onClick msg ] [ Html.text label ]
     in
     case List.head (List.drop position pending) of
         Nothing ->
-            Modal.view { name = "queue", label = place, heading = "Ничего не ждёт тебя", size = Modal.Medium, close = actions.close }
-                [ Widget.view (Text Muted "Агенты работают сами.") ]
+            Modal.view { name = "queue", label = place, heading = "Nothing waits for you", size = Modal.Medium, close = actions.close }
+                [ Html.node "clabs-empty-state"
+                    [ attribute "title" "You are all caught up"
+                    , attribute "subtitle" "Agents keep working on their own. Their diffs and questions land here when they need your decision."
+                    , attribute "kind" "notifications"
+                    , attribute "size" "sm"
+                    ]
+                    []
+                ]
                 []
 
         Just (Question decision) ->
             Modal.view { name = "queue", label = place, heading = decision.question, size = Modal.Medium, close = actions.close }
-                [ Widget.view
-                    (Stack Column
-                        [ Text Muted ("Вопрос от «" ++ author decision.agent ++ "»")
-                        , Stack Row
-                            (List.indexedMap
-                                (\index option ->
-                                    Button { label = String.fromInt (index + 1) ++ " · " ++ option, tone = Accent, onPress = actions.answer decision.id option }
-                                )
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    [ Widget.view (Text Muted ("Question from " ++ author decision.agent))
+                    , Widget.view
+                        (Stack Row
+                            (List.map
+                                (\option -> Button { label = option, tone = Normal, onPress = actions.answer decision.id option })
                                 decision.options
                             )
-                        ]
-                    )
+                        )
+                    , hint "J / K to move through the queue · Esc to close"
+                    ]
                 ]
                 []
 
         Just (Review diff) ->
             Modal.view { name = "queue", label = place, heading = diff.claim, size = Modal.Large, close = actions.close }
-                [ Widget.view
-                    (Stack Column
-                        (Text Muted (authored diff)
-                            :: List.map (\hunk -> Diff { file = hunk.file, language = "", before = hunk.before, after = hunk.after }) diff.hunks
-                            ++ [ Input
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    (Widget.view
+                        (Text Muted
+                            (case diff.author of
+                                ByAgent agent ->
+                                    "Diff from " ++ author agent
+
+                                ByPerson ->
+                                    "Your own edit"
+                            )
+                        )
+                        :: List.map (\hunk -> Widget.view (Diff { file = hunk.file, language = "", before = hunk.before, after = hunk.after })) diff.hunks
+                        ++ [ Widget.view
+                                (Input
                                     { name = "return-note"
-                                    , placeholder = "Замечание агенту: с ним дифф вернётся на переделку (Enter)"
+                                    , placeholder = "Note to the agent: the diff goes back for rework with it (Enter)"
                                     , value = at.note
                                     , onInput = actions.noted
                                     , onSubmit = actions.return diff.id
                                     }
-                               ]
-                        )
+                                )
+                           , hint "A to accept · R to return with a note · J / K to move · Space to open the file · Esc to close"
+                           ]
                     )
                 ]
-                [ footerButton "secondary" "Вернуть · R" (actions.return diff.id)
-                , footerButton "primary" "Принять · A" (actions.accept diff.id)
+                [ footerButton "secondary" "Return" (actions.return diff.id)
+                , footerButton "primary" "Accept" (actions.accept diff.id)
                 ]

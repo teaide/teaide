@@ -12,6 +12,10 @@ let () =
         (List.fold_left Filename.concat (Filename.dirname Sys.executable_name)
            [ Filename.parent_dir_name; Filename.parent_dir_name; "shell"; "www" ])
   in
+  (match Telemetry.start ~project ~service:Telemetry.Core with
+  | Ok () | Error (`Telemetry Telemetry.Started) -> ()
+  | Error (`Telemetry (Telemetry.Unwritable { path; problem })) ->
+      Printf.eprintf "teaide: telemetry is off, %s: %s\n%!" path (Unix.error_message problem));
   match Log.open_ ~dir:project with
   | Error (`Log (Log.Unreadable report)) ->
       prerr_endline ("teaide: cannot open the log: " ^ report);

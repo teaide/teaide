@@ -19,4 +19,4 @@ main =
 
 view : Int -> Widget Msg
 view count =
-    Widget.line [ Widget.button "Счётчик +1" Pressed, Widget.text ("счёт: " ++ String.fromInt count) ]
+    Widget.line [ Widget.button "Count +1" Pressed, Widget.text ("count: " ++ String.fromInt count) ]

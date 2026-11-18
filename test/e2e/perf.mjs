@@ -59,7 +59,7 @@ const measured = async (action) => {
 const load = await measured(async () => {
   await page.goto(url);
   await page.waitForFunction(
-    (n) => document.querySelectorAll("cds-header-nav-item").length >= 2 && window.performance.now() > 0 && n > 0,
+    (n) => document.querySelectorAll("cds-side-nav-link").length >= 2 && window.performance.now() > 0 && n > 0,
     expected,
     { timeout: 30000 },
   );
@@ -73,9 +73,10 @@ await cdp.send("Profiler.enable");
 await cdp.send("Profiler.setSamplingInterval", { interval: 100 });
 await cdp.send("Profiler.start");
 const switching = await measured(async () => {
-  await page.evaluate(() => [...document.querySelectorAll("cds-header-nav-item")].find((item) => /Виджеты/.test(item.innerText)).click());
+  await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
   await page.waitForTimeout(600);
 });
+await page.locator("#w-Counter").scrollIntoViewIfNeeded();
 await page.waitForSelector("#w-Counter cds-button", { timeout: 10000 });
 const { profile } = await cdp.send("Profiler.stop");
 if (process.env.PROFILE) {
@@ -89,7 +90,7 @@ if (process.env.PROFILE) {
   }
   console.log([...self].filter(([k]) => !k.startsWith("(idle)") && !k.startsWith("(program)")).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${v.toFixed(1)} ms  ${k}`).join("\n"));
 }
-check("switching to «Виджеты» < 150 ms of main-thread work", switching < 150, `${switching} ms`);
+check("switching to “Widgets” < 150 ms of main-thread work", switching < 150, `${switching} ms`);
 
 await page.locator("#w-Counter").scrollIntoViewIfNeeded();
 await page.waitForTimeout(500);
@@ -112,7 +113,7 @@ const press = await measured(async () => {
     console.log([...self].filter(([k]) => !k.startsWith("(idle)") && !k.startsWith("(program)")).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, v]) => `${v.toFixed(1)} ms  ${k}`).join("\n"));
   }
 }
-check("the pressed widget redraws", /счёт: 1/.test(await page.evaluate(() => document.querySelector("#w-Counter")?.innerText ?? "")));
+check("the pressed widget redraws", /count: 1/.test(await page.evaluate(() => document.querySelector("#w-Counter")?.innerText ?? "")));
 check("one widget update (button press round-trip) < 50 ms of main-thread work", press < 50, `${press} ms`);
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 await browser.close();

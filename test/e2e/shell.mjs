@@ -56,7 +56,8 @@ check(
   states.filter((v) => v === "green").length === 2 && states.filter((v) => v === "red").length === 1,
   JSON.stringify(states),
 );
-check("status is never colour alone: sign and word present", finished.slice(1).every((t) => /[✓×●○!] (готово|упал|работает|ждёт)/.test(t)), JSON.stringify(finished));
+check("status is never colour alone: icon and word present", finished.slice(1).every((t) => /(Done|Failed|Running|Queued|Needs you)/.test(t)), JSON.stringify(finished));
+check("every status tag carries a Carbon icon", await page.evaluate(() => [...document.querySelectorAll(".node.agent .cds--tag")].every((tag) => !!tag.querySelector(".cds--tag__custom-icon x-icon svg"))));
 const tokens = await page.getAttribute("#tokens", "aria-label");
 check("budget indicator sums budget.tick", tokens.includes("4220"), tokens);
 
@@ -66,8 +67,8 @@ await page.waitForTimeout(300);
 check("reload restores the same canvas from the log", JSON.stringify(await snapshot(page)) === JSON.stringify(finished));
 
 live.child.kill();
-await page.waitForSelector('#connection[aria-label="нет связи с ядром"]', { timeout: 5000 });
-check("lost core is shown with sign and word", (await page.evaluate(() => document.querySelector("#connection x-icon")?.glyph)) === "warning--alt");
+await page.waitForSelector('#connection[aria-label="Connection to the core lost"]', { timeout: 5000 });
+check("lost core is shown with sign and word", (await page.evaluate(() => document.querySelector("#connection x-icon")?.glyph)) === "warning--alt/20");
 
 const core = launch(join(build, "core/bin/main.exe"), [project, "--shell", www]);
 const coreUrl = await core.url;
@@ -78,10 +79,10 @@ await page2.waitForSelector(".node.goal");
 await page2.waitForTimeout(300);
 check("restarted core restores the canvas from .teaide/log", JSON.stringify(await snapshot(page2)) === JSON.stringify(finished));
 
-await page2.fill("#command-line input", "сделай экспорт в JSON");
+await page2.fill("#command-line input", "add a JSON export");
 await page2.press("#command-line input", "Enter");
 await page2.waitForSelector(".notice", { timeout: 3000 });
-const notice = await page2.getAttribute(".notice", "title");
+const notice = await page2.getAttribute(".notice", "subtitle");
 check("input.submit reaches the core and gets an honest answer", notice.includes("router"), notice);
 check("command line clears after submit", (await page2.inputValue("#command-line input")) === "");
 

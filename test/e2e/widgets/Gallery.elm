@@ -54,7 +54,7 @@ main =
             ( { switch = Off
               , check = Off
               , picked = "Elm"
-              , radio = "Канбан"
+              , radio = "Kanban"
               , dropdown = "g100"
               , combo = ""
               , multi = []
@@ -67,7 +67,7 @@ main =
               , heard = ""
               , dialog = Off
               , tokens = 0
-              , tab = "Текст"
+              , tab = "Text"
               , draft = ""
               }
             , Cmd.none
@@ -140,29 +140,29 @@ switchWord : Switch -> String
 switchWord value =
     case value of
         On ->
-            "вкл"
+            "On"
 
         Off ->
-            "выкл"
+            "Off"
 
 
 view : Model -> Widget Msg
 view model =
-    Widget.screen "Галерея"
+    Widget.screen "Gallery"
         (Widget.page
-            { title = "Галерея виджетов"
-            , subtitle = "Каждый конструктор каталога, все из Carbon"
-            , actions = [ Widget.tonedButton Normal "Диалог" (Opened On), Widget.menuButton "Ещё" [ ( "Обновить", Heard "обновить" ) ] ]
+            { title = "Widget gallery"
+            , subtitle = "Every constructor of the catalog, all from Carbon"
+            , actions = [ Widget.tonedButton Normal "Dialog" (Opened On), Widget.menuButton "More" [ ( "Refresh", Heard "refresh" ) ] ]
             , body =
                 Widget.column
-                    [ Widget.muted ("вкладка: " ++ model.tab)
+                    [ Widget.muted ("tab: " ++ model.tab)
                     , Widget.tabsOn
-                        [ { label = "Текст", aside = [], body = texts model }
-                        , { label = "Ввод", aside = [ Widget.icon EditIcon ], body = inputs model }
-                        , { label = "Данные", aside = [], body = data model }
-                        , { label = "Графики", aside = [], body = charts }
-                        , { label = "Доска", aside = [], body = board }
-                        , { label = "Шаблоны", aside = [], body = patterns model }
+                        [ { label = "Text", aside = [], body = texts model }
+                        , { label = "Input", aside = [ Widget.icon EditIcon ], body = inputs model }
+                        , { label = "Data", aside = [], body = data model }
+                        , { label = "Charts", aside = [], body = charts }
+                        , { label = "Board", aside = [], body = board }
+                        , { label = "Patterns", aside = [], body = patterns model }
                         ]
                         Tabbed
                     ]
@@ -173,85 +173,85 @@ view model =
 texts : Model -> Widget Msg
 texts model =
     Widget.column
-        [ Widget.heading "Заголовок"
-        , Widget.label "Подпись"
-        , Widget.line [ Widget.text "обычный", Widget.muted "приглушённый", Widget.toned Accent "акцент", Widget.toned Good "хорошо", Widget.toned Attention "внимание", Widget.toned Danger "опасно" ]
+        [ Widget.heading "Heading"
+        , Widget.label "Label"
+        , Widget.line [ Widget.text "normal", Widget.muted "muted", Widget.toned Accent "accent", Widget.toned Good "good", Widget.toned Attention "attention", Widget.toned Danger "danger" ]
         , Widget.line [ Widget.tag Red "red", Widget.tag Magenta "magenta", Widget.tag Purple "purple", Widget.tag Blue "blue", Widget.tag Cyan "cyan", Widget.tag Teal "teal", Widget.tag Green "green", Widget.tag Gray "gray", Widget.tag CoolGray "cool-gray", Widget.tag WarmGray "warm-gray" ]
-        , Widget.notification Info "Инфо" "сообщение"
-        , Widget.notification Success "Успех" "готово"
-        , Widget.notification Warning "Внимание" "проверь"
-        , Widget.notification Error "Ошибка" "упало"
+        , Widget.notification Info "Info" "a message"
+        , Widget.notification Success "Success" "it is done"
+        , Widget.notification Warning "Warning" "check this"
+        , Widget.notification Error "Error" "it failed"
         , Widget.code "let x = 1\nlet y = 2"
-        , Widget.line [ Widget.link "Ссылка" (Heard "ссылка"), Widget.tooltip "термин" "объяснение термина", Widget.avatar "Глеб Иванов" ]
-        , Widget.line [ Widget.stat "токены" (String.fromInt model.tokens), Widget.tonedStat Good "успех" "12", Widget.tonedStat Danger "ошибки" "2", Widget.status Running "идёт", Widget.status Done "готово" ]
+        , Widget.line [ Widget.link "Link" (Heard "link"), Widget.tooltip "term" "what the term means", Widget.avatar "Ada Lovelace" ]
+        , Widget.line [ Widget.stat "tokens" (String.fromInt model.tokens), Widget.tonedStat Good "passed" "12", Widget.tonedStat Danger "errors" "2", Widget.status Running "step 4", Widget.status Done "3 tasks" ]
         , Widget.line [ Widget.externalLink "Carbon" "https://carbondesignsystem.com", Widget.icon FolderIcon, Widget.icon DocumentIcon, Widget.icon CodeIcon, Widget.icon ChartIcon, Widget.icon UserIcon, Widget.icon SettingsIcon, Widget.icon WarningIcon, Widget.icon CheckIcon, Widget.icon InfoIcon, Widget.icon LaunchIcon, Widget.icon AddIcon, Widget.icon EditIcon, Widget.icon DeleteIcon, Widget.icon SearchIcon, Widget.icon TimeIcon ]
         , Widget.gauge 3 10
-        , Widget.progress "Прогресс" 7 10
-        , Widget.steps [ ( "План", Complete ), ( "Код", Current ), ( "Тесты", Incomplete ), ( "Ошибка", Invalid ) ]
-        , Widget.line [ Widget.loading Active "грузится", Widget.loading Finished "готово", Widget.loading Errored "ошибка", Widget.loading Inactive "ждёт" ]
+        , Widget.progress "Progress" 7 10
+        , Widget.steps [ ( "Plan", Complete ), ( "Code", Current ), ( "Tests", Incomplete ), ( "Error", Invalid ) ]
+        , Widget.line [ Widget.loading Active "Loading", Widget.loading Finished "Done", Widget.loading Errored "Failed", Widget.loading Inactive "Waiting" ]
         , Widget.skeleton 3
-        , Widget.accordion [ ( "Раздел 1", Widget.text "внутри 1" ), ( "Раздел 2", Widget.text "внутри 2" ) ]
-        , Widget.accordionWith [ { label = "С меткой", aside = [ Widget.tag Green "новое" ], body = Widget.text "внутри" } ]
-        , Widget.accordionOn [ { label = "Сообщает", aside = [], body = Widget.text "внутри" } ] Heard
-        , Widget.switcher [ ( "Первый", Widget.text "панель один" ), ( "Второй", Widget.text "панель два" ) ]
-        , Widget.switcherOn [ ( "Список", Widget.text "списком" ), ( "Сетка", Widget.text "сеткой" ) ] Heard
-        , Widget.tabsWith [ { label = "Вложенная", aside = [ Widget.tag Blue "3" ], body = Widget.text "вложенные вкладки" } ]
-        , Widget.tabs [ ( "Простая", Widget.text "простые вкладки" ) ]
-        , Widget.breadcrumb [ ( "Проект", Heard "проект" ), ( "Виджеты", Heard "виджеты" ) ]
-        , Widget.tile [ Widget.text "плитка" ]
-        , Widget.clickableTile (Heard "плитка") [ Widget.text "кликабельная плитка" ]
-        , Widget.sticky Warning "жёлтый стикер"
-        , Widget.line [ Widget.sticky Success "зелёный", Widget.sticky Error "красный", Widget.sticky Info "синий" ]
-        , Widget.text ("услышал: " ++ model.heard)
+        , Widget.accordion [ ( "Section 1", Widget.text "inside 1" ), ( "Section 2", Widget.text "inside 2" ) ]
+        , Widget.accordionWith [ { label = "With a tag", aside = [ Widget.tag Green "new" ], body = Widget.text "inside" } ]
+        , Widget.accordionOn [ { label = "Reports back", aside = [], body = Widget.text "inside" } ] Heard
+        , Widget.switcher [ ( "First", Widget.text "panel one" ), ( "Second", Widget.text "panel two" ) ]
+        , Widget.switcherOn [ ( "List", Widget.text "as a list" ), ( "Grid", Widget.text "as a grid" ) ] Heard
+        , Widget.tabsWith [ { label = "Nested", aside = [ Widget.tag Blue "3" ], body = Widget.text "nested tabs" } ]
+        , Widget.tabs [ ( "Plain", Widget.text "plain tabs" ) ]
+        , Widget.breadcrumb [ ( "Project", Heard "project" ), ( "Widgets", Heard "widgets" ) ]
+        , Widget.tile [ Widget.text "a tile" ]
+        , Widget.clickableTile (Heard "tile") [ Widget.text "a clickable tile" ]
+        , Widget.sticky Warning "a yellow sticky"
+        , Widget.line [ Widget.sticky Success "green", Widget.sticky Error "red", Widget.sticky Info "blue" ]
+        , Widget.text ("heard: " ++ model.heard)
         ]
 
 
 inputs : Model -> Widget Msg
 inputs model =
     Widget.column
-        [ Widget.text ("переключатель: " ++ switchWord model.switch ++ " · флажок: " ++ switchWord model.check ++ " · выбор: " ++ model.picked)
-        , Widget.toggle "Переключатель" model.switch Switched
-        , Widget.controlledToggle "С подтверждением" model.switch Switched
-        , Widget.checkbox "Флажок" model.check Checked
-        , Widget.select "Язык" [ "Elm", "OCaml", "Rust" ] model.picked Picked
-        , Widget.radio "Вид" [ "Канбан", "Таблица" ] model.radio Radioed
-        , Widget.dropdown "Тема" [ "g100", "g90", "white" ] model.dropdown Dropped
-        , Widget.comboBox "Агент" [ "Планировщик", "Кодер", "Тестер" ] model.combo Combined
-        , Widget.multiSelect "Метки" [ "ui", "core", "docs" ] model.multi Multiplied
-        , Widget.number "Сколько" { value = model.number, min = 0, max = 10, step = 1 } Numbered
-        , Widget.slider "Доля" { value = model.slider, min = 0, max = 100, step = 5 } Slid
-        , Widget.date "Срок" model.date Dated
-        , Widget.field "Поле (Enter)" Heard
-        , Widget.textArea "Заметка (⌘Enter)" Heard
-        , Widget.search "Поиск" Searched
-        , Widget.line [ Widget.button "Кнопка" (Heard "кнопка"), Widget.tonedButton Danger "Удалить" (Heard "удалить"), Widget.menu [ ( "Переименовать", Heard "переименовать" ), ( "Удалить", Heard "удалить" ) ] ]
-        , Widget.form [ Widget.field "Имя" Heard, Widget.checkbox "Согласен" model.check Checked ] "Отправить" (Heard "форма")
-        , Widget.text ("радио: " ++ model.radio ++ " · тема: " ++ model.dropdown ++ " · агент: " ++ model.combo ++ " · метки: " ++ String.join "," model.multi ++ " · число: " ++ String.fromFloat model.number ++ " · доля: " ++ String.fromFloat model.slider ++ " · срок: " ++ model.date ++ " · поиск: " ++ model.query)
+        [ Widget.text ("switch: " ++ switchWord model.switch ++ " · checkbox: " ++ switchWord model.check ++ " · choice: " ++ model.picked)
+        , Widget.toggle "Switch" model.switch Switched
+        , Widget.controlledToggle "Confirmed by the widget" model.switch Switched
+        , Widget.checkbox "Checkbox" model.check Checked
+        , Widget.select "Language" [ "Elm", "OCaml", "Rust" ] model.picked Picked
+        , Widget.radio "View" [ "Kanban", "Table" ] model.radio Radioed
+        , Widget.dropdown "Theme" [ "g100", "g90", "white" ] model.dropdown Dropped
+        , Widget.comboBox "Agent" [ "Planner", "Coder", "Tester" ] model.combo Combined
+        , Widget.multiSelect "Labels" [ "ui", "core", "docs" ] model.multi Multiplied
+        , Widget.number "How many" { value = model.number, min = 0, max = 10, step = 1 } Numbered
+        , Widget.slider "Share" { value = model.slider, min = 0, max = 100, step = 5 } Slid
+        , Widget.date "Due" model.date Dated
+        , Widget.field "Field (Enter)" Heard
+        , Widget.textArea "Note (⌘Enter)" Heard
+        , Widget.search "Search" Searched
+        , Widget.line [ Widget.button "Button" (Heard "button"), Widget.tonedButton Danger "Delete" (Heard "delete"), Widget.menu [ ( "Rename", Heard "rename" ), ( "Delete", Heard "delete" ) ] ]
+        , Widget.form [ Widget.field "Name" Heard, Widget.checkbox "I agree" model.check Checked ] "Submit" (Heard "form")
+        , Widget.text ("radio: " ++ model.radio ++ " · theme: " ++ model.dropdown ++ " · agent: " ++ model.combo ++ " · labels: " ++ String.join "," model.multi ++ " · number: " ++ String.fromFloat model.number ++ " · share: " ++ String.fromFloat model.slider ++ " · due: " ++ model.date ++ " · search: " ++ model.query)
         ]
 
 
 data : Model -> Widget Msg
 data model =
     Widget.column
-        [ Widget.table [ "задача", "состояние" ] [ [ Widget.text "Csv.encode", Widget.status Done "" ], [ Widget.text "Тесты", Widget.status Failed "2 упали" ] ]
-        , Widget.structuredList [ "ключ", "значение" ] [ [ Widget.text "a", Widget.text "1" ], [ Widget.text "b", Widget.text "2" ] ]
-        , Widget.list "Список" [ Widget.text "первый", Widget.text "второй" ]
-        , Widget.bullets [ Widget.text "пункт", Widget.text "ещё пункт" ]
-        , Widget.numbered [ Widget.text "раз", Widget.text "два" ]
-        , Widget.tree "Файлы"
+        [ Widget.table [ "Task", "State" ] [ [ Widget.text "Csv.encode", Widget.status Done "" ], [ Widget.text "Tests", Widget.status Failed "2 failed" ] ]
+        , Widget.structuredList [ "Key", "Value" ] [ [ Widget.text "a", Widget.text "1" ], [ Widget.text "b", Widget.text "2" ] ]
+        , Widget.list "List" [ Widget.text "first", Widget.text "second" ]
+        , Widget.bullets [ Widget.text "an item", Widget.text "another item" ]
+        , Widget.numbered [ Widget.text "one", Widget.text "two" ]
+        , Widget.tree "Files"
             [ Widget.folder "src" "src" [ Widget.file "src/main.ml" "main.ml", Widget.file "src/csv.ml" "csv.ml" ]
             , Widget.file "README.md" "README.md"
-            , Widget.branch "other" "без значка" []
+            , Widget.branch "other" "no icon" []
             ]
             Selected
-        , Widget.text ("ветка: " ++ model.branch)
+        , Widget.text ("branch: " ++ model.branch)
         , Widget.pagination { page = model.page, size = 10, total = 95 } Paged
-        , Widget.text ("страница: " ++ String.fromInt model.page)
+        , Widget.text ("page: " ++ String.fromInt model.page)
         , Widget.editor "src/csv.ml" "ocaml" "let encode rows =\n  String.concat \"\\n\" rows\n"
         , Widget.diff "src/report.ml" "let a = 1\n" "let a = 2\n"
         , Widget.codeDiff "src/csv.ml" "ocaml" "let quote c = c\n" "let quote c =\n  String.escaped c\n"
-        , Widget.editableEditor "notes.ml" "ocaml" "(* правь меня *)\n" Drafted Heard
-        , Widget.text ("черновик: " ++ String.fromInt (String.length model.draft))
+        , Widget.editableEditor "notes.ml" "ocaml" "(* edit me *)\n" Drafted Heard
+        , Widget.text ("draft: " ++ String.fromInt (String.length model.draft))
         , Widget.embed "Counter"
         , Widget.embed "Gallery"
         ]
@@ -261,68 +261,68 @@ charts : Widget Msg
 charts =
     let
         series =
-            [ { group = "агенты", key = "пн", value = 3 }
-            , { group = "агенты", key = "вт", value = 5 }
-            , { group = "агенты", key = "ср", value = 4 }
-            , { group = "диффы", key = "пн", value = 1 }
-            , { group = "диффы", key = "вт", value = 2 }
-            , { group = "диффы", key = "ср", value = 6 }
+            [ { group = "agents", key = "Mon", value = 3 }
+            , { group = "agents", key = "Tue", value = 5 }
+            , { group = "agents", key = "Wed", value = 4 }
+            , { group = "diffs", key = "Mon", value = 1 }
+            , { group = "diffs", key = "Tue", value = 2 }
+            , { group = "diffs", key = "Wed", value = 6 }
             ]
 
         parts =
-            [ { group = "готово", key = "", value = 12 }, { group = "идёт", key = "", value = 5 }, { group = "упало", key = "", value = 2 } ]
+            [ { group = "done", key = "", value = 12 }, { group = "running", key = "", value = 5 }, { group = "failed", key = "", value = 2 } ]
     in
     Widget.dashboard
-        [ Widget.chart BarChart "Бар" parts
-        , Widget.chart GroupedBarChart "Группы" series
-        , Widget.chart StackedBarChart "Стопка" series
-        , Widget.chart LineChart "Линия" series
-        , Widget.chart AreaChart "Площадь" series
-        , Widget.chart StackedAreaChart "Площади стопкой" series
-        , Widget.chart ScatterChart "Точки" series
-        , Widget.chart LollipopChart "Леденцы" (List.take 3 series)
-        , Widget.chart DonutChart "Бублик" parts
-        , Widget.chart PieChart "Пирог" parts
-        , Widget.chart GaugeChart "Шкала" [ { group = "value", key = "", value = 72 }, { group = "delta", key = "", value = -4 } ]
-        , Widget.chart MeterChart "Метр" [ { group = "занято", key = "", value = 64 } ]
-        , Widget.chart RadarChart "Радар" series
-        , Widget.chart HeatmapChart "Тепло" series
+        [ Widget.chart BarChart "Bar" parts
+        , Widget.chart GroupedBarChart "Grouped" series
+        , Widget.chart StackedBarChart "Stacked" series
+        , Widget.chart LineChart "Line" series
+        , Widget.chart AreaChart "Area" series
+        , Widget.chart StackedAreaChart "Stacked area" series
+        , Widget.chart ScatterChart "Scatter" series
+        , Widget.chart LollipopChart "Lollipop" (List.take 3 series)
+        , Widget.chart DonutChart "Donut" parts
+        , Widget.chart PieChart "Pie" parts
+        , Widget.chart GaugeChart "Gauge" [ { group = "value", key = "", value = 72 }, { group = "delta", key = "", value = -4 } ]
+        , Widget.chart MeterChart "Meter" [ { group = "used", key = "", value = 64 } ]
+        , Widget.chart RadarChart "Radar" series
+        , Widget.chart HeatmapChart "Heatmap" series
         ]
 
 
 board : Widget Msg
 board =
     Widget.canvas
-        [ { id = "idea", x = 40, y = 40, width = 200, height = 120, body = Widget.sticky Warning "Идея: экспорт в CSV" }
-        , { id = "plan", x = 340, y = 40, width = 200, height = 120, body = Widget.sticky Info "План: три задачи" }
-        , { id = "done", x = 340, y = 240, width = 200, height = 120, body = Widget.sticky Success "Готово" }
+        [ { id = "idea", x = 40, y = 40, width = 200, height = 120, body = Widget.sticky Warning "Idea: CSV export" }
+        , { id = "plan", x = 340, y = 40, width = 200, height = 120, body = Widget.sticky Info "Plan: three tasks" }
+        , { id = "done", x = 340, y = 240, width = 200, height = 120, body = Widget.sticky Success "Done" }
         ]
-        [ { from = "idea", to = "plan", label = "ведёт к" }, { from = "plan", to = "done", label = "" } ]
+        [ { from = "idea", to = "plan", label = "leads to" }, { from = "plan", to = "done", label = "" } ]
 
 
 patterns : Model -> Widget Msg
 patterns model =
     Widget.column
-        [ Widget.toolbar [ Widget.search "Фильтр" Searched, Widget.button "Добавить" (Heard "добавить") ]
+        [ Widget.toolbar [ Widget.search "Filter" Searched, Widget.button "Add" (Heard "add") ]
         , Widget.dashboard
-            [ Widget.card "Токены" (Widget.metric "за сегодня" (toFloat model.tokens)) [ Widget.link "Подробнее" (Heard "токены") ]
-            , Widget.card "Агенты" (Widget.statusList [ { label = "Планировщик", state = Done, note = "3 задачи" }, { label = "Кодер", state = Running, note = "шаг 4" }, { label = "Тестер", state = NeedsYou, note = "вопрос" } ]) []
-            , Widget.card "Свойства" (Widget.keyValue [ ( "ветка", "main" ), ( "коммит", "4bb1189" ) ]) []
-            , Widget.card "Пусто" (Widget.emptyState NoData "Нет данных" "Агенты ещё ничего не сделали" [ Widget.button "Запустить" (Heard "запуск") ]) []
+            [ Widget.card "Tokens" (Widget.metric "today" (toFloat model.tokens)) [ Widget.link "Details" (Heard "tokens") ]
+            , Widget.card "Agents" (Widget.statusList [ { label = "Planner", state = Done, note = "3 tasks" }, { label = "Coder", state = Running, note = "step 4" }, { label = "Tester", state = NeedsYou, note = "a question" } ]) []
+            , Widget.card "Properties" (Widget.keyValue [ ( "Branch", "main" ), ( "Commit", "4bb1189" ) ]) []
+            , Widget.card "Empty" (Widget.emptyState NoData "No data yet" "The agents have not done anything yet." [ Widget.tonedButton Normal "Start" (Heard "start") ]) []
             ]
-        , Widget.masterDetail (Widget.list "Цели" [ Widget.text "Экспорт CSV", Widget.text "Сессии" ]) (Widget.keyValue [ ( "цель", "Экспорт CSV" ), ( "агентов", "4" ) ])
+        , Widget.masterDetail (Widget.list "Goals" [ Widget.text "CSV export", Widget.text "Sessions" ]) (Widget.keyValue [ ( "Goal", "CSV export" ), ( "Agents", "4" ) ])
         , Widget.kanban
-            [ { title = "Ждёт", cards = [ Widget.tile [ Widget.text "Тесты экспорта" ] ] }
-            , { title = "Идёт", cards = [ Widget.tile [ Widget.text "Csv.encode" ], Widget.tile [ Widget.text "Маршрут" ] ] }
-            , { title = "Готово", cards = [] }
+            [ { title = "Waiting", cards = [ Widget.tile [ Widget.text "Export tests" ] ] }
+            , { title = "Running", cards = [ Widget.tile [ Widget.text "Csv.encode" ], Widget.tile [ Widget.text "Route" ] ] }
+            , { title = "Done", cards = [] }
             ]
-        , Widget.feed [ { title = "Агент принял дифф", text = "src/csv.ml", meta = "2 мин назад" }, { title = "Цель создана", text = "Экспорт CSV", meta = "5 мин назад" } ]
-        , Widget.timeline [ { label = "План", note = "09:00", step = Complete }, { label = "Код", note = "09:20", step = Current }, { label = "Ревью", note = "", step = Incomplete } ]
-        , Widget.notifications [ { kind = Info, title = "Новая цель", text = "Экспорт CSV" }, { kind = Warning, title = "Бюджет", text = "80%" } ]
-        , Widget.details "Подробности" (Widget.text "раскрытый текст")
-        , Widget.searchable "Найти файл" Searched [ Widget.text "src/csv.ml", Widget.text "src/report.ml" ]
-        , Widget.grid [ ( 4, Widget.text "четверть" ), ( 12, Widget.text "три четверти" ) ]
-        , Widget.columns [ Widget.text "колонка 1", Widget.text "колонка 2" ]
-        , Widget.panel "Панель" [ Widget.text "внутри панели" ]
-        , Widget.dialog { title = "Диалог", open = model.dialog, body = Widget.text "Точно?", confirm = "Да", onConfirm = Opened Off, onClose = Opened Off }
+        , Widget.feed [ { title = "A diff was accepted", text = "src/csv.ml", meta = "2 min ago" }, { title = "Goal created", text = "CSV export", meta = "5 min ago" } ]
+        , Widget.timeline [ { label = "Plan", note = "09:00", step = Complete }, { label = "Code", note = "09:20", step = Current }, { label = "Review", note = "", step = Incomplete } ]
+        , Widget.notifications [ { kind = Info, title = "New goal", text = "CSV export" }, { kind = Warning, title = "Budget", text = "80% spent" } ]
+        , Widget.details "Details" (Widget.text "the expanded text")
+        , Widget.searchable "Find a file" Searched [ Widget.text "src/csv.ml", Widget.text "src/report.ml" ]
+        , Widget.grid [ ( 4, Widget.text "a quarter" ), ( 12, Widget.text "three quarters" ) ]
+        , Widget.columns [ Widget.text "column 1", Widget.text "column 2" ]
+        , Widget.panel "Panel" [ Widget.text "inside the panel" ]
+        , Widget.dialog { title = "Dialog", open = model.dialog, body = Widget.text "Are you sure?", confirm = "Yes", onConfirm = Opened Off, onClose = Opened Off }
         ]

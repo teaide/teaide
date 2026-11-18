@@ -12,6 +12,7 @@
   base64
   eqaf
   protocol
+  telemetry
   teagent.api
   teagent.tools
   teagent.device
