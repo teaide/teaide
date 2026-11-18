@@ -1,16 +1,40 @@
-(** Where an asked thing stands in the log. *)
-type 'a pending = Open of 'a | Settled | Missing
+type t = { log : Log.t; workspace : Workspace.t; session : Protocol.session_id }
 
-let handle log project ~session ~reply (command : Protocol.command) =
-  let notice text = reply (Protocol.Notice { text }) in
+type elsewhere = {
+  widget_event :
+    widget:Protocol.widget_id ->
+    path:Yojson.Safe.t ->
+    text:string option ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  tool_call :
+    call:string ->
+    integration:string ->
+    tool:string ->
+    arguments:Yojson.Safe.t ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  input_submit : text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+}
+
+(** Why an asked thing cannot be acted on. *)
+type closed = Settled | Missing
+
+(** Where an asked thing stands in the log. *)
+type 'a pending = Open of 'a | Closed of closed
+
+let create log workspace ~session = { log; workspace; session }
+
+let handle t elsewhere ~reply (command : Protocol.command) =
+  let problem problem = reply (Protocol.Problem { problem }) in
   let pending opens settles =
     List.fold_left
       (fun state (event : Protocol.event) ->
         match (opens event.body, settles event.body) with
         | Some opened, _ -> Open opened
-        | None, `Settles -> Settled
+        | None, `Settles -> Closed Settled
         | None, `Other -> state)
-      Missing (Log.since log 0)
+      (Closed Missing) (Log.since t.log 0)
   in
   let diff_state diff =
     pending
@@ -20,56 +44,56 @@ let handle log project ~session ~reply (command : Protocol.command) =
         | Protocol.Diff_returned settled when settled.diff = diff -> `Settles
         | _ -> `Other)
   in
-  let refused state =
-    match state with
-    | Settled -> notice "Это уже решено."
-    | Missing | Open _ -> notice "Такого в логе нет."
+  let diff_closed diff = function
+    | Settled -> problem (Diff_settled { diff })
+    | Missing -> problem (Diff_not_found { diff })
   in
   let append body =
-    ignore (Log.append log ~session body);
+    ignore (Log.append t.log ~session:t.session body);
     Lwt.return_unit
   in
   let path text found =
-    match Workspace.Path.parse project text with
+    match Workspace.Path.parse t.workspace text with
     | Ok path -> found path
-    | Error (`Path Workspace.Path.Outside) -> notice ("Путь вне проекта: " ^ text)
-    | Error (`Path Workspace.Path.Missing) -> notice ("Нет такого файла: " ^ text)
+    | Error (`Path Workspace.Path.Outside) -> problem (Path_outside { path = text })
+    | Error (`Path Workspace.Path.Missing) -> problem (File_missing { path = text })
   in
   let text_of path found =
     match Workspace.read path with
     | Workspace.Text { text; version } -> found text version
-    | Workspace.Binary -> notice ("Двоичный файл, не открываю: " ^ Workspace.Path.relative path)
-    | Workspace.Too_large size -> notice (Printf.sprintf "Файл больше 2 МБ (%d байт), открой его снаружи." size)
+    | Workspace.Binary -> problem (File_binary { path = Workspace.Path.relative path })
+    | Workspace.Too_large size -> problem (File_too_large { path = Workspace.Path.relative path; size })
   in
   match command with
   | Log_since _ -> Lwt.return_unit
-  | Widget_event _ -> notice "Событие виджета пришло не в тот обработчик."
-  | Tool_call _ -> notice "Вызов интеграции пришёл не в тот обработчик."
-  | Input_submit _ ->
-      notice "Маршрутизатор ещё не подключён: ядро ждёт библиотеки teagent (docs/requests.md, R-T4)."
+  | Widget_event { widget; path; text } -> elsewhere.widget_event ~widget ~path ~text ~reply
+  | Tool_call { call; integration; tool; arguments } -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply
+  | Input_submit { text } -> elsewhere.input_submit ~text ~reply
   | Diff_accept { diff } -> (
       match diff_state diff with
       | Open (Protocol.By_agent _, _) -> append (Diff_accepted { diff })
-      | Open (Protocol.By_person, hunks) ->
+      | Open (Protocol.By_person, hunks) -> (
           let applied =
             List.map
               (fun (hunk : Protocol.hunk) ->
                 Result.bind
-                  (Result.map_error (fun (`Path _) -> hunk.file) (Workspace.Path.parse project hunk.file))
+                  (Result.map_error (fun (`Path _) -> hunk.file) (Workspace.Path.parse t.workspace hunk.file))
                   (fun path ->
                     match Workspace.read path with
                     | Workspace.Text { text; _ } when text = hunk.before -> Ok (path, hunk.after)
                     | _ -> Error hunk.file))
               hunks
           in
-          (match List.find_map (function Error file -> Some file | Ok _ -> None) applied with
-          | Some file -> notice ("Файл изменился после правки, дифф не применён: " ^ file)
+          match List.find_map (function Error file -> Some file | Ok _ -> None) applied with
+          | Some file -> problem (Diff_outdated { diff; path = file })
           | None ->
               List.iter (function Ok (path, text) -> Workspace.write path text | Error _ -> ()) applied;
               append (Diff_accepted { diff }))
-      | state -> refused state)
+      | Closed closed -> diff_closed diff closed)
   | Diff_return { diff; note } -> (
-      match diff_state diff with Open _ -> append (Diff_returned { diff; note }) | state -> refused state)
+      match diff_state diff with
+      | Open _ -> append (Diff_returned { diff; note })
+      | Closed closed -> diff_closed diff closed)
   | Decision_answer { decision; choice } -> (
       match
         pending
@@ -79,29 +103,32 @@ let handle log project ~session ~reply (command : Protocol.command) =
             | _ -> `Other)
       with
       | Open () -> append (Decision_answered { decision; choice })
-      | state -> refused state)
-  | File_list { query } -> reply (File_listed { query; paths = Workspace.list project ~query })
+      | Closed Settled -> problem (Decision_settled { decision })
+      | Closed Missing -> problem (Decision_not_found { decision }))
+  | File_list { query } -> reply (File_listed { query; paths = Workspace.list t.workspace ~query })
   | File_open { path = text } ->
       path text (fun found ->
           text_of found (fun text version ->
               reply (File_opened { path = Workspace.Path.relative found; text; version })))
   | File_save { path = text; base; text = edited } ->
       path text (fun found ->
+          let relative = Workspace.Path.relative found in
           text_of found (fun current version ->
-              if version <> base then notice "Файл изменился, пока ты его правил. Открой заново."
-              else if current = edited then notice "Изменений нет."
+              if version <> base then problem (File_changed { path = relative })
+              else if current = edited then problem (No_changes { path = relative })
               else
+                let diff = Protocol.Diff_id (Printf.sprintf "h%d" (Log.last t.log + 1)) in
                 Lwt.bind
                   (append
                      (Diff_staged
                         {
-                          diff = Diff_id (Printf.sprintf "h%d" (Log.last log + 1));
+                          diff;
                           author = By_person;
-                          claim = "Правка руками: " ^ Workspace.Path.relative found;
-                          hunks = [ { file = Workspace.Path.relative found; before = current; after = edited } ];
+                          claim = relative;
+                          hunks = [ { file = relative; before = current; after = edited } ];
                         }))
-                  (fun () -> notice "Правка ушла в очередь решений как дифф.")))
+                  (fun () -> reply (Info { info = Edit_staged { diff; path = relative } }))))
   | File_external { path = text } ->
       path text (fun found ->
           Workspace.reveal found;
-          notice ("Открыто во внешнем редакторе: " ^ Workspace.Path.relative found))
+          reply (Info { info = Opened_externally { path = Workspace.Path.relative found } }))

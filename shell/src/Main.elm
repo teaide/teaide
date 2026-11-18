@@ -15,7 +15,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Finder exposing (Finder)
 import Portal exposing (Edits(..), File(..), Portal)
-import Protocol exposing (Command(..), DecisionId, DiffId, Inbound(..), Reply(..), WidgetId)
+import Protocol exposing (Command(..), DecisionId, DiffId, Inbound(..), Reply(..), WidgetId, widgetIdToString)
 import Queue
 import Task
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
@@ -196,19 +196,19 @@ update msg model =
             , Cmd.none
             )
 
-        FromSocket (Received (Replied (Notice reply))) ->
+        FromSocket (Received (Replied (Problem reply))) ->
             case model.overlay of
                 Viewing portal ->
                     case portal.file of
                         Loading ->
-                            ( notice News reply.text
+                            ( notice (severity reply.problem) (problemText reply.problem)
                                 { model
                                     | overlay =
                                         Viewing
                                             { portal
                                                 | file =
                                                     Missing
-                                                        { reason = reply.text
+                                                        { reason = problemText reply.problem
                                                         , staged =
                                                             List.head
                                                                 (List.filterMap
@@ -228,16 +228,19 @@ update msg model =
                             )
 
                         _ ->
-                            ( notice News reply.text model, Cmd.none )
+                            ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
 
                 _ ->
-                    ( notice News reply.text model, Cmd.none )
+                    ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
+
+        FromSocket (Received (Replied (Info reply))) ->
+            ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered _))) ->
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            ( notice Fault refused.reason model, Cmd.none )
+            ( notice (severity refused.problem) (problemText refused.problem) model, Cmd.none )
 
         FromSocket (Received (Replied (FileListed listed))) ->
             case model.overlay of
@@ -458,6 +461,182 @@ update msg model =
 notice : Severity -> String -> Model -> Model
 notice severity text model =
     { model | toasts = List.take 3 ({ number = model.told, severity = severity, text = text } :: model.toasts), told = model.told + 1 }
+
+
+severity : Protocol.Problem -> Severity
+severity problem =
+    case problem of
+        Protocol.DiffSettled _ ->
+            Caution
+
+        Protocol.DecisionSettled _ ->
+            Caution
+
+        Protocol.NoChanges _ ->
+            Caution
+
+        Protocol.FileChanged _ ->
+            Caution
+
+        Protocol.DiffOutdated _ ->
+            Caution
+
+        Protocol.RouterNotConnected ->
+            Caution
+
+        Protocol.ModelNotConfigured _ ->
+            Caution
+
+        _ ->
+            Fault
+
+
+problemText : Protocol.Problem -> String
+problemText problem =
+    let
+        widget id =
+            "The widget " ++ widgetIdToString id
+    in
+    case problem of
+        Protocol.CommandNotJson p ->
+            "The core could not read the command as JSON: " ++ p.report
+
+        Protocol.CommandUnreadable _ ->
+            "The core did not understand the command."
+
+        Protocol.RouterNotConnected ->
+            "The router is not connected yet."
+
+        Protocol.DiffNotFound _ ->
+            "There is no such diff in the log."
+
+        Protocol.DiffSettled _ ->
+            "This diff is already settled."
+
+        Protocol.DiffOutdated p ->
+            "The file changed after the edit, the diff was not applied: " ++ p.path
+
+        Protocol.DecisionNotFound _ ->
+            "There is no such question in the log."
+
+        Protocol.DecisionSettled _ ->
+            "This question is already answered."
+
+        Protocol.PathOutside p ->
+            "The path is outside the project: " ++ p.path
+
+        Protocol.FileMissing p ->
+            "No such file: " ++ p.path
+
+        Protocol.FileBinary p ->
+            "A binary file, not opened: " ++ p.path
+
+        Protocol.FileTooLarge p ->
+            "The file is over 2 MB (" ++ String.fromInt p.size ++ " bytes), open it outside."
+
+        Protocol.FileChanged _ ->
+            "The file changed while you were editing it. Open it again."
+
+        Protocol.NoChanges _ ->
+            "No changes."
+
+        Protocol.WidgetRejectedEvent p ->
+            widget p.widget ++ " did not take the event: " ++ failureText p.failure
+
+        Protocol.WidgetPathUnreadable p ->
+            widget p.widget ++ " got an event path it cannot read."
+
+        Protocol.WidgetNotRunning p ->
+            widget p.widget ++ " is not running."
+
+        Protocol.IntegrationUnknown p ->
+            "No integration " ++ p.integration ++ "."
+
+        Protocol.IntegrationUnavailable p ->
+            p.integration ++ " is not connected."
+
+        Protocol.ToolFailed p ->
+            p.integration ++ "." ++ p.tool ++ ": " ++ p.report
+
+        Protocol.ModelNotConfigured _ ->
+            "No model is set up to write widgets: see .teaide/model.json."
+
+        Protocol.ModelFailed _ ->
+            "The model did not answer."
+
+        Protocol.ModelSentNoModule p ->
+            "The model sent no module in " ++ String.fromInt p.attempts ++ " attempts. No widget was made."
+
+        Protocol.WidgetUnanswered p ->
+            widget p.widget ++ " was written, but the core did not answer in " ++ String.fromInt p.seconds ++ " s."
+
+        Protocol.WidgetBuildFailed p ->
+            widget p.widget ++ " did not build in " ++ String.fromInt p.attempts ++ " attempts, the error is on the canvas."
+
+
+infoText : Protocol.Info -> String
+infoText info =
+    case info of
+        Protocol.EditStaged _ ->
+            "The edit went to the decision queue as a diff."
+
+        Protocol.OpenedExternally p ->
+            "Opened in the external editor: " ++ p.path
+
+        Protocol.WidgetRequested p ->
+            "The model is writing a widget: " ++ p.model
+
+        Protocol.WidgetRetrying p ->
+            "The widget " ++ widgetIdToString p.widget ++ " did not build, the model is fixing it (attempt " ++ String.fromInt p.attempt ++ ")."
+
+        Protocol.WidgetReady p ->
+            "The widget " ++ widgetIdToString p.widget ++ " is ready (attempt " ++ String.fromInt p.attempt ++ ")."
+
+        Protocol.GoalStarted _ ->
+            "A goal was created."
+
+
+failureText : Protocol.WidgetFailure -> String
+failureText failure =
+    case failure of
+        Protocol.CompileFailed p ->
+            p.report
+
+        Protocol.NameTaken ->
+            "This module name is reserved."
+
+        Protocol.BudgetExhausted ->
+            "The widget ran out of its step budget and was stopped."
+
+        Protocol.Crashed p ->
+            "The widget crashed: " ++ p.report
+
+        Protocol.InterpreterStuck p ->
+            "The interpreter failed: " ++ p.report
+
+        Protocol.Undeclared p ->
+            "No declaration of " ++ p.moduleName ++ "." ++ p.name
+
+        Protocol.Misshaped p ->
+            p.report
+
+        Protocol.TaskFailed ->
+            "A task of the widget ended in an error."
+
+        Protocol.CallsExhausted ->
+            "The widget ran out of its call budget."
+
+        Protocol.CallBlocked ->
+            "The policy blocked a call of the widget."
+
+        Protocol.HoleReached ->
+            "The widget reached a hole in the program."
+
+        Protocol.EndlessCommands ->
+            "The widget keeps producing commands."
+
+        Protocol.RestlessSubscriptions ->
+            "The widget's subscriptions never settle."
 
 
 send : Command -> Cmd Msg
@@ -1033,5 +1212,13 @@ drawn all visited scope hosted =
                 Err error ->
                     Code (Decode.errorToString error)
 
-        Broken report ->
-            Stack Column [ Notification { kind = Widget.Error, title = "The widget did not build", subtitle = "Fix the file; the compiler report is below." }, Code report ]
+        Broken failure ->
+            case failure of
+                Protocol.CompileFailed compiled ->
+                    Stack Column
+                        [ Notification { kind = Widget.Error, title = "The widget did not build", subtitle = "Fix the file and save it; the compiler report is below." }
+                        , Code compiled.report
+                        ]
+
+                _ ->
+                    Notification { kind = Widget.Error, title = "The widget stopped", subtitle = failureText failure }

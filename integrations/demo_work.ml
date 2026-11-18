@@ -1286,7 +1286,7 @@ let airtable () =
   ]
 
 (** Demo servers; each entry is a server name for [teaide-mcp NAME] and its tools. *)
-let servers : (string * (unit -> Tool.failure Tool.t list)) list =
+let servers : (string * (unit -> Tool.t list)) list =
   [
     ("linear", linear);
     ("asana", asana);

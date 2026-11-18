@@ -1479,7 +1479,7 @@ let docker () =
     };
   ]
 
-let servers : (string * (unit -> Tool.failure Tool.t list)) list =
+let servers : (string * (unit -> Tool.t list)) list =
   [
     ("gitlab", gitlab);
     ("vercel", vercel);
