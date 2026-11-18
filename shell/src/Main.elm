@@ -146,6 +146,7 @@ type alias Model =
     , pins : Pin.Pins
     , code : Code.Model
     , folds : Dict String Widget.Fold
+    , catalog : Decode.Value
     , tools : List Palette.Tool
     , recent : List String
     }
@@ -201,6 +202,7 @@ main =
                   , pins = Pin.empty
                   , code = Code.empty
                   , folds = Dict.empty
+                  , catalog = Encode.list identity []
                   , tools = []
                   , recent = []
                   }
@@ -225,7 +227,18 @@ update msg model =
 
         FromSocket (Received (Replied (SourceChanged changed))) ->
             if changed.source == "integrations" then
-                ( { model | tools = Palette.catalog changed.value }, Cmd.none )
+                ( { model
+                    | catalog = changed.value
+                    , tools =
+                        case model.overlay of
+                            Searching _ ->
+                                Palette.catalog changed.value
+
+                            _ ->
+                                model.tools
+                  }
+                , Cmd.none
+                )
 
             else if changed.source == Debugging.stateSource then
                 let
@@ -685,7 +698,7 @@ summoned prefix model =
         ( palette, commands ) =
             Palette.start prefix
     in
-    ( { model | overlay = Searching palette }, Cmd.batch (focus "file-search" :: List.map send commands) )
+    ( { model | overlay = Searching palette, tools = Palette.catalog model.catalog }, Cmd.batch (focus "file-search" :: List.map send commands) )
 
 
 paletted : Palette.Outcome Action -> Model -> ( Model, Cmd Msg )
