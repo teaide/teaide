@@ -119,12 +119,16 @@ view pins =
 
         Showing showing ->
             [ Modal.view
-                { name = "pin", label = showing.call.integration, heading = showing.call.tool, size = Modal.Large, close = Close }
-                [ Html.node "cds-code-snippet"
-                    [ attribute "type" "multi", attribute "hide-copy-button" "", class "pin-result" ]
-                    [ Html.text (Encode.encode 2 showing.result) ]
+                { name = "pin", label = "Tool result · " ++ showing.call.integration, heading = showing.call.tool, size = Modal.Large, close = Close }
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    [ Html.p [ class "cds--type-body-01 tone-muted" ]
+                        [ Html.text "Pin it, and a live widget keeps calling this tool with the same arguments. It appears on the Widgets page." ]
+                    , Html.node "cds-code-snippet"
+                        [ attribute "type" "multi", attribute "feedback" "Copied", class "pin-result" ]
+                        [ Html.text (Encode.encode 2 showing.result) ]
+                    ]
                 ]
-                [ Html.node "cds-button" [ attribute "kind" "secondary", Html.Events.onClick Close ] [ Html.text "Close" ]
-                , Html.node "cds-button" [ attribute "kind" "primary", class "pin-action", Html.Events.onClick Pin ] [ Html.text "Pin as widget" ]
+                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick Close ] [ Html.text "Close" ]
+                , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", class "pin-action", Html.Events.onClick Pin ] [ Html.text "Pin as widget" ]
                 ]
             ]

@@ -1,24 +1,64 @@
-html, body { block-size: 100%; overflow: hidden; }
+html, body { block-size: 100%; overflow: hidden; background: var(--cds-background); }
 
-.header-status { display: flex; margin-inline-start: auto; }
-#command-line { inline-size: 28rem; }
-.canvas, .screen:not(:empty) { position: fixed; inset: var(--cds-spacing-09) 0 0 0; }
-.screen:not(:empty) { overflow: auto; background: var(--cds-background); padding: var(--cds-spacing-07) var(--cds-spacing-05); }
-#notices { position: fixed; inset-block-start: var(--cds-spacing-10); inset-inline-end: var(--cds-spacing-05); z-index: 9000; }
-.node { inline-size: max-content; min-inline-size: 15rem; max-inline-size: 22.5rem; }
+/* UI shell: header, side nav, the place under them */
+.header-command { inline-size: 32rem; margin-inline-start: auto; }
+.header-actions { display: flex; }
+.place { position: fixed; inset: var(--cds-spacing-09) 0 0 0; display: flex; flex-direction: column; overflow: auto; background: var(--cds-background); }
+@media (min-width: 66rem) { .place { inset-inline-start: 16rem; } }
+.place.screen:empty { display: none; }
+.place > x-canvas, .w-page-canvas { flex: 1; min-block-size: 0; }
+.board-empty { flex: 1; padding: var(--cds-spacing-09) var(--cds-spacing-07); }
+#notices { position: fixed; inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-05)); inset-inline-end: var(--cds-spacing-05); z-index: 9000; display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
 
+/* Page: header, then the body on the narrow 2x grid */
+.w-page { display: flex; flex-direction: column; flex: 1; min-block-size: 100%; }
+.w-page-body { padding-block: var(--cds-spacing-05) var(--cds-spacing-09); }
+.w-page-tags { margin-block-start: var(--cds-spacing-05); }
+.w-page-canvas { display: flex; }
+.w-page-canvas > x-canvas { flex: 1; block-size: auto; }
+
+/* Nested 2x grid: 16 columns on lg, 8 on md, 4 on sm, 16 px gutters, cells of a row share their height */
+.w-grid { --cds-grid-mode-start: 0rem; --cds-grid-mode-end: 1rem; --cds-grid-columns: 4; }
+@media (min-width: 42rem) { .w-grid { --cds-grid-columns: 8; } }
+@media (min-width: 66rem) { .w-grid { --cds-grid-columns: 16; } }
+.w-grid > .cds--css-grid-column > .cds--tile { box-sizing: border-box; block-size: 100%; }
+
+/* Stacks: rows are as wide as their content, as Carbon's inline-grid intends; rows of form fields share the width */
+.cds--stack-horizontal { align-items: center; }
+.cds--stack-vertical > .cds--stack-horizontal { justify-self: start; max-inline-size: 100%; }
+.cds--stack-vertical > .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > .w-date) { justify-self: stretch; }
+.cds--stack-vertical > .cds--tag { justify-self: start; }
+
+/* Tiles and cards */
+.w-card-content { block-size: 100%; grid-template-rows: auto 1fr auto; }
+.w-card-footer { color: var(--cds-text-secondary); }
+.hosted > .cds--layer-two { block-size: 100%; align-content: start; }
+.w-unseen { min-block-size: 12rem; }
+
+/* Agents board */
+.node { box-sizing: border-box; inline-size: 20rem; }
+.node-choices > cds-button { inline-size: 100%; }
+.node-choices > cds-button::part(button) { max-inline-size: none; inline-size: 100%; }
+
+/* Text tones: Carbon text and support tokens */
 .tone-muted { color: var(--cds-text-secondary); }
 .tone-accent { color: var(--cds-link-primary); }
 .tone-good { color: var(--cds-support-success); }
 .tone-attention { color: var(--cds-support-warning); }
 .tone-danger { color: var(--cds-support-error); }
 
-.w-sticky { color: var(--cds-text-inverse); }
+/* Sticky notes: Carbon support colours */
+.w-sticky { box-sizing: border-box; block-size: 100%; color: var(--cds-text-inverse); }
 .w-sticky.info { background: var(--cds-support-info); }
 .w-sticky.success { background: var(--cds-support-success); }
 .w-sticky.warning { background: var(--cds-support-warning); }
 .w-sticky.error { background: var(--cds-support-error); }
 
+/* Data tables scroll sideways inside narrow tiles; short inline code stays on one line */
+.w-table { overflow-x: auto; max-inline-size: 100%; }
+cds-code-snippet[type="inline"] { white-space: nowrap; }
+
+/* Elements */
 x-diff, x-editor, x-canvas, x-chart { display: block; }
 x-icon { display: inline-flex; fill: currentColor; }
 x-diff { max-block-size: 22.5rem; overflow: auto; }
@@ -26,6 +66,9 @@ x-diff { max-block-size: 22.5rem; overflow: auto; }
 .portal-body { block-size: 50vh; }
 x-editor { block-size: 100%; }
 .w-canvas { block-size: 30rem; }
-.screen .w-canvas { block-size: calc(100vh - 12rem); }
 .w-board-node { inline-size: 100%; block-size: 100%; }
-.w-board-node > * { box-sizing: border-box; min-block-size: 100%; }
+.w-board-node > * { box-sizing: border-box; block-size: 100%; overflow: auto; }
+
+/* Finder results: the Carbon list-box menu, laid in the modal instead of floating */
+.w-results.cds--list-box { block-size: auto; max-block-size: none; border-block-end: 0; background: transparent; cursor: default; }
+.w-results .cds--list-box__menu { position: static; box-shadow: none; max-block-size: 22rem; }

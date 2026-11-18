@@ -1,5 +1,9 @@
-import { Graph, Shape, MiniMap } from "@antv/x6";
+import { Graph, Shape, MiniMap, NodeView } from "@antv/x6";
 import dagre from "@dagrejs/dagre";
+import { getAttributes, toSVG } from "@carbon/icon-helpers";
+import zoomIn from "@carbon/icons/es/zoom--in/16.js";
+import zoomOut from "@carbon/icons/es/zoom--out/16.js";
+import fitToScreen from "@carbon/icons/es/fit-to-screen/16.js";
 
 Shape.HTML.register({
   shape: "teaide-slot",
@@ -11,12 +15,27 @@ Shape.HTML.register({
   },
 });
 
+class Outline extends NodeView {
+  renderMarkup() {
+    return this.renderJSONMarkup({ tagName: "rect", selector: "body" });
+  }
+  update() {
+    super.update({ body: { refWidth: "100%", refHeight: "100%", fill: "var(--cds-border-strong-01)" } });
+  }
+}
+
 const look = `
-  :host { display: block; position: relative; overflow: hidden; }
+  :host { display: block; position: relative; overflow: hidden; background: var(--cds-background); }
   .board { position: absolute; inset: 0; }
-  .map { position: absolute; right: 16px; bottom: 16px; border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); }
+  .map { position: absolute; right: var(--cds-spacing-05); bottom: var(--cds-spacing-05); border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); }
   :host(:not([minimap])) .map { display: none; }
+  .controls { position: absolute; left: var(--cds-spacing-05); bottom: var(--cds-spacing-05); display: flex; border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); }
   .x6-graph-svg-viewport foreignObject > body, foreignObject > div { overflow: visible; }
+  .x6-widget-minimap { position: relative; display: table-cell; box-sizing: border-box; overflow: hidden; text-align: center; vertical-align: middle; background: var(--cds-layer-01); user-select: none; }
+  .x6-widget-minimap .x6-graph { display: inline-block; cursor: pointer; }
+  .x6-widget-minimap .x6-graph > svg { pointer-events: none; shape-rendering: optimizespeed; }
+  .x6-widget-minimap-viewport { position: absolute; box-sizing: content-box !important; margin: -1px 0 0 -1px; border: 1px solid var(--cds-border-interactive); cursor: move; }
+  .x6-widget-minimap-viewport-zoom { position: absolute; right: 0; bottom: 0; box-sizing: border-box; width: 8px; height: 8px; margin: 0 -4px -4px 0; background: var(--cds-border-interactive); cursor: nwse-resize; }
 `;
 
 const readable = 0.8;
@@ -41,7 +60,11 @@ export const create = (host) => {
   board.className = "board";
   const map = document.createElement("div");
   map.className = "map";
-  root.append(style, board, map);
+  const controls = document.createElement("div");
+  controls.className = "controls";
+  controls.setAttribute("role", "toolbar");
+  controls.setAttribute("aria-label", "Canvas zoom");
+  root.append(style, board, map, controls);
   const token = (name) => getComputedStyle(host).getPropertyValue(name).trim();
   const graph = new Graph({
     container: board,
@@ -52,15 +75,45 @@ export const create = (host) => {
     mousewheel: { enabled: true, modifiers: ["ctrl", "meta"], factor: 1.08, minScale: 0.1, maxScale: 3 },
     interacting: { nodeMovable: false, edgeMovable: false },
   });
-  if (host.hasAttribute("minimap")) graph.use(new MiniMap({ container: map, width: 200, height: 130, padding: 8 }));
+  if (host.hasAttribute("minimap"))
+    graph.use(
+      new MiniMap({
+        container: map,
+        width: 192,
+        height: 128,
+        padding: 8,
+        graphOptions: { createCellView: (cell) => (cell.isNode() ? Outline : null) },
+      }),
+    );
   const canvas = { graph, token, board, host, sizes: new Map(), following: true };
   canvas.measured = new Map();
   canvas.scene = { nodes: [], edges: [] };
   canvas.content = new ResizeObserver(() => settle(canvas));
+  let width = host.clientWidth;
   new ResizeObserver(() => {
+    const appeared = width === 0 && host.clientWidth > 0;
+    width = host.clientWidth;
     graph.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight));
-    fit(canvas);
+    if (appeared && canvas.scene.nodes.length > 0) render(canvas);
+    else fit(canvas);
   }).observe(host);
+  for (const [label, glyph, act] of [
+    ["Zoom in", zoomIn, () => graph.zoom(0.1, { maxScale: 3 })],
+    ["Zoom out", zoomOut, () => graph.zoom(-0.1, { minScale: 0.1 })],
+    ["Fit to screen", fitToScreen, () => graph.zoomToFit({ padding: 48, maxScale: 1 })],
+  ]) {
+    const button = document.createElement("cds-button");
+    button.setAttribute("kind", "ghost");
+    button.setAttribute("size", "sm");
+    button.setAttribute("tooltip-text", label);
+    button.setAttribute("tooltip-position", "top");
+    button.append(toSVG({ ...glyph, attrs: { ...getAttributes(glyph.attrs), slot: "icon" } }));
+    button.addEventListener("click", () => {
+      canvas.following = false;
+      act();
+    });
+    controls.append(button);
+  }
   board.addEventListener("wheel", () => (canvas.following = false), { passive: true });
   board.addEventListener("mousedown", () => (canvas.following = false));
   return canvas;
@@ -93,13 +146,38 @@ const placed = (canvas) => ({
     source: { cell: edge.source },
     target: { cell: edge.target },
     connector: { name: "smooth" },
-    attrs: { line: { stroke, strokeWidth: 1.5, targetMarker: { name: "block", width: 8, height: 6 } } },
+    zIndex: 2,
+    attrs: { line: { stroke, strokeWidth: 1, targetMarker: { name: "block", width: 8, height: 6 } } },
     labels: edge.label
       ? [
           {
+            markup: [
+              { tagName: "rect", selector: "body" },
+              { tagName: "text", selector: "label" },
+            ],
             attrs: {
-              label: { text: edge.label, fill: canvas.token("--cds-text-secondary"), fontSize: 12, fontFamily: "IBM Plex Sans" },
-              body: { fill: canvas.token("--cds-background"), stroke: "none" },
+              label: {
+                text: edge.label,
+                fill: canvas.token("--cds-text-primary"),
+                fontSize: 12,
+                fontFamily: "IBM Plex Sans",
+                letterSpacing: 0.32,
+                textAnchor: "middle",
+                textVerticalAnchor: "middle",
+              },
+              body: {
+                ref: "label",
+                refX: -8,
+                refY: -3,
+                refWidth: "100%",
+                refHeight: "100%",
+                refWidth2: 16,
+                refHeight2: 6,
+                rx: 9,
+                ry: 9,
+                fill: canvas.token("--cds-layer-accent-01"),
+                stroke: "none",
+              },
             },
           },
         ]
@@ -117,7 +195,7 @@ const render = (canvas) => {
   const stroke = canvas.token("--cds-border-strong-01");
   canvas.graph.drawGrid({ type: "dot", args: { color: canvas.token("--cds-border-subtle-01") || stroke, thickness: 1 } });
   canvas.graph.fromJSON({
-    nodes: sized.map((node) => ({ id: node.id, shape: "teaide-slot", ...layout.at(node), width: node.width, height: node.height })),
+    nodes: sized.map((node) => ({ id: node.id, shape: "teaide-slot", zIndex: 1, ...layout.at(node), width: node.width, height: node.height })),
     edges: edges.map((edge) => ({ id: `${edge.source}->${edge.target}`, ...layout.link(edge, stroke) })),
   });
   canvas.sizes = new Map(nodes.map((node) => [`node-${node.id}`, { width: node.width, height: node.height }]));

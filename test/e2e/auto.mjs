@@ -35,7 +35,7 @@ page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
 await page.goto(url);
-await page.locator("cds-header-nav-item").nth(1).click();
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
 
 const order = (kind, payload) =>
   page.evaluate(
@@ -146,7 +146,7 @@ await page.locator("#pin .pin-action").click();
 check("Pin as widget turns the shown result into a live widget", await drawn("JiraSearchJiraIssuesUsingJql2", "cds-table-row"));
 check(
   "the shell says the widget was created",
-  await page.waitForFunction(() => [...document.querySelectorAll("#notices .notice")].some((n) => /was created/.test(n.getAttribute("title") ?? "")), null, { timeout: 5000 }).then(() => true, () => false),
+  await page.waitForFunction(() => [...document.querySelectorAll("#notices .notice")].some((n) => /was created/.test(n.getAttribute("subtitle") ?? "")), null, { timeout: 5000 }).then(() => true, () => false),
 );
 
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
