@@ -510,7 +510,7 @@ let lsp () =
     ]
   in
   List.map
-    (fun (tool : Tool.t) ->
+    (fun (tool : string Tool.t) ->
       {
         tool with
         run =
@@ -519,4 +519,4 @@ let lsp () =
       })
     tools
 
-let servers : (string * (unit -> Tool.t list)) list = [ ("lsp", lsp) ]
+let servers : (string * (unit -> string Tool.t list)) list = [ ("lsp", lsp) ]

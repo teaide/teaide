@@ -111,7 +111,7 @@ onboarding : Feed (List Named) -> List Named
 onboarding feed =
     case feed of
         Ready list ->
-            List.take 1 (List.filter (\one -> String.contains "Онбординг" one.name) list)
+            List.take 1 (List.filter (\one -> String.contains "Onboarding" one.name) list)
 
         _ ->
             []
@@ -260,7 +260,7 @@ update msg model =
                     )
 
                 ( _, [] ) ->
-                    ( { model | outbox = Rejected "Файл онбординга в Figma не найден" }, Cmd.none )
+                    ( { model | outbox = Rejected "Onboarding file not found in Figma" }, Cmd.none )
 
         Commented (Ok _) ->
             ( { model | outbox = Quiet }
@@ -309,7 +309,7 @@ view model =
                     Widget.skeleton 6
 
                 Broken error ->
-                    Widget.notification Widget.Error "Доску Miro не прочитать" error
+                    Widget.notification Widget.Error "Could not read the Miro board" error
 
                 Ready items ->
                     Widget.canvas
@@ -363,7 +363,7 @@ view model =
                                         []
 
                                     else
-                                        [ Widget.label "Упоминания", Widget.column echoes ]
+                                        [ Widget.label "Mentions", Widget.column echoes ]
                                    )
                             )
                     )
@@ -376,10 +376,10 @@ view model =
             , Widget.text note.message
             , case note.thread of
                 Open ->
-                    Widget.tag Widget.Magenta "открыт"
+                    Widget.tag Widget.Magenta "open"
 
                 Resolved ->
-                    Widget.tag Widget.Green "решён"
+                    Widget.tag Widget.Green "resolved"
             ]
 
         discussion =
@@ -388,10 +388,10 @@ view model =
                     Widget.skeleton 4
 
                 Broken error ->
-                    Widget.notification Widget.Error "Комментарии Figma не прочитать" error
+                    Widget.notification Widget.Error "Could not read Figma comments" error
 
                 Ready list ->
-                    Widget.structuredList [ "Фрейм", "Кто", "Комментарий", "" ] (List.map thread (List.sortBy .frame list))
+                    Widget.structuredList [ "Frame", "Who", "Comment", "" ] (List.map thread (List.sortBy .frame list))
 
         outbox =
             case model.outbox of
@@ -399,10 +399,10 @@ view model =
                     []
 
                 Sending message ->
-                    [ Widget.loading Widget.Active ("Отправляю в Figma: " ++ message) ]
+                    [ Widget.loading Widget.Active ("Sending to Figma: " ++ message) ]
 
                 Rejected error ->
-                    [ Widget.notification Widget.Warning "Комментарий не отправлен" error ]
+                    [ Widget.notification Widget.Warning "Comment not sent" error ]
 
         frames =
             case model.frames of
@@ -412,23 +412,23 @@ view model =
                 _ ->
                     []
     in
-    Widget.panel "Дизайн онбординга"
+    Widget.panel "Onboarding design"
         ([ Widget.columns
-            [ Widget.stat "Открытых комментариев в Figma" (String.fromInt (List.length open))
-            , Widget.stat "Стикеров в Miro" (String.fromInt (List.length (List.filter (\item -> item.kind == "sticky") stickies)))
-            , Widget.stat "Задач в Jira" (String.fromInt (Dict.size model.issues))
+            [ Widget.stat "Open Figma comments" (String.fromInt (List.length open))
+            , Widget.stat "Miro stickies" (String.fromInt (List.length (List.filter (\item -> item.kind == "sticky") stickies)))
+            , Widget.stat "Jira issues" (String.fromInt (Dict.size model.issues))
             ]
          , Widget.grid
-            [ ( 10, Widget.tile [ Widget.label ("Miro · " ++ title model.boards "доска онбординга"), board ] )
+            [ ( 10, Widget.tile [ Widget.label ("Miro · " ++ title model.boards "onboarding board"), board ] )
             , ( 6, Widget.column [ issue "KAI-105", issue "KAI-112" ] )
             ]
-         , Widget.label ("Figma · " ++ title model.files "файл онбординга")
+         , Widget.label ("Figma · " ++ title model.files "onboarding file")
          , discussion
          ]
             ++ outbox
             ++ [ Widget.line
-                    [ Widget.dropdown "Фрейм" frames (Maybe.withDefault "" model.frame) Framed
-                    , Widget.field "Комментарий к фрейму" Remark
+                    [ Widget.dropdown "Frame" frames (Maybe.withDefault "" model.frame) Framed
+                    , Widget.field "Comment on frame" Remark
                     ]
                ]
         )

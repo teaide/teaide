@@ -38,7 +38,7 @@ update msg model =
             ( model
             , Live.attempt Moved
                 (Jira.transitionJiraIssue
-                    (Encode.object [ ( "issueIdOrKey", Encode.string key ), ( "status", Encode.string "Готово" ) ])
+                    (Encode.object [ ( "issueIdOrKey", Encode.string key ), ( "status", Encode.string "Done" ) ])
                 )
             )
 
@@ -56,14 +56,14 @@ issues =
 
 
 view model =
-    Widget.panel "Спринт 14"
-        [ Widget.table [ "Задача", "Статус", "Кто", "" ]
+    Widget.panel "Sprint 14"
+        [ Widget.table [ "Issue", "Status", "Who", "" ]
             (List.map
                 (\issue ->
                     [ Widget.text (issue.key ++ " " ++ issue.summary)
                     , Widget.muted issue.status
                     , Widget.muted issue.assignee
-                    , Widget.button "Готово" (Done issue.key)
+                    , Widget.button "Done" (Done issue.key)
                     ]
                 )
                 model

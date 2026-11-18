@@ -358,7 +358,7 @@ shown draw data =
             draw value
 
         Broken why ->
-            Widget.emptyState Widget.Unexpected "Не удалось прочитать" why []
+            Widget.emptyState Widget.Unexpected "Could not read" why []
 
 
 view : Model -> Widget.Widget Msg
@@ -367,10 +367,10 @@ view model =
         described action =
             case action of
                 Acknowledge id ->
-                    "Взять в работу " ++ id
+                    "Acknowledge " ++ id
 
                 Resolve id ->
-                    "Закрыть " ++ id
+                    "Resolve " ++ id
 
         outcome =
             case model.outcome of
@@ -378,10 +378,10 @@ view model =
                     []
 
                 Asking action ->
-                    [ Widget.loading Widget.Active (described action ++ ": ждёт подтверждения") ]
+                    [ Widget.loading Widget.Active (described action ++ ": waiting for confirmation") ]
 
                 Did action ->
-                    [ Widget.notification Widget.Success "PagerDuty" (described action ++ ": готово") ]
+                    [ Widget.notification Widget.Success "PagerDuty" (described action ++ ": done") ]
 
                 Refused action why ->
                     [ Widget.notification Widget.Error (described action) why ]
@@ -392,12 +392,12 @@ view model =
         buttons one =
             case one.status of
                 Triggered ->
-                    [ Widget.button "Взять в работу" (Run (Acknowledge one.id))
-                    , Widget.tonedButton Widget.Danger "Закрыть" (Run (Resolve one.id))
+                    [ Widget.button "Acknowledge" (Run (Acknowledge one.id))
+                    , Widget.tonedButton Widget.Danger "Resolve" (Run (Resolve one.id))
                     ]
 
                 Acknowledged ->
-                    [ Widget.tonedButton Widget.Danger "Закрыть" (Run (Resolve one.id)) ]
+                    [ Widget.tonedButton Widget.Danger "Resolve" (Run (Resolve one.id)) ]
 
                 Resolved ->
                     []
@@ -413,13 +413,13 @@ view model =
         statusTag status =
             case status of
                 Triggered ->
-                    Widget.tag Widget.Red "сработал"
+                    Widget.tag Widget.Red "triggered"
 
                 Acknowledged ->
-                    Widget.tag Widget.Purple "в работе"
+                    Widget.tag Widget.Purple "acknowledged"
 
                 Resolved ->
-                    Widget.tag Widget.Green "решён"
+                    Widget.tag Widget.Green "resolved"
 
         podTag status =
             case status of
@@ -432,25 +432,25 @@ view model =
                 _ ->
                     Widget.tag Widget.Gray status
     in
-    Widget.screen "Инцидент"
+    Widget.screen "Incident"
         (Widget.page
-            { title = headline |> Maybe.map .title |> Maybe.withDefault "Инцидент: checkout"
-            , subtitle = "08:44 выкат 2.4-rc3 → с 08:50 ошибки checkout → S-881, checkout.ts:88 'street' (KAI-111)"
+            { title = headline |> Maybe.map .title |> Maybe.withDefault "Incident: checkout"
+            , subtitle = "08:44 rollout of 2.4-rc3 → checkout errors since 08:50 → S-881, checkout.ts:88 'street' (KAI-111)"
             , actions = headline |> Maybe.map buttons |> Maybe.withDefault []
             , body =
                 Widget.column
                     (outcome
                         ++ [ Widget.dashboard
-                                [ shown (\points -> points |> List.reverse |> List.head |> Maybe.map (\last -> Widget.metric "Ошибки checkout, %" last.value) |> Maybe.withDefault (Widget.muted "нет точек")) model.errors
-                                , shown (\issues -> culprit issues |> Maybe.map (\one -> Widget.metric "S-881, событий" (toFloat one.count)) |> Maybe.withDefault (Widget.muted "S-881 нет")) model.issues
-                                , shown (\pods -> Widget.metric "Рестарты подов checkout" (toFloat (List.sum (List.map .restarts pods)))) model.pods
+                                [ shown (\points -> points |> List.reverse |> List.head |> Maybe.map (\last -> Widget.metric "Checkout errors, %" last.value) |> Maybe.withDefault (Widget.muted "no data points")) model.errors
+                                , shown (\issues -> culprit issues |> Maybe.map (\one -> Widget.metric "S-881, events" (toFloat one.count)) |> Maybe.withDefault (Widget.muted "No S-881")) model.issues
+                                , shown (\pods -> Widget.metric "Checkout pod restarts" (toFloat (List.sum (List.map .restarts pods)))) model.pods
                                 , shown
                                     (\oncalls ->
                                         oncalls
                                             |> List.filter (\one -> one.level == 1)
                                             |> List.head
-                                            |> Maybe.map (\one -> Widget.card "Дежурит" (Widget.line [ Widget.avatar one.user, Widget.heading one.user ]) [ Widget.muted (one.schedule ++ " до " ++ one.until) ])
-                                            |> Maybe.withDefault (Widget.muted "никто не дежурит")
+                                            |> Maybe.map (\one -> Widget.card "On call" (Widget.line [ Widget.avatar one.user, Widget.heading one.user ]) [ Widget.muted (one.schedule ++ " until " ++ one.until) ])
+                                            |> Maybe.withDefault (Widget.muted "nobody on call")
                                     )
                                     model.oncalls
                                 ]
@@ -459,7 +459,7 @@ view model =
                                   , Widget.card "PagerDuty"
                                         (shown
                                             (\incidents ->
-                                                Widget.table [ "Инцидент", "Сервис", "Статус", "Создан", "" ]
+                                                Widget.table [ "Incident", "Service", "Status", "Created", "" ]
                                                     (List.map
                                                         (\one ->
                                                             [ Widget.text one.title
@@ -477,16 +477,16 @@ view model =
                                         []
                                   )
                                 , ( 5
-                                  , Widget.card "Дежурные"
-                                        (shown (\oncalls -> Widget.keyValue (List.map (\one -> ( one.schedule ++ " · " ++ String.fromInt one.level, one.user ++ " до " ++ one.until )) oncalls)) model.oncalls)
+                                  , Widget.card "On-call rota"
+                                        (shown (\oncalls -> Widget.keyValue (List.map (\one -> ( one.schedule ++ " · " ++ String.fromInt one.level, one.user ++ " until " ++ one.until )) oncalls)) model.oncalls)
                                         []
                                   )
                                 ]
                            , Widget.grid
                                 [ ( 11
-                                  , Widget.card "Datadog: доля ошибок checkout"
+                                  , Widget.card "Datadog: checkout error rate"
                                         (shown (Widget.chart Widget.LineChart "error rate, checkout") model.errors)
-                                        [ Widget.muted "08:44 выкат 2.4-rc3 · 08:50 начало роста" ]
+                                        [ Widget.muted "08:44 rollout of 2.4-rc3 · 08:50 errors start rising" ]
                                   )
                                 , ( 5
                                   , Widget.card "Sentry"
@@ -498,14 +498,14 @@ view model =
                                                             Widget.column
                                                                 [ Widget.notification Widget.Error one.id one.title
                                                                 , Widget.keyValue
-                                                                    [ ( "Где", one.culprit )
-                                                                    , ( "События", String.fromInt one.count )
-                                                                    , ( "Пользователи", String.fromInt one.users )
-                                                                    , ( "Последнее", one.lastSeen )
+                                                                    [ ( "Where", one.culprit )
+                                                                    , ( "Events", String.fromInt one.count )
+                                                                    , ( "Users", String.fromInt one.users )
+                                                                    , ( "Last seen", one.lastSeen )
                                                                     ]
                                                                 ]
                                                         )
-                                                    |> Maybe.withDefault (Widget.emptyState Widget.NotFound "S-881 нет" "Ошибка не среди нерешённых" [])
+                                                    |> Maybe.withDefault (Widget.emptyState Widget.NotFound "No S-881" "The error is not among the unresolved ones" [])
                                             )
                                             model.issues
                                         )
@@ -514,11 +514,11 @@ view model =
                                 ]
                            , Widget.grid
                                 [ ( 9
-                                  , Widget.card "Kubernetes: поды checkout"
+                                  , Widget.card "Kubernetes: checkout pods"
                                         (Widget.column
                                             [ shown
                                                 (\pods ->
-                                                    Widget.table [ "Под", "Статус", "Готов", "Рестарты", "Узел", "" ]
+                                                    Widget.table [ "Pod", "Status", "Ready", "Restarts", "Node", "" ]
                                                         (List.map
                                                             (\one ->
                                                                 [ Widget.text one.name
@@ -526,7 +526,7 @@ view model =
                                                                 , Widget.muted one.ready
                                                                 , Widget.text (String.fromInt one.restarts)
                                                                 , Widget.muted one.node
-                                                                , Widget.link "Лог" (Watch one.name)
+                                                                , Widget.link "Log" (Watch one.name)
                                                                 ]
                                                             )
                                                             pods

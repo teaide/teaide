@@ -111,7 +111,7 @@ subscriptions _ =
                             Decode.succeed Canceled
 
                         _ ->
-                            Decode.fail ("неизвестный статус " ++ status)
+                            Decode.fail ("unknown status " ++ status)
                 )
                 (Decode.field "status" Decode.string)
                 (Decode.field "amount" Decode.int)
@@ -187,7 +187,7 @@ shown draw data =
             draw value
 
         Broken why ->
-            Widget.emptyState Widget.Unexpected "Не удалось прочитать" why []
+            Widget.emptyState Widget.Unexpected "Could not read" why []
 
 
 rubles : Int -> String
@@ -212,13 +212,13 @@ view model =
                     []
 
                 Asking id ->
-                    [ Widget.loading Widget.Active ("Возврат по " ++ id ++ ": ждёт подтверждения") ]
+                    [ Widget.loading Widget.Active ("Refund for " ++ id ++ ": waiting for confirmation") ]
 
                 Did id ->
-                    [ Widget.notification Widget.Success "Возврат оформлен" id ]
+                    [ Widget.notification Widget.Success "Refund issued" id ]
 
                 Refused id why ->
-                    [ Widget.notification Widget.Error ("Возврат по " ++ id) why ]
+                    [ Widget.notification Widget.Error ("Refund for " ++ id) why ]
 
         declined intents =
             List.filterMap
@@ -248,19 +248,19 @@ view model =
         state intent =
             case intent.charge of
                 Paid _ ->
-                    Widget.tag Widget.Green "оплачен"
+                    Widget.tag Widget.Green "paid"
 
                 Refunded ->
-                    Widget.tag Widget.Teal "возвращён"
+                    Widget.tag Widget.Teal "refunded"
 
                 Processing ->
-                    Widget.tag Widget.Blue "в обработке"
+                    Widget.tag Widget.Blue "processing"
 
                 Declined _ ->
-                    Widget.tag Widget.Red "отказ"
+                    Widget.tag Widget.Red "declined"
 
                 Canceled ->
-                    Widget.tag Widget.WarmGray "отменён"
+                    Widget.tag Widget.WarmGray "canceled"
 
         detail intent =
             case intent.charge of
@@ -273,15 +273,15 @@ view model =
         action intent =
             case intent.charge of
                 Paid left ->
-                    Widget.tonedButton Widget.Danger ("Вернуть " ++ rubles left) (Refund intent.id)
+                    Widget.tonedButton Widget.Danger ("Refund " ++ rubles left) (Refund intent.id)
 
                 _ ->
                     Widget.muted ""
     in
-    Widget.screen "Платежи"
+    Widget.screen "Payments"
         (Widget.page
-            { title = "Платежи"
-            , subtitle = "Stripe и заказы в базе за сегодня"
+            { title = "Payments"
+            , subtitle = "Stripe and database orders for today"
             , actions = []
             , body =
                 Widget.column
@@ -295,17 +295,17 @@ view model =
                                 )
                                 model.intents
                            , Widget.dashboard
-                                [ shown (\balance -> Widget.metric "Доступно, ₽" (toFloat (balance.available // 100))) model.balance
-                                , shown (\balance -> Widget.metric "В ожидании, ₽" (toFloat (balance.pending // 100))) model.balance
-                                , shown (\intents -> Widget.metric "Оплачено сегодня, ₽" (toFloat (charged intents // 100))) model.intents
-                                , shown (\intents -> Widget.metric "Отказов сегодня" (toFloat (List.length (declined intents)))) model.intents
+                                [ shown (\balance -> Widget.metric "Available, ₽" (toFloat (balance.available // 100))) model.balance
+                                , shown (\balance -> Widget.metric "Pending, ₽" (toFloat (balance.pending // 100))) model.balance
+                                , shown (\intents -> Widget.metric "Paid today, ₽" (toFloat (charged intents // 100))) model.intents
+                                , shown (\intents -> Widget.metric "Declined today" (toFloat (List.length (declined intents)))) model.intents
                                 ]
                            , Widget.grid
                                 [ ( 11
-                                  , Widget.card "Stripe: платежи"
+                                  , Widget.card "Stripe: payments"
                                         (shown
                                             (\intents ->
-                                                Widget.table [ "Платёж", "Клиент", "Сумма", "Статус", "Подробности", "" ]
+                                                Widget.table [ "Payment", "Customer", "Amount", "Status", "Details", "" ]
                                                     (List.map
                                                         (\intent ->
                                                             [ Widget.code intent.id
@@ -324,7 +324,7 @@ view model =
                                         []
                                   )
                                 , ( 5
-                                  , Widget.card "Postgres: заказы по статусам"
+                                  , Widget.card "Postgres: orders by status"
                                         (shown
                                             (\slices -> Widget.chart Widget.DonutChart "orders" (List.map (\slice -> { group = slice.status, key = slice.status, value = toFloat slice.count }) slices))
                                             model.orders

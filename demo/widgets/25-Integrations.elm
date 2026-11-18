@@ -130,50 +130,50 @@ view model =
         linkTag link =
             case link of
                 Starting ->
-                    Widget.tag Widget.Blue "подключается"
+                    Widget.tag Widget.Blue "connecting"
 
                 Ready ->
-                    Widget.tag Widget.Green "работает"
+                    Widget.tag Widget.Green "running"
 
                 Broken ->
-                    Widget.tag Widget.Red "сбой"
+                    Widget.tag Widget.Red "failed"
 
                 Disabled ->
-                    Widget.tag Widget.Gray "выключена"
+                    Widget.tag Widget.Gray "off"
 
         modeTag mode =
             case mode of
                 Demo ->
-                    Widget.tag Widget.Purple "демо"
+                    Widget.tag Widget.Purple "demo"
 
                 Real ->
-                    Widget.tag Widget.Teal "живая"
+                    Widget.tag Widget.Teal "live"
 
                 Unused ->
-                    Widget.tag Widget.CoolGray "не используется"
+                    Widget.tag Widget.CoolGray "unused"
 
         accessTag access =
             case access of
                 Reads ->
-                    Widget.tag Widget.Cyan "читает"
+                    Widget.tag Widget.Cyan "reads"
 
                 Changes ->
-                    Widget.tag Widget.Magenta "меняет"
+                    Widget.tag Widget.Magenta "changes"
 
         tools integration =
             case integration.tools of
                 [] ->
-                    Widget.muted "Инструменты появятся после подключения"
+                    Widget.muted "Tools appear once connected"
 
                 listed ->
-                    Widget.structuredList [ "Инструмент", "Что делает", "Доступ" ]
+                    Widget.structuredList [ "Tool", "What it does", "Access" ]
                         (List.map (\one -> [ Widget.code one.name, Widget.text one.about, accessTag one.access ]) listed)
 
         card integration =
             Widget.tile
                 (List.concat
                     [ [ Widget.line [ Widget.heading integration.title, linkTag integration.link, modeTag integration.mode ]
-                      , Widget.line [ Widget.muted "Модуль", Widget.code integration.module_ ]
+                      , Widget.line [ Widget.muted "Module", Widget.code integration.module_ ]
                       ]
                     , if integration.note == "" then
                         []
@@ -184,12 +184,12 @@ view model =
                         []
 
                       else
-                        [ Widget.line (Widget.muted "Нужно" :: List.map (Widget.tag Widget.WarmGray) integration.needs) ]
+                        [ Widget.line (Widget.muted "Needs" :: List.map (Widget.tag Widget.WarmGray) integration.needs) ]
                     , if integration.reach == "" then
                         []
 
                       else
-                        [ Widget.tooltip "Как подключается" integration.reach ]
+                        [ Widget.tooltip "How it connects" integration.reach ]
                     , if integration.docs == "" then
                         []
 
@@ -201,16 +201,16 @@ view model =
     in
     case model of
         Waiting ->
-            Widget.panel "Интеграции" [ Widget.skeleton 6 ]
+            Widget.panel "Integrations" [ Widget.skeleton 6 ]
 
         Listed [] ->
-            Widget.panel "Интеграции" [ Widget.muted "Интеграций нет" ]
+            Widget.panel "Integrations" [ Widget.muted "No integrations" ]
 
         Listed integrations ->
-            Widget.panel "Интеграции"
+            Widget.panel "Integrations"
                 [ Widget.line
-                    [ Widget.stat "Всего" (String.fromInt (List.length integrations))
-                    , Widget.stat "Работают" (String.fromInt (List.length (List.filter (\one -> one.link == Ready) integrations)))
+                    [ Widget.stat "Total" (String.fromInt (List.length integrations))
+                    , Widget.stat "Running" (String.fromInt (List.length (List.filter (\one -> one.link == Ready) integrations)))
                     ]
                 , Widget.tabs
                     (List.map
@@ -224,4 +224,4 @@ view model =
                 ]
 
         Unlisted reason ->
-            Widget.panel "Интеграции" [ Widget.notification Widget.Error "Каталог не прочитан" reason ]
+            Widget.panel "Integrations" [ Widget.notification Widget.Error "Could not read the catalog" reason ]

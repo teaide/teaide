@@ -1,2 +1,2 @@
-# Кайтен
-Демо-проект.
+# Kaiten
+Demo project.

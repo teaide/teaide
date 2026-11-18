@@ -121,7 +121,7 @@ feed decoder value =
 chosen : (String -> Maybe a) -> Decode.Decoder String -> Decode.Decoder a
 chosen pick decoder =
     decoder
-        |> Decode.andThen (\tag -> pick tag |> Maybe.map Decode.succeed |> Maybe.withDefault (Decode.fail ("неизвестный статус " ++ tag)))
+        |> Decode.andThen (\tag -> pick tag |> Maybe.map Decode.succeed |> Maybe.withDefault (Decode.fail ("unknown status " ++ tag)))
 
 
 timeline : Model -> List Event
@@ -253,7 +253,7 @@ subscriptions model =
                                     Decode.succeed (\id -> Failed (Rerun id))
 
                                 ( status, _ ) ->
-                                    Decode.fail ("неизвестный статус " ++ status)
+                                    Decode.fail ("unknown status " ++ status)
                         )
                 )
                 (Decode.field "actor" Decode.string)
@@ -378,13 +378,13 @@ view model =
         described fix =
             case fix of
                 Redeploy id ->
-                    "Vercel: пересобрать " ++ id
+                    "Vercel: redeploy " ++ id
 
                 Rerun id ->
-                    "Actions: перезапустить упавшие джобы запуска " ++ String.fromInt id
+                    "Actions: rerun the failed jobs of run " ++ String.fromInt id
 
                 Retry id ->
-                    "GitLab: перезапустить пайплайн " ++ String.fromInt id
+                    "GitLab: retry pipeline " ++ String.fromInt id
 
         outcome =
             case model.outcome of
@@ -392,10 +392,10 @@ view model =
                     []
 
                 Asking fix ->
-                    [ Widget.loading Widget.Active (described fix ++ ": ждёт подтверждения") ]
+                    [ Widget.loading Widget.Active (described fix ++ ": waiting for confirmation") ]
 
                 Did fix ->
-                    [ Widget.notification Widget.Success (described fix) "запущено" ]
+                    [ Widget.notification Widget.Success (described fix) "started" ]
 
                 Refused fix why ->
                     [ Widget.notification Widget.Error (described fix) why ]
@@ -429,19 +429,19 @@ view model =
         verdict event =
             case event.verdict of
                 Pending ->
-                    Widget.tag Widget.CoolGray "в очереди"
+                    Widget.tag Widget.CoolGray "queued"
 
                 Running ->
-                    Widget.tag Widget.Blue "идёт"
+                    Widget.tag Widget.Blue "running"
 
                 Passed ->
-                    Widget.tag Widget.Green "успех"
+                    Widget.tag Widget.Green "passed"
 
                 Stopped ->
-                    Widget.tag Widget.WarmGray "отменён"
+                    Widget.tag Widget.WarmGray "canceled"
 
                 Failed _ ->
-                    Widget.tag Widget.Red "упал"
+                    Widget.tag Widget.Red "failed"
 
         step event =
             case event.verdict of
@@ -464,15 +464,15 @@ view model =
             case event.verdict of
                 Failed (Rerun id) ->
                     Widget.line
-                        [ Widget.button "Перезапустить упавшие" (Run (Rerun id))
-                        , Widget.link "Почему" (Inspect id)
+                        [ Widget.button "Rerun failed" (Run (Rerun id))
+                        , Widget.link "Why" (Inspect id)
                         ]
 
                 Failed (Retry id) ->
-                    Widget.button "Перезапустить" (Run (Retry id))
+                    Widget.button "Retry" (Run (Retry id))
 
                 Failed (Redeploy id) ->
-                    Widget.button "Пересобрать" (Run (Redeploy id))
+                    Widget.button "Redeploy" (Run (Redeploy id))
 
                 _ ->
                     Widget.muted ""
@@ -484,31 +484,31 @@ view model =
                         (jobs
                             |> List.filterMap (\job -> job.failedAt |> Maybe.map (\at -> job.name ++ " — " ++ at))
                             |> List.head
-                            |> Maybe.withDefault "Упавший джоб"
+                            |> Maybe.withDefault "Failed job"
                         )
                         (Widget.code (String.join "\n" lines))
                         []
 
                 ( Broken why, _ ) ->
-                    Widget.emptyState Widget.Unexpected "Джобы не прочитались" why []
+                    Widget.emptyState Widget.Unexpected "Could not read jobs" why []
 
                 ( _, Broken why ) ->
-                    Widget.emptyState Widget.Unexpected "Лог не прочитался" why []
+                    Widget.emptyState Widget.Unexpected "Could not read the log" why []
 
                 _ ->
                     Widget.skeleton 4
     in
-    Widget.screen "Выкаты"
+    Widget.screen "Deploys"
         (Widget.page
-            { title = "Выкаты и CI"
-            , subtitle = "Vercel, GitHub Actions и GitLab одной лентой"
+            { title = "Deploys and CI"
+            , subtitle = "Vercel, GitHub Actions and GitLab in one feed"
             , actions = []
             , body =
                 Widget.column
                     (outcome
                         ++ [ Widget.notifications broken
                            , Widget.dashboard
-                                [ Widget.metric "Упало"
+                                [ Widget.metric "Failed"
                                     (count
                                         (\state ->
                                             case state of
@@ -519,17 +519,17 @@ view model =
                                                     False
                                         )
                                     )
-                                , Widget.metric "Идёт" (count (\state -> state == Running))
-                                , Widget.metric "В очереди" (count (\state -> state == Pending))
-                                , Widget.metric "Успешно" (count (\state -> state == Passed))
+                                , Widget.metric "Running" (count (\state -> state == Running))
+                                , Widget.metric "Queued" (count (\state -> state == Pending))
+                                , Widget.metric "Passed" (count (\state -> state == Passed))
                                 ]
                            , Widget.tabs
-                                [ ( "Лента"
+                                [ ( "Feed"
                                   , if List.isEmpty events then
                                         Widget.skeleton 6
 
                                     else
-                                        Widget.table [ "Время", "Где", "Что", "Ветка", "Автор", "Статус", "" ]
+                                        Widget.table [ "Time", "Where", "What", "Branch", "Author", "Status", "" ]
                                             (List.map
                                                 (\event ->
                                                     [ Widget.muted event.time
@@ -544,14 +544,14 @@ view model =
                                                 events
                                             )
                                   )
-                                , ( "Хронология"
+                                , ( "Timeline"
                                   , Widget.timeline
                                         (List.map
                                             (\event -> { label = event.time ++ " · " ++ event.title, note = origin event ++ " · " ++ event.ref ++ " · " ++ event.author, step = step event })
                                             events
                                         )
                                   )
-                                , ( "Почему упал CI", explained )
+                                , ( "Why CI failed", explained )
                                 ]
                            ]
                     )

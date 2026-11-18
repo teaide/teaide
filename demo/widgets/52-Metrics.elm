@@ -170,7 +170,7 @@ shown draw data =
             draw value
 
         Broken why ->
-            Widget.emptyState Widget.Unexpected "Не удалось прочитать" why []
+            Widget.emptyState Widget.Unexpected "Could not read" why []
 
 
 plotted : String -> List ( String, Float ) -> List Widget.Point
@@ -188,7 +188,7 @@ view model =
                         |> List.reverse
                         |> List.head
                         |> Maybe.map (\( _, value ) -> Widget.metric (name ++ ", " ++ series.unit) value)
-                        |> Maybe.withDefault (Widget.emptyState Widget.NoData name "нет точек" [])
+                        |> Maybe.withDefault (Widget.emptyState Widget.NoData name "no data points" [])
                 )
                 data
 
@@ -197,38 +197,38 @@ view model =
                 (shown (\series -> Widget.chart Widget.LineChart series.unit (plotted series.unit series.points)) data)
                 [ shown (\series -> Widget.code series.query) data ]
     in
-    Widget.screen "Метрики"
+    Widget.screen "Metrics"
         (Widget.page
-            { title = "Метрики Кайтена"
-            , subtitle = "Последние два часа: выкат 2.4-rc3 в 08:44, ошибки checkout с 08:50, СБП 504 с 09:00"
+            { title = "Kaiten metrics"
+            , subtitle = "Last two hours: 2.4-rc3 rolled out at 08:44, checkout errors since 08:50, SBP 504s since 09:00"
             , actions = []
             , body =
                 Widget.column
                     [ Widget.dashboard
-                        [ latest "Ошибки checkout" model.errorRate
-                        , latest "СБП p95" model.sbpLatency
-                        , latest "Темп" model.orders
+                        [ latest "Checkout errors" model.errorRate
+                        , latest "SBP p95" model.sbpLatency
+                        , latest "Order rate" model.orders
                         , shown
                             (\funnel ->
                                 funnel.steps
                                     |> List.reverse
                                     |> List.head
-                                    |> Maybe.map (\last -> Widget.metric "Онбординг → заказ, %" last.conversion)
-                                    |> Maybe.withDefault (Widget.emptyState Widget.NoData funnel.name "нет шагов" [])
+                                    |> Maybe.map (\last -> Widget.metric "Onboarding → order, %" last.conversion)
+                                    |> Maybe.withDefault (Widget.emptyState Widget.NoData funnel.name "no steps" [])
                             )
                             model.funnel
                         ]
                     , Widget.grid
-                        [ ( 8, line "Datadog: доля ошибок checkout" model.errorRate )
-                        , ( 8, line "Datadog: задержка СБП p95" model.sbpLatency )
+                        [ ( 8, line "Datadog: checkout error rate" model.errorRate )
+                        , ( 8, line "Datadog: SBP p95 latency" model.sbpLatency )
                         ]
                     , Widget.grid
-                        [ ( 8, line "Grafana: заказы в минуту" model.orders )
+                        [ ( 8, line "Grafana: orders per minute" model.orders )
                         , ( 8
-                          , Widget.card "Cloudflare: запросы и 5xx"
+                          , Widget.card "Cloudflare: requests and 5xx"
                                 (shown
                                     (\traffic ->
-                                        Widget.chart Widget.AreaChart traffic.zone (plotted "запросы" traffic.requests ++ plotted "5xx" traffic.errors)
+                                        Widget.chart Widget.AreaChart traffic.zone (plotted "requests" traffic.requests ++ plotted "5xx" traffic.errors)
                                     )
                                     model.traffic
                                 )
@@ -237,9 +237,9 @@ view model =
                         ]
                     , Widget.grid
                         [ ( 10
-                          , Widget.card "PostHog: воронка онбординга"
+                          , Widget.card "PostHog: onboarding funnel"
                                 (shown
-                                    (\funnel -> Widget.chart Widget.BarChart funnel.name (List.map (\step -> { group = "пользователи", key = step.name, value = toFloat step.count }) funnel.steps))
+                                    (\funnel -> Widget.chart Widget.BarChart funnel.name (List.map (\step -> { group = "users", key = step.name, value = toFloat step.count }) funnel.steps))
                                     model.funnel
                                 )
                                 [ shown
@@ -250,11 +250,11 @@ view model =
                                             |> Maybe.map
                                                 (\( from, to ) ->
                                                     Widget.muted
-                                                        ("Больше всего теряем между «"
+                                                        ("Biggest drop-off between \""
                                                             ++ from.name
-                                                            ++ "» и «"
+                                                            ++ "\" and \""
                                                             ++ to.name
-                                                            ++ "»: −"
+                                                            ++ "\": −"
                                                             ++ String.fromInt (round (100 - toFloat to.count * 100 / toFloat (max 1 from.count)))
                                                             ++ " %"
                                                         )

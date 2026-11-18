@@ -1,9 +1,9 @@
 let slack () =
   let channels =
     [
-      ("C01", "kaiten-dev", "Разработка Кайтена. Релиз 2.4 в пятницу");
-      ("C02", "design", "Макеты, ревью, онбординг");
-      ("C03", "incidents", "Прод горит — пишем сюда");
+      ("C01", "kaiten-dev", "Kaiten development. Release 2.4 ships Friday");
+      ("C02", "design", "Mockups, reviews, onboarding");
+      ("C03", "incidents", "Prod is on fire? Post here");
     ]
   in
   let history =
@@ -12,23 +12,23 @@ let slack () =
          [
            ( "C01",
              [
-               ("09:12", "Аня", "Доброе! Напоминаю: в пятницу релиз 2.4, фриз в четверг в 18:00", 2, [ "👍 4" ]);
-               ("09:40", "Игорь", "KAI-104 (оплата через СБП) почти готов, жду ревью PR #212", 1, []);
-               ("10:05", "Олег", "На стейдже падает корзина при пустом адресе, завёл KAI-111", 3, [ "👀 2" ]);
-               ("10:31", "Миша", "Пуши на iOS чиню, KAI-108 возьму после обеда", 0, []);
-               ("11:02", "Игорь", "Sentry сыпет TypeError в checkout.ts — это тот же баг, что KAI-111?", 2, []);
-               ("11:15", "Аня", "Давайте на стендапе решим, что выкидываем из 2.4 — KAI-109 под вопросом", 5, [ "🙏 3" ]);
+               ("09:12", "Anya", "Morning! Reminder: release 2.4 ships Friday, code freeze Thursday at 18:00", 2, [ "👍 4" ]);
+               ("09:40", "Igor", "KAI-104 (SBP payments) is almost done, waiting for a review on PR #212", 1, []);
+               ("10:05", "Oleg", "Cart crashes on staging when the address is empty, filed KAI-111", 3, [ "👀 2" ]);
+               ("10:31", "Misha", "Fixing iOS push notifications, will pick up KAI-108 after lunch", 0, []);
+               ("11:02", "Igor", "Sentry keeps throwing TypeError in checkout.ts. Is it the same bug as KAI-111?", 2, []);
+               ("11:15", "Anya", "Let's decide at standup what we cut from 2.4. KAI-109 is in question", 5, [ "🙏 3" ]);
              ] );
            ( "C02",
              [
-               ("10:00", "Лена", "Новые экраны онбординга в Miro, доска «Онбординг: путь пользователя»", 1, [ "🔥 3" ]);
-               ("10:20", "Аня", "Шаг с адресом точно нужен до каталога?", 2, []);
-               ("10:44", "Лена", "Да, без адреса не показать рестораны. Но можно автоопределение", 0, []);
+               ("10:00", "Lena", "New onboarding screens are in Miro, board \"Onboarding: user journey\"", 1, [ "🔥 3" ]);
+               ("10:20", "Anya", "Do we really need the address step before the catalog?", 2, []);
+               ("10:44", "Lena", "Yes, we can't show restaurants without an address. But we could auto-detect it", 0, []);
              ] );
            ( "C03",
              [
-               ("08:55", "Sentry", "🔴 TypeError: Cannot read properties of undefined (reading 'street') — checkout.ts:88, 312 событий", 4, []);
-               ("09:03", "Игорь", "Смотрю. Похоже на пустой адрес после миграции профиля", 0, [ "👀 1" ]);
+               ("08:55", "Sentry", "🔴 TypeError: Cannot read properties of undefined (reading 'street') — checkout.ts:88, 312 events", 4, []);
+               ("09:03", "Igor", "Looking. Seems like an empty address after the profile migration", 0, [ "👀 1" ]);
              ] );
          ])
   in
@@ -42,11 +42,10 @@ let slack () =
         ("reactions", `List (List.map (fun reaction -> `String reaction) reactions));
       ]
   in
-  let channel arguments = Option.to_result ~none:"Нужен channel_id" (Tool.text arguments "channel_id") in
   [
     {
       Tool.name = "slack_list_channels";
-      about = "Каналы рабочего пространства.";
+      about = "Workspace channels.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -70,9 +69,9 @@ let slack () =
     };
     {
       name = "slack_get_channel_history";
-      about = "Последние сообщения канала, старые сначала.";
+      about = "Latest channel messages, oldest first.";
       access = Tool.Reads;
-      fields = [ Tool.required "channel_id" `String "Id канала, например C01"; Tool.optional "limit" `Integer "Сколько сообщений" ];
+      fields = [ Tool.required "channel_id" `String "Channel id, e.g. C01"; Tool.optional "limit" `Integer "How many messages" ];
       run =
         (fun arguments ->
           Result.map
@@ -81,23 +80,23 @@ let slack () =
               let limit = Tool.number arguments "limit" ~default:50 in
               let skip = max 0 (List.length all - limit) in
               `Assoc [ ("messages", `List (List.map message (List.filteri (fun i _ -> i >= skip) all))) ])
-            (channel arguments));
+            (Tool.given arguments "channel_id"));
     };
     {
       name = "slack_post_message";
-      about = "Отправить сообщение в канал.";
+      about = "Post a message to a channel.";
       access = Tool.Changes;
-      fields = [ Tool.required "channel_id" `String "Id канала"; Tool.required "text" `String "Текст" ];
+      fields = [ Tool.required "channel_id" `String "Channel id"; Tool.required "text" `String "Text" ];
       run =
         (fun arguments ->
-          Result.bind (channel arguments) (fun id ->
+          Result.bind (Tool.given arguments "channel_id") (fun id ->
               Result.map
                 (fun text ->
                   let now = Unix.localtime (Unix.time ()) in
-                  let posted = (Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min, "Вы", text, 0, []) in
+                  let posted = (Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min, "You", text, 0, []) in
                   Hashtbl.replace history id (Option.value ~default:[] (Hashtbl.find_opt history id) @ [ posted ]);
                   message posted)
-                (Tool.needed arguments "text")));
+                (Tool.given arguments "text")));
     };
   ]
 
@@ -105,15 +104,15 @@ let jira () =
   let issues =
     ref
       [
-        ("KAI-101", "Story", "Каталог ресторанов: фильтр по кухне", "Готово", "Игорь", "Средний", 5);
-        ("KAI-104", "Story", "Оплата через СБП", "Ревью", "Игорь", "Высокий", 8);
-        ("KAI-105", "Story", "Онбординг: новые экраны", "В работе", "Лена", "Высокий", 5);
-        ("KAI-107", "Task", "Аналитика воронки онбординга", "К работе", "Аня", "Средний", 3);
-        ("KAI-108", "Bug", "Пуши не приходят на iOS 18", "В работе", "Миша", "Высокий", 3);
-        ("KAI-109", "Story", "Повтор заказа в один тап", "К работе", "Миша", "Низкий", 5);
-        ("KAI-111", "Bug", "Корзина падает при пустом адресе", "К работе", "Игорь", "Критичный", 2);
-        ("KAI-112", "Task", "Автоопределение адреса", "К работе", "Лена", "Средний", 3);
-        ("KAI-113", "Bug", "Двойное списание при повторе оплаты", "Тест", "Олег", "Критичный", 3);
+        ("KAI-101", "Story", "Restaurant catalog: cuisine filter", "Done", "Igor", "Medium", 5);
+        ("KAI-104", "Story", "SBP payments", "In Review", "Igor", "High", 8);
+        ("KAI-105", "Story", "Onboarding: new screens", "In Progress", "Lena", "High", 5);
+        ("KAI-107", "Task", "Onboarding funnel analytics", "To Do", "Anya", "Medium", 3);
+        ("KAI-108", "Bug", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "High", 3);
+        ("KAI-109", "Story", "One-tap reorder", "To Do", "Misha", "Low", 5);
+        ("KAI-111", "Bug", "Cart crashes when the address is empty", "To Do", "Igor", "Critical", 2);
+        ("KAI-112", "Task", "Address auto-detection", "To Do", "Lena", "Medium", 3);
+        ("KAI-113", "Bug", "Double charge on payment retry", "Testing", "Oleg", "Critical", 3);
       ]
   in
   let issue (key, kind, summary, status, assignee, priority, points) =
@@ -132,9 +131,9 @@ let jira () =
   [
     {
       Tool.name = "searchJiraIssuesUsingJql";
-      about = "Задачи по JQL. Понимает status = \"…\", assignee = \"…\", type = \"…\" через AND; пустой запрос — весь спринт.";
+      about = "Issues by JQL. Understands status = \"…\", assignee = \"…\", type = \"…\" joined with AND; an empty query returns the whole sprint.";
       access = Tool.Reads;
-      fields = [ Tool.optional "jql" `String "Например: status = \"В работе\" AND assignee = \"Игорь\"" ];
+      fields = [ Tool.optional "jql" `String "For example: status = \"In Progress\" AND assignee = \"Igor\"" ];
       run =
         (fun arguments ->
           let conditions =
@@ -167,30 +166,30 @@ let jira () =
     };
     {
       name = "getJiraIssue";
-      about = "Одна задача с описанием.";
+      about = "One issue with its description.";
       access = Tool.Reads;
-      fields = [ Tool.required "issueIdOrKey" `String "Ключ, например KAI-104" ];
+      fields = [ Tool.required "issueIdOrKey" `String "Key, e.g. KAI-104" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "issueIdOrKey") (fun key ->
-              Option.to_result ~none:("Нет задачи " ^ key)
+          Result.bind (Tool.given arguments "issueIdOrKey") (fun key ->
+              Option.to_result ~none:(Tool.unknown "issue" (`String key))
                 (Option.map
                    (fun found ->
                      match issue found with
-                     | `Assoc fields -> `Assoc (fields @ [ ("description", `String "Описание задачи из демо-Jira.") ])
+                     | `Assoc fields -> `Assoc (fields @ [ ("description", `String "Issue description from the demo Jira.") ])
                      | other -> other)
                    (found key))));
     };
     {
       name = "transitionJiraIssue";
-      about = "Перевести задачу в другой статус.";
+      about = "Move an issue to another status.";
       access = Tool.Changes;
-      fields = [ Tool.required "issueIdOrKey" `String "Ключ"; Tool.required "status" `String "Новый статус" ];
+      fields = [ Tool.required "issueIdOrKey" `String "Key"; Tool.required "status" `String "New status" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "issueIdOrKey") (fun key ->
-              Result.bind (Tool.needed arguments "status") (fun status ->
-                  Option.to_result ~none:("Нет задачи " ^ key)
+          Result.bind (Tool.given arguments "issueIdOrKey") (fun key ->
+              Result.bind (Tool.given arguments "status") (fun status ->
+                  Option.to_result ~none:(Tool.unknown "issue" (`String key))
                     (Option.map
                        (fun (k, kind, summary, _, assignee, priority, points) ->
                          let moved = (k, kind, summary, status, assignee, priority, points) in
@@ -201,24 +200,24 @@ let jira () =
   ]
 
 let miro () =
-  let boards = [ ("B1", "Ретро спринта 13"); ("B2", "Онбординг: путь пользователя") ] in
+  let boards = [ ("B1", "Sprint 13 retro"); ("B2", "Onboarding: user journey") ] in
   let items =
     ref
       [
-        ("B1", "f1", "frame", "Что было хорошо", "gray", 0, 0, 300, 420, "");
-        ("B1", "f2", "frame", "Что мешало", "gray", 340, 0, 300, 420, "");
-        ("B1", "f3", "frame", "Действия", "gray", 680, 0, 300, 420, "");
-        ("B1", "s1", "sticky", "Быстро закрыли каталог", "green", 20, 60, 120, 90, "f1");
-        ("B1", "s2", "sticky", "Ревью стало быстрее", "green", 160, 60, 120, 90, "f1");
-        ("B1", "s3", "sticky", "Стейдж падал 3 раза", "red", 360, 60, 120, 90, "f2");
-        ("B1", "s4", "sticky", "Требования по СБП менялись", "red", 500, 60, 120, 90, "f2");
-        ("B1", "s5", "sticky", "Мониторинг стейджа — Игорь", "yellow", 700, 60, 120, 90, "f3");
-        ("B1", "s6", "sticky", "Фриз за сутки до релиза", "yellow", 840, 60, 120, 90, "f3");
-        ("B2", "o1", "sticky", "Приветствие", "blue", 0, 0, 140, 90, "");
-        ("B2", "o2", "sticky", "Адрес", "blue", 180, 0, 140, 90, "");
-        ("B2", "o3", "sticky", "Каталог", "blue", 360, 0, 140, 90, "");
-        ("B2", "o4", "sticky", "Первый заказ", "blue", 540, 0, 140, 90, "");
-        ("B2", "o5", "sticky", "Автоопределение адреса? (KAI-112)", "yellow", 180, 130, 140, 90, "");
+        ("B1", "f1", "frame", "What went well", "gray", 0, 0, 300, 420, "");
+        ("B1", "f2", "frame", "What slowed us down", "gray", 340, 0, 300, 420, "");
+        ("B1", "f3", "frame", "Action items", "gray", 680, 0, 300, 420, "");
+        ("B1", "s1", "sticky", "Shipped the catalog fast", "green", 20, 60, 120, 90, "f1");
+        ("B1", "s2", "sticky", "Reviews got faster", "green", 160, 60, 120, 90, "f1");
+        ("B1", "s3", "sticky", "Staging went down 3 times", "red", 360, 60, 120, 90, "f2");
+        ("B1", "s4", "sticky", "SBP requirements kept changing", "red", 500, 60, 120, 90, "f2");
+        ("B1", "s5", "sticky", "Staging monitoring: Igor", "yellow", 700, 60, 120, 90, "f3");
+        ("B1", "s6", "sticky", "Freeze one day before release", "yellow", 840, 60, 120, 90, "f3");
+        ("B2", "o1", "sticky", "Welcome", "blue", 0, 0, 140, 90, "");
+        ("B2", "o2", "sticky", "Address", "blue", 180, 0, 140, 90, "");
+        ("B2", "o3", "sticky", "Catalog", "blue", 360, 0, 140, 90, "");
+        ("B2", "o4", "sticky", "First order", "blue", 540, 0, 140, 90, "");
+        ("B2", "o5", "sticky", "Auto-detect address? (KAI-112)", "yellow", 180, 130, 140, 90, "");
       ]
   in
   let item (_, id, kind, text, color, x, y, width, height, parent) =
@@ -238,16 +237,16 @@ let miro () =
   [
     {
       Tool.name = "board_list";
-      about = "Доски.";
+      about = "Boards.";
       access = Tool.Reads;
       fields = [];
       run = (fun _ -> Ok (`Assoc [ ("boards", `List (List.map (fun (id, name) -> `Assoc [ ("id", `String id); ("name", `String name) ]) boards)) ]));
     };
     {
       name = "board_list_items";
-      about = "Стикеры, рамки и тексты доски с координатами.";
+      about = "Stickies, frames and text on a board, with coordinates.";
       access = Tool.Reads;
-      fields = [ Tool.required "board_id" `String "Id доски, например B1" ];
+      fields = [ Tool.required "board_id" `String "Board id, e.g. B1" ];
       run =
         (fun arguments ->
           Result.map
@@ -257,21 +256,21 @@ let miro () =
                   ("name", `String (Option.value ~default:"" (List.assoc_opt board boards)));
                   ("items", `List (List.filter_map (fun ((b, _, _, _, _, _, _, _, _, _) as i) -> if b = board then Some (item i) else None) !items));
                 ])
-            (Tool.needed arguments "board_id"));
+            (Tool.given arguments "board_id"));
     };
     {
       name = "board_create_sticky";
-      about = "Добавить стикер на доску.";
+      about = "Add a sticky note to a board.";
       access = Tool.Changes;
       fields =
         [
-          Tool.required "board_id" `String "Id доски";
-          Tool.required "text" `String "Текст";
+          Tool.required "board_id" `String "Board id";
+          Tool.required "text" `String "Text";
           Tool.optional "color" `String "yellow, green, red, blue";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "board_id") (fun board ->
+          Result.bind (Tool.given arguments "board_id") (fun board ->
               Result.map
                 (fun text ->
                   let count = List.length !items in
@@ -289,25 +288,25 @@ let miro () =
                   in
                   items := !items @ [ sticky ];
                   item sticky)
-                (Tool.needed arguments "text")));
+                (Tool.given arguments "text")));
     };
   ]
 
 let github () =
   let pulls =
     [
-      (212, "СБП: оплата и возвраты", "Игорь", "open", "passing", "1 одобрение, ждёт второе", "KAI-104");
-      (215, "Онбординг: экраны 1–3", "Лена", "open", "failing", "нет ревью", "KAI-105");
-      (216, "Фикс пушей на iOS 18", "Миша", "draft", "pending", "черновик", "KAI-108");
-      (209, "Фильтр по кухне", "Игорь", "merged", "passing", "влит", "KAI-101");
+      (212, "SBP: payments and refunds", "Igor", "open", "passing", "1 approval, waiting for a second", "KAI-104");
+      (215, "Onboarding: screens 1–3", "Lena", "open", "failing", "no reviews", "KAI-105");
+      (216, "Fix push notifications on iOS 18", "Misha", "draft", "pending", "draft", "KAI-108");
+      (209, "Cuisine filter", "Igor", "merged", "passing", "merged", "KAI-101");
     ]
   in
   [
     {
       Tool.name = "list_pull_requests";
-      about = "Pull request'ы репозитория kaiten/app.";
+      about = "Pull requests in the kaiten/app repository.";
       access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "open, merged или all" ];
+      fields = [ Tool.optional "state" `String "open, merged or all" ];
       run =
         (fun arguments ->
           let state = Option.value ~default:"all" (Tool.text arguments "state") in
@@ -339,16 +338,16 @@ let github () =
 let calendar () =
   let events =
     [
-      ("10:00", "10:15", "Стендап Кайтена", "Аня, Игорь, Лена, Миша, Олег", "Zoom");
-      ("12:00", "13:00", "Ревью онбординга", "Лена, Аня", "Переговорка «Васаби»");
-      ("15:00", "15:30", "Груминг 2.5", "Аня, Игорь, Миша", "Zoom");
-      ("17:30", "18:00", "Go/no-go релиза 2.4", "Все", "Zoom");
+      ("10:00", "10:15", "Kaiten standup", "Anya, Igor, Lena, Misha, Oleg", "Zoom");
+      ("12:00", "13:00", "Onboarding review", "Lena, Anya", "Wasabi meeting room");
+      ("15:00", "15:30", "2.5 grooming", "Anya, Igor, Misha", "Zoom");
+      ("17:30", "18:00", "Release 2.4 go/no-go", "Everyone", "Zoom");
     ]
   in
   [
     {
       Tool.name = "list_events";
-      about = "События календаря на сегодня.";
+      about = "Today's calendar events.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -369,15 +368,15 @@ let calendar () =
 let sentry () =
   let issues =
     [
-      ("S-881", "TypeError: Cannot read properties of undefined (reading 'street')", "checkout.ts:88", 312, 140, "error", "5 мин назад");
-      ("S-874", "PaymentTimeout: SBP gateway 504", "payments/sbp.ts:41", 48, 31, "error", "1 ч назад");
-      ("S-860", "Push token is not registered", "ios/PushService.swift:120", 1290, 610, "warning", "3 мин назад");
+      ("S-881", "TypeError: Cannot read properties of undefined (reading 'street')", "checkout.ts:88", 312, 140, "error", "5 min ago");
+      ("S-874", "PaymentTimeout: SBP gateway 504", "payments/sbp.ts:41", 48, 31, "error", "1 h ago");
+      ("S-860", "Push token is not registered", "ios/PushService.swift:120", 1290, 610, "warning", "3 min ago");
     ]
   in
   [
     {
       Tool.name = "search_issues";
-      about = "Нерешённые ошибки проекта kaiten за сутки.";
+      about = "Unresolved errors in the kaiten project over the last day.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -407,18 +406,18 @@ let sentry () =
 let notion () =
   let pages =
     [
-      ("N1", "Релиз 2.4: чеклист", "Аня", "вчера", "Фриз в четверг 18:00. Go/no-go в пятницу 17:30. Ответственный за релиз — Игорь.");
-      ("N2", "Онбординг: исследование", "Лена", "3 дня назад", "8 из 12 пользователей бросают на шаге адреса. Гипотеза: автоопределение.");
-      ("N3", "Дежурства по проду", "Игорь", "неделю назад", "Неделя 47 — Игорь, неделя 48 — Миша.");
+      ("N1", "Release 2.4 checklist", "Anya", "yesterday", "Freeze Thursday 18:00. Go/no-go Friday 17:30. Release owner: Igor.");
+      ("N2", "Onboarding: research", "Lena", "3 days ago", "8 of 12 users drop off at the address step. Hypothesis: auto-detection.");
+      ("N3", "Prod on-call rota", "Igor", "a week ago", "Week 47: Igor, week 48: Misha.");
     ]
   in
   let page (id, title, author, updated, _) = `Assoc [ ("id", `String id); ("title", `String title); ("author", `String author); ("updated", `String updated) ] in
   [
     {
       Tool.name = "search";
-      about = "Страницы, в заголовке которых есть запрос.";
+      about = "Pages whose title contains the query.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Часть заголовка" ];
+      fields = [ Tool.optional "query" `String "Part of the title" ];
       run =
         (fun arguments ->
           let query = String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments "query")) in
@@ -431,13 +430,13 @@ let notion () =
     };
     {
       name = "fetch";
-      about = "Текст страницы.";
+      about = "Page text.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Id страницы" ];
+      fields = [ Tool.required "id" `String "Page id" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "id") (fun id ->
-              Option.to_result ~none:("Нет страницы " ^ id)
+          Result.bind (Tool.given arguments "id") (fun id ->
+              Option.to_result ~none:(Tool.unknown "page" (`String id))
                 (Option.map
                    (fun ((_, _, _, _, text) as p) -> match page p with `Assoc fields -> `Assoc (fields @ [ ("text", `String text) ]) | other -> other)
                    (List.find_opt (fun (i, _, _, _, _) -> i = id) pages))));

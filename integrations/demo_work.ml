@@ -14,21 +14,18 @@ let searched arguments key texts =
   let rec at i = i + n <= String.length text && (String.sub text i n = query || at (i + 1)) in
   n = 0 || at 0
 
-let needed_number arguments key =
-  Option.to_result ~none:("Нужен числовой аргумент " ^ key) (Yojson.Safe.Util.to_int_option (Yojson.Safe.Util.member key arguments))
-
 let linear () =
   let issues =
     ref
       [
-        ("MOB-31", "Пуши не приходят на iOS 18", "В работе", "Миша", "Срочно", "Релиз 2.4", "KAI-108", "После перехода на iOS 18 токены APNs не регистрируются. Sentry S-860, 1290 событий.");
-        ("MOB-32", "Обновить APNs-сертификат", "Готово", "Миша", "Высокий", "Релиз 2.4", "KAI-108", "Старый сертификат истекает 1 декабря. Перевыпущен, ключ в хранилище.");
-        ("MOB-34", "Экраны онбординга в приложении", "В работе", "Миша", "Высокий", "Релиз 2.4", "KAI-105", "Вёрстка по макетам Лены из Figma «Кайтен — Онбординг 2.4», экраны 1–4.");
-        ("MOB-35", "Шаг «Адрес»: не пускать дальше с пустым полем", "К работе", "Миша", "Срочно", "Релиз 2.4", "KAI-111", "Клиентская защита от пустого адреса, пока Игорь чинит checkout.ts:88.");
-        ("MOB-36", "Кнопка СБП на экране оплаты", "На ревью", "Миша", "Высокий", "Релиз 2.4", "KAI-104", "Переход в банк по deeplink и возврат на kaiten://pay/result.");
-        ("MOB-37", "Геолокация для автоопределения адреса", "Бэклог", "Лена", "Средний", "Релиз 2.5", "KAI-112", "Запрос разрешения на геолокацию на шаге адреса. Нужен экран отказа.");
-        ("MOB-38", "Повтор заказа из истории", "Бэклог", "Миша", "Низкий", "Релиз 2.5", "KAI-109", "Перенесено из 2.4 по решению стендапа.");
-        ("MOB-39", "Смоук-тест сборки 2.4 в TestFlight", "К работе", "Олег", "Высокий", "Релиз 2.4", "KAI-113", "Пройти чек-лист из Airtable, особенно повтор оплаты.");
+        ("MOB-31", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "Urgent", "Release 2.4", "KAI-108", "Since the move to iOS 18, APNs tokens don't register. Sentry S-860, 1290 events.");
+        ("MOB-32", "Renew the APNs certificate", "Done", "Misha", "High", "Release 2.4", "KAI-108", "The old certificate expires December 1. Reissued, the key is in the vault.");
+        ("MOB-34", "Onboarding screens in the app", "In Progress", "Misha", "High", "Release 2.4", "KAI-105", "Build from Lena's mockups in Figma \"Kaiten — Onboarding 2.4\", screens 1–4.");
+        ("MOB-35", "Address step: block Next while the field is empty", "To Do", "Misha", "Urgent", "Release 2.4", "KAI-111", "Client-side guard against an empty address while Igor fixes checkout.ts:88.");
+        ("MOB-36", "SBP button on the payment screen", "In Review", "Misha", "High", "Release 2.4", "KAI-104", "Hand off to the bank via deeplink and return to kaiten://pay/result.");
+        ("MOB-37", "Geolocation for address auto-detection", "Backlog", "Lena", "Medium", "Release 2.5", "KAI-112", "Ask for location permission at the address step. Needs a denied-permission screen.");
+        ("MOB-38", "Reorder from history", "Backlog", "Misha", "Low", "Release 2.5", "KAI-109", "Moved out of 2.4 as decided at standup.");
+        ("MOB-39", "Smoke test of the 2.4 build in TestFlight", "To Do", "Oleg", "High", "Release 2.4", "KAI-113", "Run the Airtable checklist, especially the payment retry.");
       ]
   in
   let fields (id, title, state, assignee, priority, project, jira, _) =
@@ -42,13 +39,13 @@ let linear () =
       ("jira", `String jira);
     ]
   in
-  let found id = Option.to_result ~none:("Нет задачи " ^ id) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) !issues) in
+  let found id = Option.to_result ~none:(Tool.unknown "issue" (`String id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) !issues) in
   [
     {
       Tool.name = "list_issues";
-      about = "Задачи команды Mobile в Linear; фильтры по статусу и исполнителю.";
+      about = "Mobile team issues in Linear; filter by state and assignee.";
       access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "Статус, например «В работе»"; Tool.optional "assignee" `String "Исполнитель, например Миша" ];
+      fields = [ Tool.optional "state" `String "State, e.g. \"In Progress\""; Tool.optional "assignee" `String "Assignee, e.g. Misha" ];
       run =
         (fun arguments ->
           Ok
@@ -64,25 +61,25 @@ let linear () =
     };
     {
       name = "get_issue";
-      about = "Одна задача с описанием.";
+      about = "One issue with its description.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Идентификатор, например MOB-31" ];
+      fields = [ Tool.required "id" `String "Identifier, e.g. MOB-31" ];
       run =
         (fun arguments ->
           Result.map
             (fun ((_, _, _, _, _, _, _, description) as issue) -> `Assoc (fields issue @ [ ("description", `String description) ]))
-            (Result.bind (Tool.needed arguments "id") found));
+            (Result.bind (Tool.given arguments "id") found));
     };
     {
       name = "update_issue";
-      about = "Сменить статус, исполнителя или приоритет задачи.";
+      about = "Change an issue's state, assignee or priority.";
       access = Tool.Changes;
       fields =
         [
-          Tool.required "id" `String "Идентификатор";
-          Tool.optional "state" `String "Новый статус";
-          Tool.optional "assignee" `String "Новый исполнитель";
-          Tool.optional "priority" `String "Срочно, Высокий, Средний, Низкий";
+          Tool.required "id" `String "Identifier";
+          Tool.optional "state" `String "New status";
+          Tool.optional "assignee" `String "New assignee";
+          Tool.optional "priority" `String "Urgent, High, Medium, Low";
         ];
       run =
         (fun arguments ->
@@ -93,23 +90,23 @@ let linear () =
               in
               issues := List.map (fun ((other, _, _, _, _, _, _, _) as issue) -> if other = id then updated else issue) !issues;
               `Assoc (fields updated @ [ ("description", `String description) ]))
-            (Result.bind (Tool.needed arguments "id") found));
+            (Result.bind (Tool.given arguments "id") found));
     };
   ]
 
 let asana () =
-  let projects = [ ("1201", "Запуск 2.4"); ("1202", "Партнёры: подключение СБП") ] in
+  let projects = [ ("1201", "Launch 2.4"); ("1202", "Partners: SBP onboarding") ] in
   let tasks =
     ref
       [
-        ("8801", "Тексты «Что нового в 2.4» для сторов", "В процессе", "Аня", "2026-11-19", "1201", "СБП, новый онбординг, исправление пушей на iOS (KAI-108).");
-        ("8802", "Скриншоты нового онбординга для сторов", "К работе", "Лена", "2026-11-19", "1201", "Взять финальные экраны из Figma после ревью онбординга.");
-        ("8803", "Пуш-рассылка «Платите через СБП»", "К работе", "Аня", "2026-11-21", "1201", "Только после фикса пушей на iOS (KAI-108), иначе половина не получит.");
-        ("8804", "Промокод на первый заказ через СБП", "Готово", "Аня", "2026-11-17", "1201", "Код KAITEN-SBP, скидка 200 ₽, до конца года.");
-        ("8805", "Обучить поддержку: двойное списание и возвраты", "В процессе", "Олег", "2026-11-20", "1201", "Скрипт в Confluence, связанный баг KAI-113.");
-        ("8806", "Письмо ресторанам о запуске СБП", "В процессе", "Аня", "2026-11-20", "1202", "Список адресатов — пилотные рестораны из HubSpot.");
-        ("8807", "Допсоглашение с банком «Восход» по СБП", "Готово", "Игорь", "2026-11-14", "1202", "Подписано, продовый мерчант-ID получен.");
-        ("8808", "Подключить 5 пилотных ресторанов", "К работе", "Игорь", "2026-11-25", "1202", "Вёсла, Тесто, Хинкальная 108, Гриль-Бро, Булка.");
+        ("8801", "\"What's new in 2.4\" copy for the stores", "In Progress", "Anya", "2026-11-19", "1201", "SBP, new onboarding, iOS push fix (KAI-108).");
+        ("8802", "Store screenshots of the new onboarding", "To Do", "Lena", "2026-11-19", "1201", "Take the final screens from Figma after the onboarding review.");
+        ("8803", "\"Pay with SBP\" push campaign", "To Do", "Anya", "2026-11-21", "1201", "Only after the iOS push fix (KAI-108), otherwise half won't get it.");
+        ("8804", "Promo code for the first SBP order", "Done", "Anya", "2026-11-17", "1201", "Code KAITEN-SBP, 200 ₽ off, until the end of the year.");
+        ("8805", "Train support: double charges and refunds", "In Progress", "Oleg", "2026-11-20", "1201", "Script in Confluence, related bug KAI-113.");
+        ("8806", "Email restaurants about the SBP launch", "In Progress", "Anya", "2026-11-20", "1202", "Recipients: pilot restaurants from HubSpot.");
+        ("8807", "SBP addendum with Voskhod bank", "Done", "Igor", "2026-11-14", "1202", "Signed, production merchant ID received.");
+        ("8808", "Onboard 5 pilot restaurants", "To Do", "Igor", "2026-11-25", "1202", "Vesla, Testo, Khinkali 108, Grill Bro, Bulka.");
       ]
   in
   let fields (gid, name, section, assignee, due, project, _) =
@@ -119,15 +116,15 @@ let asana () =
       ("section", `String section);
       ("assignee", `String assignee);
       ("due_on", `String due);
-      ("completed", `Bool (section = "Готово"));
+      ("completed", `Bool (section = "Done"));
       ("project", `String (Option.value ~default:"" (List.assoc_opt project projects)));
     ]
   in
-  let found gid = Option.to_result ~none:("Нет задачи " ^ gid) (List.find_opt (fun (g, _, _, _, _, _, _) -> g = gid) !tasks) in
+  let found gid = Option.to_result ~none:(Tool.unknown "task" (`String gid)) (List.find_opt (fun (g, _, _, _, _, _, _) -> g = gid) !tasks) in
   [
     {
       Tool.name = "asana_get_projects";
-      about = "Проекты рабочего пространства Кайтен.";
+      about = "Projects in the Kaiten workspace.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -150,13 +147,13 @@ let asana () =
     };
     {
       name = "asana_search_tasks";
-      about = "Задачи; фильтры по проекту, исполнителю и секции.";
+      about = "Tasks; filter by project, assignee and section.";
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "project_gid" `String "Id проекта, например 1201";
-          Tool.optional "assignee" `String "Исполнитель";
-          Tool.optional "section" `String "К работе, В процессе, Готово";
+          Tool.optional "project_gid" `String "Project id, e.g. 1201";
+          Tool.optional "assignee" `String "Assignee";
+          Tool.optional "section" `String "To Do, In Progress, Done";
         ];
       run =
         (fun arguments ->
@@ -175,25 +172,25 @@ let asana () =
     };
     {
       name = "asana_get_task";
-      about = "Одна задача с заметками.";
+      about = "One task with its notes.";
       access = Tool.Reads;
-      fields = [ Tool.required "task_gid" `String "Id задачи, например 8803" ];
+      fields = [ Tool.required "task_gid" `String "Task id, e.g. 8803" ];
       run =
         (fun arguments ->
           Result.map
             (fun ((_, _, _, _, _, _, notes) as task) -> `Assoc (fields task @ [ ("notes", `String notes) ]))
-            (Result.bind (Tool.needed arguments "task_gid") found));
+            (Result.bind (Tool.given arguments "task_gid") found));
     };
     {
       name = "asana_update_task";
-      about = "Перенести задачу в секцию, сменить исполнителя или срок.";
+      about = "Move a task to a section, change its assignee or due date.";
       access = Tool.Changes;
       fields =
         [
-          Tool.required "task_gid" `String "Id задачи";
-          Tool.optional "section" `String "К работе, В процессе, Готово";
-          Tool.optional "assignee" `String "Новый исполнитель";
-          Tool.optional "due_on" `String "Срок, ГГГГ-ММ-ДД";
+          Tool.required "task_gid" `String "Task id";
+          Tool.optional "section" `String "To Do, In Progress, Done";
+          Tool.optional "assignee" `String "New assignee";
+          Tool.optional "due_on" `String "Due date, YYYY-MM-DD";
         ];
       run =
         (fun arguments ->
@@ -202,24 +199,24 @@ let asana () =
               let updated = (gid, name, chosen arguments "section" section, chosen arguments "assignee" assignee, chosen arguments "due_on" due, project, notes) in
               tasks := List.map (fun ((other, _, _, _, _, _, _) as task) -> if other = gid then updated else task) !tasks;
               `Assoc (fields updated @ [ ("notes", `String notes) ]))
-            (Result.bind (Tool.needed arguments "task_gid") found));
+            (Result.bind (Tool.given arguments "task_gid") found));
     };
   ]
 
 let trello () =
-  let lists = [ ("L1", "Сделать"); ("L2", "В процессе"); ("L3", "Готово") ] in
+  let lists = [ ("L1", "To Do"); ("L2", "In Progress"); ("L3", "Done") ] in
   let cards =
     ref
       [
-        ("c1", "L1", "Фриз ветки release/2.4 (чт 18:00)", "Игорь", "2026-11-19", [ "Релиз" ]);
-        ("c2", "L2", "Регресс 2.4 на стейдже", "Олег", "2026-11-19", [ "QA" ]);
-        ("c3", "L1", "Починить KAI-111 до фриза", "Игорь", "2026-11-19", [ "Блокер" ]);
-        ("c4", "L1", "Сборка iOS в TestFlight", "Миша", "2026-11-20", [ "iOS" ]);
-        ("c5", "L2", "Сборка Android во внутреннее тестирование", "Миша", "2026-11-20", [ "Android" ]);
-        ("c6", "L2", "Release notes 2.4 в Confluence", "Аня", "2026-11-20", [ "Доки" ]);
-        ("c7", "L1", "Go/no-go релиза 2.4 (17:30)", "Аня", "2026-11-18", [ "Релиз" ]);
-        ("c8", "L3", "Мониторинг стейджа (действие из ретро)", "Игорь", "2026-11-14", [ "Процесс" ]);
-        ("c9", "L3", "Макеты онбординга утверждены", "Лена", "2026-11-16", [ "Дизайн" ]);
+        ("c1", "L1", "Freeze the release/2.4 branch (Thu 18:00)", "Igor", "2026-11-19", [ "Release" ]);
+        ("c2", "L2", "2.4 regression on staging", "Oleg", "2026-11-19", [ "QA" ]);
+        ("c3", "L1", "Fix KAI-111 before the freeze", "Igor", "2026-11-19", [ "Blocker" ]);
+        ("c4", "L1", "iOS build to TestFlight", "Misha", "2026-11-20", [ "iOS" ]);
+        ("c5", "L2", "Android build to internal testing", "Misha", "2026-11-20", [ "Android" ]);
+        ("c6", "L2", "Release notes 2.4 in Confluence", "Anya", "2026-11-20", [ "Docs" ]);
+        ("c7", "L1", "Release 2.4 go/no-go (17:30)", "Anya", "2026-11-18", [ "Release" ]);
+        ("c8", "L3", "Staging monitoring (retro action item)", "Igor", "2026-11-14", [ "Process" ]);
+        ("c9", "L3", "Onboarding mockups approved", "Lena", "2026-11-16", [ "Design" ]);
       ]
   in
   let card (id, list, name, member, due, labels) =
@@ -234,13 +231,13 @@ let trello () =
       ]
   in
   let list arguments =
-    Result.bind (Tool.needed arguments "listId") (fun id ->
-        if List.mem_assoc id lists then Ok id else Error ("Нет списка " ^ id))
+    Result.bind (Tool.given arguments "listId") (fun id ->
+        if List.mem_assoc id lists then Ok id else Error (Tool.unknown "list" (`String id)))
   in
   [
     {
       Tool.name = "get_lists";
-      about = "Списки доски «Кайтен: чек-лист релиза 2.4».";
+      about = "Lists on the board \"Kaiten: release 2.4 checklist\".";
       access = Tool.Reads;
       fields = [];
       run =
@@ -263,9 +260,9 @@ let trello () =
     };
     {
       name = "get_cards_by_list_id";
-      about = "Карточки одного списка.";
+      about = "Cards in one list.";
       access = Tool.Reads;
-      fields = [ Tool.required "listId" `String "Id списка, например L1" ];
+      fields = [ Tool.required "listId" `String "List id, e.g. L1" ];
       run =
         (fun arguments ->
           Result.map
@@ -274,14 +271,14 @@ let trello () =
     };
     {
       name = "move_card";
-      about = "Переложить карточку в другой список.";
+      about = "Move a card to another list.";
       access = Tool.Changes;
-      fields = [ Tool.required "cardId" `String "Id карточки, например c3"; Tool.required "listId" `String "Id списка" ];
+      fields = [ Tool.required "cardId" `String "Card id, e.g. c3"; Tool.required "listId" `String "List id" ];
       run =
         (fun arguments ->
           Result.bind (list arguments) (fun target ->
-              Result.bind (Tool.needed arguments "cardId") (fun id ->
-                  Option.to_result ~none:("Нет карточки " ^ id)
+              Result.bind (Tool.given arguments "cardId") (fun id ->
+                  Option.to_result ~none:(Tool.unknown "card" (`String id))
                     (Option.map
                        (fun (c, _, name, member, due, labels) ->
                          let moved = (c, target, name, member, due, labels) in
@@ -291,33 +288,33 @@ let trello () =
     };
     {
       name = "add_card_to_list";
-      about = "Новая карточка в списке.";
+      about = "Add a new card to a list.";
       access = Tool.Changes;
-      fields = [ Tool.required "listId" `String "Id списка"; Tool.required "name" `String "Название"; Tool.optional "member" `String "Участник" ];
+      fields = [ Tool.required "listId" `String "List id"; Tool.required "name" `String "Name"; Tool.optional "member" `String "Member" ];
       run =
         (fun arguments ->
           Result.bind (list arguments) (fun target ->
               Result.map
                 (fun name ->
-                  let added = ("c" ^ string_of_int (List.length !cards + 1), target, name, chosen arguments "member" "Вы", "", []) in
+                  let added = ("c" ^ string_of_int (List.length !cards + 1), target, name, chosen arguments "member" "You", "", []) in
                   cards := !cards @ [ added ];
                   card added)
-                (Tool.needed arguments "name")));
+                (Tool.given arguments "name")));
     };
   ]
 
 let confluence () =
-  let spaces = [ ("KAI", "Кайтен"); ("SUP", "Поддержка") ] in
+  let spaces = [ ("KAI", "Kaiten"); ("SUP", "Support") ] in
   let pages =
     ref
       [
-        ("101", "KAI", "Release notes 2.4", "Аня", "2026-11-17", "Оплата через СБП (KAI-104). Новый онбординг из четырёх экранов (KAI-105). Пуши на iOS 18 снова приходят (KAI-108). Исправлено падение корзины при пустом адресе (KAI-111).");
-        ("102", "KAI", "СБП: схема интеграции и возвраты", "Игорь", "2026-11-12", "Клиент → банк «Восход» по deeplink → вебхук /payments/sbp/callback → kaiten://pay/result. Возврат — через API банка в течение 3 дней. Таймаут шлюза 504 ловим ретраем (Sentry S-874).");
-        ("103", "KAI", "Онбординг 2.4: требования", "Лена", "2026-11-15", "Экраны: Приветствие → Адрес → Каталог → Первый заказ. 8 из 12 пользователей бросают на шаге адреса, поэтому в 2.5 — автоопределение (KAI-112).");
-        ("104", "KAI", "Тест-план релиза 2.4", "Олег", "2026-11-17", "Регресс на стейдже в четверг до фриза. Блокеры: KAI-111 (корзина) и KAI-113 (двойное списание). Кейсы — в Airtable «Тест-кейсы 2.4».");
-        ("105", "KAI", "Постмортем: падение корзины на пустом адресе", "Игорь", "2026-11-18", "После миграции профиля у части пользователей address = null. checkout.ts:88 читает address.street без проверки. 312 событий в Sentry (S-881).");
-        ("106", "SUP", "Скрипт поддержки: двойное списание", "Олег", "2026-11-16", "Извиниться, проверить платёж в админке, оформить возврат второго списания. Баг KAI-113 чиним к 2.4.");
-        ("107", "KAI", "Пуши iOS: чек-лист APNs", "Миша", "2026-11-14", "Новый сертификат APNs, перерегистрация токенов при старте, проверка на iOS 18. Задача MOB-31 в Linear.");
+        ("101", "KAI", "Release notes 2.4", "Anya", "2026-11-17", "SBP payments (KAI-104). New four-screen onboarding (KAI-105). Push notifications on iOS 18 arrive again (KAI-108). Fixed the cart crash on an empty address (KAI-111).");
+        ("102", "KAI", "SBP: integration flow and refunds", "Igor", "2026-11-12", "Client → Voskhod bank via deeplink → webhook /payments/sbp/callback → kaiten://pay/result. Refunds go through the bank API within 3 days. Gateway 504 timeouts are retried (Sentry S-874).");
+        ("103", "KAI", "Onboarding 2.4: requirements", "Lena", "2026-11-15", "Screens: Welcome → Address → Catalog → First order. 8 of 12 users drop off at the address step, so 2.5 gets auto-detection (KAI-112).");
+        ("104", "KAI", "Release 2.4 test plan", "Oleg", "2026-11-17", "Regression on staging Thursday before the freeze. Blockers: KAI-111 (cart) and KAI-113 (double charge). Cases are in Airtable \"2.4 test cases\".");
+        ("105", "KAI", "Postmortem: cart crash on an empty address", "Igor", "2026-11-18", "After the profile migration some users have address = null. checkout.ts:88 reads address.street without a check. 312 events in Sentry (S-881).");
+        ("106", "SUP", "Support script: double charge", "Oleg", "2026-11-16", "Apologize, check the payment in the admin panel, refund the second charge. Bug KAI-113 is being fixed for 2.4.");
+        ("107", "KAI", "iOS push: APNs checklist", "Misha", "2026-11-14", "New APNs certificate, token re-registration on launch, testing on iOS 18. Issue MOB-31 in Linear.");
       ]
   in
   let fields (id, space, title, author, updated, _) =
@@ -326,7 +323,7 @@ let confluence () =
   [
     {
       Tool.name = "getConfluenceSpaces";
-      about = "Пространства Confluence.";
+      about = "Confluence spaces.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -349,9 +346,9 @@ let confluence () =
     };
     {
       name = "searchConfluenceUsingCql";
-      about = "Страницы, где в заголовке или тексте встречается запрос; пустой запрос — все страницы.";
+      about = "Pages whose title or text contains the query; an empty query returns all pages.";
       access = Tool.Reads;
-      fields = [ Tool.optional "cql" `String "Текст для поиска, например СБП" ];
+      fields = [ Tool.optional "cql" `String "Text to search for, e.g. SBP" ];
       run =
         (fun arguments ->
           Ok
@@ -366,32 +363,32 @@ let confluence () =
     };
     {
       name = "getConfluencePage";
-      about = "Страница с текстом.";
+      about = "A page with its text.";
       access = Tool.Reads;
-      fields = [ Tool.required "pageId" `String "Id страницы, например 101" ];
+      fields = [ Tool.required "pageId" `String "Page id, e.g. 101" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "pageId") (fun id ->
-              Option.to_result ~none:("Нет страницы " ^ id)
+          Result.bind (Tool.given arguments "pageId") (fun id ->
+              Option.to_result ~none:(Tool.unknown "page" (`String id))
                 (Option.map
                    (fun ((_, _, _, _, _, body) as page) -> `Assoc (fields page @ [ ("body", `String body) ]))
                    (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !pages))));
     };
     {
       name = "createConfluencePage";
-      about = "Создать страницу в пространстве.";
+      about = "Create a page in a space.";
       access = Tool.Changes;
-      fields = [ Tool.required "spaceKey" `String "KAI или SUP"; Tool.required "title" `String "Заголовок"; Tool.required "body" `String "Текст" ];
+      fields = [ Tool.required "spaceKey" `String "KAI or SUP"; Tool.required "title" `String "Title"; Tool.required "body" `String "Text" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "spaceKey") (fun space ->
-              Result.bind (Tool.needed arguments "title") (fun title ->
+          Result.bind (Tool.given arguments "spaceKey") (fun space ->
+              Result.bind (Tool.given arguments "title") (fun title ->
                   Result.map
                     (fun body ->
-                      let created = (string_of_int (101 + List.length !pages), space, title, "Вы", "2026-11-18", body) in
+                      let created = (string_of_int (101 + List.length !pages), space, title, "You", "2026-11-18", body) in
                       pages := !pages @ [ created ];
                       `Assoc (fields created @ [ ("body", `String body) ]))
-                    (Tool.needed arguments "body"))));
+                    (Tool.given arguments "body"))));
     };
   ]
 
@@ -399,27 +396,27 @@ let figma () =
   let files =
     [
       ( "fK7onb",
-        "Кайтен — Онбординг 2.4",
+        "Kaiten — Onboarding 2.4",
         "2026-11-17T16:40",
-        "Лена",
+        "Lena",
         [
-          ("0:1", "Экраны", [ "Приветствие"; "Адрес"; "Автоопределение адреса"; "Каталог"; "Первый заказ" ]);
-          ("0:2", "Компоненты", [ "Кнопки"; "Поля ввода"; "Иконки" ]);
+          ("0:1", "Screens", [ "Welcome"; "Address"; "Address auto-detection"; "Catalog"; "First order" ]);
+          ("0:2", "Components", [ "Buttons"; "Inputs"; "Icons" ]);
         ] );
-      ("fP4pay", "Кайтен — Оплата и СБП", "2026-11-12T11:05", "Лена", [ ("0:1", "Чекаут", [ "Корзина"; "Пустой адрес — ошибка"; "Выбор оплаты"; "СБП: переход в банк"; "Успех" ]) ]);
-      ("fDS001", "Кайтен — Дизайн-система", "2026-11-03T09:30", "Лена", [ ("0:1", "Токены", [ "Цвета"; "Типографика" ]); ("0:2", "Компоненты", [ "Карточка ресторана"; "Корзина" ]) ]);
+      ("fP4pay", "Kaiten — Payments and SBP", "2026-11-12T11:05", "Lena", [ ("0:1", "Checkout", [ "Cart"; "Empty address error"; "Payment method"; "SBP: bank handoff"; "Success" ]) ]);
+      ("fDS001", "Kaiten — Design system", "2026-11-03T09:30", "Lena", [ ("0:1", "Tokens", [ "Colors"; "Typography" ]); ("0:2", "Components", [ "Restaurant card"; "Cart" ]) ]);
     ]
   in
   let comments =
     ref
       [
-        ("1", "fK7onb", "Аня", "Шаг с адресом точно нужен до каталога?", "Адрес", "2026-11-17T10:20", `Resolved);
-        ("2", "fK7onb", "Лена", "Добавила вариант с автоопределением, см. KAI-112", "Автоопределение адреса", "2026-11-17T10:44", `Open);
-        ("3", "fK7onb", "Миша", "Анимация приветствия тяжёлая для старых Android, можно Lottie полегче?", "Приветствие", "2026-11-17T12:10", `Open);
-        ("4", "fK7onb", "Олег", "Что показываем, если геолокация запрещена?", "Автоопределение адреса", "2026-11-17T15:02", `Open);
-        ("5", "fP4pay", "Игорь", "Банк возвращает нас на kaiten://pay/result — нужен экран ожидания", "СБП: переход в банк", "2026-11-11T14:30", `Open);
-        ("6", "fP4pay", "Олег", "Нет состояния для пустого адреса — отсюда KAI-111", "Пустой адрес — ошибка", "2026-11-12T09:15", `Resolved);
-        ("7", "fP4pay", "Лена", "Нарисовала экран ошибки адреса, Игорь, глянь", "Пустой адрес — ошибка", "2026-11-12T11:05", `Open);
+        ("1", "fK7onb", "Anya", "Do we really need the address step before the catalog?", "Address", "2026-11-17T10:20", `Resolved);
+        ("2", "fK7onb", "Lena", "Added an auto-detection variant, see KAI-112", "Address auto-detection", "2026-11-17T10:44", `Open);
+        ("3", "fK7onb", "Misha", "The welcome animation is heavy for old Androids, can we use a lighter Lottie?", "Welcome", "2026-11-17T12:10", `Open);
+        ("4", "fK7onb", "Oleg", "What do we show if location access is denied?", "Address auto-detection", "2026-11-17T15:02", `Open);
+        ("5", "fP4pay", "Igor", "The bank sends us back to kaiten://pay/result, so we need a waiting screen", "SBP: bank handoff", "2026-11-11T14:30", `Open);
+        ("6", "fP4pay", "Oleg", "No state for an empty address, which is where KAI-111 comes from", "Empty address error", "2026-11-12T09:15", `Resolved);
+        ("7", "fP4pay", "Lena", "Drew the address error screen, Igor, take a look", "Empty address error", "2026-11-12T11:05", `Open);
       ]
   in
   let summary (key, name, modified, editor, _) =
@@ -437,22 +434,22 @@ let figma () =
       ]
   in
   let file arguments =
-    Result.bind (Tool.needed arguments "file_key") (fun key ->
-        Option.to_result ~none:("Нет файла " ^ key) (List.find_opt (fun (k, _, _, _, _) -> k = key) files))
+    Result.bind (Tool.given arguments "file_key") (fun key ->
+        Option.to_result ~none:(Tool.unknown "file" (`String key)) (List.find_opt (fun (k, _, _, _, _) -> k = key) files))
   in
   [
     {
       Tool.name = "get_project_files";
-      about = "Файлы проекта «Кайтен».";
+      about = "Files in the Kaiten project.";
       access = Tool.Reads;
       fields = [];
       run = (fun _ -> Ok (`Assoc [ ("files", `List (List.map (fun f -> `Assoc (summary f)) files)) ]));
     };
     {
       name = "get_file";
-      about = "Файл: страницы и фреймы.";
+      about = "A file: its pages and frames.";
       access = Tool.Reads;
-      fields = [ Tool.required "file_key" `String "Ключ файла, например fK7onb" ];
+      fields = [ Tool.required "file_key" `String "File key, e.g. fK7onb" ];
       run =
         (fun arguments ->
           Result.map
@@ -467,9 +464,9 @@ let figma () =
     };
     {
       name = "get_comments";
-      about = "Комментарии к файлу.";
+      about = "Comments on a file.";
       access = Tool.Reads;
-      fields = [ Tool.required "file_key" `String "Ключ файла" ];
+      fields = [ Tool.required "file_key" `String "File key" ];
       run =
         (fun arguments ->
           Result.map
@@ -479,39 +476,39 @@ let figma () =
     };
     {
       name = "post_comment";
-      about = "Оставить комментарий к файлу.";
+      about = "Leave a comment on a file.";
       access = Tool.Changes;
-      fields = [ Tool.required "file_key" `String "Ключ файла"; Tool.required "message" `String "Текст"; Tool.optional "frame" `String "Фрейм" ];
+      fields = [ Tool.required "file_key" `String "File key"; Tool.required "message" `String "Text"; Tool.optional "frame" `String "Frame" ];
       run =
         (fun arguments ->
           Result.bind (file arguments) (fun (key, _, _, _, _) ->
               Result.map
                 (fun message ->
-                  let posted = (string_of_int (List.length !comments + 1), key, "Вы", message, chosen arguments "frame" "", "2026-11-18T" ^ clock (), `Open) in
+                  let posted = (string_of_int (List.length !comments + 1), key, "You", message, chosen arguments "frame" "", "2026-11-18T" ^ clock (), `Open) in
                   comments := !comments @ [ posted ];
                   comment posted)
-                (Tool.needed arguments "message")));
+                (Tool.given arguments "message")));
     };
   ]
 
 let gdrive () =
   let files =
     [
-      ("d1", "Кайтен — метрики онбординга (ноябрь)", "application/vnd.google-apps.spreadsheet", "Аня", "2026-11-17T18:20", "Шаг,Пользователи,Конверсия\nПриветствие,12400,100%\nАдрес,9100,73%\nКаталог,7300,59%\nПервый заказ,3900,31%");
-      ("d2", "Релиз 2.4 — план выкатки", "application/vnd.google-apps.document", "Аня", "2026-11-17T12:00", "Чт 18:00 — фриз. Пт 10:00 — 10% Android, 12:00 — 50%, 16:00 — 100% при отсутствии новых ошибок в Sentry. iOS — после ревью App Store.");
-      ("d3", "СБП — тарифы банка «Восход»", "application/vnd.google-apps.spreadsheet", "Игорь", "2026-11-10T15:45", "Тип,Комиссия\nОплата,0.4%\nВозврат,0 ₽\nЛимит на операцию,1 000 000 ₽");
-      ("d4", "Исследование: почему уходят на шаге адреса", "application/vnd.google-apps.document", "Лена", "2026-11-14T11:30", "12 интервью. 8 человек бросили на адресе: долго вводить, путают подъезд. Рекомендация — автоопределение по геолокации (KAI-112).");
-      ("d5", "KAI-111 — логи падения корзины", "text/plain", "Олег", "2026-11-18T09:10", "TypeError: Cannot read properties of undefined (reading 'street')\n  at checkout.ts:88\nuser_id=48211 address=null после миграции профиля");
-      ("d6", "Ретро спринта 13 — итоги", "application/vnd.google-apps.document", "Аня", "2026-11-14T17:00", "Хорошо: быстро закрыли каталог. Мешало: стейдж падал 3 раза, требования по СБП менялись. Действия: мониторинг стейджа, фриз за сутки до релиза.");
-      ("d7", "Кайтен — роадмап 2.5", "application/vnd.google-apps.document", "Аня", "2026-11-16T10:00", "Автоопределение адреса (KAI-112), повтор заказа в один тап (KAI-109), аналитика воронки онбординга (KAI-107).");
+      ("d1", "Kaiten — onboarding metrics (November)", "application/vnd.google-apps.spreadsheet", "Anya", "2026-11-17T18:20", "Step,Users,Conversion\nWelcome,12400,100%\nAddress,9100,73%\nCatalog,7300,59%\nFirst order,3900,31%");
+      ("d2", "Release 2.4 rollout plan", "application/vnd.google-apps.document", "Anya", "2026-11-17T12:00", "Thu 18:00: freeze. Fri 10:00: 10% Android, 12:00: 50%, 16:00: 100% if Sentry shows no new errors. iOS after App Store review.");
+      ("d3", "SBP: Voskhod bank fees", "application/vnd.google-apps.spreadsheet", "Igor", "2026-11-10T15:45", "Type,Fee\nPayment,0.4%\nRefund,0 ₽\nPer-transaction limit,1 000 000 ₽");
+      ("d4", "Research: why users drop off at the address step", "application/vnd.google-apps.document", "Lena", "2026-11-14T11:30", "12 interviews. 8 people quit at the address: it takes long to type and they mix up the entrance. Recommendation: auto-detect from geolocation (KAI-112).");
+      ("d5", "KAI-111: cart crash logs", "text/plain", "Oleg", "2026-11-18T09:10", "TypeError: Cannot read properties of undefined (reading 'street')\n  at checkout.ts:88\nuser_id=48211 address=null after the profile migration");
+      ("d6", "Sprint 13 retro: summary", "application/vnd.google-apps.document", "Anya", "2026-11-14T17:00", "Went well: shipped the catalog fast. Slowed us down: staging went down 3 times, SBP requirements kept changing. Action items: staging monitoring, freeze one day before release.");
+      ("d7", "Kaiten — 2.5 roadmap", "application/vnd.google-apps.document", "Anya", "2026-11-16T10:00", "Address auto-detection (KAI-112), one-tap reorder (KAI-109), onboarding funnel analytics (KAI-107).");
     ]
   in
   [
     {
       Tool.name = "gdrive_search";
-      about = "Файлы Google Drive, где в названии или тексте встречается запрос.";
+      about = "Google Drive files whose name or text contains the query.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Текст для поиска" ];
+      fields = [ Tool.optional "query" `String "Text to search for" ];
       run =
         (fun arguments ->
           Ok
@@ -537,13 +534,13 @@ let gdrive () =
     };
     {
       name = "gdrive_read_file";
-      about = "Содержимое файла как текст (таблицы — CSV).";
+      about = "File contents as text (spreadsheets as CSV).";
       access = Tool.Reads;
-      fields = [ Tool.required "file_id" `String "Id файла, например d1" ];
+      fields = [ Tool.required "file_id" `String "File id, e.g. d1" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "file_id") (fun id ->
-              Option.to_result ~none:("Нет файла " ^ id)
+          Result.bind (Tool.given arguments "file_id") (fun id ->
+              Option.to_result ~none:(Tool.unknown "file" (`String id))
                 (Option.map
                    (fun (id, name, mime, _, _, content) ->
                      `Assoc [ ("id", `String id); ("name", `String name); ("mime_type", `String mime); ("content", `String content) ])
@@ -555,14 +552,14 @@ let gmail () =
   let emails =
     ref
       [
-        ("m1", "App Store Connect <no-reply@apple.com>", "you@kaiten.example", "Кайтен 2.4 (1187): Waiting for Review", "2026-11-18 08:02", "Сборка 2.4 (1187) отправлена на ревью. Обычно ревью занимает до 48 часов.", [ "INBOX"; "UNREAD" ]);
-        ("m2", "Банк «Восход» <sbp@voskhod-bank.example>", "you@kaiten.example", "СБП: продовый мерчант-ID выдан", "2026-11-14 16:30", "Допсоглашение подписано. Продовый мерчант-ID: MRC-KAI-0042. Тестовый контур отключим 1 декабря.", [ "INBOX" ]);
-        ("m3", "Sentry <noreply@sentry.io>", "you@kaiten.example", "kaiten: 3 новые ошибки за неделю", "2026-11-18 07:00", "TypeError в checkout.ts:88 — 312 событий; PaymentTimeout SBP 504 — 48; Push token is not registered — 1290.", [ "INBOX"; "UNREAD" ]);
-        ("m4", "Аня <anya@kaiten.example>", "team@kaiten.example", "План выкатки 2.4", "2026-11-17 12:05", "Команда, план в Google Drive «Релиз 2.4 — план выкатки». Go/no-go сегодня в 17:30, решаем по KAI-111 и KAI-113.", [ "INBOX" ]);
-        ("m5", "Артём Ли <owner@vesla-sushi.example>", "you@kaiten.example", "Когда будет оплата через СБП?", "2026-11-17 19:40", "Гости спрашивают про СБП. Мы готовы участвовать в пилоте, договор посмотрели.", [ "INBOX"; "UNREAD" ]);
-        ("m6", "Figma <comments@figma.com>", "you@kaiten.example", "Олег прокомментировал «Кайтен — Онбординг 2.4»", "2026-11-17 15:02", "«Что показываем, если геолокация запрещена?» — фрейм «Автоопределение адреса».", [ "INBOX" ]);
-        ("m7", "Олег <oleg@kaiten.example>", "team@kaiten.example", "Регресс 2.4: два блокера", "2026-11-18 09:30", "Провалены кейсы: корзина с пустым адресом (KAI-111) и повтор оплаты (KAI-113). Остальное зелёное.", [ "INBOX"; "UNREAD" ]);
-        ("m8", "Zoom <no-reply@zoom.us>", "you@kaiten.example", "Запись «Ревью онбординга» готова", "2026-11-17 13:10", "Запись встречи и расшифровка доступны в облаке Zoom.", [ "INBOX" ]);
+        ("m1", "App Store Connect <no-reply@apple.com>", "you@kaiten.example", "Kaiten 2.4 (1187): Waiting for Review", "2026-11-18 08:02", "Build 2.4 (1187) was submitted for review. Review usually takes up to 48 hours.", [ "INBOX"; "UNREAD" ]);
+        ("m2", "Voskhod Bank <sbp@voskhod-bank.example>", "you@kaiten.example", "SBP: production merchant ID issued", "2026-11-14 16:30", "The addendum is signed. Production merchant ID: MRC-KAI-0042. The test environment will be switched off on December 1.", [ "INBOX" ]);
+        ("m3", "Sentry <noreply@sentry.io>", "you@kaiten.example", "kaiten: 3 new errors this week", "2026-11-18 07:00", "TypeError in checkout.ts:88: 312 events; PaymentTimeout SBP 504: 48; Push token is not registered: 1290.", [ "INBOX"; "UNREAD" ]);
+        ("m4", "Anya <anya@kaiten.example>", "team@kaiten.example", "2.4 rollout plan", "2026-11-17 12:05", "Team, the plan is in Google Drive, \"Release 2.4 rollout plan\". Go/no-go today at 17:30, we decide on KAI-111 and KAI-113.", [ "INBOX" ]);
+        ("m5", "Artyom Li <owner@vesla-sushi.example>", "you@kaiten.example", "When will SBP payments be available?", "2026-11-17 19:40", "Our guests ask about SBP. We're ready to join the pilot and have reviewed the contract.", [ "INBOX"; "UNREAD" ]);
+        ("m6", "Figma <comments@figma.com>", "you@kaiten.example", "Oleg commented on \"Kaiten — Onboarding 2.4\"", "2026-11-17 15:02", "\"What do we show if location access is denied?\" on the frame \"Address auto-detection\".", [ "INBOX" ]);
+        ("m7", "Oleg <oleg@kaiten.example>", "team@kaiten.example", "2.4 regression: two blockers", "2026-11-18 09:30", "Failed cases: cart with an empty address (KAI-111) and payment retry (KAI-113). Everything else is green.", [ "INBOX"; "UNREAD" ]);
+        ("m8", "Zoom <no-reply@zoom.us>", "you@kaiten.example", "\"Onboarding review\" recording is ready", "2026-11-17 13:10", "The meeting recording and transcript are available in the Zoom cloud.", [ "INBOX" ]);
       ]
   in
   let header (id, from, _, subject, date, body, labels) =
@@ -572,9 +569,9 @@ let gmail () =
   [
     {
       Tool.name = "search_emails";
-      about = "Письма, где в отправителе, теме или тексте встречается запрос; новые сначала.";
+      about = "Emails whose sender, subject or text contains the query; newest first.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Текст для поиска"; Tool.optional "maxResults" `Integer "Сколько писем" ];
+      fields = [ Tool.optional "query" `String "Text to search for"; Tool.optional "maxResults" `Integer "How many emails" ];
       run =
         (fun arguments ->
           let found =
@@ -586,29 +583,29 @@ let gmail () =
     };
     {
       name = "read_email";
-      about = "Письмо целиком.";
+      about = "A whole email.";
       access = Tool.Reads;
-      fields = [ Tool.required "messageId" `String "Id письма, например m7" ];
+      fields = [ Tool.required "messageId" `String "Email id, e.g. m7" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "messageId") (fun id ->
-              Option.to_result ~none:("Нет письма " ^ id) (Option.map full (List.find_opt (fun (i, _, _, _, _, _, _) -> i = id) !emails))));
+          Result.bind (Tool.given arguments "messageId") (fun id ->
+              Option.to_result ~none:(Tool.unknown "email" (`String id)) (Option.map full (List.find_opt (fun (i, _, _, _, _, _, _) -> i = id) !emails))));
     };
     {
       name = "send_email";
-      about = "Отправить письмо.";
+      about = "Send an email.";
       access = Tool.Changes;
-      fields = [ Tool.required "to" `String "Адрес"; Tool.required "subject" `String "Тема"; Tool.required "body" `String "Текст" ];
+      fields = [ Tool.required "to" `String "Address"; Tool.required "subject" `String "Subject"; Tool.required "body" `String "Text" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "to") (fun to_ ->
-              Result.bind (Tool.needed arguments "subject") (fun subject ->
+          Result.bind (Tool.given arguments "to") (fun to_ ->
+              Result.bind (Tool.given arguments "subject") (fun subject ->
                   Result.map
                     (fun body ->
                       let sent = ("m" ^ string_of_int (List.length !emails + 1), "you@kaiten.example", to_, subject, "2026-11-18 " ^ clock (), body, [ "SENT" ]) in
                       emails := !emails @ [ sent ];
                       full sent)
-                    (Tool.needed arguments "body"))));
+                    (Tool.given arguments "body"))));
     };
   ]
 
@@ -616,18 +613,18 @@ let zoom () =
   let meetings =
     ref
       [
-        (85310021, "Стендап Кайтена", "2026-11-18T10:00", 15, "Аня", "Кто что делает, блокеры релиза 2.4.");
-        (85310022, "Груминг 2.5", "2026-11-18T15:00", 30, "Аня", "Автоопределение адреса (KAI-112), повтор заказа (KAI-109).");
-        (85310023, "Go/no-go релиза 2.4", "2026-11-18T17:30", 30, "Аня", "Статус KAI-111 и KAI-113, ревью App Store, план выкатки.");
-        (85310024, "Созвон с банком «Восход» по СБП", "2026-11-19T11:00", 45, "Игорь", "Таймауты шлюза 504, возвраты, переход на прод.");
-        (85310025, "Демо онбординга для ресторанов-партнёров", "2026-11-20T14:00", 60, "Лена", "Показать новый онбординг и оплату через СБП пилотным ресторанам.");
+        (85310021, "Kaiten standup", "2026-11-18T10:00", 15, "Anya", "Who is doing what, release 2.4 blockers.");
+        (85310022, "2.5 grooming", "2026-11-18T15:00", 30, "Anya", "Address auto-detection (KAI-112), reorder (KAI-109).");
+        (85310023, "Release 2.4 go/no-go", "2026-11-18T17:30", 30, "Anya", "Status of KAI-111 and KAI-113, App Store review, rollout plan.");
+        (85310024, "SBP call with Voskhod bank", "2026-11-19T11:00", 45, "Igor", "Gateway 504 timeouts, refunds, going to production.");
+        (85310025, "Onboarding demo for partner restaurants", "2026-11-20T14:00", 60, "Lena", "Show the new onboarding and SBP payments to the pilot restaurants.");
       ]
   in
   let recordings =
     [
-      (85310011, "Ревью онбординга", "2026-11-17T12:00", 52, "Шаг адреса оставляем до каталога. Автоопределение — в 2.5 (KAI-112). Лена дорисует экран отказа в геолокации.");
-      (85310012, "Стендап Кайтена", "2026-11-17T10:00", 14, "Повтор заказа (KAI-109) переносим в 2.5. Игорь берёт KAI-111 первым делом.");
-      (85310009, "Ретро спринта 13", "2026-11-14T16:00", 58, "Стейдж падал 3 раза — Игорь настроит мониторинг. Фриз за сутки до релиза.");
+      (85310011, "Onboarding review", "2026-11-17T12:00", 52, "The address step stays before the catalog. Auto-detection goes into 2.5 (KAI-112). Lena will draw the location-denied screen.");
+      (85310012, "Kaiten standup", "2026-11-17T10:00", 14, "Reorder (KAI-109) moves to 2.5. Igor takes KAI-111 first thing.");
+      (85310009, "Sprint 13 retro", "2026-11-14T16:00", 58, "Staging went down 3 times, Igor will set up monitoring. Freeze one day before release.");
     ]
   in
   let fields (id, topic, start, duration, host, _) =
@@ -643,49 +640,49 @@ let zoom () =
   [
     {
       Tool.name = "list_meetings";
-      about = "Предстоящие встречи.";
+      about = "Upcoming meetings.";
       access = Tool.Reads;
       fields = [];
       run = (fun _ -> Ok (`Assoc [ ("meetings", `List (List.map (fun m -> `Assoc (fields m)) !meetings)) ]));
     };
     {
       name = "get_meeting";
-      about = "Встреча с повесткой.";
+      about = "A meeting with its agenda.";
       access = Tool.Reads;
-      fields = [ Tool.required "meetingId" `Integer "Id встречи, например 85310023" ];
+      fields = [ Tool.required "meetingId" `Integer "Meeting id, e.g. 85310023" ];
       run =
         (fun arguments ->
-          Result.bind (needed_number arguments "meetingId") (fun id ->
-              Option.to_result ~none:("Нет встречи " ^ string_of_int id)
+          Result.bind (Tool.given_number arguments "meetingId") (fun id ->
+              Option.to_result ~none:(Tool.unknown "meeting" (`Int id))
                 (Option.map
                    (fun ((_, _, _, _, _, agenda) as m) -> `Assoc (fields m @ [ ("agenda", `String agenda) ]))
                    (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !meetings))));
     };
     {
       name = "create_meeting";
-      about = "Запланировать встречу.";
+      about = "Schedule a meeting.";
       access = Tool.Changes;
       fields =
         [
-          Tool.required "topic" `String "Тема";
-          Tool.required "start_time" `String "Начало, например 2026-11-19T12:00";
-          Tool.optional "duration" `Integer "Минут, по умолчанию 30";
-          Tool.optional "agenda" `String "Повестка";
+          Tool.required "topic" `String "Subject";
+          Tool.required "start_time" `String "Start, e.g. 2026-11-19T12:00";
+          Tool.optional "duration" `Integer "Minutes, 30 by default";
+          Tool.optional "agenda" `String "Agenda";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "topic") (fun topic ->
+          Result.bind (Tool.given arguments "topic") (fun topic ->
               Result.map
                 (fun start ->
                   let agenda = chosen arguments "agenda" "" in
-                  let created = (85310026 + List.length !meetings, topic, start, Tool.number arguments "duration" ~default:30, "Вы", agenda) in
+                  let created = (85310026 + List.length !meetings, topic, start, Tool.number arguments "duration" ~default:30, "You", agenda) in
                   meetings := !meetings @ [ created ];
                   `Assoc (fields created @ [ ("agenda", `String agenda) ]))
-                (Tool.needed arguments "start_time")));
+                (Tool.given arguments "start_time")));
     };
     {
       name = "list_recordings";
-      about = "Облачные записи прошедших встреч с кратким пересказом.";
+      about = "Cloud recordings of past meetings with a short summary.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -705,29 +702,29 @@ let zoom () =
   ]
 
 let discord () =
-  let channels = [ ("1001", "анонсы", "Новости приложения"); ("1002", "баги", "Нашли баг — пишите сюда"); ("1003", "идеи", "Чего не хватает в Кайтене") ] in
+  let channels = [ ("1001", "announcements", "App news"); ("1002", "bugs", "Found a bug? Post here"); ("1003", "ideas", "What Kaiten is missing") ] in
   let messages =
     Hashtbl.of_seq
       (List.to_seq
          [
            ( "1001",
              [
-               ("m11", "Аня (Кайтен)", "В пятницу выходит 2.4: оплата через СБП и новый онбординг 🎉", "2026-11-17T12:00");
-               ("m12", "Аня (Кайтен)", "Промокод KAITEN-SBP — 200 ₽ на первый заказ через СБП", "2026-11-17T12:05");
+               ("m11", "Anya (Kaiten)", "2.4 ships on Friday: SBP payments and a new onboarding 🎉", "2026-11-17T12:00");
+               ("m12", "Anya (Kaiten)", "Promo code KAITEN-SBP: 200 ₽ off your first SBP order", "2026-11-17T12:05");
              ] );
            ( "1002",
              [
-               ("m21", "kira_m", "После обновления бета-сборки корзина вылетает, если адрес не заполнен 😩", "2026-11-18T09:41");
-               ("m22", "dimon_ios", "На iOS 18 пуши о статусе заказа не приходят вообще", "2026-11-18T09:55");
-               ("m23", "Олег (Кайтен)", "Спасибо! Оба бага известны: KAI-111 и KAI-108, чиним к 2.4", "2026-11-18T10:10");
-               ("m24", "petr_r", "Списали дважды при повторной оплате, деньги вернутся?", "2026-11-18T10:32");
-               ("m25", "Олег (Кайтен)", "Вернутся, напишите в поддержку в приложении — оформим возврат", "2026-11-18T10:40");
+               ("m21", "kira_m", "After the beta update the cart crashes if the address is empty 😩", "2026-11-18T09:41");
+               ("m22", "dimon_ios", "On iOS 18 order status push notifications don't arrive at all", "2026-11-18T09:55");
+               ("m23", "Oleg (Kaiten)", "Thanks! Both bugs are known: KAI-111 and KAI-108, fixing them for 2.4", "2026-11-18T10:10");
+               ("m24", "petr_r", "I was charged twice when I retried the payment, will I get the money back?", "2026-11-18T10:32");
+               ("m25", "Oleg (Kaiten)", "You will, message support in the app and we'll issue a refund", "2026-11-18T10:40");
              ] );
            ( "1003",
              [
-               ("m31", "kira_m", "Определяйте адрес по геолокации, вбивать каждый раз надоело", "2026-11-16T20:14");
-               ("m32", "vasya_k", "Повтор заказа в один тап! Каждую пятницу заказываю одно и то же", "2026-11-16T21:02");
-               ("m33", "Лена (Кайтен)", "Автоопределение адреса уже в планах на 2.5 👀", "2026-11-17T10:00");
+               ("m31", "kira_m", "Detect the address from geolocation, I'm tired of typing it every time", "2026-11-16T20:14");
+               ("m32", "vasya_k", "One-tap reorder! I order the same thing every Friday", "2026-11-16T21:02");
+               ("m33", "Lena (Kaiten)", "Address auto-detection is already planned for 2.5 👀", "2026-11-17T10:00");
              ] );
          ])
   in
@@ -735,12 +732,12 @@ let discord () =
     `Assoc [ ("id", `String id); ("author", `String author); ("content", `String content); ("timestamp", `String timestamp) ]
   in
   let channel arguments =
-    Result.bind (Tool.needed arguments "channelId") (fun id -> if Hashtbl.mem messages id then Ok id else Error ("Нет канала " ^ id))
+    Result.bind (Tool.given arguments "channelId") (fun id -> if Hashtbl.mem messages id then Ok id else Error (Tool.unknown "channel" (`String id)))
   in
   [
     {
       Tool.name = "get_server_info";
-      about = "Сервер бета-тестеров Кайтена и его каналы.";
+      about = "The Kaiten beta testers server and its channels.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -748,7 +745,7 @@ let discord () =
           Ok
             (`Assoc
                [
-                 ("name", `String "Кайтен — бета-тестеры");
+                 ("name", `String "Kaiten beta testers");
                  ("member_count", `Int 1342);
                  ( "channels",
                    `List (List.map (fun (id, name, topic) -> `Assoc [ ("id", `String id); ("name", `String name); ("topic", `String topic) ]) channels) );
@@ -756,9 +753,9 @@ let discord () =
     };
     {
       name = "read_messages";
-      about = "Последние сообщения канала, старые сначала.";
+      about = "Latest channel messages, oldest first.";
       access = Tool.Reads;
-      fields = [ Tool.required "channelId" `String "Id канала, например 1002"; Tool.optional "limit" `Integer "Сколько сообщений" ];
+      fields = [ Tool.required "channelId" `String "Channel id, e.g. 1002"; Tool.optional "limit" `Integer "How many messages" ];
       run =
         (fun arguments ->
           Result.map
@@ -770,55 +767,55 @@ let discord () =
     };
     {
       name = "send_message";
-      about = "Отправить сообщение в канал.";
+      about = "Post a message to a channel.";
       access = Tool.Changes;
-      fields = [ Tool.required "channelId" `String "Id канала"; Tool.required "message" `String "Текст" ];
+      fields = [ Tool.required "channelId" `String "Channel id"; Tool.required "message" `String "Text" ];
       run =
         (fun arguments ->
           Result.bind (channel arguments) (fun id ->
               Result.map
                 (fun text ->
                   let all = Hashtbl.find messages id in
-                  let sent = (id ^ "-" ^ string_of_int (List.length all + 1), "Вы", text, "2026-11-18T" ^ clock ()) in
+                  let sent = (id ^ "-" ^ string_of_int (List.length all + 1), "You", text, "2026-11-18T" ^ clock ()) in
                   Hashtbl.replace messages id (all @ [ sent ]);
                   message sent)
-                (Tool.needed arguments "message")));
+                (Tool.given arguments "message")));
     };
   ]
 
 let telegram () =
-  let chats = [ (-1001, "Кайтен — курьеры", "group", 14); (-1002, "Кайтен: релиз 2.4", "group", 3); (5001, "Лена", "private", 1) ] in
+  let chats = [ (-1001, "Kaiten couriers", "group", 14); (-1002, "Kaiten: release 2.4", "group", 3); (5001, "Lena", "private", 1) ] in
   let messages =
     Hashtbl.of_seq
       (List.to_seq
          [
            ( -1001,
              [
-               (1, "Диспетчер Света", "Коллеги, сегодня ждём пик с 18 до 21, промо СБП стартует в пятницу", "09:00");
-               (2, "Азамат (курьер)", "Опять заказ без адреса, клиент трубку не берёт. №48211", "09:12");
-               (3, "Диспетчер Света", "Это баг приложения, разработчики в курсе. Заказ отменяем без штрафа", "09:15");
-               (4, "Денис (курьер)", "Подъезд в адресе не указан уже третий раз за день", "11:40");
-               (5, "Диспетчер Света", "Передала Лене: на шаге адреса добавят подъезд и автоопределение", "11:52");
+               (1, "Dispatcher Sveta", "Folks, we expect a peak from 18 to 21 today, the SBP promo starts on Friday", "09:00");
+               (2, "Azamat (courier)", "Another order with no address, the customer isn't picking up. #48211", "09:12");
+               (3, "Dispatcher Sveta", "It's an app bug, the developers know. We cancel the order with no penalty", "09:15");
+               (4, "Denis (courier)", "Third time today the address has no entrance number", "11:40");
+               (5, "Dispatcher Sveta", "Passed it to Lena: the address step will get an entrance field and auto-detection", "11:52");
              ] );
            ( -1002,
              [
-               (1, "Игорь", "KAI-111 воспроизвёл: address = null после миграции профиля, фикс к вечеру", "10:20");
-               (2, "Миша", "TestFlight-сборка 1187 залита, пуши на iOS 18 работают у меня на двух девайсах", "11:05");
-               (3, "Олег", "KAI-113 всё ещё воспроизводится на повторной оплате, без него не выпускаем", "12:30");
-               (4, "Аня", "Ок, на go/no-go в 17:30 решаем по KAI-113", "12:34");
+               (1, "Igor", "Reproduced KAI-111: address = null after the profile migration, fix by tonight", "10:20");
+               (2, "Misha", "TestFlight build 1187 is uploaded, push on iOS 18 works on my two devices", "11:05");
+               (3, "Oleg", "KAI-113 still reproduces on payment retry, we don't ship without it", "12:30");
+               (4, "Anya", "Ok, we decide on KAI-113 at the 17:30 go/no-go", "12:34");
              ] );
-           (5001, [ (1, "Лена", "Обновила экран ошибки пустого адреса в Figma, глянь до фриза", "11:05"); (2, "Лена", "И экран отказа в геолокации для KAI-112", "11:07") ]);
+           (5001, [ (1, "Lena", "Updated the empty address error screen in Figma, take a look before the freeze", "11:05"); (2, "Lena", "And the location-denied screen for KAI-112", "11:07") ]);
          ])
   in
   let message (id, from, text, date) = `Assoc [ ("id", `Int id); ("from", `String from); ("text", `String text); ("date", `String date) ] in
   let chat arguments =
-    Result.bind (needed_number arguments "chat_id") (fun id ->
-        if Hashtbl.mem messages id then Ok id else Error ("Нет чата " ^ string_of_int id))
+    Result.bind (Tool.given_number arguments "chat_id") (fun id ->
+        if Hashtbl.mem messages id then Ok id else Error (Tool.unknown "chat" (`Int id)))
   in
   [
     {
       Tool.name = "get_chats";
-      about = "Чаты аккаунта.";
+      about = "The account's chats.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -835,9 +832,9 @@ let telegram () =
     };
     {
       name = "get_messages";
-      about = "Последние сообщения чата, старые сначала.";
+      about = "Latest chat messages, oldest first.";
       access = Tool.Reads;
-      fields = [ Tool.required "chat_id" `Integer "Id чата, например -1001"; Tool.optional "limit" `Integer "Сколько сообщений" ];
+      fields = [ Tool.required "chat_id" `Integer "Chat id, e.g. -1001"; Tool.optional "limit" `Integer "How many messages" ];
       run =
         (fun arguments ->
           Result.map
@@ -849,43 +846,43 @@ let telegram () =
     };
     {
       name = "send_message";
-      about = "Отправить сообщение в чат.";
+      about = "Send a message to a chat.";
       access = Tool.Changes;
-      fields = [ Tool.required "chat_id" `Integer "Id чата"; Tool.required "message" `String "Текст" ];
+      fields = [ Tool.required "chat_id" `Integer "Chat id"; Tool.required "message" `String "Text" ];
       run =
         (fun arguments ->
           Result.bind (chat arguments) (fun id ->
               Result.map
                 (fun text ->
                   let all = Hashtbl.find messages id in
-                  let sent = (List.length all + 1, "Вы", text, clock ()) in
+                  let sent = (List.length all + 1, "You", text, clock ()) in
                   Hashtbl.replace messages id (all @ [ sent ]);
                   message sent)
-                (Tool.needed arguments "message")));
+                (Tool.given arguments "message")));
     };
   ]
 
 let hubspot () =
   let companies =
     [
-      ("501", "Суши «Вёсла»", "Москва", "Артём Ли", "Клиент");
-      ("502", "Пиццерия «Тесто»", "Казань", "Мария Гусева", "Клиент");
-      ("503", "Бургерная «Гриль-Бро»", "Москва", "Руслан Ахметов", "Клиент");
-      ("504", "Хинкальная 108", "Санкт-Петербург", "Нино Гелашвили", "Лид");
-      ("505", "Вок «Лапша-Лапша»", "Новосибирск", "Ден Пак", "Клиент");
-      ("506", "Пекарня «Булка»", "Москва", "Ольга Белова", "Возможность");
+      ("501", "Vesla Sushi", "Moscow", "Artyom Li", "Customer");
+      ("502", "Testo Pizzeria", "Kazan", "Maria Guseva", "Customer");
+      ("503", "Grill Bro Burgers", "Moscow", "Ruslan Akhmetov", "Customer");
+      ("504", "Khinkali 108", "Saint Petersburg", "Nino Gelashvili", "Lead");
+      ("505", "Lapsha-Lapsha Wok", "Novosibirsk", "Den Pak", "Customer");
+      ("506", "Bulka Bakery", "Moscow", "Olga Belova", "Opportunity");
     ]
   in
   let deals =
     ref
       [
-        ("901", "Вёсла: пилот СБП", "Договор отправлен", 120000, "501", "Аня", "2026-11-25");
-        ("902", "Тесто: пилот СБП", "Переговоры", 80000, "502", "Аня", "2026-11-28");
-        ("903", "Гриль-Бро: пилот СБП", "Закрыта успешно", 95000, "503", "Игорь", "2026-11-14");
-        ("904", "Хинкальная 108: подключение к Кайтену", "Квалификация", 150000, "504", "Аня", "2026-12-05");
-        ("905", "Лапша-Лапша: продление договора", "Договор отправлен", 60000, "505", "Аня", "2026-11-30");
-        ("906", "Булка: промо нового онбординга", "Переговоры", 40000, "506", "Лена", "2026-12-01");
-        ("907", "Тесто: доставка в новые районы", "Закрыта неудачно", 70000, "502", "Аня", "2026-11-10");
+        ("901", "Vesla: SBP pilot", "Contract sent", 120000, "501", "Anya", "2026-11-25");
+        ("902", "Testo: SBP pilot", "Negotiation", 80000, "502", "Anya", "2026-11-28");
+        ("903", "Grill Bro: SBP pilot", "Closed won", 95000, "503", "Igor", "2026-11-14");
+        ("904", "Khinkali 108: joining Kaiten", "Qualification", 150000, "504", "Anya", "2026-12-05");
+        ("905", "Lapsha-Lapsha: contract renewal", "Contract sent", 60000, "505", "Anya", "2026-11-30");
+        ("906", "Bulka: new onboarding promo", "Negotiation", 40000, "506", "Lena", "2026-12-01");
+        ("907", "Testo: delivery to new districts", "Closed lost", 70000, "502", "Anya", "2026-11-10");
       ]
   in
   let company id = Option.fold ~none:"" ~some:(fun (_, name, _, _, _) -> name) (List.find_opt (fun (i, _, _, _, _) -> i = id) companies) in
@@ -904,9 +901,9 @@ let hubspot () =
   [
     {
       Tool.name = "search_companies";
-      about = "Рестораны-партнёры в CRM.";
+      about = "Partner restaurants in the CRM.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Часть названия или города" ];
+      fields = [ Tool.optional "query" `String "Part of a name or city" ];
       run =
         (fun arguments ->
           Ok
@@ -933,9 +930,9 @@ let hubspot () =
     };
     {
       name = "search_deals";
-      about = "Сделки; фильтр по стадии.";
+      about = "Deals; filter by stage.";
       access = Tool.Reads;
-      fields = [ Tool.optional "stage" `String "Например «Переговоры»" ];
+      fields = [ Tool.optional "stage" `String "For example \"Negotiation\"" ];
       run =
         (fun arguments ->
           Ok
@@ -944,13 +941,13 @@ let hubspot () =
     };
     {
       name = "update_deal";
-      about = "Перевести сделку на другую стадию или сменить ответственного.";
+      about = "Move a deal to another stage or change its owner.";
       access = Tool.Changes;
-      fields = [ Tool.required "dealId" `String "Id сделки, например 901"; Tool.optional "stage" `String "Новая стадия"; Tool.optional "owner" `String "Ответственный" ];
+      fields = [ Tool.required "dealId" `String "Deal id, e.g. 901"; Tool.optional "stage" `String "New stage"; Tool.optional "owner" `String "Owner" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.needed arguments "dealId") (fun id ->
-              Option.to_result ~none:("Нет сделки " ^ id)
+          Result.bind (Tool.given arguments "dealId") (fun id ->
+              Option.to_result ~none:(Tool.unknown "deal" (`String id))
                 (Option.map
                    (fun (i, name, stage, amount, owner_company, owner, close) ->
                      let updated = (i, name, chosen arguments "stage" stage, amount, owner_company, chosen arguments "owner" owner, close) in
@@ -964,24 +961,24 @@ let zendesk () =
   let tickets =
     ref
       [
-        (4101, "Приложение вылетает в корзине", "Открыт", "Срочный", "Кира Морозова", "Олег", "2026-11-18T09:44", "KAI-111", "Добавляю еду в корзину, жму «Оформить» — приложение закрывается. Адрес в профиле почему-то пустой.");
-        (4102, "Не приходят уведомления о заказе", "Открыт", "Высокий", "Дмитрий Ким", "Миша", "2026-11-18T09:58", "KAI-108", "iPhone 15, iOS 18.1. Уведомления включены, но о статусе заказа ничего не приходит.");
-        (4103, "Списали деньги два раза", "Ожидание", "Срочный", "Пётр Романов", "Игорь", "2026-11-18T10:35", "KAI-113", "Оплата не прошла с первого раза, нажал ещё раз — списали 1 340 ₽ дважды.");
-        (4104, "Можно оплатить через СБП?", "Решён", "Низкий", "Алина Сафина", "Аня", "2026-11-16T14:20", "KAI-104", "Хочу платить через СБП, картой неудобно.");
-        (4105, "Каждый раз ввожу адрес заново", "Новый", "Обычный", "Ольга Белова", "Лена", "2026-11-17T19:05", "KAI-112", "Почему нельзя определить адрес по геолокации? Курьеры путают подъезд.");
-        (4106, "Промокод KAITEN-SBP не применяется", "Открыт", "Обычный", "Максим Орлов", "Олег", "2026-11-18T08:30", "", "Ввожу промокод, пишет «недействителен». Оплачиваю картой.");
-        (4107, "Не могу пройти онбординг, «Далее» серая", "Новый", "Высокий", "Сергей Волков", "Лена", "2026-11-18T07:50", "KAI-105", "Бета-версия. На втором экране кнопка «Далее» неактивна, если не дать доступ к геолокации.");
-        (4108, "Курьер не нашёл адрес", "Решён", "Обычный", "Ирина Котова", "Олег", "2026-11-15T21:10", "", "Заказ привезли через час, курьер не нашёл подъезд.");
+        (4101, "App crashes in the cart", "Open", "Urgent", "Kira Morozova", "Oleg", "2026-11-18T09:44", "KAI-111", "I add food to the cart, tap Checkout and the app closes. The address in my profile is empty for some reason.");
+        (4102, "Order notifications don't arrive", "Open", "High", "Dmitry Kim", "Misha", "2026-11-18T09:58", "KAI-108", "iPhone 15, iOS 18.1. Notifications are on, but nothing arrives about the order status.");
+        (4103, "Charged twice", "Pending", "Urgent", "Pyotr Romanov", "Igor", "2026-11-18T10:35", "KAI-113", "The payment failed the first time, I tapped again and was charged 1 340 ₽ twice.");
+        (4104, "Can I pay with SBP?", "Solved", "Low", "Alina Safina", "Anya", "2026-11-16T14:20", "KAI-104", "I want to pay with SBP, paying by card is inconvenient.");
+        (4105, "I have to enter my address every time", "New", "Normal", "Olga Belova", "Lena", "2026-11-17T19:05", "KAI-112", "Why can't you detect the address from geolocation? Couriers mix up the entrance.");
+        (4106, "Promo code KAITEN-SBP doesn't apply", "Open", "Normal", "Maxim Orlov", "Oleg", "2026-11-18T08:30", "", "I enter the promo code and it says \"invalid\". I pay by card.");
+        (4107, "Can't get through onboarding, Next is greyed out", "New", "High", "Sergey Volkov", "Lena", "2026-11-18T07:50", "KAI-105", "Beta version. On the second screen the Next button is disabled unless you allow location access.");
+        (4108, "The courier couldn't find the address", "Solved", "Normal", "Irina Kotova", "Oleg", "2026-11-15T21:10", "", "The order arrived an hour late, the courier couldn't find the entrance.");
       ]
   in
   let comments =
     Hashtbl.of_seq
       (List.to_seq
          [
-           (4101, [ ("Олег", "Спасибо, воспроизвели. Исправление выйдет в версии 2.4 в пятницу.") ]);
-           (4103, [ ("Игорь", "Второе списание вернём в течение 3 дней."); ("Пётр Романов", "Жду, спасибо.") ]);
-           (4104, [ ("Аня", "Оплата через СБП появится в пятницу в версии 2.4!") ]);
-           (4106, [ ("Олег", "Промокод действует только при оплате через СБП, проверьте способ оплаты.") ]);
+           (4101, [ ("Oleg", "Thanks, we reproduced it. The fix ships in version 2.4 on Friday.") ]);
+           (4103, [ ("Igor", "We'll refund the second charge within 3 days."); ("Pyotr Romanov", "Waiting, thanks.") ]);
+           (4104, [ ("Anya", "SBP payments arrive on Friday in version 2.4!") ]);
+           (4106, [ ("Oleg", "The promo code only works when paying with SBP, please check your payment method.") ]);
          ])
   in
   let fields (id, subject, status, priority, requester, assignee, created, jira, _) =
@@ -1009,15 +1006,15 @@ let zendesk () =
         ])
   in
   let found arguments =
-    Result.bind (needed_number arguments "ticket_id") (fun id ->
-        Option.to_result ~none:("Нет тикета " ^ string_of_int id) (List.find_opt (fun (i, _, _, _, _, _, _, _, _) -> i = id) !tickets))
+    Result.bind (Tool.given_number arguments "ticket_id") (fun id ->
+        Option.to_result ~none:(Tool.unknown "ticket" (`Int id)) (List.find_opt (fun (i, _, _, _, _, _, _, _, _) -> i = id) !tickets))
   in
   [
     {
       Tool.name = "get_tickets";
-      about = "Тикеты поддержки; фильтр по статусу.";
+      about = "Support tickets; filter by status.";
       access = Tool.Reads;
-      fields = [ Tool.optional "status" `String "Новый, Открыт, Ожидание, Решён" ];
+      fields = [ Tool.optional "status" `String "New, Open, Pending, Solved" ];
       run =
         (fun arguments ->
           Ok
@@ -1032,21 +1029,21 @@ let zendesk () =
     };
     {
       name = "get_ticket";
-      about = "Тикет с описанием и комментариями.";
+      about = "A ticket with its description and comments.";
       access = Tool.Reads;
-      fields = [ Tool.required "ticket_id" `Integer "Номер тикета, например 4101" ];
+      fields = [ Tool.required "ticket_id" `Integer "Ticket number, e.g. 4101" ];
       run = (fun arguments -> Result.map full (found arguments));
     };
     {
       name = "update_ticket";
-      about = "Сменить статус, приоритет или исполнителя тикета.";
+      about = "Change a ticket's status, priority or assignee.";
       access = Tool.Changes;
       fields =
         [
-          Tool.required "ticket_id" `Integer "Номер тикета";
-          Tool.optional "status" `String "Новый статус";
-          Tool.optional "priority" `String "Срочный, Высокий, Обычный, Низкий";
-          Tool.optional "assignee" `String "Исполнитель";
+          Tool.required "ticket_id" `Integer "Ticket number";
+          Tool.optional "status" `String "New status";
+          Tool.optional "priority" `String "Urgent, High, Normal, Low";
+          Tool.optional "assignee" `String "Assignee";
         ];
       run =
         (fun arguments ->
@@ -1069,40 +1066,40 @@ let zendesk () =
     };
     {
       name = "create_ticket_comment";
-      about = "Ответить в тикете.";
+      about = "Reply on a ticket.";
       access = Tool.Changes;
-      fields = [ Tool.required "ticket_id" `Integer "Номер тикета"; Tool.required "comment" `String "Текст ответа" ];
+      fields = [ Tool.required "ticket_id" `Integer "Ticket number"; Tool.required "comment" `String "Reply text" ];
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun ((id, _, _, _, _, _, _, _, _) as ticket) ->
               Result.map
                 (fun body ->
-                  Hashtbl.replace comments id (Option.value ~default:[] (Hashtbl.find_opt comments id) @ [ ("Вы", body) ]);
+                  Hashtbl.replace comments id (Option.value ~default:[] (Hashtbl.find_opt comments id) @ [ ("You", body) ]);
                   full ticket)
-                (Tool.needed arguments "comment")));
+                (Tool.given arguments "comment")));
     };
   ]
 
 let intercom () =
   let contacts =
     [
-      ("u1", "Кира Морозова", "kira.m@mail.example", "Москва", 23);
-      ("u2", "Дмитрий Ким", "dkim@post.example", "Москва", 41);
-      ("u3", "Пётр Романов", "p.romanov@inbox.example", "Казань", 7);
-      ("u4", "Алина Сафина", "alina.s@mail.example", "Казань", 12);
-      ("u5", "Ольга Белова", "belova.o@post.example", "Санкт-Петербург", 58);
-      ("u6", "Сергей Волков", "volkov.s@inbox.example", "Новосибирск", 0);
+      ("u1", "Kira Morozova", "kira.m@mail.example", "Moscow", 23);
+      ("u2", "Dmitry Kim", "dkim@post.example", "Moscow", 41);
+      ("u3", "Pyotr Romanov", "p.romanov@inbox.example", "Kazan", 7);
+      ("u4", "Alina Safina", "alina.s@mail.example", "Kazan", 12);
+      ("u5", "Olga Belova", "belova.o@post.example", "Saint Petersburg", 58);
+      ("u6", "Sergey Volkov", "volkov.s@inbox.example", "Novosibirsk", 0);
     ]
   in
   let conversations =
     ref
       [
-        ("215", "u1", "Корзина вылетает", "open", "2026-11-18T09:50", [ ("Кира Морозова", "Корзина закрывается при оформлении", "09:41"); ("Олег", "Это известный баг KAI-111, исправим в пятницу", "09:50") ]);
-        ("216", "u3", "Двойное списание", "open", "2026-11-18T10:40", [ ("Пётр Романов", "Списали два раза по 1 340 ₽", "10:32"); ("Игорь", "Вернём второе списание за 3 дня", "10:40") ]);
-        ("217", "u2", "Пуши не приходят", "snoozed", "2026-11-18T10:05", [ ("Дмитрий Ким", "Нет уведомлений о статусе заказа на iPhone", "09:58"); ("Миша", "Фикс в 2.4, напомним после релиза", "10:05") ]);
-        ("218", "u4", "Как оплатить через СБП?", "closed", "2026-11-16T14:30", [ ("Алина Сафина", "Где кнопка СБП?", "14:20"); ("Аня", "Появится в версии 2.4 в пятницу", "14:30") ]);
-        ("219", "u5", "Адрес каждый раз заново", "open", "2026-11-17T19:05", [ ("Ольга Белова", "Почему нельзя запомнить адрес или определить его по геолокации?", "19:05") ]);
-        ("220", "u6", "Онбординг: «Далее» не нажимается", "open", "2026-11-18T07:55", [ ("Сергей Волков", "Застрял на втором экране, кнопка серая", "07:50"); ("Лена", "Пропустите доступ к геолокации и введите адрес вручную", "07:55") ]);
+        ("215", "u1", "Cart crashes", "open", "2026-11-18T09:50", [ ("Kira Morozova", "The cart closes at checkout", "09:41"); ("Oleg", "It's a known bug, KAI-111, we'll fix it on Friday", "09:50") ]);
+        ("216", "u3", "Double charge", "open", "2026-11-18T10:40", [ ("Pyotr Romanov", "Charged 1 340 ₽ twice", "10:32"); ("Igor", "We'll refund the second charge within 3 days", "10:40") ]);
+        ("217", "u2", "Push notifications don't arrive", "snoozed", "2026-11-18T10:05", [ ("Dmitry Kim", "No order status notifications on iPhone", "09:58"); ("Misha", "The fix is in 2.4, we'll follow up after the release", "10:05") ]);
+        ("218", "u4", "How do I pay with SBP?", "closed", "2026-11-16T14:30", [ ("Alina Safina", "Where's the SBP button?", "14:20"); ("Anya", "It arrives in version 2.4 on Friday", "14:30") ]);
+        ("219", "u5", "Address from scratch every time", "open", "2026-11-17T19:05", [ ("Olga Belova", "Why can't you remember my address or detect it from geolocation?", "19:05") ]);
+        ("220", "u6", "Onboarding: Next doesn't respond", "open", "2026-11-18T07:55", [ ("Sergey Volkov", "Stuck on the second screen, the button is grey", "07:50"); ("Lena", "Skip location access and enter the address manually", "07:55") ]);
       ]
   in
   let name id = Option.fold ~none:"" ~some:(fun (_, name, _, _, _) -> name) (List.find_opt (fun (i, _, _, _, _) -> i = id) contacts) in
@@ -1118,15 +1115,15 @@ let intercom () =
         ])
   in
   let found arguments =
-    Result.bind (Tool.needed arguments "id") (fun id ->
-        Option.to_result ~none:("Нет диалога " ^ id) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !conversations))
+    Result.bind (Tool.given arguments "id") (fun id ->
+        Option.to_result ~none:(Tool.unknown "conversation" (`String id)) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !conversations))
   in
   [
     {
       Tool.name = "search_conversations";
-      about = "Диалоги в чате приложения; фильтр по состоянию.";
+      about = "In-app chat conversations; filter by state.";
       access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "open, snoozed или closed" ];
+      fields = [ Tool.optional "state" `String "open, snoozed or closed" ];
       run =
         (fun arguments ->
           Ok
@@ -1146,16 +1143,16 @@ let intercom () =
     };
     {
       name = "get_conversation";
-      about = "Диалог со всеми репликами.";
+      about = "A conversation with all its messages.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Id диалога, например 215" ];
+      fields = [ Tool.required "id" `String "Conversation id, e.g. 215" ];
       run = (fun arguments -> Result.map full (found arguments));
     };
     {
       name = "search_contacts";
-      about = "Пользователи приложения.";
+      about = "App users.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Часть имени, почты или города" ];
+      fields = [ Tool.optional "query" `String "Part of a name, email or city" ];
       run =
         (fun arguments ->
           Ok
@@ -1173,27 +1170,27 @@ let intercom () =
     };
     {
       name = "reply_to_conversation";
-      about = "Ответить в диалоге.";
+      about = "Reply in a conversation.";
       access = Tool.Changes;
-      fields = [ Tool.required "id" `String "Id диалога"; Tool.required "body" `String "Текст ответа" ];
+      fields = [ Tool.required "id" `String "Conversation id"; Tool.required "body" `String "Reply text" ];
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun (id, contact, title, state, _, parts) ->
               Result.map
                 (fun body ->
                   let time = clock () in
-                  let replied = (id, contact, title, state, "2026-11-18T" ^ time, parts @ [ ("Вы", body, time) ]) in
+                  let replied = (id, contact, title, state, "2026-11-18T" ^ time, parts @ [ ("You", body, time) ]) in
                   conversations := List.map (fun ((other, _, _, _, _, _) as c) -> if other = id then replied else c) !conversations;
                   full replied)
-                (Tool.needed arguments "body")));
+                (Tool.given arguments "body")));
     };
   ]
 
 let airtable () =
   let tables =
     [
-      ("tblTests", "Тест-кейсы 2.4", [ "Кейс"; "Задача"; "Платформа"; "Статус"; "Тестировщик" ]);
-      ("tblPilots", "Рестораны-пилоты СБП", [ "Ресторан"; "Город"; "Статус"; "Ответственный"; "Запуск" ]);
+      ("tblTests", "2.4 test cases", [ "Case"; "Issue"; "Platform"; "Status"; "Tester" ]);
+      ("tblPilots", "SBP pilot restaurants", [ "Restaurant"; "City"; "Status"; "Owner"; "Launch" ]);
     ]
   in
   let records =
@@ -1202,31 +1199,31 @@ let airtable () =
          (fun (table, id, values) ->
            (table, id, "2026-11-16", List.combine (Option.fold ~none:[] ~some:(fun (_, _, names) -> names) (List.find_opt (fun (t, _, _) -> t = table) tables)) values))
          [
-           ("tblTests", "rec01", [ "Оплата через СБП: успешный сценарий"; "KAI-104"; "iOS и Android"; "Пройден"; "Олег" ]);
-           ("tblTests", "rec02", [ "СБП: возврат денег"; "KAI-104"; "Android"; "Пройден"; "Олег" ]);
-           ("tblTests", "rec03", [ "Повтор оплаты не списывает дважды"; "KAI-113"; "iOS и Android"; "Провален"; "Олег" ]);
-           ("tblTests", "rec04", [ "Корзина с пустым адресом"; "KAI-111"; "iOS и Android"; "Провален"; "Олег" ]);
-           ("tblTests", "rec05", [ "Пуш о статусе заказа на iOS 18"; "KAI-108"; "iOS"; "Заблокирован"; "Миша" ]);
-           ("tblTests", "rec06", [ "Онбординг: четыре экрана"; "KAI-105"; "iOS и Android"; "В процессе"; "Олег" ]);
-           ("tblTests", "rec07", [ "Фильтр каталога по кухне"; "KAI-101"; "iOS и Android"; "Пройден"; "Олег" ]);
-           ("tblPilots", "rec11", [ "Суши «Вёсла»"; "Москва"; "Договор"; "Аня"; "2026-11-25" ]);
-           ("tblPilots", "rec12", [ "Пиццерия «Тесто»"; "Казань"; "Переговоры"; "Аня"; "2026-11-28" ]);
-           ("tblPilots", "rec13", [ "Бургерная «Гриль-Бро»"; "Москва"; "Подключён"; "Игорь"; "2026-11-20" ]);
-           ("tblPilots", "rec14", [ "Хинкальная 108"; "Санкт-Петербург"; "Квалификация"; "Аня"; "2026-12-05" ]);
-           ("tblPilots", "rec15", [ "Пекарня «Булка»"; "Москва"; "Ждёт СБП"; "Лена"; "2026-12-01" ]);
+           ("tblTests", "rec01", [ "SBP payment: happy path"; "KAI-104"; "iOS and Android"; "Passed"; "Oleg" ]);
+           ("tblTests", "rec02", [ "SBP: refund"; "KAI-104"; "Android"; "Passed"; "Oleg" ]);
+           ("tblTests", "rec03", [ "Payment retry doesn't charge twice"; "KAI-113"; "iOS and Android"; "Failed"; "Oleg" ]);
+           ("tblTests", "rec04", [ "Cart with an empty address"; "KAI-111"; "iOS and Android"; "Failed"; "Oleg" ]);
+           ("tblTests", "rec05", [ "Order status push on iOS 18"; "KAI-108"; "iOS"; "Blocked"; "Misha" ]);
+           ("tblTests", "rec06", [ "Onboarding: four screens"; "KAI-105"; "iOS and Android"; "In Progress"; "Oleg" ]);
+           ("tblTests", "rec07", [ "Catalog cuisine filter"; "KAI-101"; "iOS and Android"; "Passed"; "Oleg" ]);
+           ("tblPilots", "rec11", [ "Vesla Sushi"; "Moscow"; "Contract"; "Anya"; "2026-11-25" ]);
+           ("tblPilots", "rec12", [ "Testo Pizzeria"; "Kazan"; "Negotiation"; "Anya"; "2026-11-28" ]);
+           ("tblPilots", "rec13", [ "Grill Bro Burgers"; "Moscow"; "Live"; "Igor"; "2026-11-20" ]);
+           ("tblPilots", "rec14", [ "Khinkali 108"; "Saint Petersburg"; "Qualification"; "Anya"; "2026-12-05" ]);
+           ("tblPilots", "rec15", [ "Bulka Bakery"; "Moscow"; "Waiting for SBP"; "Lena"; "2026-12-01" ]);
          ])
   in
   let record (_, id, created, values) =
     `Assoc [ ("id", `String id); ("createdTime", `String created); ("fields", `Assoc (List.map (fun (name, value) -> (name, `String value)) values)) ]
   in
   let table arguments =
-    Result.bind (Tool.needed arguments "tableId") (fun id ->
-        Option.to_result ~none:("Нет таблицы " ^ id) (List.find_opt (fun (t, _, _) -> t = id) tables))
+    Result.bind (Tool.given arguments "tableId") (fun id ->
+        Option.to_result ~none:(Tool.unknown "table" (`String id)) (List.find_opt (fun (t, _, _) -> t = id) tables))
   in
   [
     {
       Tool.name = "list_tables";
-      about = "Таблицы базы «Кайтен: релиз 2.4».";
+      about = "Tables in the \"Kaiten: release 2.4\" base.";
       access = Tool.Reads;
       fields = [];
       run =
@@ -1250,9 +1247,9 @@ let airtable () =
     };
     {
       name = "list_records";
-      about = "Записи таблицы; можно отфильтровать по значению поля «Статус».";
+      about = "Records of a table; can be filtered by the Status field.";
       access = Tool.Reads;
-      fields = [ Tool.required "tableId" `String "Id таблицы, например tblTests"; Tool.optional "status" `String "Значение поля «Статус»" ];
+      fields = [ Tool.required "tableId" `String "Table id, e.g. tblTests"; Tool.optional "status" `String "Value of the Status field" ];
       run =
         (fun arguments ->
           Result.map
@@ -1263,16 +1260,16 @@ let airtable () =
                     `List
                       (List.filter_map
                          (fun ((t, _, _, values) as r) ->
-                           if t = id && matches arguments "status" (Option.value ~default:"" (List.assoc_opt "Статус" values)) then Some (record r) else None)
+                           if t = id && matches arguments "status" (Option.value ~default:"" (List.assoc_opt "Status" values)) then Some (record r) else None)
                          !records) );
                 ])
             (table arguments));
     };
     {
       name = "create_record";
-      about = "Добавить запись; fields — объект «поле: строка».";
+      about = "Add a record; fields is an object of field: string.";
       access = Tool.Changes;
-      fields = [ Tool.required "tableId" `String "Id таблицы"; Tool.required "fields" `Object "Например {\"Кейс\": \"…\", \"Статус\": \"В процессе\"}" ];
+      fields = [ Tool.required "tableId" `String "Table id"; Tool.required "fields" `Object "For example {\"Case\": \"…\", \"Status\": \"In Progress\"}" ];
       run =
         (fun arguments ->
           Result.bind (table arguments) (fun (id, _, names) ->
@@ -1284,12 +1281,12 @@ let airtable () =
                   let created = (id, Printf.sprintf "rec%02d" (List.length !records + 21), "2026-11-18", values) in
                   records := !records @ [ created ];
                   Ok (record created)
-              | _ -> Error "Нужен аргумент fields — объект"));
+              | _ -> Error { Tool.code = "invalid_argument"; id = `String "fields"; text = "Argument fields must be an object" }));
     };
   ]
 
 (** Demo servers; each entry is a server name for [teaide-mcp NAME] and its tools. *)
-let servers : (string * (unit -> Tool.t list)) list =
+let servers : (string * (unit -> Tool.failure Tool.t list)) list =
   [
     ("linear", linear);
     ("asana", asana);

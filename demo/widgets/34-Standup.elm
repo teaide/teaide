@@ -196,7 +196,7 @@ view model =
             listed model.pulls
 
         standup =
-            List.head (List.filter (\event -> String.startsWith "Стендап" event.title) (listed model.events))
+            List.head (List.filter (\event -> String.contains "standup" (String.toLower event.title)) (listed model.events))
 
         people =
             Maybe.withDefault
@@ -219,15 +219,15 @@ view model =
                     listed model.stickies
 
                 frames =
-                    List.map .id (List.filter (\one -> one.kind == "frame" && one.text == "Действия") stickies)
+                    List.map .id (List.filter (\one -> one.kind == "frame" && one.text == "Action items") stickies)
             in
             List.filter (\one -> one.kind == "sticky" && List.member one.parent frames) stickies
 
         working =
-            List.filter (\issue -> List.member issue.status [ "В работе", "Ревью", "Тест" ]) issues
+            List.filter (\issue -> List.member issue.status [ "In Progress", "In Review", "Testing" ]) issues
 
         blockers =
-            List.filter (\issue -> issue.priority == "Критичный" && issue.status /= "Готово") issues
+            List.filter (\issue -> issue.priority == "Critical" && issue.status /= "Done") issues
 
         reviewing =
             List.filter (\pull -> pull.state == "open") pulls
@@ -254,10 +254,10 @@ view model =
             row Widget.Purple "GitHub" ("#" ++ String.fromInt pull.number ++ " " ++ pull.title) (pull.review ++ " · " ++ pull.issue)
 
         checkRow pull =
-            row Widget.Red "CI" ("#" ++ String.fromInt pull.number ++ " проверки упали") pull.title
+            row Widget.Red "CI" ("#" ++ String.fromInt pull.number ++ " checks failed") pull.title
 
         stickyRow sticky =
-            row Widget.Teal "Miro" sticky.text "ретро 13"
+            row Widget.Teal "Miro" sticky.text "retro 13"
 
         messageRow message =
             row Widget.Cyan "Slack" message.text message.ts
@@ -265,7 +265,7 @@ view model =
         section title rows =
             Widget.list title
                 (if List.isEmpty rows then
-                    [ Widget.muted "ничего" ]
+                    [ Widget.muted "nothing" ]
 
                  else
                     rows
@@ -284,19 +284,19 @@ view model =
                 [ Widget.line [ Widget.avatar name, Widget.heading name ]
                 , Widget.grid
                     [ ( 8
-                      , section "Делаю"
+                      , section "Doing"
                             (List.map issueRow (mine working) ++ List.map pullRow (List.filter (\pull -> pull.state == "open") (theirs pulls)))
                       )
-                    , ( 8, section "Мешает" (List.map blockerRow (mine blockers) ++ List.map checkRow (theirs failing)) )
-                    , ( 8, section "Обещал на ретро" (List.map stickyRow (owned name)) )
-                    , ( 8, section "Писал в #kaiten-dev" (List.map messageRow (List.filter (\message -> message.user == name) messages)) )
+                    , ( 8, section "Blocked by" (List.map blockerRow (mine blockers) ++ List.map checkRow (theirs failing)) )
+                    , ( 8, section "Promised at retro" (List.map stickyRow (owned name)) )
+                    , ( 8, section "Wrote in #kaiten-dev" (List.map messageRow (List.filter (\message -> message.user == name) messages)) )
                     ]
                 ]
             )
 
         summary =
             String.join "\n"
-                ("Стендап, коротко:"
+                ("Standup in brief:"
                     :: List.map
                         (\name ->
                             let
@@ -310,7 +310,7 @@ view model =
                                 ++ name
                                 ++ ": "
                                 ++ (if List.isEmpty doing then
-                                        "без задач в работе"
+                                        "nothing in progress"
 
                                     else
                                         String.join ", " doing
@@ -319,14 +319,14 @@ view model =
                                         ""
 
                                     else
-                                        "; блокер " ++ String.join ", " stuck
+                                        "; blocker " ++ String.join ", " stuck
                                    )
                         )
                         people
                 )
 
         header =
-            Maybe.withDefault (Widget.notification Widget.Warning "Стендапа сегодня нет в календаре" "")
+            Maybe.withDefault (Widget.notification Widget.Warning "No standup in the calendar today" "")
                 (Maybe.map
                     (\event ->
                         Widget.notification Widget.Info
@@ -339,41 +339,41 @@ view model =
         outbox =
             case model.outbox of
                 Quiet ->
-                    Widget.button "Сводку в #kaiten-dev" (Share summary)
+                    Widget.button "Post summary to #kaiten-dev" (Share summary)
 
                 Posting ->
-                    Widget.loading Widget.Active "Отправляю сводку…"
+                    Widget.loading Widget.Active "Posting summary…"
 
                 Posted ->
-                    Widget.loading Widget.Finished "Сводка в #kaiten-dev"
+                    Widget.loading Widget.Finished "Summary posted to #kaiten-dev"
 
                 Rejected error ->
-                    Widget.notification Widget.Warning "Сводка не ушла" error
+                    Widget.notification Widget.Warning "Summary not posted" error
 
         team =
-            ( "Команда"
+            ( "Team"
             , Widget.grid
-                [ ( 8, section "Блокеры релиза" (List.map blockerRow blockers ++ List.map checkRow failing) )
-                , ( 8, section "PR ждут ревью" (List.map pullRow reviewing) )
-                , ( 8, section "Действия ретро на всех" (List.map stickyRow unowned) )
-                , ( 8, section "Последнее в #kaiten-dev" (List.map messageRow (List.reverse (List.take 3 (List.reverse messages)))) )
+                [ ( 8, section "Release blockers" (List.map blockerRow blockers ++ List.map checkRow failing) )
+                , ( 8, section "PRs awaiting review" (List.map pullRow reviewing) )
+                , ( 8, section "Retro action items for everyone" (List.map stickyRow unowned) )
+                , ( 8, section "Latest in #kaiten-dev" (List.map messageRow (List.reverse (List.take 3 (List.reverse messages)))) )
                 ]
             )
     in
-    Widget.panel "Стендап"
+    Widget.panel "Standup"
         [ Widget.line
             [ source "Slack" model.messages
             , source "Jira" model.issues
             , source "Miro" model.stickies
-            , source "Календарь" model.events
+            , source "Calendar" model.events
             , source "GitHub" model.pulls
             ]
         , header
         , Widget.columns
-            [ Widget.stat "В работе" (String.fromInt (List.length working))
-            , Widget.stat "Блокеры" (String.fromInt (List.length blockers + List.length failing))
-            , Widget.stat "PR ждут ревью" (String.fromInt (List.length reviewing))
-            , Widget.stat "Действия ретро" (String.fromInt (List.length actions))
+            [ Widget.stat "In progress" (String.fromInt (List.length working))
+            , Widget.stat "Blockers" (String.fromInt (List.length blockers + List.length failing))
+            , Widget.stat "PRs awaiting review" (String.fromInt (List.length reviewing))
+            , Widget.stat "Retro action items" (String.fromInt (List.length actions))
             ]
         , Widget.tabs (team :: List.map person people)
         , outbox

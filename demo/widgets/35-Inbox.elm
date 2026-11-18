@@ -140,10 +140,10 @@ update msg model =
                                         Seen
                                 , note =
                                     if List.member "UNREAD" labels then
-                                        "новое"
+                                        "new"
 
                                     else
-                                        "прочитано"
+                                        "read"
                                 }
                             )
                             (stamp "date")
@@ -177,7 +177,7 @@ update msg model =
                                                 " · " ++ jira
                                            )
                                 , attention =
-                                    if List.member status [ "Новый", "Открыт" ] then
+                                    if List.member status [ "New", "Open" ] then
                                         Fresh
 
                                     else
@@ -218,13 +218,13 @@ update msg model =
                                 , note =
                                     case state of
                                         "open" ->
-                                            "открыт"
+                                            "open"
 
                                         "snoozed" ->
-                                            "отложен"
+                                            "snoozed"
 
                                         _ ->
-                                            "закрыт"
+                                            "closed"
                                 }
                             )
                             (stamp "updated_at")
@@ -268,7 +268,7 @@ update msg model =
 
                                             else
                                                 Seen
-                                        , note = String.fromInt chat.unread ++ " непрочит."
+                                        , note = String.fromInt chat.unread ++ " unread"
                                         }
                                     )
                                     (text "from")
@@ -335,10 +335,10 @@ view model =
 
         table items =
             if List.isEmpty items then
-                Widget.muted "Пусто"
+                Widget.muted "Empty"
 
             else
-                Widget.table [ "", "Когда", "От", "О чём", "" ] (List.map row items)
+                Widget.table [ "", "When", "From", "Subject", "" ] (List.map row items)
 
         only source =
             List.filter (\item -> item.source == source) everything
@@ -355,19 +355,19 @@ view model =
                     []
 
                 Broken error ->
-                    [ Widget.notification Widget.Error (name ++ " не ответил") error ]
+                    [ Widget.notification Widget.Error (name ++ " did not respond") error ]
 
         counted name items =
             ( name ++ " · " ++ String.fromInt (List.length items), table items )
     in
-    Widget.panel "Входящие"
+    Widget.panel "Inbox"
         (state "Gmail" model.mail
             ++ state "Zendesk" model.tickets
             ++ state "Intercom" model.conversations
             ++ state "Telegram" model.chats
             ++ [ Widget.tabs
-                    [ counted "Требуют ответа" fresh
-                    , counted "Всё" everything
+                    [ counted "Needs reply" fresh
+                    , counted "All" everything
                     , counted "Gmail" (only Mail)
                     , counted "Zendesk" (only Support)
                     , counted "Intercom" (only AppChat)
