@@ -250,12 +250,16 @@ if (shots) await page.screenshot({ path: join(shots, "editor-problems.png") });
 
 await toEnd();
 await page.keyboard.press("Enter");
-await page.keyboard.type("const total = c");
 await page.evaluate(() => performance.clearMarks("teaide:answered:lsp_completion"));
-const popupPainted = page.evaluate(() => paintedWhen(() => [...document.querySelectorAll(".cm-tooltip-autocomplete li")].some((item) => item.textContent.includes("cn")), 15000));
-await page.keyboard.type("n");
+const popupPainted = page.evaluate(() =>
+  paintedWhen(() => [...document.querySelectorAll(".cm-tooltip-autocomplete li .cm-completionLabel")].some((label) => label.textContent === "cn"), 15000),
+);
+await page.keyboard.type("const total = cn");
 const popupAt = await popupPainted;
-const completionAnswer = await page.evaluate(() => answered("lsp_completion"));
+const completionAnswer = await page.evaluate(
+  (at) => performance.getEntriesByName("teaide:answered:lsp_completion").map((mark) => mark.startTime).filter((time) => at !== null && time <= at).at(-1) ?? null,
+  popupAt,
+);
 check("completion offers cn while typing", popupAt !== null);
 budget("completion popup painted after the server answers", popupAt !== null && completionAnswer !== null ? popupAt - completionAnswer : null, 150);
 await page.keyboard.press("Enter");
@@ -336,8 +340,10 @@ check("a workspace symbol opens at its line", await settled(() => document.query
 await toEnd();
 await page.keyboard.press("Enter");
 await page.keyboard.type("const  spaced  =  [1,2]");
+await page.evaluate(() => performance.clearMarks("teaide:answered:lsp_format"));
 await page.keyboard.press("Shift+Alt+F");
-check("Shift+Alt+F formats the document", await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("const spaced = [1, 2]"), activeEditor, 15000));
+const formatAnswered = await settled(() => answered("lsp_format") !== null, null, 60000);
+check("Shift+Alt+F formats the document", formatAnswered && (await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("const spaced = [1, 2]"), activeEditor, 5000)), (await editorText()).split("\n").slice(-3).join(" / "));
 await toEnd();
 await page.keyboard.press("Enter");
 await page.keyboard.type("const merged = extendTailwindMerge");
@@ -394,6 +400,7 @@ if (shown) await changed.click();
 check("Open on a changed file in the Changes widget opens it", shown && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000)), await activeTab());
 
 await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.waitForSelector("#w-Search", { timeout: 10000 });
 await page.evaluate(() =>
   document.querySelector("#w-Search").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path: "./lib/generated.ts", line: 1500, column: 3 }, bubbles: true, composed: true })),
 );
@@ -403,6 +410,119 @@ const linkedLine = await page.evaluate(() => {
   return view.state.doc.lineAt(view.state.selection.main.head).number;
 });
 check("a teaide-open-file event (a file link in the terminal) opens the file at its line", terminalLink && linkedLine === 1500, `line ${linkedLine}`);
+
+const answer = (integration, tool, args = {}) =>
+  page.evaluate(
+    async ({ integration, tool, args }) => {
+      const token = new URL(location.href).searchParams.get("token");
+      const socket = new WebSocket(`ws://${location.host}/ws?token=${token}`);
+      await new Promise((opened) => (socket.onopen = opened));
+      const call = `test-${Math.random().toString(16).slice(2)}`;
+      const reply = new Promise((answered) => {
+        socket.onmessage = (message) => {
+          const frame = JSON.parse(message.data);
+          if (frame.reply && (frame.reply.kind === "tool.answered" || frame.reply.kind === "tool.refused") && frame.reply.payload.call === call) answered(frame.reply);
+        };
+      });
+      socket.send(JSON.stringify({ kind: "tool.call", payload: { call, integration, tool, arguments: args } }));
+      const answered = await reply;
+      socket.close();
+      return answered.kind === "tool.answered" ? answered.payload.result : { refused: answered.payload };
+    },
+    { integration, tool, args },
+  );
+const until = async (probe, timeout = 15000) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await probe();
+    if (value || Date.now() > deadline) return value;
+    await page.waitForTimeout(250);
+  }
+};
+const utils = '#code .code-editor[data-path="lib/utils.ts"]';
+const gutterOf = (gutter, line) =>
+  page.evaluate(
+    ({ selector, gutter, line }) => {
+      const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+      const box = view.coordsAtPos(view.state.doc.line(line).from);
+      const column = document.querySelector(`${selector} ${gutter}`).getBoundingClientRect();
+      return { x: column.left + column.width / 2, y: (box.top + box.bottom) / 2 };
+    },
+    { selector: utils, gutter, line },
+  );
+const dots = () => page.evaluate((selector) => [...document.querySelectorAll(`${selector} .cm-teaide-breakpoint`)].map((dot) => Number(dot.dataset.line)).sort((a, b) => a - b), utils);
+await showCode();
+await selectTab("lib/utils.ts");
+await page.keyboard.press(`${mod}+s`);
+await settled(() => !document.querySelector('#code-tabs cds-tab[value="lib/utils.ts"] .code-dirty'), null, 10000);
+
+const breakAt = lineOf("lib/utils.ts", "return twMerge");
+const dot = await gutterOf(".cm-teaide-breakpoints", breakAt);
+await page.mouse.click(dot.x, dot.y);
+check("a click in the breakpoint gutter sets a breakpoint", await until(async () => (await answer("debug", "debug_breakpoints")).breakpoints?.some((found) => found.path === "lib/utils.ts" && found.line === breakAt), 10000));
+check("the gutter draws it", await until(async () => (await dots()).join() === String(breakAt), 10000), JSON.stringify(await dots()));
+await page.mouse.click(dot.x, dot.y);
+check("a second click removes it", await until(async () => !(await answer("debug", "debug_breakpoints")).breakpoints?.some((found) => found.path === "lib/utils.ts"), 10000));
+await answer("debug", "debug_set_breakpoints", { path: "lib/utils.ts", lines: [1, { line: 2, condition: "true" }] });
+check("breakpoints set elsewhere (as the Debugger widget does) appear in the gutter", await until(async () => (await dots()).join() === "1,2", 15000), JSON.stringify(await dots()));
+await answer("debug", "debug_set_breakpoints", { path: "lib/utils.ts", lines: [] });
+check("and leave it when cleared", await until(async () => (await dots()).length === 0, 15000), JSON.stringify(await dots()));
+
+const changedLines = () => page.evaluate((selector) => [...document.querySelectorAll(`${selector} .cm-teaide-change`)].map((mark) => mark.className.replace("cm-teaide-change cm-teaide-change-", "")), utils);
+check("the git gutter marks the lines changed against the index", await until(async () => (await changedLines()).length > 0, 15000), JSON.stringify(await changedLines()));
+const firstChange = await page.evaluate((selector) => {
+  const box = document.querySelector(`${selector} .cm-teaide-change`).getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}, utils);
+await page.mouse.click(firstChange.x, firstChange.y);
+check("clicking a change shows its hunk inline with Stage and Revert", await settled((selector) => !!document.querySelector(`${selector} .cm-teaide-hunk .cm-teaide-hunk-stage`) && !!document.querySelector(`${selector} .cm-teaide-hunk .cm-teaide-hunk-revert`), utils, 10000));
+if (shots) await page.screenshot({ path: join(shots, "editor-hunk.png") });
+const stagedBefore = execFileSync("git", ["diff", "--cached", "--numstat", "--", "lib/utils.ts"], { cwd: project }).toString();
+await page.locator(`${utils} .cm-teaide-hunk-stage`).click();
+check(
+  "Stage puts the hunk in the index through git_stage_hunk",
+  await until(async () => execFileSync("git", ["diff", "--cached", "--numstat", "--", "lib/utils.ts"], { cwd: project }).toString() !== stagedBefore, 10000) &&
+    (await settled((selector) => !document.querySelector(`${selector} .cm-teaide-hunk`), utils, 5000)),
+);
+
+await page.evaluate((selector) => {
+  const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  view.focus();
+}, utils);
+await page.keyboard.type("export const reverted = 1");
+await page.keyboard.press("Escape");
+await page.keyboard.press("Enter");
+await page.keyboard.press(`${mod}+s`);
+await settled(() => !document.querySelector('#code-tabs cds-tab[value="lib/utils.ts"] .code-dirty'), null, 10000);
+const addedLine = readFileSync(join(project, "lib/utils.ts"), "utf8").split("\n").findIndex((line) => line.includes("export const reverted")) + 1;
+check("after a save the gutter marks the added line", await until(async () => page.evaluate(({ selector, line }) => {
+  const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+  return [...document.querySelectorAll(`${selector} .cm-teaide-change-added`)].some((mark) => {
+    const box = mark.getBoundingClientRect();
+    return view.state.doc.lineAt(view.posAtCoords({ x: box.right + 40, y: box.top + box.height / 2 })).number === line;
+  });
+}, { selector: utils, line: addedLine }), 15000));
+const added = await gutterOf(".cm-teaide-changes", addedLine);
+await page.mouse.click(added.x, added.y);
+await settled((selector) => !!document.querySelector(`${selector} .cm-teaide-hunk-revert:not([disabled])`), utils, 10000);
+await page.locator(`${utils} .cm-teaide-hunk-revert`).click();
+check(
+  "Revert drops the hunk through git_discard_hunk and the editor reloads the file",
+  (await until(async () => !readFileSync(join(project, "lib/utils.ts"), "utf8").includes("export const reverted"), 10000)) &&
+    (await settled((selector) => !(document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("export const reverted"), utils, 10000)),
+);
+
+await page.evaluate((selector) => {
+  const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+  view.dispatch({ selection: { anchor: 0 } });
+  view.focus();
+}, utils);
+await page.locator("#code-blame").click();
+check("Show blame draws who last changed the current line", await settled((selector) => /\S+ · \d{4}-\d\d-\d\d · [0-9a-f]{7}/.test(document.querySelector(`${selector} .cm-teaide-blame`)?.textContent ?? ""), utils, 15000), await page.evaluate((selector) => document.querySelector(`${selector} .cm-teaide-blame`)?.textContent ?? "none", utils));
+if (shots) await page.screenshot({ path: join(shots, "editor-blame.png") });
+await page.locator("#code-blame").click();
+check("Hide blame takes it away", await settled((selector) => !document.querySelector(`${selector} .cm-teaide-blame`), utils, 5000));
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
 await browser.close();

@@ -6,9 +6,9 @@ import Feed exposing (Feed(..))
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
+import Teaide
 import Terminal
 import Widget
-import Workspace
 
 
 {-| What can be started: a project task run under the debugger, or a program file.
@@ -30,10 +30,10 @@ type alias Frame =
     { id : Int, name : String, path : String, line : Int, column : Int }
 
 
-{-| Where and why the program paused; `stop` grows with every pause.
+{-| Where and why the program paused, with the paused line's code; `stop` grows with every pause.
 -}
 type alias Halt =
-    { stop : Int, reason : String, path : String, line : Int, frames : List Frame }
+    { stop : Int, reason : String, path : String, line : Int, code : String, frames : List Frame }
 
 
 {-| What the debugger is doing.
@@ -120,7 +120,7 @@ type alias Model =
     , breakpoints : Feed (List Breakpoint)
     , output : Feed (List Entry)
     , answers : List Entry
-    , source : Feed String
+    , unopened : Maybe String
     , outcome : Outcome
     }
 
@@ -132,7 +132,8 @@ type Msg
     | GotOutput Decode.Value
     | GotScopes Decode.Value
     | GotVariables Int Decode.Value
-    | GotSource Decode.Value
+    | Reveal String Int
+    | Revealed (Result String Decode.Value)
     | PickLaunch String
     | SetProgram String
     | PickFrame Int
@@ -165,7 +166,7 @@ main =
               , breakpoints = Waiting
               , output = Waiting
               , answers = []
-              , source = Waiting
+              , unopened = Nothing
               , outcome = Quiet
               }
             , Cmd.none
@@ -221,10 +222,6 @@ subscriptions model =
                                 DebugTools.debugVariablesFeed (Encode.object [ ( "session", Encode.int current.id ), ( "reference", Encode.int reference ) ]) (GotVariables reference)
                             )
                             (expanded model)
-                        ++ (projectPath frame.path
-                                |> Maybe.map (\path -> [ Workspace.readFileFeed (Encode.object [ ( "path", Encode.string path ) ]) GotSource ])
-                                |> Maybe.withDefault []
-                           )
 
                 Nothing ->
                     []
@@ -335,11 +332,12 @@ update msg model =
                         (Decode.field "column" Decode.int)
 
                 halt =
-                    Decode.map5 Halt
+                    Decode.map6 Halt
                         (Decode.field "stop" Decode.int)
                         (Decode.field "reason" Decode.string)
                         (Decode.oneOf [ Decode.field "path" Decode.string, Decode.succeed "" ])
                         (Decode.oneOf [ Decode.field "line" Decode.int, Decode.succeed 0 ])
+                        (Decode.oneOf [ Decode.field "code" Decode.string, Decode.succeed "" ])
                         (Decode.field "frames" (Decode.list frame))
 
                 debuggee =
@@ -377,7 +375,7 @@ update msg model =
                     if pause.stop /= model.seen then
                         let
                             next =
-                                { fresh | seen = pause.stop, frame = Nothing, scopes = Waiting, opened = [], variables = Dict.empty, source = Waiting }
+                                { fresh | seen = pause.stop, frame = Nothing, scopes = Waiting, opened = [], variables = Dict.empty, unopened = Nothing }
                         in
                         ( { next | watches = List.map (\watch -> { watch | value = Evaluating }) model.watches }, reevaluate next model.watches )
 
@@ -431,8 +429,14 @@ update msg model =
             in
             ( { model | variables = Dict.insert reference (Feed.decode (Decode.field "variables" (Decode.list variable)) value) model.variables }, Cmd.none )
 
-        GotSource value ->
-            ( { model | source = Feed.decode (Decode.field "text" Decode.string) value }, Cmd.none )
+        Reveal path line ->
+            ( model, Live.attempt Revealed (Teaide.openFile (Encode.object [ ( "path", Encode.string path ), ( "line", Encode.int line ) ])) )
+
+        Revealed (Ok _) ->
+            ( { model | unopened = Nothing }, Cmd.none )
+
+        Revealed (Err why) ->
+            ( { model | unopened = Just why }, Cmd.none )
 
         PickLaunch name ->
             let
@@ -458,7 +462,7 @@ update msg model =
         PickFrame id ->
             let
                 next =
-                    { model | frame = Just id, scopes = Waiting, opened = [], variables = Dict.empty, source = Waiting }
+                    { model | frame = Just id, scopes = Waiting, opened = [], variables = Dict.empty }
             in
             ( { next | watches = List.map (\watch -> { watch | value = Evaluating }) model.watches }, reevaluate next model.watches )
 
@@ -816,7 +820,9 @@ view model =
 
                                   else
                                     Widget.link frame.name (PickFrame frame.id)
-                                , Widget.muted (frame.path ++ ":" ++ String.fromInt frame.line)
+                                , projectPath frame.path
+                                    |> Maybe.map (\path -> Widget.link (path ++ ":" ++ String.fromInt frame.line) (Reveal path frame.line))
+                                    |> Maybe.withDefault (Widget.muted (frame.path ++ ":" ++ String.fromInt frame.line))
                                 ]
                             )
                             pause.frames
@@ -928,52 +934,32 @@ view model =
                 ]
 
         source =
-            case selected model of
-                Just ( _, frame ) ->
-                    case ( projectPath frame.path, model.source ) of
-                        ( Just path, Ready text ) ->
-                            let
-                                first =
-                                    max 1 (frame.line - 7)
-
-                                width =
-                                    String.length (String.fromInt (frame.line + 7))
-
-                                numbered index content =
-                                    let
-                                        number =
-                                            first + index
-
-                                        mark =
-                                            if number == frame.line then
-                                                "→ "
-
-                                            else
-                                                "  "
-                                    in
-                                    mark ++ String.padLeft width ' ' (String.fromInt number) ++ "  " ++ content
-                            in
+            case ( selected model, paused model ) of
+                ( Just ( _, frame ), Just ( _, pause ) ) ->
+                    case projectPath frame.path of
+                        Just path ->
                             Widget.column
-                                [ Widget.line [ Widget.label path, Widget.tag Widget.Blue ("line " ++ String.fromInt frame.line) ]
-                                , Widget.code (String.join "\n" (List.indexedMap numbered (List.take 15 (List.drop (first - 1) (String.lines text)))))
-                                ]
+                                ([ Widget.line [ Widget.link (path ++ ":" ++ String.fromInt frame.line) (Reveal path frame.line), Widget.tag Widget.Blue ("line " ++ String.fromInt frame.line) ]
+                                 , if frame.path == pause.path && frame.line == pause.line && pause.code /= "" then
+                                    Widget.code pause.code
 
-                        ( Just _, Waiting ) ->
-                            Widget.skeleton 6
+                                   else
+                                    Widget.none
+                                 , Widget.line [ Widget.button "Open in Code" (Reveal path frame.line), Widget.muted "The Code screen highlights the line; F10 steps over, F11 into, F5 continues." ]
+                                 ]
+                                    ++ (model.unopened |> Maybe.map (\why -> [ Widget.notification Widget.Error ("Could not open " ++ path) why ]) |> Maybe.withDefault [])
+                                )
 
-                        ( Just path, other ) ->
-                            broken ("Could not read " ++ path) other
-
-                        ( Nothing, _ ) ->
+                        Nothing ->
                             Widget.notification Widget.Info "Source outside the project" (frame.path ++ ":" ++ String.fromInt frame.line)
 
-                Nothing ->
+                _ ->
                     case model.state of
                         Ready (Running current) ->
                             Widget.loading Widget.Active (current.name ++ " is running")
 
                         _ ->
-                            Widget.emptyState Widget.NoData "Not paused" "Set a breakpoint, then start the program. When it pauses, its current line shows here." []
+                            Widget.emptyState Widget.NoData "Not paused" "Set a breakpoint, here or in the Code screen's gutter, then start the program. When it pauses, its line opens in the Code screen." []
 
         printed entry =
             case entry of

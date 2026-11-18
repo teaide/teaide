@@ -150,7 +150,7 @@ check(
   "the Debugger screen shows the paused line, the call stack and the locals",
   await until(async () => {
     const text = await screen();
-    return /paused on breakpoint at app\.js:3/.test(text) && /→\s+3\s+return total;/.test(text) && /total = 1/.test(text) && /\badd\b/.test(text);
+    return /paused on breakpoint at app\.js:3/.test(text) && /app\.js:3/.test(text) && /return total;/.test(text) && /Open in Code/.test(text) && /total = 1/.test(text) && /\badd\b/.test(text);
   }, 30000),
   (await screen()).slice(0, 1500),
 );
@@ -159,10 +159,82 @@ await page.locator("#screen cds-text-input[placeholder='Add an expression to wat
 check("a watch expression is evaluated at the pause", await until(async () => /total \* 10\s+10\b/.test(await screen()), 15000), (await screen()).slice(0, 1500));
 if (shots) await page.screenshot({ path: join(shots, "debug-paused.png") });
 
+const editor = '#code .code-editor[data-path="app.js"]';
+const view = (selector) => `document.querySelector('${selector} .cm-content')?.cmTile.root.view`;
+const gutterAt = (line) =>
+  page.evaluate(
+    ({ selector, line }) => {
+      const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+      const box = view.coordsAtPos(view.state.doc.line(line).from);
+      const gutter = document.querySelector(`${selector} .cm-teaide-breakpoints`).getBoundingClientRect();
+      return { x: gutter.left + gutter.width / 2, y: (box.top + box.bottom) / 2 };
+    },
+    { selector: editor, line },
+  );
+const dots = () => page.evaluate((selector) => [...document.querySelectorAll(`${selector} .cm-teaide-breakpoint`)].map((dot) => Number(dot.dataset.line)).sort((a, b) => a - b), editor);
+const stoppedLine = () =>
+  page.evaluate((selector) => {
+    const line = document.querySelector(`${selector} .cm-line.cm-teaide-stopped`);
+    return line ? line.textContent : null;
+  }, editor);
+await page.locator("#screen cds-button", { hasText: "Open in Code" }).click();
+check("Open in Code shows the paused file in the Code screen through editor.open", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "app.js", null, 10000));
+check("the editor highlights the paused line", await until(async () => (await stoppedLine())?.includes("return total;"), 10000), String(await stoppedLine()));
+check("the gutter shows the breakpoint, bound", await until(async () => (await dots()).join() === "3" && (await page.evaluate((selector) => document.querySelector(`${selector} .cm-teaide-breakpoint-bound`) !== null, editor)), 10000), JSON.stringify(await dots()));
+check("the Code screen's header offers the debugger's steps", await settled(() => !!document.querySelector("#code-step-over") && /Paused at app\.js:3/.test(document.querySelector("#code .cds--page-header")?.innerText ?? ""), null, 10000));
+let hovered = "";
+for (let attempt = 0; attempt < 10 && !/total = 1/.test(hovered); attempt++) {
+  await page.mouse.move(5, 5);
+  const at = await page.evaluate((selector) => {
+    const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+    const line = view.state.doc.line(2);
+    const box = view.coordsAtPos(line.from + line.text.indexOf("total") + 2);
+    return { x: box.left + 1, y: (box.top + box.bottom) / 2 };
+  }, editor);
+  await page.mouse.move(at.x, at.y);
+  await page.waitForSelector(".cm-teaide-value", { timeout: 3000 }).catch(() => {});
+  hovered = await page.evaluate(() => document.querySelector(".cm-teaide-value")?.innerText ?? "");
+}
+check("hovering a name while paused shows its value from debug_evaluate", /total = 1/.test(hovered), JSON.stringify(hovered));
+await page.mouse.move(5, 5);
+
+const seven = await gutterAt(7);
+await page.mouse.click(seven.x, seven.y);
+check("a click in the gutter sets a breakpoint through debug_set_breakpoints", await until(async () => (await answer("debug_breakpoints")).breakpoints?.some((breakpoint) => breakpoint.path === "app.js" && breakpoint.line === 7), 10000));
+check("the gutter shows the new breakpoint", await until(async () => (await dots()).join() === "3,7", 10000), JSON.stringify(await dots()));
+await page.locator("cds-side-nav-link", { hasText: "Debug" }).click();
+check("the Debugger widget lists the breakpoint set in the editor", await until(async () => /app\.js:7/.test(await screen()), 15000), (await screen()).slice(0, 800));
+await page.locator("#screen .cds--structured-list-row", { hasText: "app.js:7" }).locator("cds-link", { hasText: "Remove" }).click();
+check("removing it in the Debugger widget clears the editor's gutter", await until(async () => (await dots()).join() === "3", 15000), JSON.stringify(await dots()));
+await page.locator("cds-side-nav-link", { hasText: "Code" }).click();
+const two = await gutterAt(2);
+await page.keyboard.down("Shift");
+await page.mouse.click(two.x, two.y);
+await page.keyboard.up("Shift");
+await page.waitForSelector(".cm-teaide-condition cds-text-input", { timeout: 5000 }).catch(() => {});
+await page.keyboard.type("a > 100");
+await page.keyboard.press("Enter");
+check(
+  "Shift+click in the gutter sets a conditional breakpoint",
+  await until(async () => (await answer("debug_breakpoints")).breakpoints?.some((breakpoint) => breakpoint.line === 2 && breakpoint.condition === "a > 100"), 10000),
+  JSON.stringify(await answer("debug_breakpoints")),
+);
+check("a conditional breakpoint is drawn apart", await until(async () => page.evaluate((selector) => document.querySelector(`${selector} .cm-teaide-breakpoint-conditional`) !== null, editor), 10000));
+await page.evaluate((selector) => document.querySelector(`${selector} .cm-content`).cmTile.root.view.focus(), editor);
+await page.keyboard.press("F10");
+const overed = await until(async () => {
+  const state = await answer("debug_state");
+  return state.state === "stopped" && state.reason === "step" ? state : null;
+});
+check("F10 in the editor steps over", !!overed && overed.line !== 3, JSON.stringify(overed));
+check("the highlight follows the new line", await until(async () => (await stoppedLine()) !== null && !(await stoppedLine()).includes("return total;"), 10000), String(await stoppedLine()));
+await answer("debug_set_breakpoints", { path: "app.js", lines: [3] });
+await page.locator("cds-side-nav-link", { hasText: "Debug" }).click();
+
 await header("Step over").click();
 const stepped = await until(async () => {
   const state = await answer("debug_state");
-  return state.state === "stopped" && state.reason === "step" ? state : null;
+  return state.state === "stopped" && state.reason === "step" && state.stop > overed.stop ? state : null;
 });
 check("Step over in the toolbar moves to the next line", !!stepped && stepped.stop > first.stop && stepped.line !== 3, JSON.stringify(stepped));
 
