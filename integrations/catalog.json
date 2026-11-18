@@ -102,7 +102,7 @@
       "docs": "",
       "license": "built in",
       "verified": true,
-      "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile, and long-running processes such as dev servers with their logs."
+      "notes": "Built in: commands in the project root, tasks from dune, package.json, Makefile, long-running processes such as dev servers with their logs, and real terminal sessions (pty) that the IDE streams and the model can type into and read."
     },
     {
       "name": "tests",

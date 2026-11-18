@@ -10,15 +10,15 @@ let () =
       let root = Sys.getcwd () in
       let servers =
         List.map
-          (fun (name, tools) -> (name, (Rpc.In_turn, tools)))
+          (fun (name, tools) -> (name, (Rpc.Sequential, tools)))
           ([ ("workspace", fun () -> Files.tools root); ("git", fun () -> Git.tools root) ]
-          @ Demo.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Terminal.servers @ Tests.servers @ Telemetry_server.servers)
-        @ List.map (fun (name, tools) -> (name, (Rpc.Side_by_side, tools))) Lsp.servers
+          @ Demo.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Tests.servers @ Telemetry_server.servers)
+        @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (Lsp.servers @ Terminal.servers)
       in
       match arguments with
       | [ _; name ] when List.mem_assoc name servers ->
           let calls, tools = List.assoc name servers in
-          Rpc.serve ~calls ~name (tools ())
+          Rpc.serve ~name ~calls (tools ())
       | _ ->
           prerr_endline ("usage: teaide-mcp catalog|" ^ String.concat "|" (List.map fst servers));
           exit 2)

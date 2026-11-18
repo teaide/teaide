@@ -300,15 +300,15 @@ let servers : (string * (unit -> Tool.t list)) list =
                         match
                           Result.bind
                             (Terminal.Process.ordered ~name:(run.id ^ " " ^ Tests_case.suite_id job.suite) ~command:job.command)
-                            (Terminal.Process.start ~lines:capacity ~root)
+                            (fun (order : Terminal.Process.order) -> Terminal.Process.start ~lines:capacity ~root ~id:order.name Session.Pipe order)
                         with
                         | Ok process ->
                             job.stage <- Going process;
                             Some process
-                        | Error (`Terminal (Terminal.Unstartable { error; _ })) ->
+                        | Error (`Session (Session.Unstartable error)) ->
                             job.stage <- Broke (Unstartable (Unix.error_message error));
                             None
-                        | Error (`Terminal _) ->
+                        | Error (`Session (Session.Not_running | Session.Not_a_terminal) | `Terminal _) ->
                             job.stage <- Broke (Unstartable job.command);
                             None))
               in

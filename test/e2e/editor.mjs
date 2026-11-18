@@ -393,6 +393,17 @@ const shown = await changed.waitFor({ timeout: 20000 }).then(() => true, () => f
 if (shown) await changed.click();
 check("Open on a changed file in the Changes widget opens it", shown && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000)), await activeTab());
 
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.evaluate(() =>
+  document.querySelector("#w-Search").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path: "./lib/generated.ts", line: 1500, column: 3 }, bubbles: true, composed: true })),
+);
+const terminalLink = await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "lib/generated.ts", null, 10000);
+const linkedLine = await page.evaluate(() => {
+  const view = document.querySelector('#code .code-editor[data-path="lib/generated.ts"] .cm-content').cmTile.root.view;
+  return view.state.doc.lineAt(view.state.selection.main.head).number;
+});
+check("a teaide-open-file event (a file link in the terminal) opens the file at its line", terminalLink && linkedLine === 1500, `line ${linkedLine}`);
+
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
 await browser.close();
 child.kill();

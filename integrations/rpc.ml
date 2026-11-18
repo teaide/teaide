@@ -6,10 +6,10 @@ type fault =
   | No_tool  (** A tool call that names no tool. *)
   | Unknown_tool of string
 
-(** How a server takes tool calls: one after another, or each on its own thread while the next request is read. *)
-type calls = In_turn | Side_by_side
+(** How a server runs tool calls: one after another, or each on its own thread so a slow call holds up no other. *)
+type calls = Sequential | Concurrent
 
-let serve ~calls ~name tools =
+let serve ~name ~calls tools =
   Traced.start ~server:name;
   let output = Mutex.create () in
   let respond id result =
@@ -111,7 +111,7 @@ let serve ~calls ~name tools =
             | Some "ping", _ -> respond id ("result", `Assoc [])
             | Some "tools/list", _ -> respond id ("result", `Assoc [ ("tools", `List (List.map listed tools)) ])
             | Some "tools/call", _ -> (
-                match calls with In_turn -> called id params | Side_by_side -> ignore (Thread.create (fun () -> called id params) ()))
+                match calls with Sequential -> called id params | Concurrent -> ignore (Thread.create (called id) params))
             | Some other, _ -> failed id (Unknown_method other)
             | None, _ -> failed id No_method));
         loop ()

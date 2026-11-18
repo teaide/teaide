@@ -25,7 +25,7 @@ type State
 {-| A long-running process of the project.
 -}
 type Process
-    = Process { name : String, command : String, state : State, pid : Int, url : Maybe String, started : String }
+    = Process { name : String, command : String, state : State, pid : Int, url : Maybe String, started : String, session : String }
 
 
 {-| Whose output the log shows: the first process, or the one the person picked.
@@ -33,6 +33,13 @@ type Process
 type Focus
     = First
     | Picked String
+
+
+{-| How the focused process is shown: the lines it printed, or its own terminal, live, with the keys going to it.
+-}
+type Sight
+    = Lines
+    | Console
 
 
 {-| What the person asked the terminal to do.
@@ -52,7 +59,7 @@ type Outcome
 
 
 type Model
-    = Model { tasks : Feed (List Task), processes : Feed (List Process), focus : Focus, logs : Feed (List String), outcome : Outcome }
+    = Model { tasks : Feed (List Task), processes : Feed (List Process), focus : Focus, sight : Sight, logs : Feed (List String), outcome : Outcome }
 
 
 type Msg
@@ -60,6 +67,7 @@ type Msg
     | GotProcesses Decode.Value
     | GotLogs Decode.Value
     | Pick String
+    | See Sight
     | Run Action
     | Ran Action (Result String Decode.Value)
 
@@ -67,7 +75,7 @@ type Msg
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( Model { tasks = Waiting, processes = Waiting, focus = First, logs = Waiting, outcome = Quiet }, Cmd.none )
+        { init = ( Model { tasks = Waiting, processes = Waiting, focus = First, sight = Lines, logs = Waiting, outcome = Quiet }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = subscriptions
@@ -150,14 +158,17 @@ update msg (Model model) =
                             )
 
                 process =
-                    Decode.map6
-                        (\name command now pid url started -> Process { name = name, command = command, state = now, pid = pid, url = url, started = started })
-                        (Decode.field "name" Decode.string)
-                        (Decode.field "command" Decode.string)
-                        state
-                        (Decode.field "pid" Decode.int)
-                        (Decode.maybe (Decode.field "url" Decode.string))
-                        (Decode.field "startedAt" Decode.string)
+                    Decode.map2 (\made session -> made session)
+                        (Decode.map6
+                            (\name command now pid url started session -> Process { name = name, command = command, state = now, pid = pid, url = url, started = started, session = session })
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "command" Decode.string)
+                            state
+                            (Decode.field "pid" Decode.int)
+                            (Decode.maybe (Decode.field "url" Decode.string))
+                            (Decode.field "startedAt" Decode.string)
+                        )
+                        (Decode.field "session" Decode.string)
             in
             ( Model { model | processes = Feed.decode (Decode.field "processes" (Decode.list process)) value }, Cmd.none )
 
@@ -165,7 +176,10 @@ update msg (Model model) =
             ( Model { model | logs = Feed.decode (Decode.field "lines" (Decode.list Decode.string)) value }, Cmd.none )
 
         Pick name ->
-            ( Model { model | focus = Picked name, logs = Waiting }, Cmd.none )
+            ( Model { model | focus = Picked name, sight = Lines, logs = Waiting }, Cmd.none )
+
+        See sight ->
+            ( Model { model | sight = sight }, Cmd.none )
 
         Run action ->
             ( Model { model | outcome = Asking action }
@@ -310,17 +324,25 @@ view (Model model) =
                     Widget.none
 
                 Just (Process process) ->
-                    Widget.column
-                        [ Widget.label ("Output of " ++ process.name)
-                        , case model.logs of
-                            Ready [] ->
-                                Widget.muted "No output yet"
+                    case model.sight of
+                        Lines ->
+                            Widget.column
+                                [ Widget.line [ Widget.label ("Output of " ++ process.name), Widget.link "Open its terminal" (See Console) ]
+                                , case model.logs of
+                                    Ready [] ->
+                                        Widget.muted "No output yet"
 
-                            Ready lines ->
-                                Widget.code (String.join "\n" lines)
+                                    Ready lines ->
+                                        Widget.code (String.join "\n" lines)
 
-                            other ->
-                                broken "Could not read the output" other
-                        ]
+                                    other ->
+                                        broken "Could not read the output" other
+                                ]
+
+                        Console ->
+                            Widget.column
+                                [ Widget.line [ Widget.label ("Terminal of " ++ process.name), Widget.link "Show the lines" (See Lines) ]
+                                , Widget.terminal { session = process.session }
+                                ]
     in
     Widget.panel "Dev server" (outcome ++ [ Widget.label "Tasks", tasks, Widget.label "Processes", processes, logs ])

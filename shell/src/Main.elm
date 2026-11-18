@@ -161,6 +161,7 @@ type Msg
     | Pinned Pin.Msg
     | Followed { screen : String, file : Maybe String }
     | FromCode Code.Msg
+    | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
 
 
@@ -306,9 +307,20 @@ update msg model =
                     ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
 
         FromSocket (Received (Replied (EditorOpen opening))) ->
+            update (OpenFile opening.path opening.line opening.column) model
+
+        OpenFile path line column ->
             let
                 ( code, commands ) =
-                    Code.open opening.path (Maybe.map (\line -> { line = line, column = Maybe.withDefault 1 opening.column }) opening.line) model.code
+                    Code.open
+                        (if String.startsWith "./" path then
+                            String.dropLeft 2 path
+
+                         else
+                            path
+                        )
+                        (Maybe.map (\at -> { line = at, column = Maybe.withDefault 1 column }) line)
+                        model.code
             in
             ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
 
@@ -1241,7 +1253,15 @@ view model =
                 ( 0, 0 )
                 cards
     in
-    Html.div [ class "app" ]
+    Html.div
+        [ class "app"
+        , Html.Events.on "teaide-open-file"
+            (Decode.map3 OpenFile
+                (Decode.at [ "detail", "path" ] Decode.string)
+                (Decode.oneOf [ Decode.at [ "detail", "line" ] (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.at [ "detail", "column" ] (Decode.nullable Decode.int), Decode.succeed Nothing ])
+            )
+        ]
         ([ Html.node "cds-header"
             [ attribute "aria-label" "TeaIDE" ]
             [ Html.node "cds-header-menu-button" [ attribute "button-label-active" "Close navigation", attribute "button-label-inactive" "Open navigation" ] []

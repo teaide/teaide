@@ -98,34 +98,34 @@ end
 
 (** A WebSocket upgrade that passed the origin and token checks. *)
 module Upgrade : sig
-  type t = private { accept : string }
+  type t = private { key : string; accept : string }
   type refusal = Not_websocket | Wrong_origin | Wrong_token
 
   val admit :
     origin:(string -> string option) -> token:(string -> unit option) -> Request.t -> (t, [> `Upgrade of refusal ]) result
 end = struct
-  type t = { accept : string }
+  type t = { key : string; accept : string }
   type refusal = Not_websocket | Wrong_origin | Wrong_token
 
   let admit ~origin ~token (request : Request.t) =
     let header name = List.assoc_opt name request.headers in
     match
-      ( request.path,
-        header "sec-websocket-key",
+      ( header "sec-websocket-key",
         Option.bind (header "origin") origin,
         Option.bind (List.assoc_opt "token" request.query) token )
     with
-    | "/ws", Some key, Some _, Some _ ->
+    | Some key, Some _, Some _ ->
         Ok
           {
+            key;
             accept =
               Digestif.SHA1.(
                 to_raw_string (digest_string (key ^ "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")))
               |> Base64.encode_exn;
           }
-    | "/ws", Some _, None, _ -> Error (`Upgrade Wrong_origin)
-    | "/ws", Some _, Some _, None -> Error (`Upgrade Wrong_token)
-    | _ -> Error (`Upgrade Not_websocket)
+    | Some _, None, _ -> Error (`Upgrade Wrong_origin)
+    | Some _, Some _, None -> Error (`Upgrade Wrong_token)
+    | None, _, _ -> Error (`Upgrade Not_websocket)
 end
 
 (** WebSocket frames: server frames out, client frames in. *)
@@ -182,7 +182,7 @@ end = struct
   let close = "\x88\x00"
 end
 
-let start ?callback ~root ~log ?collab commands =
+let start ?callback ~root ~log ?collab ?pty commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
@@ -321,14 +321,17 @@ let start ?callback ~root ~log ?collab commands =
                       match
                         ( Option.bind collab (fun relay ->
                               if String.starts_with ~prefix:"/collab/" request.path then Some relay else None),
+                          Option.bind pty (fun route -> route ~path:request.path ~query:request.query),
                           Upgrade.admit ~origin:origins ~token:tokens request )
                       with
-                      | Some relay, _ ->
+                      | Some relay, _, _ ->
                           Collab.Relay.serve relay ~local:origin
                             { path = request.path; query = request.query; headers = request.headers }
                             input output
-                      | None, Ok upgrade -> stream input output upgrade
-                      | None, Error (`Upgrade Upgrade.Not_websocket) -> (
+                      | None, Some terminal, Ok upgrade -> Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal
+                      | None, None, Ok upgrade when request.path = "/ws" -> stream input output upgrade
+                      | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)
+                      | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
                           match (request.path, callback) with
                           | "/oauth/callback", Some answered ->
                               Lwt.bind
@@ -338,13 +341,14 @@ let start ?callback ~root ~log ?collab commands =
                                        page))
                                 (fun () -> Lwt_io.flush output)
                           | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
-                      | None, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
+                      | None, _, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
                           Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
               (fun _ -> Lwt.return_unit))
           (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
       in
       let rec accept () =
         Lwt.bind (Lwt_unix.accept socket) (fun (fd, _) ->
+            (try Lwt_unix.setsockopt fd Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
             Lwt.async (fun () -> connection fd);
             accept ())
       in
