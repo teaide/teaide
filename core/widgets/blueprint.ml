@@ -6,8 +6,7 @@ type order =
 (** How a template lays a tool out: its live data, one source per value of an argument, or a call run by hand. *)
 type layout = Listen | Across of string | Act
 
-(** What a template makes of one tool: the widget's title and default name, its layout, the arguments typed as live
-    queries, and the arguments left out of the form. *)
+(** A template for one tool: title, default name, layout, live-query arguments and arguments left out. *)
 type plan = { title : string; fallback : string; layout : layout; queries : string list; hidden : string list }
 
 (** Why a widget was not written, with what was asked for. *)
@@ -188,7 +187,7 @@ let written hub ~project ~taken order =
                   else reach.call
                 in
                 {
-                  title = reach.title ^ " · " ^ humanized tool;
+                  title = reach.title ^ " · " ^ humanized rest;
                   fallback = reach.module_name ^ String.capitalize_ascii (String.concat "" (String.split_on_char '_' rest));
                   layout = (match reach.tool.access with Reads -> Listen | Changes -> Act);
                   queries = [];

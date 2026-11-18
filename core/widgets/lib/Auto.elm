@@ -372,6 +372,65 @@ parse value =
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg (Model model) =
+    let
+        changed arguments =
+            let
+                fixed list =
+                    Encode.encode 0
+                        (encoded
+                            (List.filterMap
+                                (\(Argument argument) ->
+                                    case argument.input of
+                                        ListInput _ ->
+                                            Nothing
+
+                                        _ ->
+                                            Just (Argument argument)
+                                )
+                                list
+                            )
+                        )
+
+                kept known =
+                    if fixed model.arguments == fixed arguments then
+                        known
+
+                    else
+                        Pending
+            in
+            Model
+                { model
+                    | arguments = arguments
+                    , data =
+                        case model.data of
+                            Listening arrival ->
+                                Listening (kept arrival)
+
+                            Merging parts ->
+                                Merging
+                                    (List.map
+                                        (\item ->
+                                            ( item
+                                            , kept (Maybe.withDefault Pending (List.head (List.filterMap (\( known, arrival ) -> if known == item then Just arrival else Nothing) parts)))
+                                            )
+                                        )
+                                        (List.concatMap
+                                            (\(Argument argument) ->
+                                                case argument.input of
+                                                    ListInput listed ->
+                                                        listed
+
+                                                    _ ->
+                                                        []
+                                            )
+                                            arguments
+                                        )
+                                    )
+
+                            Calling outcome ->
+                                Calling outcome
+                }
+    in
     case msg of
         Got value ->
             ( Model { model | data = Listening (Arrived (parse value)) }, Cmd.none )
@@ -401,7 +460,7 @@ update msg (Model model) =
                     ( Model model, Cmd.none )
 
         Set name raw ->
-            ( changed (Model model)
+            ( changed
                 (List.map
                     (\(Argument argument) ->
                         if argument.name == name then
@@ -440,7 +499,7 @@ update msg (Model model) =
             )
 
         Flipped name state ->
-            ( changed (Model model)
+            ( changed
                 (List.map
                     (\(Argument argument) ->
                         case argument.input of
@@ -473,66 +532,6 @@ update msg (Model model) =
 
         Answered (Err reason) ->
             ( Model { model | data = Calling (Refused reason) }, Cmd.none )
-
-
-changed : Model -> List Argument -> Model
-changed (Model model) arguments =
-    let
-        fixed list =
-            Encode.encode 0
-                (encoded
-                    (List.filterMap
-                        (\(Argument argument) ->
-                            case argument.input of
-                                ListInput _ ->
-                                    Nothing
-
-                                _ ->
-                                    Just (Argument argument)
-                        )
-                        list
-                    )
-                )
-
-        kept known =
-            if fixed model.arguments == fixed arguments then
-                known
-
-            else
-                Pending
-    in
-    Model
-        { model
-            | arguments = arguments
-            , data =
-                case model.data of
-                    Listening arrival ->
-                        Listening (kept arrival)
-
-                    Merging parts ->
-                        Merging
-                            (List.map
-                                (\item ->
-                                    ( item
-                                    , kept (Maybe.withDefault Pending (List.head (List.filterMap (\( known, arrival ) -> if known == item then Just arrival else Nothing) parts)))
-                                    )
-                                )
-                                (List.concatMap
-                                    (\(Argument argument) ->
-                                        case argument.input of
-                                            ListInput listed ->
-                                                listed
-
-                                            _ ->
-                                                []
-                                    )
-                                    arguments
-                                )
-                            )
-
-                    Calling outcome ->
-                        Calling outcome
-        }
 
 
 encoded : List Argument -> Encode.Value
@@ -662,8 +661,11 @@ page title actions (Model model) =
                 QueryInput value ->
                     Widget.search (shown value) (Set argument.name)
 
-                NumberInput value ->
-                    Widget.number label { value = Maybe.withDefault 0 value, min = -1000000000, max = 1000000000, step = 1 } (\chosen -> Set argument.name (String.fromFloat chosen))
+                NumberInput (Just value) ->
+                    Widget.number label { value = value, min = -1000000000, max = 1000000000, step = 1 } (\chosen -> Set argument.name (String.fromFloat chosen))
+
+                NumberInput Nothing ->
+                    Widget.field label (Set argument.name)
 
                 ToggleInput state ->
                     Widget.toggle label state (Flipped argument.name)
@@ -686,6 +688,137 @@ page title actions (Model model) =
                 ListInput items ->
                     Widget.field (shown (String.join ", " items)) (Set argument.name)
 
+        merged name parts =
+            let
+                objects items =
+                    List.filterMap
+                        (\item ->
+                            case item of
+                                Object fields ->
+                                    Just fields
+
+                                _ ->
+                                    Nothing
+                        )
+                        items
+
+                rowsOf data =
+                    case data of
+                        Array items ->
+                            objects items
+
+                        Object fields ->
+                            Maybe.withDefault []
+                                (List.head
+                                    (List.filterMap
+                                        (\( _, value ) ->
+                                            case value of
+                                                Array items ->
+                                                    Just (objects items)
+
+                                                _ ->
+                                                    Nothing
+                                        )
+                                        fields
+                                    )
+                                )
+
+                        _ ->
+                            []
+
+                failure data =
+                    case data of
+                        Object fields ->
+                            List.head (List.filterMap (textAt "error") fields)
+
+                        _ ->
+                            Nothing
+
+                everyRow =
+                    List.concatMap
+                        (\( _, arrival ) ->
+                            case arrival of
+                                Arrived data ->
+                                    rowsOf data
+
+                                Pending ->
+                                    []
+                        )
+                        parts
+
+                statusKey =
+                    List.head (List.filter (\key -> role key == Status) (List.concatMap (List.map Tuple.first) (List.take 1 everyRow)))
+
+                counted rows =
+                    Maybe.withDefault []
+                        (Maybe.map
+                            (\key ->
+                                List.foldl
+                                    (\row acc ->
+                                        case List.head (List.filterMap (textAt key) row) of
+                                            Just found ->
+                                                if List.any (\( seen, _ ) -> seen == found) acc then
+                                                    List.map
+                                                        (\( seen, n ) ->
+                                                            if seen == found then
+                                                                ( seen, n + 1 )
+
+                                                            else
+                                                                ( seen, n )
+                                                        )
+                                                        acc
+
+                                                else
+                                                    acc ++ [ ( found, 1 ) ]
+
+                                            Nothing ->
+                                                acc
+                                    )
+                                    []
+                                    rows
+                            )
+                            statusKey
+                        )
+
+                summary =
+                    Widget.dashboard
+                        (Widget.metric (humanize name ++ "s") (toFloat (List.length parts))
+                            :: (case counted everyRow of
+                                    [] ->
+                                        [ Widget.metric "Items" (toFloat (List.length everyRow)) ]
+
+                                    counts ->
+                                        List.map (\( found, n ) -> Widget.metric (humanize found) (toFloat n)) counts
+                               )
+                        )
+
+                panel ( item, arrival ) =
+                    case arrival of
+                        Pending ->
+                            { label = item, aside = [ Widget.loading Widget.Active "" ], body = Widget.skeleton 2 }
+
+                        Arrived data ->
+                            case ( failure data, rowsOf data ) of
+                                ( Just reason, _ ) ->
+                                    { label = item, aside = [ Widget.tag Widget.Red "failed" ], body = Widget.notification Widget.Error "The source failed" reason }
+
+                                ( Nothing, [] ) ->
+                                    { label = item, aside = [ Widget.tag Widget.Green "0" ], body = Widget.muted "Nothing here." }
+
+                                ( Nothing, rows ) ->
+                                    { label = item
+                                    , aside =
+                                        case counted rows of
+                                            [] ->
+                                                [ Widget.tag Widget.Gray (String.fromInt (List.length rows)) ]
+
+                                            counts ->
+                                                List.map (\( found, n ) -> Widget.tag (tone found) (String.fromInt n ++ " " ++ found)) counts
+                                    , body = table look item rows
+                                    }
+            in
+            Widget.column [ summary, Widget.accordionWith (List.map panel parts) ]
+
         body =
             case ( missing model.arguments, model.data ) of
                 ( first :: rest, _ ) ->
@@ -698,7 +831,7 @@ page title actions (Model model) =
                     drawn look data
 
                 ( [], Merging parts ) ->
-                    merged look
+                    merged
                         (Maybe.withDefault "item"
                             (List.head
                                 (List.filterMap
@@ -762,7 +895,28 @@ object look fields =
                     Just reason
 
                 [ ( _, Object inner ) ] ->
-                    List.head (List.filterMap (\( key, value ) -> textAt "message" ( key, value )) inner)
+                    case ( List.head (List.filterMap (textAt "message") inner), List.head (List.filterMap (textAt "code") inner) ) of
+                        ( Just message, _ ) ->
+                            Just message
+
+                        ( Nothing, Just code ) ->
+                            Just
+                                (String.join " "
+                                    (humanize code
+                                        :: List.filterMap
+                                            (\( key, value ) ->
+                                                if key == "code" || shape value == Nest then
+                                                    Nothing
+
+                                                else
+                                                    Just (written value)
+                                            )
+                                            inner
+                                    )
+                                )
+
+                        _ ->
+                            Nothing
 
                 _ ->
                     Nothing
@@ -910,6 +1064,29 @@ array look key items =
 table : Look msg -> String -> List (List ( String, Json )) -> Widget msg
 table look key rows =
     let
+        rank meaning =
+            case meaning of
+                Identity ->
+                    0
+
+                Heading ->
+                    1
+
+                Status ->
+                    2
+
+                Person ->
+                    3
+
+                Plain ->
+                    4
+
+                Moment ->
+                    5
+
+                Prose ->
+                    6
+
         find name row =
             List.head
                 (List.filterMap
@@ -934,23 +1111,6 @@ table look key rows =
 
         among candidates =
             List.head (List.filter (\candidate -> List.member candidate firstKeys) candidates)
-
-        written value =
-            case value of
-                Text found ->
-                    found
-
-                Number n ->
-                    figure n
-
-                Truth True ->
-                    "yes"
-
-                Truth False ->
-                    "no"
-
-                _ ->
-                    ""
 
         timeKey =
             among [ "time", "timestamp", "date", "ts", "t", "at", "when", "period", "bucket", "day", "hour", "minute", "x" ]
@@ -1056,7 +1216,7 @@ table look key rows =
 
         chart time =
             Widget.chart Widget.LineChart
-                (humanize key)
+                ""
                 (List.concatMap
                     (\row ->
                         List.filterMap
@@ -1254,141 +1414,16 @@ table look key rows =
             grid ()
 
 
-merged : Look msg -> String -> List ( String, Arrival ) -> Widget msg
-merged look name parts =
-    let
-        objects items =
-            List.filterMap
-                (\item ->
-                    case item of
-                        Object fields ->
-                            Just fields
-
-                        _ ->
-                            Nothing
-                )
-                items
-
-        rowsOf data =
-            case data of
-                Array items ->
-                    objects items
-
-                Object fields ->
-                    Maybe.withDefault []
-                        (List.head
-                            (List.filterMap
-                                (\( _, value ) ->
-                                    case value of
-                                        Array items ->
-                                            Just (objects items)
-
-                                        _ ->
-                                            Nothing
-                                )
-                                fields
-                            )
-                        )
-
-                _ ->
-                    []
-
-        failure data =
-            case data of
-                Object fields ->
-                    List.head (List.filterMap (textAt "error") fields)
-
-                _ ->
-                    Nothing
-
-        everyRow =
-            List.concatMap
-                (\( _, arrival ) ->
-                    case arrival of
-                        Arrived data ->
-                            rowsOf data
-
-                        Pending ->
-                            []
-                )
-                parts
-
-        statusKey =
-            List.head (List.filter (\key -> role key == Status) (List.concatMap (List.map Tuple.first) (List.take 1 everyRow)))
-
-        counted rows =
-            Maybe.withDefault []
-                (Maybe.map
-                    (\key ->
-                        List.foldl
-                            (\row acc ->
-                                case List.head (List.filterMap (textAt key) row) of
-                                    Just found ->
-                                        if List.any (\( seen, _ ) -> seen == found) acc then
-                                            List.map
-                                                (\( seen, n ) ->
-                                                    if seen == found then
-                                                        ( seen, n + 1 )
-
-                                                    else
-                                                        ( seen, n )
-                                                )
-                                                acc
-
-                                        else
-                                            acc ++ [ ( found, 1 ) ]
-
-                                    Nothing ->
-                                        acc
-                            )
-                            []
-                            rows
-                    )
-                    statusKey
-                )
-
-        summary =
-            Widget.dashboard
-                (Widget.metric (humanize name ++ "s") (toFloat (List.length parts))
-                    :: (case counted everyRow of
-                            [] ->
-                                [ Widget.metric "Items" (toFloat (List.length everyRow)) ]
-
-                            counts ->
-                                List.map (\( found, n ) -> Widget.metric (humanize found) (toFloat n)) counts
-                       )
-                )
-
-        panel ( item, arrival ) =
-            case arrival of
-                Pending ->
-                    { label = item, aside = [ Widget.loading Widget.Active "" ], body = Widget.skeleton 2 }
-
-                Arrived data ->
-                    case ( failure data, rowsOf data ) of
-                        ( Just reason, _ ) ->
-                            { label = item, aside = [ Widget.tag Widget.Red "failed" ], body = Widget.notification Widget.Error "The source failed" reason }
-
-                        ( Nothing, [] ) ->
-                            { label = item, aside = [ Widget.tag Widget.Green "0" ], body = Widget.muted "Nothing here." }
-
-                        ( Nothing, rows ) ->
-                            { label = item
-                            , aside =
-                                case counted rows of
-                                    [] ->
-                                        [ Widget.tag Widget.Gray (String.fromInt (List.length rows)) ]
-
-                                    counts ->
-                                        List.map (\( found, n ) -> Widget.tag (tone found) (String.fromInt n ++ " " ++ found)) counts
-                            , body = table look item rows
-                            }
-    in
-    Widget.column [ summary, Widget.accordionWith (List.map panel parts) ]
-
-
 cell : String -> Json -> Widget msg
 cell key value =
+    let
+        clip limit full =
+            if String.length full > limit then
+                String.left (limit - 1) full ++ "…"
+
+            else
+                full
+    in
     case ( role key, value ) of
         ( _, Text "" ) ->
             Widget.muted "—"
@@ -1422,6 +1457,25 @@ cell key value =
             Widget.muted (clip 80 (String.join ", " (List.map Tuple.first fields)))
 
 
+written : Json -> String
+written value =
+    case value of
+        Text found ->
+            found
+
+        Number n ->
+            figure n
+
+        Truth True ->
+            "yes"
+
+        Truth False ->
+            "no"
+
+        _ ->
+            ""
+
+
 figure : Float -> String
 figure n =
     if toFloat (round n) == n then
@@ -1429,15 +1483,6 @@ figure n =
 
     else
         String.fromFloat (toFloat (round (n * 100)) / 100)
-
-
-clip : Int -> String -> String
-clip limit value =
-    if String.length value > limit then
-        String.left (limit - 1) value ++ "…"
-
-    else
-        value
 
 
 role : String -> Role
@@ -1469,31 +1514,6 @@ role key =
              else
                 Plain
             )
-
-
-rank : Role -> Int
-rank meaning =
-    case meaning of
-        Identity ->
-            0
-
-        Heading ->
-            1
-
-        Status ->
-            2
-
-        Person ->
-            3
-
-        Plain ->
-            4
-
-        Moment ->
-            5
-
-        Prose ->
-            6
 
 
 tone : String -> Widget.Color

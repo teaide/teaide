@@ -13,6 +13,7 @@ import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Finder exposing (Finder)
+import Pin
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), DecisionId, DiffId, Inbound(..), Reply(..), WidgetId, widgetIdToString)
 import Queue
@@ -99,6 +100,7 @@ type alias Model =
     , notices : List String
     , revealed : List WidgetId
     , embedding : List WidgetId
+    , pins : Pin.Pins
     }
 
 
@@ -125,6 +127,7 @@ type Msg
     | Go Place
     | Revealed WidgetId
     | ShowStaged
+    | Pinned Pin.Msg
 
 
 main : Program () Model Msg
@@ -141,6 +144,7 @@ main =
                   , notices = []
                   , revealed = []
                   , embedding = []
+                  , pins = Pin.empty
                   }
                 , Cmd.none
                 )
@@ -217,8 +221,8 @@ update msg model =
         FromSocket (Received (Replied (Info reply))) ->
             ( notice (infoText reply.info) model, Cmd.none )
 
-        FromSocket (Received (Replied (ToolAnswered _))) ->
-            ( model, Cmd.none )
+        FromSocket (Received (Replied (ToolAnswered answered))) ->
+            ( { model | pins = Pin.answered answered.call answered.result model.pins }, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
             ( notice (problemText refused.problem) model, Cmd.none )
@@ -265,7 +269,19 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | draft = "" }, send (InputSubmit { text = String.trim model.draft }) )
+                case Pin.asked (String.trim model.draft) model.pins of
+                    Just ( pins, command ) ->
+                        ( { model | draft = "", pins = pins }, send command )
+
+                    Nothing ->
+                        ( { model | draft = "" }, send (InputSubmit { text = String.trim model.draft }) )
+
+        Pinned pinning ->
+            let
+                ( pins, command ) =
+                    Pin.update pinning model.pins
+            in
+            ( { model | pins = pins }, Maybe.withDefault Cmd.none (Maybe.map send command) )
 
         OpenQueue position ->
             ( { model | overlay = Reviewing position, note = "" }, Cmd.none )
@@ -991,6 +1007,7 @@ view model =
                     Bare ->
                         []
                )
+            ++ List.map (Html.map Pinned) (Pin.view model.pins)
         )
 
 
