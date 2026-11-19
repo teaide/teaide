@@ -61,7 +61,10 @@ let () =
       let agents = Agents.create log ~session ~project:root_dir ~hub in
       let elsewhere =
         {
-          Kernel.widget_event = Widgets.Host.event host;
+          Kernel.widget_event =
+            (fun ~widget ~path ~text ~reply ->
+              Lwt.async (fun () -> Widgets.Host.event host ~widget ~path ~text ~reply);
+              Lwt.return_unit);
           tool_call =
             (fun ~call ~integration ~tool ~arguments ~reply ->
               Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function

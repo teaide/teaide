@@ -184,58 +184,394 @@ let world =
           ];
       };
     sentry =
-      {
-        World.Sentry.project = "taxonomy";
-        issues =
-          [
-            ("TAXONOMY-4F", "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.", "app/api/posts/route.ts:23", 1240, 386, "error", "2 min ago");
-            ("TAXONOMY-4G", "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.", "app/api/posts/[postId]/route.ts:85", 212, 94, "error", "6 min ago");
-            ( "TAXONOMY-3Z",
-              "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42'; a similar object exists in test mode, but a live mode key was used",
-              "app/(dashboard)/dashboard/billing/page.tsx:37",
-              58,
-              21,
-              "error",
-              "1 h ago" );
-            ("TAXONOMY-3K", "Error: element with ID «editor» is missing. Pass correct holder's ID.", "components/editor.tsx:48", 214, 97, "error", "12 min ago");
-            ("TAXONOMY-3P", "Error: Missing template id", "lib/auth.ts:45", 31, 29, "error", "3 h ago");
-            ("TAXONOMY-2X", "Warning: Prop `className` did not match. Server: \"light\" Client: \"dark\"", "components/mode-toggle.tsx:16", 3120, 1402, "warning", "1 min ago");
-            ("TAXONOMY-2M", "ZodError: heading: Required", "app/api/og/route.tsx:21", 12, 9, "warning", "yesterday");
-          ];
-        frames =
-          [
-            ( "TAXONOMY-4F",
-              [
-                ("node_modules/@prisma/client/runtime/library.js", "In.handleRequestError", 123, 6877, "throw new PrismaClientKnownRequestError(message, { code, clientVersion, meta })");
-                ("app/api/posts/route.ts", "GET", 23, 33, "const posts = await db.post.findMany({");
-                ("node_modules/next/dist/server/future/route-modules/app-route/module.js", "AppRouteRouteModule.execute", 247, 28, "const res = await handler(request, context)");
-              ] );
-            ( "TAXONOMY-4G",
-              [
-                ("node_modules/@prisma/client/runtime/library.js", "In.handleRequestError", 123, 6877, "throw new PrismaClientKnownRequestError(message, { code, clientVersion, meta })");
-                ("app/api/posts/[postId]/route.ts", "verifyCurrentUserHasAccessToPost", 85, 31, "const count = await db.post.count({");
-                ("app/api/posts/[postId]/route.ts", "PATCH", 53, 17, "if (!(await verifyCurrentUserHasAccessToPost(params.postId))) {");
-              ] );
-            ( "TAXONOMY-3Z",
-              [
-                ("node_modules/stripe/cjs/RequestSender.js", "IncomingMessage.<anonymous>", 112, 23, "throw StripeError.generate(jsonResponse.error)");
-                ("app/(dashboard)/dashboard/billing/page.tsx", "BillingPage", 37, 51, "const stripePlan = await stripe.subscriptions.retrieve(");
-              ] );
-            ( "TAXONOMY-3K",
-              [
-                ("node_modules/@editorjs/editorjs/dist/editorjs.mjs", "Ui.make", 2412, 13, "throw Error(`element with ID «${holder}» is missing. Pass correct holder's ID.`)");
-                ("components/editor.tsx", "initializeEditor", 48, 22, "const editor = new EditorJS({");
-                ("components/editor.tsx", "Editor.useEffect", 77, 7, "initializeEditor()");
-              ] );
-            ( "TAXONOMY-3P",
-              [
-                ("lib/auth.ts", "Object.sendVerificationRequest", 45, 11, "throw new Error(\"Missing template id\")");
-                ("node_modules/next-auth/core/lib/email/signin.js", "email", 41, 19, "await provider.sendVerificationRequest({ identifier, token, expires, url, provider, theme })");
-              ] );
-            ("TAXONOMY-2X", [ ("components/mode-toggle.tsx", "ModeToggle", 16, 24, "const { setTheme } = useTheme()"); ("components/theme-provider.tsx", "ThemeProvider", 9, 10, "return <NextThemesProvider {...props}>{children}</NextThemesProvider>") ]);
-            ("TAXONOMY-2M", [ ("app/api/og/route.tsx", "GET", 21, 34, "const values = ogImageSchema.parse(Object.fromEntries(url.searchParams))") ]);
-          ];
-      };
+      (let frame file call line column code = { World.Sentry.file; call; line; column; code; before = []; after = [] } in
+       let prisma =
+         frame "node_modules/@prisma/client/runtime/library.js" "In.handleRequestError" 123 6877
+           "throw new PrismaClientKnownRequestError(message, { code, clientVersion, meta })"
+       in
+       let renamed =
+         {
+           World.Sentry.sha = "a41c9e27d0b3f5e8c2a6b1d94f7e03c58b2d6a10";
+           message = "Prisma: map Post.authorId to author_id (#85)";
+           author = "Igor";
+           date = "2026-11-17T15:12:00Z";
+         }
+       in
+       let stripe =
+         {
+           World.Sentry.sha = "c93b0e1f4a7d2c68e5b9f03a1d74c2e8b6f05d39";
+           message = "Stripe API 2023-10-16 and STRIPE_PRO_PRICE_ID (#87)";
+           author = "Igor";
+           date = "2026-11-18T08:31:00Z";
+         }
+       in
+       let redirect =
+         {
+           World.Sentry.sha = "5e2d8a0c7b4f1e93d6a2c5b8f0e7d14a3c9b6e27";
+           message = "Middleware: keep ?from= on the login redirect (#84)";
+           author = "Misha";
+           date = "2026-11-17T16:48:00Z";
+         }
+       in
+       let browsers total =
+         ("browser", [ ("Chrome 131", total * 52 / 100); ("Safari 18.1", total * 27 / 100); ("Firefox 132", total * 14 / 100); ("Edge 131", total * 7 / 100) ])
+       in
+       {
+         World.Sentry.organization = "taxonomy";
+         region = "https://us.sentry.io";
+         project = "taxonomy";
+         tracker = "https://taxonomy.atlassian.net";
+         you = { id = "2000"; name = "You"; email = "you@taxonomy.dev" };
+         members =
+           [
+             { id = "2001"; name = "Anya"; email = "anya@taxonomy.dev" };
+             { id = "2002"; name = "Igor"; email = "igor@taxonomy.dev" };
+             { id = "2003"; name = "Lena"; email = "lena@taxonomy.dev" };
+             { id = "2004"; name = "Misha"; email = "misha@taxonomy.dev" };
+             { id = "2005"; name = "Oleg"; email = "oleg@taxonomy.dev" };
+           ];
+         teams = [ ("backend", "41"); ("frontend", "42") ];
+         reporters =
+           [
+             ("Devon King", "devon@writersguild.io", "Berlin");
+             ("Sam Lee", "sam.lee@example.com", "Toronto");
+             ("Tom Becker", "tom@becker.dev", "Munich");
+             ("Priya Nair", "priya@inkwell.app", "Bengaluru");
+             ("Ana Souza", "ana.souza@example.com", "Lisbon");
+             ("Kenji Ito", "kenji@notes.jp", "Osaka");
+           ];
+         issues =
+           [
+             {
+               id = "TAXONOMY-4F";
+               title = "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.";
+               culprit = "app/api/posts/route.ts in GET";
+               level = Error;
+               status = Unresolved;
+               priority = High;
+               assignee = Some "Igor";
+               events = 1240;
+               users = 386;
+               first_seen = "2026-11-18T08:45:12Z";
+               last_seen = "2026-11-18T09:58:40Z";
+               release = "taxonomy@1.3.2";
+               request = "GET https://taxonomy.dev/api/posts";
+               frames =
+                 [
+                   frame "node_modules/next/dist/server/future/route-modules/app-route/module.js" "AppRouteRouteModule.execute" 247 28
+                     "const res = await handler(request, context)";
+                   {
+                     (frame "app/api/posts/route.ts" "GET" 23 33 "    const posts = await db.post.findMany({") with
+                     before = [ "    }"; ""; "    const { user } = session" ];
+                     after = [ "      select: {"; "        id: true,"; "        title: true," ];
+                   };
+                   prisma;
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 1240) ]);
+                   ("release", [ ("taxonomy@1.3.2", 1240) ]);
+                   ("url", [ ("https://taxonomy.dev/api/posts", 1240) ]);
+                   browsers 1240;
+                   ("runtime", [ ("node 20.11.1", 1240) ]);
+                   ("prisma.client", [ ("5.6.0", 1240) ]);
+                 ];
+               cause =
+                 Some
+                   "Migration 20261118083500 renamed posts.authorId to author_id at 08:40, but the production build dpl_9Kx2mT failed on \
+                    STRIPE_PRO_PRICE_ID, so release 1.3.2 still runs a Prisma client that selects posts.authorId in db.post.findMany \
+                    (app/api/posts/route.ts:23).";
+               suspect = Some renamed;
+               ticket = Some "TAX-131";
+               notes =
+                 [
+                   { author = "Igor"; time = "2026-11-18T09:05:00Z"; text = "Paged by PagerDuty Q3TAX8P1. Same column as TAXONOMY-4G, tracking it in TAX-131." };
+                   { author = "Igor"; time = "2026-11-18T09:22:00Z"; text = "PR #92 reads author_id with a fallback; the real fix is a green production build with STRIPE_PRO_PRICE_ID set." };
+                 ];
+             };
+             {
+               id = "TAXONOMY-4G";
+               title = "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.";
+               culprit = "app/api/posts/[postId]/route.ts in verifyCurrentUserHasAccessToPost";
+               level = Error;
+               status = Unresolved;
+               priority = High;
+               assignee = None;
+               events = 212;
+               users = 94;
+               first_seen = "2026-11-18T08:46:03Z";
+               last_seen = "2026-11-18T09:54:18Z";
+               release = "taxonomy@1.3.2";
+               request = "PATCH https://taxonomy.dev/api/posts/clp2x9k0w0001";
+               frames =
+                 [
+                   {
+                     (frame "app/api/posts/[postId]/route.ts" "PATCH" 53 17 "    if (!(await verifyCurrentUserHasAccessToPost(params.postId))) {") with
+                     before = [ ""; "    // Check if the user has access to this post." ];
+                     after = [ "      return new Response(null, { status: 403 })"; "    }" ];
+                   };
+                   {
+                     (frame "app/api/posts/[postId]/route.ts" "verifyCurrentUserHasAccessToPost" 85 31 "  const count = await db.post.count({") with
+                     before = [ "async function verifyCurrentUserHasAccessToPost(postId: string) {"; "  const session = await getServerSession(authOptions)" ];
+                     after = [ "    where: {"; "      id: postId," ];
+                   };
+                   prisma;
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 212) ]);
+                   ("release", [ ("taxonomy@1.3.2", 212) ]);
+                   ("url", [ ("https://taxonomy.dev/api/posts/[postId]", 212) ]);
+                   browsers 212;
+                   ("runtime", [ ("node 20.11.1", 212) ]);
+                 ];
+               cause = Some "The same rename as TAXONOMY-4F: db.post.count in verifyCurrentUserHasAccessToPost filters on posts.authorId, which no longer exists.";
+               suspect = Some renamed;
+               ticket = Some "TAX-131";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-2X";
+               title = "Warning: Prop `className` did not match. Server: \"light\" Client: \"dark\"";
+               culprit = "components/mode-toggle.tsx in ModeToggle";
+               level = Warning;
+               status = Unresolved;
+               priority = Low;
+               assignee = Some "Lena";
+               events = 3120;
+               users = 1402;
+               first_seen = "2026-11-02T11:20:00Z";
+               last_seen = "2026-11-18T09:59:30Z";
+               release = "taxonomy@1.3.0";
+               request = "GET https://taxonomy.dev/dashboard";
+               frames =
+                 [
+                   frame "components/theme-provider.tsx" "ThemeProvider" 9 10 "  return <NextThemesProvider {...props}>{children}</NextThemesProvider>";
+                   {
+                     (frame "components/mode-toggle.tsx" "ModeToggle" 16 24 "  const { setTheme } = useTheme()") with
+                     before = [ ""; "export function ModeToggle() {" ];
+                     after = [ ""; "  return (" ];
+                   };
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 2980); ("preview", 140) ]);
+                   ("release", [ ("taxonomy@1.3.2", 1710); ("taxonomy@1.3.1", 1090); ("taxonomy@1.3.0", 320) ]);
+                   ("url", [ ("https://taxonomy.dev/dashboard", 2240); ("https://taxonomy.dev/editor", 880) ]);
+                   browsers 3120;
+                   ("os", [ ("macOS 15.1", 1530); ("Windows 11", 1090); ("iOS 18.1", 500) ]);
+                 ];
+               cause = None;
+               suspect = None;
+               ticket = Some "TAX-136";
+               notes = [ { author = "Lena"; time = "2026-11-17T10:40:00Z"; text = "Goes away with the header ModeToggle in PR #90." } ];
+             };
+             {
+               id = "TAXONOMY-3K";
+               title = "Error: element with ID «editor» is missing. Pass correct holder's ID.";
+               culprit = "components/editor.tsx in initializeEditor";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = Some "Misha";
+               events = 214;
+               users = 97;
+               first_seen = "2026-11-10T14:02:00Z";
+               last_seen = "2026-11-18T09:47:55Z";
+               release = "taxonomy@1.3.1";
+               request = "GET https://taxonomy.dev/editor/clp2x9k0w0001";
+               frames =
+                 [
+                   frame "components/editor.tsx" "Editor.useEffect" 77 7 "      initializeEditor()";
+                   {
+                     (frame "components/editor.tsx" "initializeEditor" 48 22 "      const editor = new EditorJS({") with
+                     before = [ ""; "    if (!ref.current) {" ];
+                     after = [ "        holder: \"editor\","; "        onReady() {" ];
+                   };
+                   frame "node_modules/@editorjs/editorjs/dist/editorjs.mjs" "Ui.make" 2412 13
+                     "throw Error(`element with ID «${holder}» is missing. Pass correct holder's ID.`)";
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 198); ("preview", 16) ]);
+                   ("release", [ ("taxonomy@1.3.2", 121); ("taxonomy@1.3.1", 93) ]);
+                   ("url", [ ("https://taxonomy.dev/editor/[postId]", 214) ]);
+                   browsers 214;
+                 ];
+               cause = Some "React 18 strict mode mounts Editor twice; the second EditorJS instance starts before the holder div is in the DOM.";
+               suspect = None;
+               ticket = Some "TAX-129";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-3Z";
+               title = "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42'; a similar object exists in test mode, but a live mode key was used";
+               culprit = "app/(dashboard)/dashboard/billing/page.tsx in BillingPage";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = None;
+               events = 58;
+               users = 21;
+               first_seen = "2026-11-17T17:31:00Z";
+               last_seen = "2026-11-18T08:52:10Z";
+               release = "taxonomy@1.3.2";
+               request = "GET https://taxonomy.dev/dashboard/billing";
+               frames =
+                 [
+                   {
+                     (frame "app/(dashboard)/dashboard/billing/page.tsx" "BillingPage" 37 51 "    const stripePlan = await stripe.subscriptions.retrieve(") with
+                     before = [ "  let isCanceled = false"; "  if (subscriptionPlan.isPro && subscriptionPlan.stripeSubscriptionId) {" ];
+                     after = [ "      subscriptionPlan.stripeSubscriptionId"; "    )" ];
+                   };
+                   frame "node_modules/stripe/cjs/RequestSender.js" "IncomingMessage.<anonymous>" 112 23 "throw StripeError.generate(jsonResponse.error)";
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 58) ]);
+                   ("release", [ ("taxonomy@1.3.2", 58) ]);
+                   ("url", [ ("https://taxonomy.dev/dashboard/billing", 58) ]);
+                   browsers 58;
+                 ];
+               cause = None;
+               suspect = Some redirect;
+               ticket = Some "TAX-138";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-3P";
+               title = "Error: Missing template id";
+               culprit = "lib/auth.ts in Object.sendVerificationRequest";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = None;
+               events = 31;
+               users = 29;
+               first_seen = "2026-11-16T09:10:00Z";
+               last_seen = "2026-11-18T07:02:44Z";
+               release = "taxonomy@1.4.0-rc1";
+               request = "POST https://taxonomy-git-feat-editor-autosave.vercel.app/api/auth/signin/email";
+               frames =
+                 [
+                   frame "node_modules/next-auth/core/lib/email/signin.js" "email" 41 19
+                     "await provider.sendVerificationRequest({ identifier, token, expires, url, provider, theme })";
+                   {
+                     (frame "lib/auth.ts" "Object.sendVerificationRequest" 45 11 "          throw new Error(\"Missing template id\")") with
+                     before = [ "          : env.POSTMARK_ACTIVATION_TEMPLATE"; "        if (!templateId) {" ];
+                     after = [ "        }"; "" ];
+                   };
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("preview", 31) ]);
+                   ("release", [ ("taxonomy@1.4.0-rc1", 31) ]);
+                   ("url", [ ("https://taxonomy-git-feat-editor-autosave.vercel.app/api/auth/signin/email", 31) ]);
+                   browsers 31;
+                 ];
+               cause = Some "POSTMARK_SIGN_IN_TEMPLATE is not set in preview deployments, so sendVerificationRequest has no template id.";
+               suspect = None;
+               ticket = Some "TAX-133";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-2M";
+               title = "ZodError: heading: Required";
+               culprit = "app/api/og/route.tsx in GET";
+               level = Warning;
+               status = Ignored;
+               priority = Low;
+               assignee = None;
+               events = 12;
+               users = 9;
+               first_seen = "2026-11-12T08:00:00Z";
+               last_seen = "2026-11-17T21:14:00Z";
+               release = "taxonomy@1.3.1";
+               request = "GET https://taxonomy.dev/api/og";
+               frames =
+                 [
+                   {
+                     (frame "app/api/og/route.tsx" "GET" 21 34 "    const values = ogImageSchema.parse(Object.fromEntries(url.searchParams))") with
+                     before = [ ""; "    const url = new URL(req.url)" ];
+                     after = [ "    const heading ="; "      values.heading.length > 140" ];
+                   };
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 12) ]);
+                   ("release", [ ("taxonomy@1.3.2", 7); ("taxonomy@1.3.1", 5) ]);
+                   ("url", [ ("https://taxonomy.dev/api/og", 12) ]);
+                   browsers 12;
+                 ];
+               cause = None;
+               suspect = None;
+               ticket = Some "TAX-137";
+               notes = [ { author = "Lena"; time = "2026-11-13T09:30:00Z"; text = "Crawlers calling /api/og without a heading. Ignoring until it escalates." } ];
+             };
+           ];
+         releases =
+           [
+             {
+               version = "taxonomy@1.4.0-rc2";
+               created = "2026-11-18T08:38:00Z";
+               released = None;
+               commits = [ stripe; renamed ];
+               deploys = [ { environment = "preview"; started = "2026-11-18T08:33:00Z"; finished = "2026-11-18T08:37:40Z" } ];
+             };
+             {
+               version = "taxonomy@1.4.0-rc1";
+               created = "2026-11-16T08:55:00Z";
+               released = None;
+               commits =
+                 [
+                   {
+                     sha = "8b1f6d3e0a9c4b72e5d8f1a03c6b9e2d7f40a5c1";
+                     message = "Billing page with the renewal date (#80)";
+                     author = "Misha";
+                     date = "2026-11-15T17:40:00Z";
+                   };
+                 ];
+               deploys = [ { environment = "preview"; started = "2026-11-16T08:50:00Z"; finished = "2026-11-16T08:54:30Z" } ];
+             };
+             {
+               version = "taxonomy@1.3.2";
+               created = "2026-11-17T17:10:00Z";
+               released = Some "2026-11-17T17:20:00Z";
+               commits = [ redirect ];
+               deploys = [ { environment = "production"; started = "2026-11-17T17:16:00Z"; finished = "2026-11-17T17:20:00Z" } ];
+             };
+             {
+               version = "taxonomy@1.3.1";
+               created = "2026-11-10T12:00:00Z";
+               released = Some "2026-11-10T12:09:00Z";
+               commits =
+                 [
+                   {
+                     sha = "f04a2c7e9d1b5e38a6c0f2d74b9e1a5c3d8f6b20";
+                     message = "Editor: lazy-load Editor.js tools (#78)";
+                     author = "Misha";
+                     date = "2026-11-10T10:30:00Z";
+                   };
+                 ];
+               deploys = [ { environment = "production"; started = "2026-11-10T12:05:00Z"; finished = "2026-11-10T12:09:00Z" } ];
+             };
+             {
+               version = "taxonomy@1.3.0";
+               created = "2026-11-02T10:00:00Z";
+               released = Some "2026-11-02T10:12:00Z";
+               commits =
+                 [
+                   {
+                     sha = "2c7e1b9f5a3d0e84c6b2f9a1d7e3c05b8a4f6d12";
+                     message = "Dark mode with next-themes (#71)";
+                     author = "Lena";
+                     date = "2026-11-01T16:20:00Z";
+                   };
+                 ];
+               deploys = [ { environment = "production"; started = "2026-11-02T10:08:00Z"; finished = "2026-11-02T10:12:00Z" } ];
+             };
+           ];
+       });
     notion =
       {
         World.Notion.pages =

@@ -90,34 +90,136 @@ let world =
           ];
       };
     sentry =
-      {
-        World.Sentry.project = "kaiten";
-        issues =
-          [
-            ("S-881", "TypeError: Cannot read properties of undefined (reading 'street')", "checkout.ts:88", 312, 140, "error", "5 min ago");
-            ("S-874", "PaymentTimeout: SBP gateway 504", "payments/sbp.ts:41", 48, 31, "error", "1 h ago");
-            ("S-860", "Push token is not registered", "ios/PushService.swift:120", 1290, 610, "warning", "3 min ago");
-          ];
-        frames =
-          [
-            ( "S-881",
-              [
-                ("src/checkout.ts", "buildDelivery", 88, 31, "const street = order.address.street.trim()");
-                ("src/checkout.ts", "placeOrder", 142, 12, "const delivery = buildDelivery(order)");
-                ("src/routes/checkout.ts", "handler", 27, 5, "return placeOrder(await readOrder(req))");
-              ] );
-            ( "S-874",
-              [
-                ("payments/sbp.ts", "createQr", 41, 11, "const qr = await gateway.post(\"/qr\", { order, amount })");
-                ("payments/index.ts", "pay", 63, 9, "return method === \"sbp\" ? createQr(order) : chargeCard(order)");
-              ] );
-            ( "S-860",
-              [
-                ("ios/PushService.swift", "register(token:)", 120, 9, "try await api.registerToken(token, platform: .ios)");
-                ("ios/AppDelegate.swift", "application(_:didRegisterForRemoteNotificationsWithDeviceToken:)", 54, 7, "PushService.shared.register(token: deviceToken)");
-              ] );
-          ];
-      };
+      (let frame file call line column code = { World.Sentry.file; call; line; column; code; before = []; after = [] } in
+       let address =
+         { World.Sentry.sha = "71c0e9a4d2b8f3e65a1c7d09b4e2f8a3c6d51e90"; message = "Checkout: delivery from the saved address (#208)"; author = "Igor"; date = "2026-11-16T14:05:00Z" }
+       in
+       {
+         World.Sentry.organization = "kaiten";
+         region = "https://de.sentry.io";
+         project = "kaiten";
+         tracker = "https://kaiten.atlassian.net";
+         you = { id = "1000"; name = "You"; email = "you@kaiten.example" };
+         members =
+           [
+             { id = "1001"; name = "Anya"; email = "anya@kaiten.example" };
+             { id = "1002"; name = "Igor"; email = "igor@kaiten.example" };
+             { id = "1003"; name = "Lena"; email = "lena@kaiten.example" };
+             { id = "1004"; name = "Misha"; email = "misha@kaiten.example" };
+             { id = "1005"; name = "Oleg"; email = "oleg@kaiten.example" };
+           ];
+         teams = [ ("web", "11"); ("mobile", "12") ];
+         reporters = [ ("Pavel Orlov", "pavel@example.org", "Moscow"); ("Daria Kim", "daria.kim@example.org", "Kazan"); ("Ilya Sokolov", "ilya@example.org", "Saint Petersburg") ];
+         issues =
+           [
+             {
+               id = "S-881";
+               title = "TypeError: Cannot read properties of undefined (reading 'street')";
+               culprit = "src/checkout.ts in buildDelivery";
+               level = Error;
+               status = Unresolved;
+               priority = High;
+               assignee = Some "Igor";
+               events = 312;
+               users = 140;
+               first_seen = "2026-11-18T08:21:00Z";
+               last_seen = "2026-11-18T09:55:00Z";
+               release = "kaiten@2.3.4";
+               request = "POST https://kaiten.app/api/checkout";
+               frames =
+                 [
+                   frame "src/routes/checkout.ts" "handler" 27 5 "  return placeOrder(await readOrder(req))";
+                   frame "src/checkout.ts" "placeOrder" 142 12 "  const delivery = buildDelivery(order)";
+                   frame "src/checkout.ts" "buildDelivery" 88 31 "  const street = order.address.street.trim()";
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 290); ("staging", 22) ]);
+                   ("release", [ ("kaiten@2.3.4", 312) ]);
+                   ("url", [ ("https://kaiten.app/api/checkout", 312) ]);
+                   ("browser", [ ("Chrome 131", 170); ("Safari 18.1", 102); ("Yandex 24.10", 40) ]);
+                 ];
+               cause = Some "Orders placed before the address step have no address; buildDelivery reads order.address.street without a guard.";
+               suspect = Some address;
+               ticket = Some "KAI-111";
+               notes = [ { author = "Igor"; time = "2026-11-18T09:02:00Z"; text = "Same as KAI-111, the empty address on staging." } ];
+             };
+             {
+               id = "S-874";
+               title = "PaymentTimeout: SBP gateway 504";
+               culprit = "payments/sbp.ts in createQr";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = None;
+               events = 48;
+               users = 31;
+               first_seen = "2026-11-17T12:40:00Z";
+               last_seen = "2026-11-18T08:58:00Z";
+               release = "kaiten@2.3.4";
+               request = "POST https://kaiten.app/api/pay";
+               frames =
+                 [
+                   frame "payments/index.ts" "pay" 63 9 "  return method === \"sbp\" ? createQr(order) : chargeCard(order)";
+                   frame "payments/sbp.ts" "createQr" 41 11 "  const qr = await gateway.post(\"/qr\", { order, amount })";
+                 ];
+               tags = [ ("environment", [ ("production", 48) ]); ("release", [ ("kaiten@2.3.4", 48) ]); ("bank", [ ("Sber", 30); ("T-Bank", 18) ]) ];
+               cause = None;
+               suspect = None;
+               ticket = Some "KAI-104";
+               notes = [];
+             };
+             {
+               id = "S-860";
+               title = "Push token is not registered";
+               culprit = "ios/PushService.swift in register(token:)";
+               level = Warning;
+               status = Unresolved;
+               priority = Medium;
+               assignee = Some "Misha";
+               events = 1290;
+               users = 610;
+               first_seen = "2026-11-12T07:00:00Z";
+               last_seen = "2026-11-18T09:57:00Z";
+               release = "kaiten@2.3.3";
+               request = "POST https://api.kaiten.app/v1/push/register";
+               frames =
+                 [
+                   frame "ios/AppDelegate.swift" "application(_:didRegisterForRemoteNotificationsWithDeviceToken:)" 54 7 "PushService.shared.register(token: deviceToken)";
+                   frame "ios/PushService.swift" "register(token:)" 120 9 "try await api.registerToken(token, platform: .ios)";
+                 ];
+               tags = [ ("environment", [ ("production", 1290) ]); ("release", [ ("kaiten@2.3.4", 820); ("kaiten@2.3.3", 470) ]); ("os", [ ("iOS 18.1", 1100); ("iOS 18.0", 190) ]) ];
+               cause = None;
+               suspect = None;
+               ticket = Some "KAI-108";
+               notes = [];
+             };
+           ];
+         releases =
+           [
+             {
+               version = "kaiten@2.4.0-rc1";
+               created = "2026-11-18T07:30:00Z";
+               released = None;
+               commits = [];
+               deploys = [ { environment = "staging"; started = "2026-11-18T07:31:00Z"; finished = "2026-11-18T07:39:00Z" } ];
+             };
+             {
+               version = "kaiten@2.3.4";
+               created = "2026-11-17T11:00:00Z";
+               released = Some "2026-11-17T11:20:00Z";
+               commits = [ address ];
+               deploys = [ { environment = "production"; started = "2026-11-17T11:10:00Z"; finished = "2026-11-17T11:20:00Z" } ];
+             };
+             {
+               version = "kaiten@2.3.3";
+               created = "2026-11-11T10:00:00Z";
+               released = Some "2026-11-11T10:15:00Z";
+               commits = [];
+               deploys = [ { environment = "production"; started = "2026-11-11T10:05:00Z"; finished = "2026-11-11T10:15:00Z" } ];
+             };
+           ];
+       });
     notion =
       {
         World.Notion.pages =

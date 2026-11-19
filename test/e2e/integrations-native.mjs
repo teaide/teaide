@@ -208,6 +208,86 @@ const block = (name, run) => blocks.push({ name, run });
 // ── end Slack
 
 // ── Sentry
+block("sentry", async () => {
+  const button = (name, label) => widget(name).locator("cds-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const tab = (scope, label) => scope.locator("cds-tab", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const status = async (id) => (await result("sentry", "get_issue_details", { organizationSlug: "taxonomy", issueId: id }))?.issue?.status;
+  await cards();
+
+  await reveal("SentryIssues");
+  check("SentryIssues lists the unresolved issues", !!(await shows("SentryIssues", /TAXONOMY-4F[\s\S]*TAXONOMY-3K/)), await text("SentryIssues"));
+  check("SentryIssues counts events and users", /1240[\s\S]*386/.test(await text("SentryIssues")));
+  check("SentryIssues charts the events per hour", (await widget("SentryIssues").locator("x-chart").count()) > 0);
+  await widget("SentryIssues").locator("cds-search input").first().fill("prisma");
+  check("searching the stream narrows it", !!(await until(async () => {
+    const shown = await text("SentryIssues");
+    return /TAXONOMY-4F/.test(shown) && !/TAXONOMY-3K/.test(shown) ? true : null;
+  })));
+  await widget("SentryIssues").locator("cds-search input").first().fill("");
+  await shoot("SentryIssues");
+
+  await reveal("SentryIssue");
+  check("SentryIssue shows the most frequent error", !!(await shows("SentryIssue", /TAXONOMY-4F[\s\S]*posts\.authorId/)), await text("SentryIssue"));
+  check("SentryIssue shows the stack trace, the Seer cause and the suspect commit", !!(await shows("SentryIssue", /app\/api\/posts\/route\.ts:23[\s\S]*Migration 20261118083500[\s\S]*Prisma: map Post\.authorId/)), await text("SentryIssue"));
+  check("SentryIssue links the Jira ticket", /TAX-131/.test(await text("SentryIssue")));
+  await tab(widget("SentryIssue"), "Events").click();
+  check("SentryIssue lists the events with their release", !!(await shows("SentryIssue", /taxonomy@1\.3\.2[\s\S]*production/)));
+  await tab(widget("SentryIssue"), "Tags").click();
+  check("SentryIssue shows the tag distribution", !!(await shows("SentryIssue", /Chrome 131 · 52%/)), await text("SentryIssue"));
+  await tab(widget("SentryIssue"), "Activity").click();
+  check("SentryIssue shows the activity", !!(await shows("SentryIssue", /Paged by PagerDuty Q3TAX8P1/)));
+  const area = widget("SentryIssue").locator("cds-textarea textarea, cds-textarea").first();
+  await area.click();
+  await page.keyboard.type("Rollback of the migration is not needed; waiting for the redeploy.");
+  await page.keyboard.press("Meta+Enter");
+  check("a comment lands in the activity", !!(await shows("SentryIssue", /You commented[\s\S]*waiting for the redeploy/)), await text("SentryIssue"));
+  await shoot("SentryIssue");
+  await tab(widget("SentryIssue"), "Details").click();
+  const frame = widget("SentryIssue").locator("cds-link", { hasText: "app/api/posts/route.ts:23" }).first();
+  await frame.click();
+  check(
+    "a stack frame opens its file in Code",
+    !!(await until(async () => ((await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value"))) === "app/api/posts/route.ts" ? true : null), 15000)),
+  );
+  await cards();
+
+  await reveal("SentryReleases");
+  check("SentryReleases lists the releases", !!(await shows("SentryReleases", /taxonomy@1\.4\.0-rc2[\s\S]*taxonomy@1\.3\.2/)), await text("SentryReleases"));
+  await widget("SentryReleases").locator("cds-link", { hasText: "taxonomy@1.3.2" }).first().click();
+  check("a release shows its issues", !!(await shows("SentryReleases", /taxonomy@1\.3\.2[\s\S]*TAXONOMY-4F/)), await text("SentryReleases"));
+  await tab(widget("SentryReleases"), "Commits").click();
+  check("a release shows its commits", !!(await shows("SentryReleases", /keep \?from= on the login redirect/)));
+  await shoot("SentryReleases");
+
+  await screen("Sentry");
+  check("the Sentry screen lists the issues", !!(await screenShows(/TAXONOMY-2X[\s\S]*TAXONOMY-4F/)), await screenText());
+  await page.locator("#screen cds-link", { hasText: /^\s*TAXONOMY-4G\s*$/ }).first().click();
+  check("an issue opens from the stream with a breadcrumb", !!(await screenShows(/Issues[\s\S]*TAXONOMY-4G[\s\S]*verifyCurrentUserHasAccessToPost/)), await screenText());
+  await page.locator("#screen cds-button", { hasText: /^\s*Resolve\s*$/ }).first().click();
+  check("Resolve resolves the issue", !!(await until(async () => ((await status("TAXONOMY-4G")) === "resolved" ? true : null))));
+  check("the page redraws as resolved", !!(await screenShows(/Resolved/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-SentryApp.png") });
+  await page.locator("#screen cds-button", { hasText: /^\s*Reopen\s*$/ }).first().click();
+  check("Reopen reopens it", !!(await until(async () => ((await status("TAXONOMY-4G")) === "unresolved" ? true : null))));
+  await page.locator("#screen cds-breadcrumb-link", { hasText: /^\s*Issues\s*$/ }).first().click();
+  check("the breadcrumb leads back to the stream", !!(await screenShows(/Events per hour/)));
+  await tab(page.locator("#screen"), "Releases").click();
+  check("the Releases tab embeds the releases", !!(await screenShows(/taxonomy@1\.4\.0-rc2/)));
+
+  // Switching to live rebuilds every widget with a fresh model: a filter typed before the switch is gone once SentryIssues is rebuilt.
+  await cards();
+  await reveal("SentryIssues");
+  await widget("SentryIssues").locator("cds-search input").first().fill("prisma");
+  await until(async () => (!/TAXONOMY-3K/.test(await text("SentryIssues")) ? true : null));
+  check("the live Sentry answers", !!(await use("sentry", "live", "find_organizations", {})));
+  await reveal("SentryIssues");
+  check("SentryIssues is rebuilt on the live Sentry", !!(await shows("SentryIssues", /TAXONOMY-3K/, 120000)));
+  await button("SentryIssues", "Resolve").click();
+  await consent("sentry", "update_issue", "Deny");
+  check("a refused live change shows as an error", !!(await shows("SentryIssues", /was refused/)), await text("SentryIssues"));
+  check("the refused change did not resolve anything", (await status("TAXONOMY-2X")) === "unresolved");
+  check("Sentry back on the demo", !!(await use("sentry", "demo", "find_organizations", {})));
+});
 // ── end Sentry
 
 // ── Notion

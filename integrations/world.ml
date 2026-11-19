@@ -28,10 +28,78 @@ module Calendar = struct
 end
 
 module Sentry = struct
+  (** One stack frame; a trace lists its frames outermost first and the crashing one last, as Sentry does. *)
+  type frame = {
+    file : string;
+    call : string;  (** The function. *)
+    line : int;
+    column : int;
+    code : string;  (** The source line. *)
+    before : string list;  (** Source lines above it, nearest last. *)
+    after : string list;  (** Source lines below it, nearest first. *)
+  }
+
+  (** Where an issue stands when the story starts. *)
+  type status = Unresolved | Ignored | Resolved
+
+  (** How urgent Sentry thinks an issue is. *)
+  type priority = High | Medium | Low
+
+  (** The level of an issue's events. *)
+  type level = Fatal | Error | Warning
+
+  (** A person in the organization; [update_issue] takes [user:<id>]. *)
+  type member = { id : string; name : string; email : string }
+
+  (** A commit Sentry knows from the repository. *)
+  type commit = { sha : string; message : string; author : string; date : string }
+
+  (** A comment on an issue. *)
+  type note = { author : string; time : string; text : string }
+
+  type issue = {
+    id : string;  (** The short id, e.g. TAXONOMY-4F. *)
+    title : string;
+    culprit : string;  (** Where Sentry groups it, e.g. "app/api/posts/route.ts in GET". *)
+    level : level;
+    status : status;
+    priority : priority;
+    assignee : string option;  (** A member's name or a team's slug. *)
+    events : int;
+    users : int;
+    first_seen : string;  (** ISO 8601 in UTC, like every time here. *)
+    last_seen : string;
+    release : string;  (** The version it was first seen in. *)
+    request : string;  (** Method and URL of the failing request. *)
+    frames : frame list;
+    tags : (string * (string * int) list) list;  (** Tag key and its values with their event counts, most frequent first. *)
+    cause : string option;  (** Seer's root cause. *)
+    suspect : commit option;
+    ticket : string option;  (** The Jira key linked to it. *)
+    notes : note list;  (** Oldest first. *)
+  }
+
+  type deploy = { environment : string; started : string; finished : string }
+
+  type release = {
+    version : string;
+    created : string;
+    released : string option;  (** When it reached production, if it did. *)
+    commits : commit list;  (** Newest first. *)
+    deploys : deploy list;  (** Newest first. *)
+  }
+
   type t = {
+    organization : string;  (** The organization slug. *)
+    region : string;  (** Its region URL. *)
     project : string;
-    issues : (string * string * string * int * int * string * string) list;  (** Id, title, culprit, events, users, level, last seen. *)
-    frames : (string * (string * string * int * int * string) list) list;  (** Issue id and its stack, innermost first: file, function, line, column, source line. *)
+    tracker : string;  (** The Jira site of the project, for links to tickets. *)
+    you : member;  (** Who [whoami] says is signed in. *)
+    members : member list;
+    teams : (string * string) list;  (** Slug, id. *)
+    reporters : (string * string * string) list;  (** People whose requests fail: name, email, city. *)
+    issues : issue list;
+    releases : release list;  (** Newest first. *)
   }
 end
 
