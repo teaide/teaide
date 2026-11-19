@@ -467,6 +467,92 @@ block("google", async () => {
 // ── end Figma
 
 // ── Zoom, Discord
+block("zoom-discord", async () => {
+  const click = (scope, tag, label) =>
+    until(() =>
+      page.evaluate(
+        ({ scope, tag, label }) => {
+          const found = [...document.querySelectorAll(`${scope} ${tag}`)].find((one) => (one.getAttribute("label") ?? one.textContent.trim()) === label);
+          found?.click();
+          return !!found;
+        },
+        { scope, tag, label },
+      ),
+    );
+  const search = (scope, placeholder, value) => page.locator(`${scope} cds-search[placeholder="${placeholder}"] input`).first().fill(value);
+  const send = async (scope, placeholder, value) => {
+    const input = page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first();
+    await input.fill(value);
+    await input.press("Enter");
+  };
+
+  await cards();
+  await reveal("ZoomMeetings");
+  check("zoom: meetings list upcoming and recorded ones", !!(await shows("ZoomMeetings", /Release 1\.4 go\/no-go[\s\S]*upcoming[\s\S]*Editor UX review[\s\S]*recorded/)), await text("ZoomMeetings"));
+  check("zoom: the widget says scheduling has no tool", /only read meetings/.test(await text("ZoomMeetings")));
+  await click("#w-ZoomMeetings", "cds-link", "Editor UX review");
+  check("zoom: a recorded meeting's page has its AI summary and next steps", !!(await shows("ZoomMeetings", /AI summary[\s\S]*quiet toast[\s\S]*TAX-128[\s\S]*Play the recording/)), await text("ZoomMeetings"));
+  await click("#w-ZoomMeetings", "cds-link", "Release 1.4 go/no-go");
+  check("zoom: an upcoming meeting's page has its agenda and join link", !!(await shows("ZoomMeetings", /Agenda[\s\S]*TAX-131 and TAX-138[\s\S]*No summary yet[\s\S]*Join/)), await text("ZoomMeetings"));
+  await search("#w-ZoomMeetings", "Search meetings by topic, agenda or summary", "migration");
+  check("zoom: search reads summaries", !!(await until(async () => (/Sprint 21 retro/.test(await text("ZoomMeetings")) && !/1\.5 grooming/.test(await text("ZoomMeetings")) ? true : null))), await text("ZoomMeetings"));
+  await shoot("ZoomMeetings");
+  await reveal("ZoomRecordings");
+  check("zoom: recordings open the newest with summary and transcript", !!(await shows("ZoomRecordings", /Editor UX review[\s\S]*Summary[\s\S]*Next steps[\s\S]*Transcript[\s\S]*closed the tab/)), await text("ZoomRecordings"));
+  await click("#w-ZoomRecordings", "cds-link", "Sprint 21 retro");
+  check("zoom: picking a recording shows its transcript", !!(await shows("ZoomRecordings", /gate them on the Vercel build status/)), await text("ZoomRecordings"));
+  await shoot("ZoomRecordings");
+  await screen("Zoom");
+  check("zoom: the product screen holds meetings and recordings", !!(await screenShows(/Meetings[\s\S]*Recordings[\s\S]*Taxonomy standup/)), await screenText());
+
+  await cards();
+  await reveal("DiscordChannels");
+  check("discord: the server, its channels and the first channel's messages", !!(await shows("DiscordChannels", /Taxonomy community[\s\S]*7 members[\s\S]*#bugs[\s\S]*1\.4 ships on Friday[\s\S]*🎉 14/)), await text("DiscordChannels"));
+  await click("#w-DiscordChannels", "cds-link", "#bugs");
+  check("discord: picking a channel shows its messages oldest first", !!(await shows("DiscordChannels", /My posts list[\s\S]*charged twice for PRO[\s\S]*refund the second subscription/)), await text("DiscordChannels"));
+  await send("#w-DiscordChannels", "Message #bugs", "The posts list is back, thanks for the reports");
+  check("discord: a sent message lands in the channel", !!(await shows("DiscordChannels", /The posts list is back/)), await text("DiscordChannels"));
+  await click("#w-DiscordChannels", "cds-menu-item", "React 👍");
+  check("discord: a reaction is added", !!(await shows("DiscordChannels", /👍 1/)), await text("DiscordChannels"));
+  const bugs = await result("discord", "discord_read_messages", { channelId: "1002" });
+  check("discord: the demo server keeps the message and the reaction", /The posts list is back/.test(JSON.stringify(bugs)) && /👍/.test(JSON.stringify(bugs)), JSON.stringify(bugs).slice(0, 300));
+  await click("#w-DiscordChannels", "cds-menu-item", "Delete message");
+  await until(async () => ((await page.locator("#w-DiscordChannels cds-modal[open]").count()) > 0 ? true : null));
+  await click("#w-DiscordChannels", "cds-modal-footer-button", "Delete");
+  check("discord: a deleted message leaves the channel", !!(await until(async () => (!/My posts list on \/dashboard/.test(await text("DiscordChannels")) ? true : null))), await text("DiscordChannels"));
+  await search("#w-DiscordChannels", "Search messages on the server", "autosave");
+  check("discord: search covers every channel", !!(await shows("DiscordChannels", /Results for “autosave”[\s\S]*#ideas[\s\S]*Autosave please/)), await text("DiscordChannels"));
+  await search("#w-DiscordChannels", "Search messages on the server", "");
+  await shoot("DiscordChannels");
+  await reveal("DiscordMembers");
+  check("discord: members carry their roles", !!(await shows("DiscordMembers", /Anya \(Taxonomy\)[\s\S]*admin[\s\S]*sam_writes[\s\S]*pro/)), await text("DiscordMembers"));
+  await screen("Discord");
+  check("discord: the product screen holds channels and members", !!(await screenShows(/Channels[\s\S]*Members[\s\S]*Taxonomy community/)), await screenText());
+  await cards();
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"DiscordChannels"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("discord: the live side answers", !!(await use("discord", "live", "discord_list_servers", {})));
+  await reveal("DiscordChannels");
+  check(
+    "discord: the widget is rebuilt on the live integration",
+    !!(await until(async () => (installs() > before && /1\.4 ships on Friday/.test(await text("DiscordChannels")) ? true : null), 60000)),
+  );
+  await send("#w-DiscordChannels", "Message #announcements", "Posting from a live widget");
+  await consent("discord", "discord_send", "Deny");
+  check(
+    "discord: a denied message shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-DiscordChannels .cds--inline-notification--error", { hasText: "Discord did not do it" }).count()) > 0 ? true : null))),
+    await text("DiscordChannels"),
+  );
+  check("discord: back on the demo side", !!(await use("discord", "demo", "discord_list_servers", {})));
+});
 // ── end Zoom, Discord
 
 // ── Cross-product

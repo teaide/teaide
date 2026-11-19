@@ -1004,10 +1004,349 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
     };
   ]
 
+let zoom { World.Zoom.meetings } =
+  let between arguments (meeting : World.Zoom.meeting) =
+    Option.fold ~none:true ~some:(fun from -> String.sub meeting.start 0 10 >= String.sub (from ^ "          ") 0 10) (Tool.text arguments "from")
+    && Option.fold ~none:true ~some:(fun until -> String.sub meeting.start 0 10 <= String.sub (until ^ "          ") 0 10) (Tool.text arguments "to")
+  in
+  let fields (meeting : World.Zoom.meeting) =
+    [
+      ("id", `Int meeting.id);
+      ("uuid", `String (Printf.sprintf "uuid-%d" meeting.id));
+      ("topic", `String meeting.topic);
+      ("start_time", `String meeting.start);
+      ("duration", `Int meeting.minutes);
+      ("host", `String meeting.host);
+      ("agenda", `String meeting.agenda);
+      ("join_url", `String ("https://zoom.us/j/" ^ string_of_int meeting.id));
+    ]
+  in
+  let summary (recap : World.Zoom.recap) = `Assoc [ ("overview", `String recap.summary); ("next_steps", strings recap.next_steps) ] in
+  let play (meeting : World.Zoom.meeting) = `String (Printf.sprintf "https://zoom.us/rec/play/%d" meeting.id) in
+  let found arguments =
+    let id =
+      match Yojson.Safe.Util.member "meetingId" arguments with
+      | `Int id -> Ok (string_of_int id)
+      | `String id -> Ok id
+      | _ -> Tool.given arguments "meetingId"
+    in
+    Result.bind id (fun id ->
+        Option.to_result ~none:(Tool.unknown "meeting" (`String id))
+          (List.find_opt (fun (meeting : World.Zoom.meeting) -> string_of_int meeting.id = id || Printf.sprintf "uuid-%d" meeting.id = id) meetings))
+  in
+  let paging = [ Tool.optional "page_size" `Integer "How many results"; Tool.optional "next_page_token" `String "Pagination token" ] in
+  [
+    {
+      Tool.name = "search_meetings";
+      about = "Meetings the person hosts or attends, past and upcoming, that match the words; past ones carry their AI summary.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "q" `String "Search words";
+          Tool.optional "from" `String "Start date or time, UTC";
+          Tool.optional "to" `String "End date or time, UTC";
+          Tool.optional "include_zoom_my_notes" `Boolean "My Notes too";
+        ]
+        @ paging;
+      run =
+        (fun arguments ->
+          let words = Option.value ~default:"" (Tool.text arguments "q") in
+          Ok
+            (`Assoc
+               [
+                 ( "meetings",
+                   `List
+                     (List.filter_map
+                        (fun (meeting : World.Zoom.meeting) ->
+                          let recap = Option.fold ~none:"" ~some:(fun (recap : World.Zoom.recap) -> recap.summary) meeting.recap in
+                          if between arguments meeting && contains ~within:(String.concat " " [ meeting.topic; meeting.agenda; recap ]) words then
+                            Some (`Assoc (fields meeting @ [ ("summary", `String recap); ("has_recording", `Bool (Option.is_some meeting.recap)) ]))
+                          else None)
+                        meetings) );
+               ]));
+    };
+    {
+      name = "get_meeting_assets";
+      about = "What a meeting left behind: its AI summary, next steps, recordings and linked documents.";
+      access = Tool.Reads;
+      fields = [ Tool.required "meetingId" `String "Meeting number or UUID" ];
+      run =
+        (fun arguments ->
+          Result.map
+            (fun (meeting : World.Zoom.meeting) ->
+              `Assoc
+                (fields meeting
+                @ Option.fold
+                    ~none:[ ("recordings", `List []); ("documents", `List []) ]
+                    ~some:(fun recap ->
+                      [
+                        ("summary", summary recap);
+                        ("recordings", `List [ `Assoc [ ("recording_type", `String "shared_screen_with_speaker_view"); ("play_url", play meeting) ] ]);
+                        ("documents", `List []);
+                      ])
+                    meeting.recap))
+            (found arguments));
+    };
+    {
+      name = "recordings_list";
+      about = "Cloud recordings of the person's meetings, newest first.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "from" `String "Start date";
+          Tool.optional "to" `String "End date";
+          Tool.optional "meeting_id" `Integer "Only this meeting number";
+          Tool.optional "trash" `Boolean "Trashed recordings";
+        ]
+        @ paging;
+      run =
+        (fun arguments ->
+          Ok
+            (`Assoc
+               [
+                 ( "meetings",
+                   `List
+                     (List.rev
+                        (List.filter_map
+                           (fun (meeting : World.Zoom.meeting) ->
+                             Option.bind meeting.recap (fun _ ->
+                                 if between arguments meeting then Some (`Assoc (fields meeting @ [ ("recording_count", `Int 1); ("share_url", play meeting) ])) else None))
+                           meetings)) );
+               ]));
+    };
+    {
+      name = "get_recording_resource";
+      about = "A recording's resources: the summary, next steps, the transcript timeline and the play link.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.required "meetingId" `String "Meeting UUID or number";
+          Tool.optional "types" `String "Which resources: summary, transcript, play_url";
+          Tool.optional "clip_num" `Integer "Clip of the recording";
+          Tool.optional "play_time" `Integer "Playback position";
+        ];
+      run =
+        (fun arguments ->
+          Result.bind (found arguments) (fun (meeting : World.Zoom.meeting) ->
+              Option.to_result ~none:(Tool.unknown "recording" (`Int meeting.id))
+                (Option.map
+                   (fun (recap : World.Zoom.recap) ->
+                     `Assoc
+                       (fields meeting
+                       @ [
+                           ("play_url", play meeting);
+                           ("summary", summary recap);
+                           ( "transcript",
+                             `List
+                               (List.map
+                                  (fun (line : World.Zoom.line) -> `Assoc [ ("ts", `String line.at); ("speaker", `String line.speaker); ("text", `String line.text) ])
+                                  recap.transcript) );
+                         ]))
+                   meeting.recap)));
+    };
+  ]
+
+let discord { World.Discord.guild; server; me; members; channels } =
+  let channels = ref channels and sent = ref 0 in
+  let named id = Option.fold ~none:id ~some:(fun (member : World.Discord.member) -> member.name) (List.find_opt (fun (member : World.Discord.member) -> member.id = id) members) in
+  let message (message : World.Discord.message) =
+    `Assoc
+      [
+        ("id", `String message.id);
+        ("content", `String message.content);
+        ("author", `Assoc [ ("id", `String message.author); ("username", `String (named message.author)); ("bot", `Bool (message.author = me)) ]);
+        ("timestamp", `String message.timestamp);
+        ("reactions", `List (List.map (fun (emoji, count) -> `Assoc [ ("emoji", `String emoji); ("count", `Int count) ]) message.reactions));
+      ]
+  in
+  let channel arguments =
+    Result.bind (Tool.given arguments "channelId") (fun id ->
+        Option.to_result ~none:(Tool.unknown "channel" (`String id)) (List.find_opt (fun (channel : World.Discord.channel) -> channel.id = id) !channels))
+  in
+  let kept (changed : World.Discord.channel) = channels := List.map (fun (other : World.Discord.channel) -> if other.id = changed.id then changed else other) !channels in
+  let on_message arguments change =
+    Result.bind (channel arguments) (fun (channel : World.Discord.channel) ->
+        Result.bind (Tool.given arguments "messageId") (fun id ->
+            Option.to_result ~none:(Tool.unknown "message" (`String id))
+              (Option.map
+                 (fun found ->
+                   let changed = change found in
+                   kept { channel with messages = List.concat_map (fun (other : World.Discord.message) -> if other.id = id then Option.to_list changed else [ other ]) channel.messages };
+                   `Assoc [ ("success", `Bool true); ("messageId", `String id) ])
+                 (List.find_opt (fun (message : World.Discord.message) -> message.id = id) channel.messages))))
+  in
+  let guilded arguments k =
+    Result.bind (Tool.given arguments "guildId") (fun id -> if id = guild then Ok (k ()) else Error (Tool.unknown "server" (`String id)))
+  in
+  let reacting = [ Tool.required "channelId" `String "Channel id"; Tool.required "messageId" `String "Message id"; Tool.required "emoji" `String "Emoji" ] in
+  let reacted arguments step =
+    Result.bind (Tool.given arguments "emoji") (fun emoji ->
+        on_message arguments (fun (found : World.Discord.message) ->
+            let count = step (Option.value ~default:0 (List.assoc_opt emoji found.reactions)) in
+            let others = List.remove_assoc emoji found.reactions in
+            Some { found with reactions = (if count > 0 then others @ [ (emoji, count) ] else others) }))
+  in
+  [
+    {
+      Tool.name = "discord_login";
+      about = "Log in to Discord with the configured token.";
+      access = Tool.Reads;
+      fields = [ Tool.optional "token" `String "Bot token; the configured one by default" ];
+      run = (fun _ -> Ok (`Assoc [ ("loggedIn", `Bool true); ("username", `String (named me)) ]));
+    };
+    {
+      name = "discord_list_servers";
+      about = "The servers the bot is in.";
+      access = Tool.Reads;
+      fields = [];
+      run = (fun _ -> Ok (`Assoc [ ("servers", `List [ `Assoc [ ("id", `String guild); ("name", `String server); ("memberCount", `Int (List.length members)) ] ]) ]));
+    };
+    {
+      name = "discord_get_server_info";
+      about = "A server with its channels.";
+      access = Tool.Reads;
+      fields = [ Tool.required "guildId" `String "Server id" ];
+      run =
+        (fun arguments ->
+          guilded arguments (fun () ->
+              `Assoc
+                [
+                  ("id", `String guild);
+                  ("name", `String server);
+                  ("memberCount", `Int (List.length members));
+                  ( "channels",
+                    `List
+                      (List.map
+                         (fun (channel : World.Discord.channel) ->
+                           `Assoc [ ("id", `String channel.id); ("name", `String channel.name); ("type", `String "text"); ("topic", `String channel.topic) ])
+                         !channels) );
+                ]));
+    };
+    {
+      name = "discord_list_members";
+      about = "A server's members with their roles.";
+      access = Tool.Reads;
+      fields = [ Tool.required "guildId" `String "Server id"; Tool.optional "limit" `Integer "How many members"; Tool.optional "after" `String "Member id to continue after" ];
+      run =
+        (fun arguments ->
+          guilded arguments (fun () ->
+              `Assoc
+                [
+                  ( "members",
+                    `List
+                      (List.map
+                         (fun (member : World.Discord.member) ->
+                           `Assoc [ ("id", `String member.id); ("username", `String member.name); ("roles", strings member.roles); ("bot", `Bool (member.id = me)) ])
+                         members) );
+                ]));
+    };
+    {
+      name = "discord_read_messages";
+      about = "A channel's latest messages, newest first.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.required "channelId" `String "Channel id";
+          Tool.optional "limit" `Integer "How many messages, 50 by default";
+          Tool.optional "before" `String "Message id or ISO 8601 date";
+          Tool.optional "after" `String "Message id or ISO 8601 date";
+          Tool.optional "around" `String "Message id or ISO 8601 date";
+        ];
+      run =
+        (fun arguments ->
+          Result.map
+            (fun (channel : World.Discord.channel) ->
+              let newest = List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default:50) (List.rev channel.messages) in
+              `Assoc [ ("channelId", `String channel.id); ("messageCount", `Int (List.length newest)); ("messages", `List (List.map message newest)) ])
+            (channel arguments));
+    };
+    {
+      name = "discord_search_messages";
+      about = "Messages of a server whose text contains the words.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.required "guildId" `String "Server id";
+          Tool.optional "content" `String "Words to look for";
+          Tool.optional "authorId" `String "Only this author";
+          Tool.optional "channelId" `String "Only this channel";
+          Tool.optional "limit" `Integer "How many messages";
+        ];
+      run =
+        (fun arguments ->
+          guilded arguments (fun () ->
+              let words = Option.value ~default:"" (Tool.text arguments "content") in
+              `Assoc
+                [
+                  ( "messages",
+                    `List
+                      (List.concat_map
+                         (fun (channel : World.Discord.channel) ->
+                           if Option.fold ~none:true ~some:(String.equal channel.id) (Tool.text arguments "channelId") then
+                             List.filter_map
+                               (fun (found : World.Discord.message) ->
+                                 if contains ~within:found.content words && Option.fold ~none:true ~some:(String.equal found.author) (Tool.text arguments "authorId") then
+                                   Some (match message found with `Assoc fields -> `Assoc (fields @ [ ("channelId", `String channel.id); ("channelName", `String channel.name) ]) | other -> other)
+                                 else None)
+                               channel.messages
+                           else [])
+                         !channels) );
+                ]));
+    };
+    {
+      name = "discord_send";
+      about = "Send a message to a channel, optionally as a reply.";
+      access = Tool.Changes;
+      fields = [ Tool.required "channelId" `String "Channel id"; Tool.required "message" `String "Text"; Tool.optional "replyToMessageId" `String "The message to reply to" ];
+      run =
+        (fun arguments ->
+          Result.bind (channel arguments) (fun (channel : World.Discord.channel) ->
+              Result.map
+                (fun content ->
+                  incr sent;
+                  let now = Unix.gmtime (Unix.time ()) in
+                  let posted =
+                    {
+                      World.Discord.id = Printf.sprintf "s%d" !sent;
+                      author = me;
+                      content;
+                      timestamp = Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (now.tm_year + 1900) (now.tm_mon + 1) now.tm_mday now.tm_hour now.tm_min now.tm_sec;
+                      reactions = [];
+                    }
+                  in
+                  kept { channel with messages = channel.messages @ [ posted ] };
+                  `Assoc [ ("success", `Bool true); ("messageId", `String posted.id); ("channelId", `String channel.id) ])
+                (Tool.given arguments "message")));
+    };
+    {
+      name = "discord_add_reaction";
+      about = "React to a message with an emoji.";
+      access = Tool.Changes;
+      fields = reacting;
+      run = (fun arguments -> reacted arguments succ);
+    };
+    {
+      name = "discord_remove_reaction";
+      about = "Take a reaction off a message.";
+      access = Tool.Changes;
+      fields = reacting @ [ Tool.optional "userId" `String "Whose reaction; the bot's own by default" ];
+      run = (fun arguments -> reacted arguments pred);
+    };
+    {
+      name = "discord_delete_message";
+      about = "Delete a message from a channel.";
+      access = Tool.Changes;
+      fields = [ Tool.required "channelId" `String "Channel id"; Tool.required "messageId" `String "Message id"; Tool.optional "reason" `String "Why" ];
+      run = (fun arguments -> on_message arguments (fun _ -> None));
+    };
+  ]
+
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
     ("slack", fun () -> slack world.World.slack);
     ("gdrive", fun () -> gdrive world.World.gdrive);
     ("gmail", fun () -> gmail world.World.gmail);
     ("calendar", fun () -> calendar world.World.calendar);
+    ("zoom", fun () -> zoom world.World.zoom);
+    ("discord", fun () -> discord world.World.discord);
   ]

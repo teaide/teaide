@@ -149,19 +149,25 @@ module Gmail = struct
 end
 
 module Zoom = struct
-  type t = {
-    meetings : (int * string * string * int * string * string) list;  (** Id, topic, start, minutes, host, agenda. *)
-    recordings : (int * string * string * int * string) list;  (** Id, topic, start, minutes, summary. *)
-  }
+  type line = { at : string; speaker : string; text : string }
+
+  (** What Zoom keeps of a meeting that was recorded: the AI summary, next steps and the transcript. *)
+  type recap = { summary : string; next_steps : string list; transcript : line list }
+
+  (** A meeting; [start] is local ISO 8601. An upcoming one has no recap yet. *)
+  type meeting = { id : int; topic : string; start : string; minutes : int; host : string; agenda : string; recap : recap option }
+
+  type t = { meetings : meeting list }
 end
 
 module Discord = struct
-  type t = {
-    server : string;
-    members : int;
-    channels : (string * string * string) list;  (** Id, name, topic. *)
-    messages : (string * (string * string * string * string) list) list;  (** Channel id and its messages: id, author, content, timestamp. *)
-  }
+  type member = { id : string; name : string; roles : string list }
+
+  type message = { id : string; author : string; content : string; timestamp : string; reactions : (string * int) list }  (** [author]: a member id. *)
+
+  type channel = { id : string; name : string; topic : string; messages : message list }  (** Oldest message first. *)
+
+  type t = { guild : string; server : string; me : string; members : member list; channels : channel list }  (** [me]: the bot's member id. *)
 end
 
 module Telegram = struct

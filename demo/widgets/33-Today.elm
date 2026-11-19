@@ -33,7 +33,6 @@ type alias Model =
 type Msg
     = GotEvents Json.Decode.Value
     | GotMeetings Json.Decode.Value
-    | GotAgenda Int Json.Decode.Value
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
@@ -69,24 +68,11 @@ paired events meetings =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions model =
-    let
-        today =
-            case ( model.events, model.meetings ) of
-                ( Ready events, Ready meetings ) ->
-                    List.filterMap Tuple.second (paired events meetings)
-
-                _ ->
-                    []
-    in
+subscriptions _ =
     Sub.batch
-        ([ Calendar.listEventsFeed (Json.Encode.object []) GotEvents
-         , Zoom.listMeetingsFeed (Json.Encode.object []) GotMeetings
-         ]
-            ++ List.map
-                (\meeting -> Zoom.getMeetingFeed (Json.Encode.object [ ( "meetingId", Json.Encode.int meeting.id ) ]) (GotAgenda meeting.id))
-                today
-        )
+        [ Calendar.listEventsFeed (Json.Encode.object []) GotEvents
+        , Zoom.searchMeetingsFeed (Json.Encode.object []) GotMeetings
+        ]
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -144,15 +130,17 @@ update msg model =
                             )
                         )
                         value
+                , agendas =
+                    Dict.fromList
+                        (Result.withDefault []
+                            (Json.Decode.decodeValue
+                                (Json.Decode.field "meetings"
+                                    (Json.Decode.list (Json.Decode.map2 Tuple.pair (Json.Decode.field "id" Json.Decode.int) (Json.Decode.field "agenda" Json.Decode.string)))
+                                )
+                                value
+                            )
+                        )
               }
-            , Cmd.none
-            )
-
-        GotAgenda id value ->
-            ( Result.withDefault model
-                (Result.map (\agenda -> { model | agendas = Dict.insert id agenda model.agendas })
-                    (Json.Decode.decodeValue (Json.Decode.field "agenda" Json.Decode.string) value)
-                )
             , Cmd.none
             )
 

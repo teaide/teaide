@@ -343,50 +343,87 @@ let world =
            ];
        });
     zoom =
-      {
-        World.Zoom.meetings =
-          [
-            (85310021, "Kaiten standup", "2026-11-18T10:00", 15, "Anya", "Who is doing what, release 2.4 blockers.");
-            (85310022, "2.5 grooming", "2026-11-18T15:00", 30, "Anya", "Address auto-detection (KAI-112), reorder (KAI-109).");
-            (85310023, "Release 2.4 go/no-go", "2026-11-18T17:30", 30, "Anya", "Status of KAI-111 and KAI-113, App Store review, rollout plan.");
-            (85310024, "SBP call with Voskhod bank", "2026-11-19T11:00", 45, "Igor", "Gateway 504 timeouts, refunds, going to production.");
-            (85310025, "Onboarding demo for partner restaurants", "2026-11-20T14:00", 60, "Lena", "Show the new onboarding and SBP payments to the pilot restaurants.");
-          ];
-        recordings =
-          [
-            (85310011, "Onboarding review", "2026-11-17T12:00", 52, "The address step stays before the catalog. Auto-detection goes into 2.5 (KAI-112). Lena will draw the location-denied screen.");
-            (85310012, "Kaiten standup", "2026-11-17T10:00", 14, "Reorder (KAI-109) moves to 2.5. Igor takes KAI-111 first thing.");
-            (85310009, "Sprint 13 retro", "2026-11-14T16:00", 58, "Staging went down 3 times, Igor will set up monitoring. Freeze one day before release.");
-          ];
-      };
+      (let upcoming id topic start minutes host agenda = { World.Zoom.id; topic; start; minutes; host; agenda; recap = None } in
+       let recorded id topic start minutes host summary =
+         {
+           World.Zoom.id;
+           topic;
+           start;
+           minutes;
+           host;
+           agenda = "";
+           recap = Some { summary; next_steps = []; transcript = [ { at = "00:02:00"; speaker = host; text = summary } ] };
+         }
+       in
+       {
+         World.Zoom.meetings =
+           [
+             recorded 85310009 "Sprint 13 retro" "2026-11-14T16:00" 58 "Anya" "Staging went down 3 times, Igor will set up monitoring. Freeze one day before release.";
+             recorded 85310012 "Kaiten standup" "2026-11-17T10:00" 14 "Anya" "Reorder (KAI-109) moves to 2.5. Igor takes KAI-111 first thing.";
+             recorded 85310011 "Onboarding review" "2026-11-17T12:00" 52 "Lena"
+               "The address step stays before the catalog. Auto-detection goes into 2.5 (KAI-112). Lena will draw the location-denied screen.";
+             upcoming 85310021 "Kaiten standup" "2026-11-18T10:00" 15 "Anya" "Who is doing what, release 2.4 blockers.";
+             upcoming 85310022 "2.5 grooming" "2026-11-18T15:00" 30 "Anya" "Address auto-detection (KAI-112), reorder (KAI-109).";
+             upcoming 85310023 "Release 2.4 go/no-go" "2026-11-18T17:30" 30 "Anya" "Status of KAI-111 and KAI-113, App Store review, rollout plan.";
+             upcoming 85310024 "SBP call with Voskhod bank" "2026-11-19T11:00" 45 "Igor" "Gateway 504 timeouts, refunds, going to production.";
+             upcoming 85310025 "Onboarding demo for partner restaurants" "2026-11-20T14:00" 60 "Lena" "Show the new onboarding and SBP payments to the pilot restaurants.";
+           ];
+       });
     discord =
-      {
-        World.Discord.server = "Kaiten beta testers";
-        members = 1342;
-        channels = [ ("1001", "announcements", "App news"); ("1002", "bugs", "Found a bug? Post here"); ("1003", "ideas", "What Kaiten is missing") ];
-        messages =
-          [
-            ( "1001",
-              [
-                ("m11", "Anya (Kaiten)", "2.4 ships on Friday: SBP payments and a new onboarding 🎉", "2026-11-17T12:00");
-                ("m12", "Anya (Kaiten)", "Promo code KAITEN-SBP: 200 ₽ off your first SBP order", "2026-11-17T12:05");
-              ] );
-            ( "1002",
-              [
-                ("m21", "kira_m", "After the beta update the cart crashes if the address is empty 😩", "2026-11-18T09:41");
-                ("m22", "dimon_ios", "On iOS 18 order status push notifications don't arrive at all", "2026-11-18T09:55");
-                ("m23", "Oleg (Kaiten)", "Thanks! Both bugs are known: KAI-111 and KAI-108, fixing them for 2.4", "2026-11-18T10:10");
-                ("m24", "petr_r", "I was charged twice when I retried the payment, will I get the money back?", "2026-11-18T10:32");
-                ("m25", "Oleg (Kaiten)", "You will, message support in the app and we'll issue a refund", "2026-11-18T10:40");
-              ] );
-            ( "1003",
-              [
-                ("m31", "kira_m", "Detect the address from geolocation, I'm tired of typing it every time", "2026-11-16T20:14");
-                ("m32", "vasya_k", "One-tap reorder! I order the same thing every Friday", "2026-11-16T21:02");
-                ("m33", "Lena (Kaiten)", "Address auto-detection is already planned for 2.5 👀", "2026-11-17T10:00");
-              ] );
-          ];
-      };
+      (let message id author content timestamp = { World.Discord.id; author; content; timestamp = timestamp ^ ":00Z"; reactions = [] } in
+       let member id name roles = { World.Discord.id; name; roles } in
+       {
+         World.Discord.guild = "9001";
+         server = "Kaiten beta testers";
+         me = "u1";
+         members =
+           [
+             member "u1" "Anya (Kaiten)" [ "team" ];
+             member "u2" "Oleg (Kaiten)" [ "team" ];
+             member "u3" "Lena (Kaiten)" [ "team" ];
+             member "u4" "kira_m" [];
+             member "u5" "dimon_ios" [];
+             member "u6" "petr_r" [];
+             member "u7" "vasya_k" [];
+           ];
+         channels =
+           [
+             {
+               id = "1001";
+               name = "announcements";
+               topic = "App news";
+               messages =
+                 [
+                   message "m11" "u1" "2.4 ships on Friday: SBP payments and a new onboarding 🎉" "2026-11-17T12:00";
+                   message "m12" "u1" "Promo code KAITEN-SBP: 200 ₽ off your first SBP order" "2026-11-17T12:05";
+                 ];
+             };
+             {
+               id = "1002";
+               name = "bugs";
+               topic = "Found a bug? Post here";
+               messages =
+                 [
+                   message "m21" "u4" "After the beta update the cart crashes if the address is empty 😩" "2026-11-18T09:41";
+                   message "m22" "u5" "On iOS 18 order status push notifications don't arrive at all" "2026-11-18T09:55";
+                   message "m23" "u2" "Thanks! Both bugs are known: KAI-111 and KAI-108, fixing them for 2.4" "2026-11-18T10:10";
+                   message "m24" "u6" "I was charged twice when I retried the payment, will I get the money back?" "2026-11-18T10:32";
+                   message "m25" "u2" "You will, message support in the app and we'll issue a refund" "2026-11-18T10:40";
+                 ];
+             };
+             {
+               id = "1003";
+               name = "ideas";
+               topic = "What Kaiten is missing";
+               messages =
+                 [
+                   message "m31" "u4" "Detect the address from geolocation, I'm tired of typing it every time" "2026-11-16T20:14";
+                   message "m32" "u7" "One-tap reorder! I order the same thing every Friday" "2026-11-16T21:02";
+                   message "m33" "u3" "Address auto-detection is already planned for 2.5 👀" "2026-11-17T10:00";
+                 ];
+             };
+           ];
+       });
     telegram =
       {
         World.Telegram.chats = [ (-1001, "Kaiten couriers", "group", 14); (-1002, "Kaiten: release 2.4", "group", 3); (5001, "Lena", "private", 1) ];

@@ -584,50 +584,100 @@ let world =
            ];
        });
     zoom =
-      {
-        World.Zoom.meetings =
-          [
-            (86410021, "Taxonomy standup", "2026-11-18T10:00", 15, "Anya", "Who is doing what, release 1.4 blockers.");
-            (86410022, "1.5 grooming", "2026-11-18T15:00", 30, "Anya", "Dark OG images (TAX-137), the empty dashboard call to action (TAX-140).");
-            (86410023, "Release 1.4 go/no-go", "2026-11-18T17:30", 30, "Anya", "Status of TAX-131 and TAX-138, the failed production build, the rollout plan.");
-            (86410024, "Stripe live mode review", "2026-11-19T11:00", 45, "Igor", "Test and live keys, webhook secret rotation, STRIPE_PRO_PRICE_ID.");
-            (86410025, "Editor demo for PRO customers", "2026-11-20T14:00", 60, "Lena", "Show autosave and dark mode to Northwind Notes and Lumen Docs.");
-          ];
-        recordings =
-          [
-            (86410011, "Editor UX review", "2026-11-17T12:00", 52, "Autosave every 10 seconds with a quiet toast. Lena will draw the dark editor toolbar.");
-            (86410012, "Taxonomy standup", "2026-11-17T10:00", 14, "Dark OG images (TAX-137) likely move to 1.5. Igor takes the author_id migration first thing.");
-            (86410009, "Sprint 21 retro", "2026-11-14T16:00", 58, "Prisma migrations surprised prod twice: run them only after a green build. Editor e2e on every PR.");
-          ];
-      };
+      (let upcoming id topic start minutes host agenda = { World.Zoom.id; topic; start; minutes; host; agenda; recap = None } in
+       let said at speaker text = { World.Zoom.at; speaker; text } in
+       let recorded id topic start minutes host agenda summary next_steps transcript =
+         { World.Zoom.id; topic; start; minutes; host; agenda; recap = Some { summary; next_steps; transcript } }
+       in
+       {
+         World.Zoom.meetings =
+           [
+             recorded 86410009 "Sprint 21 retro" "2026-11-14T16:00" 58 "Anya" "What went well, what slowed us down."
+               "Prisma migrations surprised prod twice: run them only after a green build. Editor e2e on every PR."
+               [ "Igor: migrations run only after a green Vercel build"; "Misha: editor e2e on every PR" ]
+               [
+                 said "00:04:10" "Anya" "Two migrations reached prod before their build did.";
+                 said "00:05:02" "Igor" "I'll gate them on the Vercel build status.";
+                 said "00:31:40" "Misha" "The editor needs an e2e run on every PR, not nightly.";
+               ];
+             recorded 86410012 "Taxonomy standup" "2026-11-17T10:00" 14 "Anya" "Who is doing what, release 1.4 blockers."
+               "Dark OG images (TAX-137) likely move to 1.5. Igor takes the author_id migration first thing."
+               [ "Igor: ship the author_id migration (TAX-125)"; "Anya: decide on TAX-137 at the next standup" ]
+               [
+                 said "00:01:15" "Igor" "The author_id migration is ready, I run it tomorrow morning.";
+                 said "00:06:30" "Lena" "Dark OG images need the new fonts, that is not a 1.4 thing.";
+                 said "00:09:48" "Anya" "Then TAX-137 probably moves to 1.5.";
+               ];
+             recorded 86410011 "Editor UX review" "2026-11-17T12:00" 52 "Lena" "Autosave feedback and the dark editor toolbar."
+               "Autosave every 10 seconds with a quiet toast. Lena will draw the dark editor toolbar."
+               [ "Misha: autosave every 10 seconds behind editor-autosave (TAX-128)"; "Lena: dark editor toolbar in Figma" ]
+               [
+                 said "00:03:20" "Lena" "Seven of ten writers lost a draft because they closed the tab.";
+                 said "00:12:05" "Misha" "PATCH /api/posts/[postId] on a 10 second timer, PR #91.";
+                 said "00:40:11" "Anya" "A quiet toast, no modal.";
+               ];
+             upcoming 86410021 "Taxonomy standup" "2026-11-18T10:00" 15 "Anya" "Who is doing what, release 1.4 blockers.";
+             upcoming 86410022 "1.5 grooming" "2026-11-18T15:00" 30 "Anya" "Dark OG images (TAX-137), the empty dashboard call to action (TAX-140).";
+             upcoming 86410023 "Release 1.4 go/no-go" "2026-11-18T17:30" 30 "Anya" "Status of TAX-131 and TAX-138, the failed production build, the rollout plan.";
+             upcoming 86410024 "Stripe live mode review" "2026-11-19T11:00" 45 "Igor" "Test and live keys, webhook secret rotation, STRIPE_PRO_PRICE_ID.";
+             upcoming 86410025 "Editor demo for PRO customers" "2026-11-20T14:00" 60 "Lena" "Show autosave and dark mode to Northwind Notes and Lumen Docs.";
+           ];
+       });
     discord =
-      {
-        World.Discord.server = "Taxonomy community";
-        members = 2210;
-        channels = [ ("1001", "announcements", "Taxonomy news"); ("1002", "bugs", "Found a bug? Post here"); ("1003", "ideas", "What Taxonomy is missing") ];
-        messages =
-          [
-            ( "1001",
-              [
-                ("m11", "Anya (Taxonomy)", "1.4 ships on Friday: editor autosave, a billing page and a dark mode toggle 🎉", "2026-11-17T12:00");
-                ("m12", "Anya (Taxonomy)", "Code PRO1-4: 30% off your first PRO month", "2026-11-17T12:05");
-              ] );
-            ( "1002",
-              [
-                ("m21", "sam_writes", "My posts list on /dashboard is empty this morning 😩", "2026-11-18T09:01");
-                ("m22", "devon_k", "The editor ate my first paragraph when I opened an old post", "2026-11-18T09:20");
-                ("m23", "Oleg (Taxonomy)", "Thanks! Both are known: TAX-131 and TAX-129, fixing them for 1.4", "2026-11-18T09:30");
-                ("m24", "rita.p", "I clicked Upgrade twice and got charged twice for PRO", "2026-11-18T10:32");
-                ("m25", "Oleg (Taxonomy)", "Sorry! Write to support and we'll refund the second subscription", "2026-11-18T10:40");
-              ] );
-            ( "1003",
-              [
-                ("m31", "sam_writes", "Autosave please, I keep losing drafts", "2026-11-16T20:14");
-                ("m32", "kenji", "Dark OG images for dark-themed blogs", "2026-11-16T21:02");
-                ("m33", "Lena (Taxonomy)", "Autosave lands in 1.4, dark OG images are planned for 1.5 👀", "2026-11-17T10:00");
-              ] );
-          ];
-      };
+      (let message ?(reactions = []) id author content timestamp = { World.Discord.id; author; content; timestamp; reactions } in
+       let member id name roles = { World.Discord.id; name; roles } in
+       {
+         World.Discord.guild = "9001";
+         server = "Taxonomy community";
+         me = "u1";
+         members =
+           [
+             member "u1" "Anya (Taxonomy)" [ "team"; "admin" ];
+             member "u2" "Oleg (Taxonomy)" [ "team" ];
+             member "u3" "Lena (Taxonomy)" [ "team" ];
+             member "u4" "sam_writes" [ "pro" ];
+             member "u5" "devon_k" [];
+             member "u6" "rita.p" [ "pro" ];
+             member "u7" "kenji" [];
+           ];
+         channels =
+           [
+             {
+               id = "1001";
+               name = "announcements";
+               topic = "Taxonomy news";
+               messages =
+                 [
+                   message "m11" "u1" "1.4 ships on Friday: editor autosave, a billing page and a dark mode toggle 🎉" "2026-11-17T12:00:00Z" ~reactions:[ ("🎉", 14); ("❤️", 6) ];
+                   message "m12" "u1" "Code PRO1-4: 30% off your first PRO month" "2026-11-17T12:05:00Z" ~reactions:[ ("👍", 9) ];
+                 ];
+             };
+             {
+               id = "1002";
+               name = "bugs";
+               topic = "Found a bug? Post here";
+               messages =
+                 [
+                   message "m21" "u4" "My posts list on /dashboard is empty this morning 😩" "2026-11-18T09:01:00Z" ~reactions:[ ("➕", 5) ];
+                   message "m22" "u5" "The editor ate my first paragraph when I opened an old post" "2026-11-18T09:20:00Z";
+                   message "m23" "u2" "Thanks! Both are known: TAX-131 and TAX-129, fixing them for 1.4" "2026-11-18T09:30:00Z" ~reactions:[ ("🙏", 3) ];
+                   message "m24" "u6" "I clicked Upgrade twice and got charged twice for PRO" "2026-11-18T10:32:00Z";
+                   message "m25" "u2" "Sorry! Write to support and we'll refund the second subscription" "2026-11-18T10:40:00Z";
+                 ];
+             };
+             {
+               id = "1003";
+               name = "ideas";
+               topic = "What Taxonomy is missing";
+               messages =
+                 [
+                   message "m31" "u4" "Autosave please, I keep losing drafts" "2026-11-16T20:14:00Z" ~reactions:[ ("➕", 11) ];
+                   message "m32" "u7" "Dark OG images for dark-themed blogs" "2026-11-16T21:02:00Z" ~reactions:[ ("➕", 4) ];
+                   message "m33" "u3" "Autosave lands in 1.4, dark OG images are planned for 1.5 👀" "2026-11-17T10:00:00Z";
+                 ];
+             };
+           ];
+       });
     telegram =
       {
         World.Telegram.chats = [ (-1001, "Taxonomy: release 1.4", "group", 3); (-1002, "Taxonomy PRO customers", "group", 5); (5001, "Lena", "private", 1) ];
