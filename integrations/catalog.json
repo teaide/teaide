@@ -258,7 +258,7 @@
       },
       "live": {
         "transport": "http",
-        "url": "https://api.githubcopilot.com/mcp/",
+        "url": "https://api.githubcopilot.com/mcp/x/all",
         "auth": "bearer",
         "token": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
       },
@@ -268,7 +268,7 @@
       "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md",
       "license": "MIT (github/github-mcp-server); remote endpoint is a GitHub-hosted service",
       "verified": true,
-      "notes": "Vendor-hosted Streamable HTTP. Auth: OAuth or a PAT as 'Authorization: Bearer'. A PAT is used here because GitHub's remote OAuth needs a registered client. Toolsets: per-path URLs (/mcp/x/<toolset>, add /readonly) or the X-MCP-Toolsets / X-MCP-Readonly headers. Local alternative: docker image ghcr.io/github/github-mcp-server (args: stdio), with env GITHUB_PERSONAL_ACCESS_TOKEN and optional GITHUB_TOOLSETS."
+      "notes": "Vendor-hosted Streamable HTTP, the `all` toolset (/mcp/x/all): the GitHub workspace widget needs repos, issues, pull_requests, actions, notifications, discussions, projects and labels, and the default URL (/mcp/) serves only context, repos, issues, pull_requests and users. Add /readonly for a read-only link. Auth: a PAT as 'Authorization: Bearer' (scopes repo, read:org, notifications, project), kept in the Keychain. OAuth also works with a GitHub OAuth app of your own: set \"auth\": \"oauth\" and needs GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET (GitHub has no dynamic client registration; its loopback redirect accepts any port). Local alternative: docker image ghcr.io/github/github-mcp-server (args: stdio), with env GITHUB_PERSONAL_ACCESS_TOKEN and GITHUB_TOOLSETS=all."
     },
     {
       "name": "calendar",

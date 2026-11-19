@@ -71,6 +71,7 @@ type alias Model =
     { vercel : Feed (List Event)
     , actions : Feed (List Event)
     , gitlab : Feed (List Event)
+    , projects : List String
     , focus : Focus
     , jobs : Feed (List Job)
     , log : Feed (List String)
@@ -82,6 +83,7 @@ type Msg
     = GotVercel (Feed (List Event))
     | GotActions (Feed (List Event))
     | GotGitlab (Feed (List Event))
+    | GotProjects (List String)
     | GotJobs (Feed (List Job))
     | GotLog (Feed (List String))
     | Inspect Int
@@ -95,6 +97,7 @@ main =
             ( { vercel = Waiting
               , actions = Waiting
               , gitlab = Waiting
+              , projects = []
               , focus = LatestFailure
               , jobs = Waiting
               , log = Waiting
@@ -260,11 +263,11 @@ subscriptions model =
                 (Decode.field "started" Decode.string)
 
         pipeline =
-            Decode.map6
-                (\id branch state stage author created ->
+            Decode.map5
+                (\id branch state author created ->
                     { time = created
                     , origin = FromGitlab
-                    , title = "Pipeline #" ++ String.fromInt id ++ " · " ++ stage
+                    , title = "Pipeline #" ++ String.fromInt id
                     , ref = branch
                     , author = author
                     , verdict = state id
@@ -300,9 +303,8 @@ subscriptions model =
                         Decode.string
                     )
                 )
-                (Decode.field "stage" Decode.string)
-                (Decode.field "author" Decode.string)
-                (Decode.field "created" Decode.string)
+                (Decode.oneOf [ Decode.at [ "user", "name" ] Decode.string, Decode.succeed "" ])
+                (Decode.field "created_at" Decode.string)
 
         job =
             Decode.map3 Job
@@ -313,8 +315,47 @@ subscriptions model =
     Sub.batch
         ([ Vercel.listDeploymentsFeed none (\value -> GotVercel (feed (Decode.field "deployments" (Decode.list deployment)) value))
          , Actions.listWorkflowRunsFeed none (\value -> GotActions (feed (Decode.field "workflow_runs" (Decode.list workflowRun)) value))
-         , Gitlab.listPipelinesFeed none (\value -> GotGitlab (feed (Decode.field "pipelines" (Decode.list pipeline)) value))
+         , Gitlab.listProjectsFeed none
+            (\value ->
+                GotProjects
+                    (Result.withDefault []
+                        (Decode.decodeValue
+                            (Decode.field "projects" (Decode.list (Decode.oneOf [ Decode.field "fullPath" Decode.string, Decode.field "path_with_namespace" Decode.string ])))
+                            value
+                        )
+                    )
+            )
          ]
+            ++ List.map
+                (\project -> Gitlab.listPipelinesFeed (Encode.object [ ( "id", Encode.string project ) ]) (\value ->
+                        GotGitlab
+                            (feed
+                                (Decode.list pipeline
+                                    |> Decode.map
+                                        (\events ->
+                                            let
+                                                today =
+                                                    List.maximum (List.map (\event -> String.left 10 event.time) events)
+                                            in
+                                            List.map
+                                                (\event ->
+                                                    { event
+                                                        | time =
+                                                            if Just (String.left 10 event.time) == today then
+                                                                String.slice 11 16 event.time
+
+                                                            else
+                                                                "earlier " ++ String.slice 11 16 event.time
+                                                    }
+                                                )
+                                                events
+                                        )
+                                )
+                                value
+                            )
+                    )
+                )
+                (List.take 1 model.projects)
             ++ (run
                     |> Maybe.map (\id -> [ Actions.listWorkflowJobsFeed (Encode.object [ ( "run_id", Encode.int id ) ]) (\value -> GotJobs (feed (Decode.field "jobs" (Decode.list job)) value)) ])
                     |> Maybe.withDefault []
@@ -338,6 +379,9 @@ update msg model =
         GotGitlab events ->
             ( { model | gitlab = events }, Cmd.none )
 
+        GotProjects projects ->
+            ( { model | projects = projects }, Cmd.none )
+
         GotJobs jobs ->
             ( { model | jobs = jobs }, Cmd.none )
 
@@ -358,7 +402,12 @@ update msg model =
                         Actions.rerunFailedJobs (Encode.object [ ( "run_id", Encode.int id ) ])
 
                     Retry id ->
-                        Gitlab.retryPipeline (Encode.object [ ( "pipeline_id", Encode.int id ) ])
+                        Gitlab.savePipeline
+                            (Encode.object
+                                (List.map (\project -> ( "project_id", Encode.string project )) (List.take 1 model.projects)
+                                    ++ [ ( "pipeline_id", Encode.int id ), ( "action", Encode.string "retry" ) ]
+                                )
+                            )
                 )
             )
 

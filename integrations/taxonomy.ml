@@ -465,20 +465,7 @@ let world =
             ("B2", "o8", "sticky", "Toggle dark mode from the header (TAX-136)", "yellow", 540, 130, 140, 90, "");
           ];
       };
-    github =
-      {
-        World.Github.repository = "taxonomy-team/taxonomy";
-        pulls =
-          [
-            (91, "Editor: autosave drafts every 10 seconds", "Misha", "open", "passing", "1 approval, waiting for a second", "TAX-128");
-            (90, "Dark mode toggle in the dashboard header", "Lena", "open", "failing", "no reviews", "TAX-136");
-            (93, "Billing: keep Upgrade disabled while redirecting", "Misha", "draft", "pending", "draft", "TAX-138");
-            (92, "Posts API: read author_id with a fallback", "Igor", "open", "pending", "review requested from Misha", "TAX-131");
-            (87, "Stripe API 2023-10-16 and STRIPE_PRO_PRICE_ID", "Igor", "merged", "passing", "merged", "TAX-124");
-            (85, "Prisma: map Post.authorId to author_id", "Igor", "merged", "passing", "merged", "TAX-125");
-            (84, "Middleware: keep ?from= on the login redirect", "Misha", "merged", "passing", "merged", "TAX-134");
-          ];
-      };
+    github = Taxonomy_github.github;
     calendar =
       (let guest name response = { World.Calendar.email = String.lowercase_ascii name ^ "@taxonomy.dev"; name; response } in
        let team = List.map (fun name -> guest name World.Calendar.Accepted) [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ] in
@@ -725,16 +712,171 @@ let world =
        });
     linear =
       {
-        World.Linear.issues =
+        World.Linear.team = ("UI", "Taxonomy UI");
+        me = "Lena";
+        people = [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ];
+        statuses =
           [
-            ("UI-12", "Dialog: focus ring invisible in dark mode", "In Progress", "Lena", "Medium", "Release 1.4", "TAX-136", "components/ui/dialog.tsx uses ring-offset-background, which blends into the dark background.");
-            ("UI-13", "ModeToggle: Light, Dark and System items", "Done", "Misha", "High", "Release 1.4", "TAX-136", "components/mode-toggle.tsx renders DropdownMenu from components/ui/dropdown-menu.tsx.");
-            ("UI-14", "Quiet Saved toast after autosave", "In Review", "Misha", "Medium", "Release 1.4", "TAX-128", "components/ui/use-toast.ts instead of the \"Your post has been saved.\" toast on every save.");
-            ("UI-15", "Posts list skeleton while /api/posts recovers", "To Do", "Misha", "Urgent", "Release 1.4", "TAX-131", "components/card-skeleton.tsx in app/(dashboard)/dashboard/loading.tsx instead of an empty list.");
-            ("UI-16", "Billing: Upgrade stays disabled while redirecting", "In Review", "Misha", "Urgent", "Release 1.4", "TAX-138", "Set isLoading to true, not !isLoading, in components/billing-form.tsx.");
-            ("UI-17", "EmptyPlaceholder illustration in dark mode", "Backlog", "Lena", "Medium", "Release 1.5", "TAX-140", "components/empty-placeholder.tsx icon circle is too bright on the dark dashboard.");
-            ("UI-18", "OG template: dark gradient for blog posts", "Backlog", "Lena", "Low", "Release 1.5", "TAX-137", "app/api/og/route.tsx paints #fff on the dark gradient when mode=dark.");
-            ("UI-19", "Smoke test of the 1.4 preview", "To Do", "Oleg", "High", "Release 1.4", "TAX-138", "Run the Airtable checklist on the preview, especially Upgrade clicked twice.");
+            { World.Linear.name = "Backlog"; kind = World.Linear.Backlog };
+            { name = "To Do"; kind = World.Linear.Unstarted };
+            { name = "In Progress"; kind = World.Linear.Started };
+            { name = "In Review"; kind = World.Linear.Started };
+            { name = "Done"; kind = World.Linear.Completed };
+            { name = "Canceled"; kind = World.Linear.Canceled };
+          ];
+        cycles =
+          [
+            { World.Linear.number = 6; name = "Cycle 6"; phase = World.Linear.Previous; starts = "2026-10-26"; ends = "2026-11-08" };
+            { World.Linear.number = 7; name = "Cycle 7"; phase = World.Linear.Current; starts = "2026-11-09"; ends = "2026-11-22" };
+            { World.Linear.number = 8; name = "Cycle 8"; phase = World.Linear.Next; starts = "2026-11-23"; ends = "2026-12-06" };
+          ];
+        projects =
+          [
+            { World.Linear.name = "Release 1.4"; lead = "Anya"; state = "started"; target = "2026-11-20"; summary = "Editor autosave, the dark mode toggle in the dashboard header and the billing fixes." };
+            { World.Linear.name = "Release 1.5"; lead = "Lena"; state = "planned"; target = "2026-12-04"; summary = "Dark OG images, the empty dashboard and Stripe clean-up." };
+          ];
+        issues =
+          [
+            {
+              World.Linear.id = "UI-11";
+              title = "Billing page: renewal date copy";
+              status = "Done";
+              assignee = Some "Misha";
+              priority = 3;
+              project = Some "Release 1.4";
+              cycle = Some 6;
+              labels = [ "billing" ];
+              created = "2026-10-28T10:00:00.000Z";
+              updated = "2026-11-05T15:00:00.000Z";
+              description = "app/(dashboard)/dashboard/billing/page.tsx says when the PRO plan renews or ends. Jira TAX-121.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-12";
+              title = "Dialog: focus ring invisible in dark mode";
+              status = "In Progress";
+              assignee = Some "Lena";
+              priority = 3;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "dark-mode" ];
+              created = "2026-11-10T09:30:00.000Z";
+              updated = "2026-11-18T16:10:00.000Z";
+              description = "components/ui/dialog.tsx uses ring-offset-background, which blends into the dark background. Jira TAX-136.";
+              comments = [ { World.Linear.author = "Misha"; created = "2026-11-18T16:10:00.000Z"; body = "Same in components/ui/sheet.tsx, worth fixing both at once." } ];
+            };
+            {
+              World.Linear.id = "UI-13";
+              title = "ModeToggle: Light, Dark and System items";
+              status = "Done";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "dark-mode" ];
+              created = "2026-11-09T11:00:00.000Z";
+              updated = "2026-11-13T12:00:00.000Z";
+              description = "components/mode-toggle.tsx renders DropdownMenu from components/ui/dropdown-menu.tsx. Jira TAX-136.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-14";
+              title = "Quiet Saved toast after autosave";
+              status = "In Review";
+              assignee = Some "Misha";
+              priority = 3;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "editor" ];
+              created = "2026-11-12T10:00:00.000Z";
+              updated = "2026-11-19T09:45:00.000Z";
+              description = "components/ui/use-toast.ts instead of the \"Your post has been saved.\" toast on every save. Jira TAX-128, PR #91.";
+              comments = [ { World.Linear.author = "Lena"; created = "2026-11-19T09:45:00.000Z"; body = "A small Saved label next to Draft reads better than a toast every 10 seconds." } ];
+            };
+            {
+              World.Linear.id = "UI-15";
+              title = "Posts list skeleton while /api/posts recovers";
+              status = "To Do";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "incident" ];
+              created = "2026-11-19T09:10:00.000Z";
+              updated = "2026-11-19T09:40:00.000Z";
+              description = "components/card-skeleton.tsx in app/(dashboard)/dashboard/loading.tsx instead of an empty list while GET /api/posts answers 500. Jira TAX-131.";
+              comments = [ { World.Linear.author = "Igor"; created = "2026-11-19T09:40:00.000Z"; body = "The route is back once dpl_9Kx2mT is redeployed with STRIPE_PRO_PRICE_ID; the skeleton is still worth having." } ];
+            };
+            {
+              World.Linear.id = "UI-16";
+              title = "Billing: Upgrade stays disabled while redirecting";
+              status = "In Review";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "billing" ];
+              created = "2026-11-19T10:10:00.000Z";
+              updated = "2026-11-19T10:42:00.000Z";
+              description = "Set isLoading to true, not !isLoading, in components/billing-form.tsx. Jira TAX-138, PR #93.";
+              comments = [ { World.Linear.author = "Oleg"; created = "2026-11-19T10:42:00.000Z"; body = "Checked on the preview: the second click does nothing now." } ];
+            };
+            {
+              World.Linear.id = "UI-17";
+              title = "EmptyPlaceholder illustration in dark mode";
+              status = "Backlog";
+              assignee = Some "Lena";
+              priority = 3;
+              project = Some "Release 1.5";
+              cycle = Some 8;
+              labels = [ "dark-mode" ];
+              created = "2026-11-14T13:20:00.000Z";
+              updated = "2026-11-14T13:20:00.000Z";
+              description = "components/empty-placeholder.tsx icon circle is too bright on the dark dashboard. Jira TAX-140.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-18";
+              title = "OG template: dark gradient for blog posts";
+              status = "Backlog";
+              assignee = Some "Lena";
+              priority = 4;
+              project = Some "Release 1.5";
+              cycle = Some 8;
+              labels = [ "og" ];
+              created = "2026-11-12T09:10:00.000Z";
+              updated = "2026-11-19T11:15:00.000Z";
+              description = "app/api/og/route.tsx paints #fff on the dark gradient when mode=dark. Jira TAX-137.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-19";
+              title = "Smoke test of the 1.4 preview";
+              status = "To Do";
+              assignee = Some "Oleg";
+              priority = 2;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "qa" ];
+              created = "2026-11-17T10:00:00.000Z";
+              updated = "2026-11-17T10:00:00.000Z";
+              description = "Run the Airtable checklist on the preview, especially Upgrade clicked twice. Jira TAX-138.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-20";
+              title = "Toast position on mobile";
+              status = "Backlog";
+              assignee = None;
+              priority = 0;
+              project = None;
+              cycle = None;
+              labels = [ "mobile" ];
+              created = "2026-11-18T14:30:00.000Z";
+              updated = "2026-11-18T14:30:00.000Z";
+              description = "components/ui/toast.tsx covers the mobile nav from components/mobile-nav.tsx on narrow screens.";
+              comments = [  ];
+            };
           ];
       };
     asana =
@@ -771,26 +913,111 @@ let world =
       };
     confluence =
       {
-        World.Confluence.spaces = [ ("TAX", "Taxonomy"); ("SUP", "Support") ];
+        World.Confluence.me = "Anya";
+        spaces =
+          [ { World.Confluence.key = "TAX"; name = "Taxonomy"; about = "Product and engineering docs for Taxonomy" }; { World.Confluence.key = "SUP"; name = "Support"; about = "Macros and scripts for the support team" } ];
         pages =
           [
-            ("101", "TAX", "Release notes 1.4", "Anya", "2026-11-17", "Editor autosave (TAX-128). Billing page with the renewal date (TAX-121). Dark mode toggle in the header (TAX-136). Stripe API 2023-10-16 (TAX-124). Fixed the Editor.js double mount (TAX-129).");
-            ( "102",
-              "TAX",
-              "Stripe billing: checkout, portal and webhooks",
-              "Igor",
-              "2026-11-12",
-              "BillingForm → GET /api/users/stripe → Stripe Checkout or the billing portal → POST /api/webhooks/stripe. checkout.session.completed stores the subscription on users; invoice.payment_succeeded moves stripe_current_period_end. lib/subscription.ts treats the plan as PRO for a day after the period ends." );
-            ("103", "TAX", "Editor 1.4: requirements", "Lena", "2026-11-15", "Autosave every 10 seconds, a quiet Saved toast, no lost first block (TAX-129). 7 of 10 writers lost a draft at least once.");
-            ("104", "TAX", "Release 1.4 test plan", "Oleg", "2026-11-17", "Regression on the preview Thursday before the freeze. Blockers: TAX-131 (posts API) and TAX-138 (double PRO). Cases are in Airtable \"1.4 test cases\".");
-            ( "105",
-              "TAX",
-              "Postmortem: posts API 500s after the author_id migration",
-              "Igor",
-              "2026-11-18",
-              "08:40 Deploy prod ran prisma migrate deploy, then vercel build failed on STRIPE_PRO_PRICE_ID. Production kept the 1.3.2 Prisma client, which queries posts.authorId in app/api/posts/route.ts:23. 1240 events in Sentry (TAXONOMY-4F)." );
-            ("106", "SUP", "Support macro: double PRO subscription", "Oleg", "2026-11-16", "Apologize, cancel the second subscription in Stripe and refund it. Bug TAX-138 is fixed in 1.4.");
-            ("107", "TAX", "Auth: magic links and GitHub", "Igor", "2026-11-10", "lib/auth.ts: GitHubProvider and EmailProvider through Postmark, JWT sessions; middleware.ts guards /dashboard and /editor. Previews need POSTMARK_SIGN_IN_TEMPLATE (TAX-133).");
+            {
+              World.Confluence.id = "100";
+              space = "TAX";
+              parent = None;
+              title = "Taxonomy home";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "Release 1.4 ships Friday, November 20. Start with the release notes and the test plan; engineering notes live under Engineering.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "101";
+              space = "TAX";
+              parent = Some "100";
+              title = "Release notes 1.4";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "Editor autosave (TAX-128). Billing page with the renewal date (TAX-121). Dark mode toggle in the header (TAX-136). Stripe API 2023-10-16 (TAX-124). Fixed the Editor.js double mount (TAX-129).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "102";
+              space = "TAX";
+              parent = Some "108";
+              title = "Stripe billing: checkout, portal and webhooks";
+              author = "Igor";
+              updated = "2026-11-12";
+              body = "BillingForm → GET /api/users/stripe → Stripe Checkout or the billing portal → POST /api/webhooks/stripe. checkout.session.completed stores the subscription on users; invoice.payment_succeeded moves stripe_current_period_end. lib/subscription.ts treats the plan as PRO for a day after the period ends.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "103";
+              space = "TAX";
+              parent = Some "100";
+              title = "Editor 1.4: requirements";
+              author = "Lena";
+              updated = "2026-11-15";
+              body = "Autosave every 10 seconds, a quiet Saved toast, no lost first block (TAX-129). 7 of 10 writers lost a draft at least once.";
+              comments = [ { World.Confluence.author = "Misha"; created = "2026-11-16T12:00"; body = "Autosave is behind the editor-autosave flag until PR #91 is merged, TAX-128." } ];
+            };
+            {
+              World.Confluence.id = "104";
+              space = "TAX";
+              parent = Some "101";
+              title = "Release 1.4 test plan";
+              author = "Oleg";
+              updated = "2026-11-17";
+              body = "Regression on the preview Thursday before the freeze. Blockers: TAX-131 (posts API) and TAX-138 (double PRO). Cases are in Airtable \"1.4 test cases\".";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "105";
+              space = "TAX";
+              parent = Some "108";
+              title = "Postmortem: posts API 500s after the author_id migration";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "08:40 Deploy prod ran prisma migrate deploy, then vercel build failed on STRIPE_PRO_PRICE_ID. Production kept the 1.3.2 Prisma client, which queries posts.authorId in app/api/posts/route.ts:23. 1240 events in Sentry (TAXONOMY-4F).";
+              comments = [ { World.Confluence.author = "Anya"; created = "2026-11-19T09:10"; body = "Please add the timeline of the Vercel build dpl_9Kx2mT and who was paged (PagerDuty Q3TAX8P1)." }; { World.Confluence.author = "Igor"; created = "2026-11-19T09:40"; body = "Added. Action item: fail the deploy before prisma migrate deploy when the build cannot pass, TAX-131." } ];
+            };
+            {
+              World.Confluence.id = "106";
+              space = "SUP";
+              parent = Some "109";
+              title = "Support macro: double PRO subscription";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Apologize, cancel the second subscription in Stripe and refund it. Bug TAX-138 is fixed in 1.4.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "107";
+              space = "TAX";
+              parent = Some "108";
+              title = "Auth: magic links and GitHub";
+              author = "Igor";
+              updated = "2026-11-10";
+              body = "lib/auth.ts: GitHubProvider and EmailProvider through Postmark, JWT sessions; middleware.ts guards /dashboard and /editor. Previews need POSTMARK_SIGN_IN_TEMPLATE (TAX-133).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "108";
+              space = "TAX";
+              parent = Some "100";
+              title = "Engineering";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "How the app is built: billing, auth and the postmortems. Code lives in app/, components/ and lib/.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "109";
+              space = "SUP";
+              parent = None;
+              title = "Support home";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Macros for the most common tickets. Billing questions first.";
+              comments = [  ];
+            };
           ];
       };
     figma =
@@ -1139,25 +1366,263 @@ let world =
     gitlab =
       {
         World.Gitlab.repository = "taxonomy-team/infra";
+        me = "Anya";
         merge_requests =
           [
-            (31, "Terraform: STRIPE_PRO_PRICE_ID in the Vercel production env", "Igor", "opened", "infra/stripe-price-env", "TAX-124");
-            (30, "Helm: pgbouncer pool size 40 for Prisma", "Igor", "merged", "infra/pgbouncer-pool", "TAX-131");
-            (29, "Datadog monitor: 5xx on /api/posts", "Oleg", "merged", "infra/posts-5xx-monitor", "TAX-131");
-            (28, "Postmark templates in preview environments", "Misha", "opened", "infra/postmark-preview", "TAX-133");
-            (27, "Cloudflare cache rule for /api/og", "Lena", "opened", "infra/og-cache", "TAX-137");
-            (26, "Run prisma migrate deploy after vercel build", "Igor", "opened", "infra/migrate-after-build", "TAX-131");
+            ({
+              iid = 31;
+              title = "Terraform: STRIPE_PRO_PRICE_ID in the Vercel production env";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/stripe-price-env";
+              target = "main";
+              issue = "TAX-124";
+              description = "The production build dpl_9Kx2mT failed because STRIPE_PRO_PRICE_ID only exists in preview. Adds it to the production target. Needed to unblock TAX-131.";
+              labels = [ "terraform"; "incident" ];
+              reviewers = [ "Anya"; "Oleg" ];
+              approved_by = [ "Oleg" ];
+              changes = [ ({ path = "terraform/vercel/env.tf"; additions = 9; deletions = 1; patch = "@@ -14,7 +14,15 @@ resource \"vercel_project_environment_variable\" \"stripe_api_key\" {\n   target     = [\"production\", \"preview\"]\n }\n \n-# STRIPE_PRO_MONTHLY_PLAN_ID was renamed in TAX-124\n+resource \"vercel_project_environment_variable\" \"stripe_pro_price_id\" {\n+  project_id = vercel_project.taxonomy.id\n+  key        = \"STRIPE_PRO_PRICE_ID\"\n+  value      = var.stripe_pro_price_id\n+  target     = [\"production\", \"preview\"]\n+  sensitive  = true\n+}\n" } : World.Gitlab.change); ({ path = "terraform/vercel/variables.tf"; additions = 5; deletions = 0; patch = "@@ -21,3 +21,8 @@ variable \"stripe_api_key\" {\n   sensitive = true\n }\n+\n+variable \"stripe_pro_price_id\" {\n+  type      = string\n+  sensitive = true\n+}\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Igor"; created = "2026-11-19T09:28"; body = "Prod is still on the 1.3.2 Prisma client until this lands and Vercel redeploys." } : World.Gitlab.note); ({ author = "Oleg"; created = "2026-11-19T09:33"; body = "Approved. The apply job failed though: the CI token cannot write production variables." } : World.Gitlab.note); ({ author = "Igor"; created = "2026-11-19T09:36"; body = "Rotating VERCEL_API_TOKEN with the env:write scope, then retrying pipeline #5213." } : World.Gitlab.note) ];
+              created = "2026-11-19T09:25";
+              updated = "2026-11-19T09:36";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 30;
+              title = "Helm: pgbouncer pool size 40 for Prisma";
+              author = "Igor";
+              state = World.Gitlab.Merged;
+              source = "infra/pgbouncer-pool";
+              target = "main";
+              issue = "TAX-131";
+              description = "Prisma opens a pool per serverless function; 20 connections ran out during the 500s.";
+              labels = [ "helm" ];
+              reviewers = [ "Oleg" ];
+              approved_by = [ "Oleg" ];
+              changes = [ ({ path = "helm/pgbouncer/values.yaml"; additions = 1; deletions = 1; patch = "@@ -8,7 +8,7 @@ pgbouncer:\n   poolMode: transaction\n-  defaultPoolSize: 20\n+  defaultPoolSize: 40\n   maxClientConn: 400\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Oleg"; created = "2026-11-18T18:50"; body = "Fine for now, let's watch the Datadog connections graph." } : World.Gitlab.note) ];
+              created = "2026-11-18T18:30";
+              updated = "2026-11-18T19:02";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 29;
+              title = "Datadog monitor: 5xx on /api/posts";
+              author = "Oleg";
+              state = World.Gitlab.Merged;
+              source = "infra/posts-5xx-monitor";
+              target = "main";
+              issue = "TAX-131";
+              description = "Pages the on-call when more than 5% of /api/posts requests answer 5xx for 5 minutes.";
+              labels = [ "monitoring" ];
+              reviewers = [ "Igor" ];
+              approved_by = [ "Igor" ];
+              changes = [ ({ path = "terraform/datadog/monitors.tf"; additions = 14; deletions = 0; patch = "@@ -40,3 +40,17 @@\n+resource \"datadog_monitor\" \"posts_5xx\" {\n+  name    = \"api: 5xx on /api/posts > 5%\"\n+  type    = \"query alert\"\n+  query   = \"sum(last_5m):sum:trace.next.request.errors{resource_name:/api/posts}.as_count() / sum:trace.next.request.hits{resource_name:/api/posts}.as_count() > 0.05\"\n+  message = \"@pagerduty-taxonomy-api\"\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:05";
+              updated = "2026-11-19T08:20";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 28;
+              title = "Postmark templates in preview environments";
+              author = "Misha";
+              state = World.Gitlab.Opened;
+              source = "infra/postmark-preview";
+              target = "main";
+              issue = "TAX-133";
+              description = "Sets POSTMARK_SIGN_IN_TEMPLATE and POSTMARK_ACTIVATION_TEMPLATE for the preview target so magic links work there.";
+              labels = [ "terraform" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "terraform/vercel/env.tf"; additions = 6; deletions = 0; patch = "@@ -40,3 +40,9 @@\n+resource \"vercel_project_environment_variable\" \"postmark_sign_in_template\" {\n+  project_id = vercel_project.taxonomy.id\n+  key        = \"POSTMARK_SIGN_IN_TEMPLATE\"\n+  value      = var.postmark_sign_in_template\n+  target     = [\"preview\"]\n+}\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Igor"; created = "2026-11-19T09:20"; body = "Can production and preview share the template ids?" } : World.Gitlab.note) ];
+              created = "2026-11-19T09:10";
+              updated = "2026-11-19T09:20";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 27;
+              title = "Cloudflare cache rule for /api/og";
+              author = "Lena";
+              state = World.Gitlab.Opened;
+              source = "infra/og-cache";
+              target = "main";
+              issue = "TAX-137";
+              description = "Caches OG images at the edge for a day, keyed by heading, type and mode.";
+              labels = [ "cloudflare" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "terraform/cloudflare/rules.tf"; additions = 11; deletions = 0; patch = "@@ -12,3 +12,14 @@\n+resource \"cloudflare_ruleset\" \"og_cache\" {\n+  zone_id = var.zone_id\n+  name    = \"Cache /api/og\"\n+  kind    = \"zone\"\n+  phase   = \"http_request_cache_settings\"\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:58";
+              updated = "2026-11-19T09:05";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 26;
+              title = "Run prisma migrate deploy after vercel build";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/migrate-after-build";
+              target = "main";
+              issue = "TAX-131";
+              description = "The deploy job migrated the database before the build, so a failed build left production on the old Prisma client with the new schema (migration 20261118083500). Build first, migrate second.";
+              labels = [ "ci"; "incident" ];
+              reviewers = [ "Anya"; "Misha" ];
+              approved_by = [  ];
+              changes = [ ({ path = "ci/deploy.yml"; additions = 4; deletions = 4; patch = "@@ -18,10 +18,10 @@ deploy-production:\n   stage: apply-production\n   script:\n-    - npx prisma migrate deploy\n-    - vercel build --prod\n+    - vercel build --prod\n+    - npx prisma migrate deploy\n     - vercel deploy --prebuilt --prod\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Anya"; created = "2026-11-19T09:44"; body = "This is the action item from the postmortem. Misha, please review today." } : World.Gitlab.note) ];
+              created = "2026-11-19T09:38";
+              updated = "2026-11-19T09:44";
+            }
+              : World.Gitlab.merge_request);
           ];
         pipelines =
           [
-            (5214, "infra/migrate-after-build", "running", "plan", 80, "Igor", "09:40");
-            (5213, "infra/stripe-price-env", "failed", "apply-production", 130, "Igor", "09:31");
-            (5212, "infra/postmark-preview", "success", "plan", 95, "Misha", "09:18");
-            (5211, "infra/og-cache", "success", "plan", 70, "Lena", "09:05");
-            (5210, "main", "success", "apply-production", 210, "Igor", "08:30");
-            (5209, "infra/posts-5xx-monitor", "success", "apply-production", 120, "Oleg", "08:20");
-            (5208, "infra/pgbouncer-pool", "success", "apply-production", 180, "Igor", "yesterday 19:02");
-            (5207, "main", "canceled", "apply-production", 41, "Igor", "yesterday 18:40");
+            ({
+              id = 5214;
+              branch = "infra/migrate-after-build";
+              status = World.Gitlab.Running;
+              seconds = 80;
+              author = "Igor";
+              created = "2026-11-19T09:40";
+              jobs = [ ({ id = 52140; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 26; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52141; name = "plan"; stage = "plan"; status = World.Gitlab.Running; seconds = 54; log = [ "$ make plan" ] } : World.Gitlab.job); ({ id = 52142; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Created; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5213;
+              branch = "infra/stripe-price-env";
+              status = World.Gitlab.Failed;
+              seconds = 130;
+              author = "Igor";
+              created = "2026-11-19T09:31";
+              jobs = [ ({ id = 52130; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 32; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52131; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 32; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52132; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Failed; seconds = 66; log = [ "$ terraform apply -auto-approve tfplan"; "vercel_project_environment_variable.stripe_pro_price_id: Creating..."; "Error: Error creating project environment variable: 403 forbidden - token lacks the env:write scope"; "  with vercel_project_environment_variable.stripe_pro_price_id,"; "  on terraform/vercel/env.tf line 17"; "ERROR: Job failed: exit code 1" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5212;
+              branch = "infra/postmark-preview";
+              status = World.Gitlab.Success;
+              seconds = 95;
+              author = "Misha";
+              created = "2026-11-19T09:18";
+              jobs = [ ({ id = 52120; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 31; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52121; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 64; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52122; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5211;
+              branch = "infra/og-cache";
+              status = World.Gitlab.Success;
+              seconds = 70;
+              author = "Lena";
+              created = "2026-11-19T09:05";
+              jobs = [ ({ id = 52110; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 23; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52111; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 47; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52112; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5210;
+              branch = "main";
+              status = World.Gitlab.Success;
+              seconds = 210;
+              author = "Igor";
+              created = "2026-11-19T08:30";
+              jobs = [ ({ id = 52100; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 52; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52101; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 52; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52102; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Success; seconds = 106; log = [ "$ make apply-production"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5209;
+              branch = "infra/posts-5xx-monitor";
+              status = World.Gitlab.Success;
+              seconds = 120;
+              author = "Oleg";
+              created = "2026-11-19T08:20";
+              jobs = [ ({ id = 52090; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 30; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52091; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 30; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52092; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Success; seconds = 60; log = [ "$ make apply-production"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5208;
+              branch = "infra/pgbouncer-pool";
+              status = World.Gitlab.Success;
+              seconds = 180;
+              author = "Igor";
+              created = "2026-11-18T19:02";
+              jobs = [ ({ id = 52080; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 45; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52081; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 45; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52082; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Success; seconds = 90; log = [ "$ make apply-production"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5207;
+              branch = "main";
+              status = World.Gitlab.Canceled;
+              seconds = 41;
+              author = "Igor";
+              created = "2026-11-18T18:40";
+              jobs = [ ({ id = 52070; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 10; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52071; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 10; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52072; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Canceled; seconds = 21; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+          ];
+        issues =
+          [
+            ({
+              iid = 18;
+              title = "CI token cannot write Vercel production variables";
+              state = World.Gitlab.Issue_opened;
+              author = "Igor";
+              assignee = Some "Igor";
+              labels = [ "ci"; "incident" ];
+              created = "2026-11-19T09:34";
+              description = "VERCEL_API_TOKEN in the CI variables has the env:read scope only, so apply-production fails with 403 on vercel_project_environment_variable. Blocks !31 and TAX-131.";
+              notes = [ ({ author = "Oleg"; created = "2026-11-19T09:35"; body = "Seen in pipeline #5213." } : World.Gitlab.note) ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 17;
+              title = "Deploy job migrates before it builds";
+              state = World.Gitlab.Issue_opened;
+              author = "Anya";
+              assignee = Some "Igor";
+              labels = [ "ci"; "incident" ];
+              created = "2026-11-19T09:30";
+              description = "prisma migrate deploy ran at 08:35 (20261118083500), the Vercel build dpl_9Kx2mT then failed. Swap the steps, see !26.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 16;
+              title = "Preview deployments miss the Postmark templates";
+              state = World.Gitlab.Issue_opened;
+              author = "Oleg";
+              assignee = Some "Misha";
+              labels = [ "terraform" ];
+              created = "2026-11-13T12:10";
+              description = "sendVerificationRequest throws Missing template id on previews, Jira TAX-133. See !28.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 15;
+              title = "Rotate the Datadog API key";
+              state = World.Gitlab.Issue_opened;
+              author = "Oleg";
+              assignee = None;
+              labels = [ "monitoring" ];
+              created = "2026-11-10T10:00";
+              description = "The key is a year old.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 14;
+              title = "pgbouncer runs out of connections under load";
+              state = World.Gitlab.Issue_closed;
+              author = "Igor";
+              assignee = Some "Igor";
+              labels = [ "helm" ];
+              created = "2026-11-18T18:20";
+              description = "Pool of 20 was exhausted during the posts API incident. Fixed by !30.";
+              notes = [ ({ author = "Igor"; created = "2026-11-18T19:05"; body = "Merged and rolled out." } : World.Gitlab.note) ];
+            }
+              : World.Gitlab.issue);
           ];
       };
     vercel =

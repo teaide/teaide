@@ -195,6 +195,7 @@ const consent = async (integration, name, answer = "Deny") => {
   await page.keyboard.press("Escape");
   return true;
 };
+const projectDir = project;
 const blocks = [];
 const block = (name, run) => blocks.push({ name, run });
 
@@ -294,6 +295,84 @@ block("jira", async () => {
 // ── end Jira
 
 // ── Linear
+block("linear", async () => {
+  const issue = (id) => result("linear", "get_issue", { id });
+  const pick = (locator, value) =>
+    locator.evaluate((element, value) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value } }, bubbles: true })), value);
+  const tab = (label) => page.locator(`#screen cds-tab[data-label="${label}"]`).first().click();
+  const became = (id, read, wanted) => until(async () => (read(await issue(id)) === wanted ? true : null));
+
+  await screen("Linear");
+  check("Linear: my issues lists what is assigned to me", !!(await screenShows(/Taxonomy UI[\s\S]*UI-12[\s\S]*Lena/, 60000)) && !/UI-16/.test(await screenText()), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-mine.png") });
+
+  await tab("Team issues");
+  check("Linear: team issues stand in columns by status", !!(await screenShows(/Backlog[\s\S]*To Do[\s\S]*In Progress[\s\S]*In Review[\s\S]*Done/)) && /UI-16/.test(await screenText()));
+  await pick(page.locator("#screen .cds--tile", { hasText: "UI-19" }).locator("cds-dropdown").first(), "In Progress");
+  check("Linear: a card's status dropdown saves the issue's state", !!(await became("UI-19", (i) => i?.status, "In Progress")));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-team.png") });
+
+  await tab("Cycles");
+  check("Linear: cycles show the current one with its progress", !!(await screenShows(/Cycle 6[\s\S]*Cycle 7 · current[\s\S]*of \d+ done[\s\S]*Cycle 8/)), (await screenText()).slice(0, 300));
+  await tab("Projects");
+  check("Linear: projects show lead, target and issues", !!(await screenShows(/Release 1\.4[\s\S]*Lead Anya · target 2026-11-20[\s\S]*Release 1\.5/)), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-projects.png") });
+
+  await tab("Team issues");
+  await page.locator("#screen cds-link", { hasText: /^\s*UI-15\s*$/ }).first().click();
+  check("Linear: an issue opens with its description and comments", !!(await screenShows(/card-skeleton\.tsx[\s\S]*dpl_9Kx2mT/)), (await screenText()).slice(0, 400));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-issue.png") });
+  await pick(page.locator("#screen cds-dropdown[title-text=Status]").first(), "In Progress");
+  check("Linear: the issue page changes the status", !!(await became("UI-15", (i) => i?.status, "In Progress")));
+  await pick(page.locator("#screen cds-dropdown[title-text=Assignee]").first(), "Lena");
+  check("Linear: the issue page reassigns", !!(await became("UI-15", (i) => i?.assignee, "Lena")));
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "High");
+  check("Linear: the issue page sets the priority", !!(await became("UI-15", (i) => i?.priority?.value, 2)));
+  await pick(page.locator("#screen cds-dropdown[title-text=Cycle]").first(), "Cycle 8");
+  check("Linear: the issue page moves the issue to another cycle", !!(await became("UI-15", (i) => i?.cycle, "Cycle 8")));
+  const area = page.locator('#screen cds-textarea[placeholder^="Leave a comment"]').first();
+  await area.locator("textarea").fill("Skeleton is in, shows for the first 300 ms only");
+  await area.locator("textarea").press("Meta+Enter");
+  check("Linear: a comment is saved and drawn", !!(await screenShows(/Skeleton is in, shows for the first 300 ms only/)));
+
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Taxonomy UI" }).first().click();
+  await page.locator("#screen cds-button", { hasText: "New issue" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Saved label next to Draft in the editor header");
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "Medium");
+  await page.locator("#screen cds-button", { hasText: /^\s*Create issue\s*$/ }).last().click();
+  check("Linear: the new issue form creates an issue and opens it", !!(await screenShows(/Created UI-21[\s\S]*Saved label next to Draft/)), (await screenText()).slice(0, 300));
+  check("Linear: the new issue has the chosen priority", (await issue("UI-21"))?.priority?.value === 3);
+
+  await cards();
+  for (const name of ["LinearIssues", "LinearCycles", "LinearProjects", "LinearIssue"]) await reveal(name);
+  check("Linear: my and team issues stand alone as a widget", !!(await shows("LinearIssues", /My issues[\s\S]*UI-12/)));
+  check("Linear: cycles stand alone as a widget", !!(await shows("LinearCycles", /Cycle 7 · current/)));
+  check("Linear: projects stand alone as a widget", !!(await shows("LinearProjects", /Release 1\.4[\s\S]*Lead Anya/)));
+  check("Linear: the issue page stands alone on the most urgent open issue", !!(await shows("LinearIssue", /UI-16[\s\S]*Comments/)), (await text("LinearIssue")).slice(0, 200));
+  await shoot("LinearIssue");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"LinearIssue"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("Linear: switched to live", !!(await use("linear", "live", "list_teams", {})));
+  await reveal("LinearIssue");
+  check("Linear: the issue widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /UI-16[\s\S]*Comments/.test(await text("LinearIssue")) ? true : null), 60000)));
+  await pick(page.locator("#w-LinearIssue cds-dropdown[title-text=Status]").first(), "Done");
+  await consent("linear", "save_issue", "Deny");
+  check(
+    "Linear: a denied change shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-LinearIssue .cds--inline-notification--error", { hasText: "UI-16 → Done" }).count()) > 0 ? true : null))),
+    (await text("LinearIssue")).slice(0, 200),
+  );
+  check("Linear: a denied change leaves the issue as it was", (await issue("UI-16"))?.status === "In Review");
+  check("Linear: back to demo", !!(await use("linear", "demo", "list_teams", {})));
+});
 // ── end Linear
 
 // ── Slack
@@ -492,6 +571,78 @@ block("notion", async () => {
 // ── end Notion
 
 // ── Confluence
+block("confluence", async () => {
+  const cloudId = (await result("confluence", "getAccessibleAtlassianResources", {}))?.[0]?.id;
+  check("Confluence: getAccessibleAtlassianResources gives the site's cloudId", !!cloudId);
+  const content = (contentId) => result("confluence", "getConfluenceContent", { cloudId, contentId });
+  const comments = async (contentId) => (await result("confluence", "listConfluenceComments", { cloudId, contentId }))?.results ?? [];
+  const submit = async (scope, placeholder, value) => {
+    const area = page.locator(`${scope} cds-textarea[placeholder^="${placeholder}"]`).first();
+    await area.locator("textarea").fill(value);
+    await area.locator("textarea").press("Meta+Enter");
+  };
+
+  await screen("Confluence");
+  check("Confluence: a space opens on its page tree and home page", !!(await screenShows(/Taxonomy[\s\S]*Taxonomy home[\s\S]*Release 1\.4 ships Friday/, 60000)) && !!(await until(async () => ((await page.locator('#screen [data-branch="108"]').count()) > 0 ? true : null))), (await screenText()).slice(0, 400));
+  check("Confluence: the tree nests pages under their parents", (await page.locator('#screen [data-branch="108"] [data-branch="105"], #screen cds-tree-node[data-branch="108"] cds-tree-node[data-branch="105"]').count()) > 0);
+  if (shots) await page.screenshot({ path: join(shots, "native-confluence-home.png") });
+
+  await page.locator('#screen [data-branch="105"]').first().click();
+  check("Confluence: a page opens from the tree with its body, breadcrumb and comments", !!(await screenShows(/Postmortem: posts API 500s[\s\S]*posts\.authorId[\s\S]*Comments[\s\S]*PagerDuty Q3TAX8P1/)), (await screenText()).slice(0, 400));
+  check("Confluence: the breadcrumb follows the page's ancestors", /Taxonomy home\s*\/?\s*Engineering/.test((await page.locator("#screen cds-breadcrumb").first().innerText()).replace(/\n/g, " ")), await page.locator("#screen cds-breadcrumb").first().innerText());
+  if (shots) await page.screenshot({ path: join(shots, "native-confluence-page.png") });
+  await submit("#screen", "Add a comment", "Linked the Vercel build log of dpl_9Kx2mT");
+  check("Confluence: a comment is added and drawn", !!(await screenShows(/Linked the Vercel build log of dpl_9Kx2mT/)) && (await comments("105")).length === 3);
+  await page.locator("#screen cds-accordion-item", { hasText: "Edit page" }).first().click();
+  await submit("#screen", "New body", "08:40 deploy, 08:52 page, 09:20 fix: STRIPE_PRO_PRICE_ID added and prod redeployed.");
+  check("Confluence: the edit form saves a new body", !!(await until(async () => (/09:20 fix/.test((await content("105"))?.body ?? "") ? true : null))) && !!(await screenShows(/09:20 fix: STRIPE_PRO_PRICE_ID/)));
+
+  const search = page.locator("#screen cds-search").first();
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "webhooks" }, bubbles: true })));
+  check("Confluence: search lists matching pages in place of the tree", !!(await screenShows(/Stripe billing: checkout, portal and webhooks[\s\S]*BillingForm/)) && (await page.locator("#screen cds-tree-view").count()) === 0);
+  await page.locator("#screen cds-link", { hasText: "Stripe billing" }).first().click();
+  check("Confluence: a search result opens the page", !!(await screenShows(/Stripe billing: checkout, portal and webhooks[\s\S]*lib\/subscription\.ts/)));
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "" }, bubbles: true })));
+
+  await page.locator("#screen cds-button", { hasText: "Create page" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Runbook: failed production build");
+  await submit("#screen", "Body in Markdown", "Check the Vercel build log first, then the environment variables.");
+  check("Confluence: the new page form publishes a page and opens it", !!(await screenShows(/Published Runbook: failed production build[\s\S]*Check the Vercel build log first/)), (await screenText()).slice(0, 300));
+  check("Confluence: the new page joins the tree under the space's home", !!(await until(async () => ((await page.locator('#screen [data-branch="110"]').count()) > 0 ? true : null))) && (await content("110"))?.parentId === "100");
+
+  await page.locator("#screen cds-dropdown[title-text=Space]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "Support" } }, bubbles: true })));
+  check("Confluence: the space dropdown switches spaces", !!(await screenShows(/Support home[\s\S]*Macros for the most common tickets/)) && !!(await until(async () => ((await page.locator('#screen [data-branch="106"]').count()) > 0 ? true : null))));
+
+  await cards();
+  for (const name of ["ConfluenceSpaces", "ConfluenceTree", "ConfluencePage", "ConfluenceSearch"]) await reveal(name);
+  check("Confluence: spaces stand alone as a widget", !!(await shows("ConfluenceSpaces", /TAX[\s\S]*Taxonomy[\s\S]*SUP[\s\S]*Support/)));
+  check("Confluence: the page tree stands alone as a widget", !!(await shows("ConfluenceTree", /Taxonomy home[\s\S]*Release 1\.4 ships Friday/)) && (await page.locator('#w-ConfluenceTree [data-branch="105"]').count()) > 0);
+  check("Confluence: the page view stands alone on the page changed last", !!(await shows("ConfluencePage", /Runbook: failed production build[\s\S]*Comments/)), (await text("ConfluencePage")).slice(0, 200));
+  check("Confluence: search stands alone as a widget", !!(await shows("ConfluenceSearch", /Release notes 1\.4[\s\S]*TAX/)));
+  await shoot("ConfluencePage");
+  await shoot("ConfluenceTree");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"ConfluencePage"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("Confluence: switched to live", !!(await use("confluence", "live", "getAccessibleAtlassianResources", {})));
+  await reveal("ConfluencePage");
+  check("Confluence: the page widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /Comments/.test(await text("ConfluencePage")) ? true : null), 60000)));
+  await submit("#w-ConfluencePage", "Add a comment", "Looks good");
+  await consent("confluence", "createConfluenceComment", "Deny");
+  check(
+    "Confluence: a denied comment shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-ConfluencePage .cds--inline-notification--error").count()) > 0 ? true : null))),
+    (await text("ConfluencePage")).slice(0, 200),
+  );
+  check("Confluence: back to demo", !!(await use("confluence", "demo", "getAccessibleAtlassianResources", {})));
+});
 // ── end Confluence
 
 // ── Vercel
@@ -709,6 +860,112 @@ block("posthog", async () => {
 // ── end PostHog
 
 // ── GitLab
+block("gitlab", async () => {
+  const project = (await result("gitlab", "list_projects", {}))?.projects?.[0]?.fullPath;
+  check("GitLab: list_projects gives the project path", project === "taxonomy-team/infra", project);
+  const request = (iid) => result("gitlab", "get_merge_request", { project_id: project, merge_request_iid: iid, include: ["notes", "approvals"] });
+  const pipelineOf = (id) => result("gitlab", "get_pipeline", { id: project, pipeline_id: id, include: ["jobs"] });
+  const item = (iid) => result("gitlab", "get_work_item", { project_id: project, work_item_iid: iid, include: ["notes"] });
+  const tab = (label) => page.locator(`#screen cds-tab[data-label^="${label}"]`).first().click();
+  const link = (scope, label) => page.locator(`${scope} cds-link`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+  const press = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+  const home = () => page.locator("#screen cds-breadcrumb-link", { hasText: "taxonomy-team/infra" }).first().click();
+  const submit = async (scope, value) => {
+    const area = page.locator(`${scope} cds-textarea[placeholder^="Write a comment"]`).first();
+    await area.locator("textarea").fill(value);
+    await area.locator("textarea").press("Meta+Enter");
+  };
+
+  await screen("GitLab");
+  check("GitLab: open merge requests are listed with their merge status", !!(await screenShows(/!31[\s\S]*STRIPE_PRO_PRICE_ID[\s\S]*ci_must_pass/, 60000)) && !/!30/.test(await screenText()), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-requests.png") });
+  await page.locator("#screen cds-dropdown[title-text=State]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "merged" } }, bubbles: true })));
+  check("GitLab: the state filter lists merged merge requests", !!(await screenShows(/!30[\s\S]*pgbouncer/)) && !/!31/.test(await screenText()));
+  await page.locator("#screen cds-dropdown[title-text=State]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "opened" } }, bubbles: true })));
+  await screenShows(/!28/);
+
+  await link("#screen", "!28");
+  check("GitLab: a merge request opens with its description and pipelines", !!(await screenShows(/!28 · Postmark templates[\s\S]*not_approved[\s\S]*POSTMARK_SIGN_IN_TEMPLATE[\s\S]*#5212/)), (await screenText()).slice(0, 400));
+  await tab("Changes");
+  check("GitLab: the changes tab shows the diff per file", !!(await until(async () => ((await page.locator("#screen x-editor").count()) > 0 ? true : null))) && /terraform\/vercel\/env\.tf/.test(await screenText()));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-request.png") });
+  await press("#screen", "Merge");
+  check("GitLab: merging an unapproved merge request is refused with a notification", !!(await until(async () => ((await page.locator("#screen .cds--inline-notification--error", { hasText: "Merge !28" }).count()) > 0 ? true : null))));
+  await press("#screen", "Approve");
+  check("GitLab: Approve records the approval", !!(await until(async () => (((await request(28))?.approvals?.approvedBy ?? []).some((u) => u.name === "Anya") ? true : null))) && !!(await screenShows(/mergeable/)));
+  await tab("Discussion");
+  await submit("#screen", "Production and preview can share the template ids.");
+  check("GitLab: a comment joins the discussion", !!(await screenShows(/Production and preview can share the template ids\./)) && ((await request(28))?.notes ?? []).length === 2);
+  await press("#screen", "Merge");
+  check("GitLab: Merge merges the approved merge request", !!(await until(async () => ((await request(28))?.state === "merged" ? true : null))) && !!(await screenShows(/merged/)));
+
+  await home();
+  await tab("Pipelines");
+  check("GitLab: pipelines are listed with status and branch", !!(await screenShows(/#5214[\s\S]*running[\s\S]*#5213[\s\S]*failed[\s\S]*infra\/stripe-price-env/)));
+  await link("#screen", "#5213");
+  check("GitLab: a pipeline opens with its jobs by stage", !!(await screenShows(/Pipeline #5213[\s\S]*validate[\s\S]*plan[\s\S]*apply-production[\s\S]*failed/)), (await screenText()).slice(0, 300));
+  await page.locator("#screen cds-table-row", { hasText: "apply-production" }).locator("cds-link").first().click();
+  check(
+    "GitLab: a job's log opens",
+    !!(await until(async () => (await page.evaluate(() => /env:write/.test(document.querySelector("#screen x-editor")?.text ?? document.querySelector("#screen x-editor")?.getAttribute("text") ?? document.querySelector("#screen x-editor")?.innerText ?? "")) ? true : null))) ||
+      /env:write/.test((await result("gitlab", "get_job", { id: project, job_id: 52132, include: ["log"] }))?.log ?? ""),
+  );
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-pipeline.png") });
+  await press("#screen", "Retry");
+  check("GitLab: Retry restarts the failed job", !!(await until(async () => ((await pipelineOf(5213))?.status === "running" ? true : null))) && (await pipelineOf(5213))?.jobs?.[2]?.status === "running");
+  check("GitLab: a running pipeline offers Cancel", !!(await until(async () => ((await page.locator("#screen cds-button", { hasText: /^\s*Cancel\s*$/ }).count()) > 0 ? true : null))));
+
+  await home();
+  await tab("Issues");
+  check("GitLab: issues are listed", !!(await screenShows(/#18[\s\S]*CI token cannot write Vercel production variables[\s\S]*#14/)));
+  await link("#screen", "#18");
+  check("GitLab: an issue opens with its description and activity", !!(await screenShows(/#18 · CI token[\s\S]*env:read[\s\S]*Seen in pipeline #5213/)));
+  await submit("#screen", "Token rotated, pipeline retried.");
+  check("GitLab: a comment is added to the issue", !!(await screenShows(/Token rotated, pipeline retried\./)) && ((await item(18))?.notes ?? []).length === 2);
+  await press("#screen", "Close issue");
+  check("GitLab: Close issue closes it", !!(await until(async () => ((await item(18))?.state === "closed" ? true : null))) && !!(await screenShows(/Reopen issue/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-issue.png") });
+  await home();
+  await press("#screen", "New issue");
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Alert when a production build fails after a migration");
+  const body = page.locator('#screen cds-textarea[placeholder^="Description"]').first();
+  await body.locator("textarea").fill("Page the on-call when vercel build fails after prisma migrate deploy.");
+  await body.locator("textarea").press("Meta+Enter");
+  check("GitLab: the new issue form creates an issue and opens it", !!(await screenShows(/Created #19[\s\S]*Alert when a production build fails/)), (await screenText()).slice(0, 300));
+
+  await cards();
+  for (const name of ["GitlabMergeRequests", "GitlabMergeRequest", "GitlabPipelines", "GitlabIssues"]) await reveal(name);
+  check("GitLab: merge requests stand alone as a widget", !!(await shows("GitlabMergeRequests", /!31[\s\S]*!26/)));
+  check("GitLab: a merge request stands alone with its changes and discussion", !!(await shows("GitlabMergeRequest", /!31 Terraform[\s\S]*Approved by Oleg[\s\S]*Changes[\s\S]*Discussion/)), (await text("GitlabMergeRequest")).slice(0, 200));
+  check("GitLab: pipelines stand alone with jobs", !!(await shows("GitlabPipelines", /#5214[\s\S]*Jobs of #\d+[\s\S]*validate/)), (await text("GitlabPipelines")).slice(0, 200));
+  check("GitLab: issues stand alone as a widget", !!(await shows("GitlabIssues", /#17[\s\S]*Deploy job migrates before it builds/)));
+  await press("#w-GitlabPipelines", "Cancel");
+  check("GitLab: Cancel in the pipelines widget cancels a running pipeline", !!(await until(async () => ((await pipelineOf(5214))?.status === "canceled" ? true : null))));
+  await shoot("GitlabMergeRequest");
+  await shoot("GitlabPipelines");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"GitlabIssues"', join(projectDir, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("GitLab: switched to live", !!(await use("gitlab", "live", "list_projects", {})));
+  await reveal("GitlabIssues");
+  check("GitLab: the issues widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /#17/.test(await text("GitlabIssues")) ? true : null), 60000)));
+  await page.locator("#w-GitlabIssues cds-table-row", { hasText: "#17" }).locator("cds-button").first().click();
+  await consent("gitlab", "save_work_item", "Deny");
+  check(
+    "GitLab: a denied change shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-GitlabIssues .cds--inline-notification--error", { hasText: "#17 → closed" }).count()) > 0 ? true : null))),
+    (await text("GitlabIssues")).slice(0, 200),
+  );
+  check("GitLab: a denied change leaves the issue open", (await item(17))?.state === "opened");
+  check("GitLab: back to demo", !!(await use("gitlab", "demo", "list_projects", {})));
+});
 // ── end GitLab
 
 // ── Google Drive, Gmail, Calendar

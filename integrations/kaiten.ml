@@ -281,16 +281,85 @@ let world =
           ];
       };
     github =
-      {
-        World.Github.repository = "kaiten/app";
-        pulls =
-          [
-            (212, "SBP: payments and refunds", "Igor", "open", "passing", "1 approval, waiting for a second", "KAI-104");
-            (215, "Onboarding: screens 1–3", "Lena", "open", "failing", "no reviews", "KAI-105");
-            (216, "Fix push notifications on iOS 18", "Misha", "draft", "pending", "draft", "KAI-108");
-            (209, "Cuisine filter", "Igor", "merged", "passing", "merged", "KAI-101");
-          ];
-      };
+      (let pull number title author state head labels requested reviews created body =
+         {
+           World.Github.number;
+           title;
+           author;
+           state;
+           head;
+           base = "main";
+           labels;
+           assignees = [ author ];
+           requested;
+           milestone = Some "2.4";
+           created;
+           body;
+           commits = [ { World.Github.sha = World.Github.sha title; message = title; author; date = created; files = [] } ];
+           files = [];
+           reviews;
+           threads = [];
+           comments = [];
+         }
+       in
+       let run id number branch pull progress =
+         {
+           World.Github.id;
+           workflow = 1;
+           number;
+           title = branch;
+           branch;
+           sha = World.Github.sha branch;
+           event = (match pull with Some _ -> "pull_request" | None -> "push");
+           actor = "igor";
+           started = "2026-11-18T09:00:00Z";
+           progress;
+           pull;
+         }
+       in
+       {
+         World.Github.repository = "kaiten/app";
+         me = "anya";
+         description = "Kaiten: order sushi from the restaurants nearby";
+         homepage = "https://kaiten.app";
+         topics = [ "ocaml"; "mobile"; "payments" ];
+         stars = 48;
+         forks = 3;
+         watchers = 6;
+         default_branch = "main";
+         branches = [ ("main", World.Github.sha "main", `Protected) ];
+         tags = [];
+         commits = [];
+         labels = [ ("bug", "d73a4a", "Something isn't working"); ("enhancement", "a2eeef", "New feature or request") ];
+         collaborators = [ ("anya", "admin"); ("igor", "write"); ("lena", "write"); ("misha", "write"); ("oleg", "write") ];
+         issues = [];
+         pulls =
+           [
+             pull 212 "SBP: payments and refunds" "igor" World.Github.Ready "fix/sbp-payments" [ "enhancement" ] [ "misha" ]
+               [ { World.Github.reviewer = "lena"; verdict = World.Github.Approved; at = "2026-11-18T09:20:00Z"; body = "" } ]
+               "2026-11-17T15:00:00Z" "SBP payments and refunds, KAI-104.";
+             pull 215 "Onboarding: screens 1–3" "lena" World.Github.Ready "feat/onboarding-screens" [ "enhancement" ] [] [] "2026-11-18T09:20:00Z"
+               "Onboarding screens 1 to 3, KAI-105.";
+             pull 216 "Fix push notifications on iOS 18" "misha" World.Github.Draft "fix/ios-push" [ "bug" ] [] [] "2026-11-18T09:40:00Z"
+               "Push notifications on iOS 18, KAI-108.";
+             pull 209 "Cuisine filter" "igor" (World.Github.Merged { by = "anya"; at = "2026-11-16T12:00:00Z" }) "feat/cuisine-filter" [ "enhancement" ] [] []
+               "2026-11-15T10:00:00Z" "Cuisine filter, KAI-101.";
+           ];
+         workflows = [ { World.Github.id = 1; name = "CI"; path = ".github/workflows/ci.yml" } ];
+         runs =
+           [
+             run 7101 101 "feat/onboarding-screens" (Some 215) (World.Github.Completed World.Github.Failure);
+             run 7100 100 "fix/sbp-payments" (Some 212) (World.Github.Completed World.Github.Success);
+             run 7099 99 "fix/ios-push" (Some 216) World.Github.In_progress;
+           ];
+         jobs = [];
+         artifacts = [];
+         releases = [];
+         notifications = [];
+         categories = [];
+         discussions = [];
+         project = { World.Github.number = 1; title = "Kaiten 2.4"; about = ""; statuses = [ "Todo"; "In progress"; "Done" ]; priorities = []; cards = [] };
+       });
     calendar =
       (let guest name = { World.Calendar.email = String.lowercase_ascii name ^ "@kaiten.example"; name; response = World.Calendar.Accepted } in
        let team = List.map guest [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ] in
@@ -413,16 +482,143 @@ let world =
        });
     linear =
       {
-        World.Linear.issues =
+        World.Linear.team = ("MOB", "Mobile");
+        me = "Misha";
+        people = [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ];
+        statuses =
           [
-            ("MOB-31", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "Urgent", "Release 2.4", "KAI-108", "Since the move to iOS 18, APNs tokens don't register. Sentry S-860, 1290 events.");
-            ("MOB-32", "Renew the APNs certificate", "Done", "Misha", "High", "Release 2.4", "KAI-108", "The old certificate expires December 1. Reissued, the key is in the vault.");
-            ("MOB-34", "Onboarding screens in the app", "In Progress", "Misha", "High", "Release 2.4", "KAI-105", "Build from Lena's mockups in Figma \"Kaiten — Onboarding 2.4\", screens 1–4.");
-            ("MOB-35", "Address step: block Next while the field is empty", "To Do", "Misha", "Urgent", "Release 2.4", "KAI-111", "Client-side guard against an empty address while Igor fixes checkout.ts:88.");
-            ("MOB-36", "SBP button on the payment screen", "In Review", "Misha", "High", "Release 2.4", "KAI-104", "Hand off to the bank via deeplink and return to kaiten://pay/result.");
-            ("MOB-37", "Geolocation for address auto-detection", "Backlog", "Lena", "Medium", "Release 2.5", "KAI-112", "Ask for location permission at the address step. Needs a denied-permission screen.");
-            ("MOB-38", "Reorder from history", "Backlog", "Misha", "Low", "Release 2.5", "KAI-109", "Moved out of 2.4 as decided at standup.");
-            ("MOB-39", "Smoke test of the 2.4 build in TestFlight", "To Do", "Oleg", "High", "Release 2.4", "KAI-113", "Run the Airtable checklist, especially the payment retry.");
+            { World.Linear.name = "Backlog"; kind = World.Linear.Backlog };
+            { name = "To Do"; kind = World.Linear.Unstarted };
+            { name = "In Progress"; kind = World.Linear.Started };
+            { name = "In Review"; kind = World.Linear.Started };
+            { name = "Done"; kind = World.Linear.Completed };
+            { name = "Canceled"; kind = World.Linear.Canceled };
+          ];
+        cycles =
+          [
+            { World.Linear.number = 11; name = "Cycle 11"; phase = World.Linear.Previous; starts = "2026-10-26"; ends = "2026-11-08" };
+            { World.Linear.number = 12; name = "Cycle 12"; phase = World.Linear.Current; starts = "2026-11-09"; ends = "2026-11-22" };
+            { World.Linear.number = 13; name = "Cycle 13"; phase = World.Linear.Next; starts = "2026-11-23"; ends = "2026-12-06" };
+          ];
+        projects =
+          [
+            { World.Linear.name = "Release 2.4"; lead = "Anya"; state = "started"; target = "2026-11-20"; summary = "SBP payments and the new onboarding." };
+            { World.Linear.name = "Release 2.5"; lead = "Misha"; state = "planned"; target = "2026-12-04"; summary = "Reorder and address auto-detection." };
+          ];
+        issues =
+          [
+            {
+              World.Linear.id = "MOB-31";
+              title = "Push notifications not arriving on iOS 18";
+              status = "In Progress";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "ios" ];
+              created = "2026-11-10T09:00:00.000Z";
+              updated = "2026-11-18T17:00:00.000Z";
+              description = "Since the move to iOS 18, APNs tokens don't register. Sentry S-860, 1290 events. Jira KAI-108.";
+              comments = [ { World.Linear.author = "Oleg"; created = "2026-11-18T17:00:00.000Z"; body = "Reproduced on two test devices." } ];
+            };
+            {
+              World.Linear.id = "MOB-32";
+              title = "Renew the APNs certificate";
+              status = "Done";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "ios" ];
+              created = "2026-11-09T10:00:00.000Z";
+              updated = "2026-11-12T10:00:00.000Z";
+              description = "The old certificate expires December 1. Reissued, the key is in the vault. Jira KAI-108.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-34";
+              title = "Onboarding screens in the app";
+              status = "In Progress";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "onboarding" ];
+              created = "2026-11-09T11:00:00.000Z";
+              updated = "2026-11-18T12:00:00.000Z";
+              description = "Build from Lena's mockups in Figma \"Kaiten — Onboarding 2.4\", screens 1–4. Jira KAI-105.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-35";
+              title = "Address step: block Next while the field is empty";
+              status = "To Do";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "checkout" ];
+              created = "2026-11-19T09:05:00.000Z";
+              updated = "2026-11-19T09:05:00.000Z";
+              description = "Client-side guard against an empty address while Igor fixes checkout.ts:88. Jira KAI-111.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-36";
+              title = "SBP button on the payment screen";
+              status = "In Review";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "payments" ];
+              created = "2026-11-11T10:00:00.000Z";
+              updated = "2026-11-18T15:00:00.000Z";
+              description = "Hand off to the bank via deeplink and return to kaiten://pay/result. Jira KAI-104.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-37";
+              title = "Geolocation for address auto-detection";
+              status = "Backlog";
+              assignee = Some "Lena";
+              priority = 3;
+              project = Some "Release 2.5";
+              cycle = Some 13;
+              labels = [ "onboarding" ];
+              created = "2026-11-07T10:00:00.000Z";
+              updated = "2026-11-07T10:00:00.000Z";
+              description = "Ask for location permission at the address step. Needs a denied-permission screen. Jira KAI-112.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-38";
+              title = "Reorder from history";
+              status = "Backlog";
+              assignee = Some "Misha";
+              priority = 4;
+              project = Some "Release 2.5";
+              cycle = Some 13;
+              labels = [ "orders" ];
+              created = "2026-11-06T10:00:00.000Z";
+              updated = "2026-11-17T10:00:00.000Z";
+              description = "Moved out of 2.4 as decided at standup. Jira KAI-109.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-39";
+              title = "Smoke test of the 2.4 build in TestFlight";
+              status = "To Do";
+              assignee = Some "Oleg";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "qa" ];
+              created = "2026-11-17T10:00:00.000Z";
+              updated = "2026-11-17T10:00:00.000Z";
+              description = "Run the Airtable checklist, especially the payment retry. Jira KAI-113.";
+              comments = [  ];
+            };
           ];
       };
     asana =
@@ -459,16 +655,111 @@ let world =
       };
     confluence =
       {
-        World.Confluence.spaces = [ ("KAI", "Kaiten"); ("SUP", "Support") ];
+        World.Confluence.me = "Anya";
+        spaces =
+          [ { World.Confluence.key = "KAI"; name = "Kaiten"; about = "Product and engineering docs for Kaiten" }; { World.Confluence.key = "SUP"; name = "Support"; about = "Scripts for the support team" } ];
         pages =
           [
-            ("101", "KAI", "Release notes 2.4", "Anya", "2026-11-17", "SBP payments (KAI-104). New four-screen onboarding (KAI-105). Push notifications on iOS 18 arrive again (KAI-108). Fixed the cart crash on an empty address (KAI-111).");
-            ("102", "KAI", "SBP: integration flow and refunds", "Igor", "2026-11-12", "Client → Voskhod bank via deeplink → webhook /payments/sbp/callback → kaiten://pay/result. Refunds go through the bank API within 3 days. Gateway 504 timeouts are retried (Sentry S-874).");
-            ("103", "KAI", "Onboarding 2.4: requirements", "Lena", "2026-11-15", "Screens: Welcome → Address → Catalog → First order. 8 of 12 users drop off at the address step, so 2.5 gets auto-detection (KAI-112).");
-            ("104", "KAI", "Release 2.4 test plan", "Oleg", "2026-11-17", "Regression on staging Thursday before the freeze. Blockers: KAI-111 (cart) and KAI-113 (double charge). Cases are in Airtable \"2.4 test cases\".");
-            ("105", "KAI", "Postmortem: cart crash on an empty address", "Igor", "2026-11-18", "After the profile migration some users have address = null. checkout.ts:88 reads address.street without a check. 312 events in Sentry (S-881).");
-            ("106", "SUP", "Support script: double charge", "Oleg", "2026-11-16", "Apologize, check the payment in the admin panel, refund the second charge. Bug KAI-113 is being fixed for 2.4.");
-            ("107", "KAI", "iOS push: APNs checklist", "Misha", "2026-11-14", "New APNs certificate, token re-registration on launch, testing on iOS 18. Issue MOB-31 in Linear.");
+            {
+              World.Confluence.id = "100";
+              space = "KAI";
+              parent = None;
+              title = "Kaiten home";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "Release 2.4 ships Friday. Start with the release notes and the test plan; engineering notes live under Engineering.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "101";
+              space = "KAI";
+              parent = Some "100";
+              title = "Release notes 2.4";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "SBP payments (KAI-104). New four-screen onboarding (KAI-105). Push notifications on iOS 18 arrive again (KAI-108). Fixed the cart crash on an empty address (KAI-111).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "102";
+              space = "KAI";
+              parent = Some "108";
+              title = "SBP: integration flow and refunds";
+              author = "Igor";
+              updated = "2026-11-12";
+              body = "Client → Voskhod bank via deeplink → webhook /payments/sbp/callback → kaiten://pay/result. Refunds go through the bank API within 3 days. Gateway 504 timeouts are retried (Sentry S-874).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "103";
+              space = "KAI";
+              parent = Some "100";
+              title = "Onboarding 2.4: requirements";
+              author = "Lena";
+              updated = "2026-11-15";
+              body = "Screens: Welcome → Address → Catalog → First order. 8 of 12 users drop off at the address step, so 2.5 gets auto-detection (KAI-112).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "104";
+              space = "KAI";
+              parent = Some "101";
+              title = "Release 2.4 test plan";
+              author = "Oleg";
+              updated = "2026-11-17";
+              body = "Regression on staging Thursday before the freeze. Blockers: KAI-111 (cart) and KAI-113 (double charge). Cases are in Airtable \"2.4 test cases\".";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "105";
+              space = "KAI";
+              parent = Some "108";
+              title = "Postmortem: cart crash on an empty address";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "After the profile migration some users have address = null. checkout.ts:88 reads address.street without a check. 312 events in Sentry (S-881).";
+              comments = [ { World.Confluence.author = "Anya"; created = "2026-11-19T09:10"; body = "Please add how many orders were affected." } ];
+            };
+            {
+              World.Confluence.id = "106";
+              space = "SUP";
+              parent = Some "109";
+              title = "Support script: double charge";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Apologize, check the payment in the admin panel, refund the second charge. Bug KAI-113 is being fixed for 2.4.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "107";
+              space = "KAI";
+              parent = Some "108";
+              title = "iOS push: APNs checklist";
+              author = "Misha";
+              updated = "2026-11-14";
+              body = "New APNs certificate, token re-registration on launch, testing on iOS 18. Issue MOB-31 in Linear.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "108";
+              space = "KAI";
+              parent = Some "100";
+              title = "Engineering";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "How the app is built: payments, push notifications and the postmortems.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "109";
+              space = "SUP";
+              parent = None;
+              title = "Support home";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Scripts for the most common tickets. Payment questions first.";
+              comments = [  ];
+            };
           ];
       };
     figma =
@@ -759,25 +1050,239 @@ let world =
     gitlab =
       {
         World.Gitlab.repository = "kaiten/infra";
+        me = "Anya";
         merge_requests =
           [
-            (42, "new-onboarding flag in the web config", "Misha", "opened", "infra/onboarding-flag", "KAI-105");
-            (41, "Helm: memory limits and readiness for checkout", "Igor", "opened", "infra/checkout-limits", "KAI-111");
-            (40, "Terraform: fallback SBP gateway", "Igor", "opened", "infra/sbp-fallback", "KAI-104");
-            (39, "Datadog alert on checkout error rate", "Oleg", "merged", "infra/checkout-alert", "KAI-111");
-            (38, "APNs: new push notification key", "Misha", "opened", "infra/apns-key", "KAI-108");
-            (36, "Canary rollout of 2.4 to 10% of traffic", "Igor", "merged", "infra/canary-2.4", "KAI-101");
+            ({
+              iid = 42;
+              title = "new-onboarding flag in the web config";
+              author = "Misha";
+              state = World.Gitlab.Opened;
+              source = "infra/onboarding-flag";
+              target = "main";
+              issue = "KAI-105";
+              description = "Adds the new-onboarding flag to the web config map.";
+              labels = [ "config" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "helm/web/values.yaml"; additions = 2; deletions = 0; patch = "@@ -20,3 +20,5 @@ flags:\n   sbp-payments: true\n+  new-onboarding: false\n+  new-onboarding-rollout: 0\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T09:10";
+              updated = "2026-11-19T09:18";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 41;
+              title = "Helm: memory limits and readiness for checkout";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/checkout-limits";
+              target = "main";
+              issue = "KAI-111";
+              description = "checkout pods restart under load; raise the memory limit and add a readiness probe.";
+              labels = [ "helm"; "incident" ];
+              reviewers = [ "Oleg" ];
+              approved_by = [  ];
+              changes = [ ({ path = "helm/checkout/values.yaml"; additions = 6; deletions = 1; patch = "@@ -10,7 +10,12 @@ resources:\n   limits:\n-    memory: 256Mi\n+    memory: 512Mi\n+readinessProbe:\n+  httpGet:\n+    path: /healthz\n+    port: 8080\n+  periodSeconds: 5\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Oleg"; created = "2026-11-19T09:35"; body = "deploy-staging failed on the readiness probe: /healthz answers 404." } : World.Gitlab.note) ];
+              created = "2026-11-19T09:25";
+              updated = "2026-11-19T09:35";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 40;
+              title = "Terraform: fallback SBP gateway";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/sbp-fallback";
+              target = "main";
+              issue = "KAI-104";
+              description = "A second SBP gateway for when Voskhod bank is down.";
+              labels = [ "terraform" ];
+              reviewers = [ "Oleg" ];
+              approved_by = [ "Oleg" ];
+              changes = [ ({ path = "terraform/sbp/gateway.tf"; additions = 8; deletions = 0; patch = "@@ -30,3 +30,11 @@\n+resource \"kaiten_gateway\" \"sbp_fallback\" {\n+  name     = \"sbp-fallback\"\n+  upstream = var.sbp_fallback_url\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:55";
+              updated = "2026-11-19T09:05";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 39;
+              title = "Datadog alert on checkout error rate";
+              author = "Oleg";
+              state = World.Gitlab.Merged;
+              source = "infra/checkout-alert";
+              target = "main";
+              issue = "KAI-111";
+              description = "Pages the on-call when checkout errors pass 5%.";
+              labels = [ "monitoring" ];
+              reviewers = [ "Igor" ];
+              approved_by = [ "Igor" ];
+              changes = [ ({ path = "terraform/datadog/monitors.tf"; additions = 9; deletions = 0; patch = "@@ -40,3 +40,12 @@\n+resource \"datadog_monitor\" \"checkout_errors\" {\n+  name = \"checkout: error rate > 5%\"\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:05";
+              updated = "2026-11-19T08:20";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 38;
+              title = "APNs: new push notification key";
+              author = "Misha";
+              state = World.Gitlab.Opened;
+              source = "infra/apns-key";
+              target = "main";
+              issue = "KAI-108";
+              description = "The new APNs key from the vault for iOS 18 pushes.";
+              labels = [ "ios" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "terraform/push/apns.tf"; additions = 3; deletions = 3; patch = "@@ -4,7 +4,7 @@ resource \"kaiten_push_key\" \"apns\" {\n-  key_id = \"8XK2\"\n+  key_id = \"Q4T9\"\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T09:32";
+              updated = "2026-11-19T09:40";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 36;
+              title = "Canary rollout of 2.4 to 10% of traffic";
+              author = "Igor";
+              state = World.Gitlab.Merged;
+              source = "infra/canary-2.4";
+              target = "main";
+              issue = "KAI-101";
+              description = "Routes 10% of traffic to 2.4.";
+              labels = [ "release" ];
+              reviewers = [ "Anya" ];
+              approved_by = [ "Anya" ];
+              changes = [ ({ path = "helm/web/canary.yaml"; additions = 2; deletions = 2; patch = "@@ -3,4 +3,4 @@ canary:\n-  weight: 0\n+  weight: 10\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-18T18:45";
+              updated = "2026-11-18T19:02";
+            }
+              : World.Gitlab.merge_request);
           ];
         pipelines =
           [
-            (9814, "infra/apns-key", "running", "plan", 95, "Misha", "09:40");
-            (9813, "infra/checkout-limits", "failed", "deploy-staging", 412, "Igor", "09:31");
-            (9812, "infra/onboarding-flag", "success", "deploy-staging", 380, "Misha", "09:18");
-            (9811, "infra/sbp-fallback", "success", "plan", 230, "Igor", "09:05");
-            (9810, "main", "success", "deploy-prod", 655, "Igor", "08:44");
-            (9809, "infra/checkout-alert", "success", "deploy-prod", 298, "Oleg", "08:20");
-            (9808, "infra/canary-2.4", "success", "deploy-prod", 512, "Igor", "yesterday 19:02");
-            (9807, "main", "canceled", "deploy-prod", 41, "Igor", "yesterday 18:40");
+            ({
+              id = 9814;
+              branch = "infra/apns-key";
+              status = World.Gitlab.Running;
+              seconds = 95;
+              author = "Misha";
+              created = "2026-11-19T09:40";
+              jobs = [ ({ id = 98140; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 31; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98141; name = "plan"; stage = "plan"; status = World.Gitlab.Running; seconds = 64; log = [ "$ make plan" ] } : World.Gitlab.job); ({ id = 98142; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Created; seconds = 0; log = [  ] } : World.Gitlab.job); ({ id = 98143; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Created; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9813;
+              branch = "infra/checkout-limits";
+              status = World.Gitlab.Failed;
+              seconds = 412;
+              author = "Igor";
+              created = "2026-11-19T09:31";
+              jobs = [ ({ id = 98130; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 103; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98131; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 103; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98132; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Failed; seconds = 206; log = [ "$ helm upgrade --install checkout helm/checkout --wait"; "Error: timed out waiting for the condition"; "Readiness probe failed: HTTP probe failed with statuscode: 404"; "ERROR: Job failed: exit code 1" ] } : World.Gitlab.job); ({ id = 98133; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9812;
+              branch = "infra/onboarding-flag";
+              status = World.Gitlab.Success;
+              seconds = 380;
+              author = "Misha";
+              created = "2026-11-19T09:18";
+              jobs = [ ({ id = 98120; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 95; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98121; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 95; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98122; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 190; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98123; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9811;
+              branch = "infra/sbp-fallback";
+              status = World.Gitlab.Success;
+              seconds = 230;
+              author = "Igor";
+              created = "2026-11-19T09:05";
+              jobs = [ ({ id = 98110; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 76; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98111; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 154; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98112; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job); ({ id = 98113; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9810;
+              branch = "main";
+              status = World.Gitlab.Success;
+              seconds = 655;
+              author = "Igor";
+              created = "2026-11-19T08:44";
+              jobs = [ ({ id = 98100; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 131; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98101; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 131; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98102; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 131; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98103; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Success; seconds = 262; log = [ "$ make deploy-prod"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9809;
+              branch = "infra/checkout-alert";
+              status = World.Gitlab.Success;
+              seconds = 298;
+              author = "Oleg";
+              created = "2026-11-19T08:20";
+              jobs = [ ({ id = 98090; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 59; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98091; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 59; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98092; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 59; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98093; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Success; seconds = 121; log = [ "$ make deploy-prod"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9808;
+              branch = "infra/canary-2.4";
+              status = World.Gitlab.Success;
+              seconds = 512;
+              author = "Igor";
+              created = "2026-11-18T19:02";
+              jobs = [ ({ id = 98080; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 102; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98081; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 102; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98082; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 102; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98083; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Success; seconds = 206; log = [ "$ make deploy-prod"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9807;
+              branch = "main";
+              status = World.Gitlab.Canceled;
+              seconds = 41;
+              author = "Igor";
+              created = "2026-11-18T18:40";
+              jobs = [ ({ id = 98070; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 8; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98071; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 8; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98072; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 8; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98073; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Canceled; seconds = 17; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+          ];
+        issues =
+          [
+            ({
+              iid = 12;
+              title = "checkout has no /healthz endpoint";
+              state = World.Gitlab.Issue_opened;
+              author = "Oleg";
+              assignee = Some "Igor";
+              labels = [ "incident" ];
+              created = "2026-11-19T09:36";
+              description = "The readiness probe from !41 gets 404, so staging never becomes ready.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 11;
+              title = "Rotate the APNs key before December 1";
+              state = World.Gitlab.Issue_opened;
+              author = "Misha";
+              assignee = Some "Misha";
+              labels = [ "ios" ];
+              created = "2026-11-12T10:00";
+              description = "See !38.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 10;
+              title = "Staging went down 3 times this sprint";
+              state = World.Gitlab.Issue_closed;
+              author = "Anya";
+              assignee = Some "Igor";
+              labels = [ "staging" ];
+              created = "2026-11-06T10:00";
+              description = "From the Sprint 13 retro.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
           ];
       };
     vercel =
