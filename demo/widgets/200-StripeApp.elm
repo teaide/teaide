@@ -851,8 +851,8 @@ screen model =
                                 ""
                             ]
                        , Widget.grid
-                            [ ( 10, Widget.card "Recent payments" (shown (\intents -> paymentTable (List.take 8 intents)) model.intents) [ Widget.link "All payments" (Go Payments) ] )
-                            , ( 6
+                            [ ( 16, Widget.card "Recent payments" (shown (\intents -> paymentTable (List.take 6 intents)) model.intents) [ Widget.link "All payments" (Go Payments) ] )
+                            , ( 16
                               , Widget.card "Failed payments"
                                     (if List.isEmpty failed then
                                         Widget.emptyState Widget.NoData "No failed payments" "Every payment went through." []
@@ -1301,21 +1301,19 @@ view model =
             , subtitle = "Stripe · " ++ drawn.account
             , actions = []
             , body =
-                Widget.grid
-                    [ ( 3
-                      , Widget.list ""
-                            (List.map
-                                (\( label, place ) ->
-                                    if label == drawn.tab then
-                                        Widget.label label
+                Widget.column
+                    [ Widget.toolbar
+                        (List.map
+                            (\( label, place ) ->
+                                if label == drawn.tab then
+                                    Widget.tonedButton Widget.Accent label (Go place)
 
-                                    else
-                                        Widget.link label (Go place)
-                                )
-                                [ ( "Home", Home ), ( "Payments", Payments ), ( "Customers", Customers ), ( "Subscriptions", Subscriptions ) ]
+                                else
+                                    Widget.tonedButton Widget.Muted label (Go place)
                             )
-                      )
-                    , ( 13, drawn.body )
+                            [ ( "Home", Home ), ( "Payments", Payments ), ( "Customers", Customers ), ( "Subscriptions", Subscriptions ) ]
+                        )
+                    , drawn.body
                     ]
             }
         )

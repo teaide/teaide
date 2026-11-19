@@ -851,8 +851,8 @@ screen model =
                                 ""
                             ]
                        , Widget.grid
-                            [ ( 10, Widget.card "Recent payments" (shown (\intents -> paymentTable (List.take 8 intents)) model.intents) [ Widget.link "All payments" (Go Payments) ] )
-                            , ( 6
+                            [ ( 16, Widget.card "Recent payments" (shown (\intents -> paymentTable (List.take 6 intents)) model.intents) [ Widget.link "All payments" (Go Payments) ] )
+                            , ( 16
                               , Widget.card "Failed payments"
                                     (if List.isEmpty failed then
                                         Widget.emptyState Widget.NoData "No failed payments" "Every payment went through." []

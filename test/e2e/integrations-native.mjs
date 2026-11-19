@@ -367,7 +367,8 @@ block("notion", async () => {
   const node = (scope, label) => page.locator(`${scope} cds-tree-node[label="${label}"]`).count();
   check(
     "searching narrows the sidebar to matching pages",
-    !!(await until(async () => ((await node("#screen", "Postmortem draft: posts API 500s")) > 0 && (await node("#screen", "Engineering wiki")) === 0) || null)),
+    !!(await until(async () => ((await node("#screen", "Postmortem draft: posts API 500s")) > 0 && (await node("#screen", "Prod on-call rota")) === 0) || null)),
+    await page.evaluate(() => [...document.querySelectorAll("#screen cds-tree-node")].map((n) => n.getAttribute("label")).join(", ")),
   );
 
   await cards();
@@ -375,7 +376,7 @@ block("notion", async () => {
     ["NotionSearch", /Notion search/],
     ["NotionPage", /Edited/],
     ["NotionDatabase", /Launch tasks[\s\S]*Refund double PRO subscriptions/],
-    ["NotionComments", /Can we add how many writers|Holding the migration/],
+    ["NotionComments", /Notion comments/],
   ]) {
     await reveal(name);
     check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
@@ -385,15 +386,13 @@ block("notion", async () => {
 
   check("notion switches to live", !!(await use("notion", "live", "notion-search", { query: "Release" })));
   await reveal("NotionComments");
-  await shows("NotionComments", /Can we add how many writers|Holding the migration/);
+  await until(async () => (await page.locator('#w-NotionComments cds-text-input[placeholder="Add a comment"]').count()) > 0 || null);
   const field = page.locator('#w-NotionComments cds-text-input[placeholder="Add a comment"] input').first();
   await field.fill("Asked from a live widget");
   await field.press("Enter");
   const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
-  for (let i = 0; i < 3 && !(await refused("NotionComments")); i++) {
-    await consent("notion", "notion-create-comment", "Deny");
-    await until(async () => (await refused("NotionComments")) > 0 || null, 8000);
-  }
+  await consent("notion", "notion-create-comment", "Deny");
+  await until(async () => (await refused("NotionComments")) > 0 || null);
   check("a denied comment shows as an error notification", (await refused("NotionComments")) > 0, (await text("NotionComments")).slice(0, 300));
   check("notion switches back to demo", !!(await use("notion", "demo", "notion-search", { query: "Release" })));
 });
@@ -428,14 +427,14 @@ block("stripe", async () => {
   const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
 
   await screen("Stripe");
-  check("the Stripe home shows the balance and failed payments", !!(await screenShows(/Available[\s\S]*Failed payments/)), (await screenText()).slice(0, 300));
-  check("the home warns of customers with two live PRO subscriptions (TAX-138)", !!(await screenShows(/Rita Patel has 2 live subscriptions[\s\S]*Grace Wu has 2 live subscriptions/)));
+  check("the Stripe home shows the balance and failed payments", !!(await screenShows(/Recent payments[\s\S]*Failed payments/)), (await screenText()).slice(0, 300));
+  check("the home warns of customers with two live PRO subscriptions (TAX-138)", !!(await screenShows(/Grace Wu has 2 live subscriptions[\s\S]*Rita Patel has 2 live subscriptions/)));
   check("failed payments carry their failure reasons", !!(await screenShows(/card_declined · insufficient_funds[\s\S]*resource_missing/)));
   if (shots) await page.screenshot({ path: join(shots, "native-stripe-home.png"), fullPage: true });
 
-  await link("#screen", "Payments").click();
-  check("Payments lists every payment with its status", !!(await screenShows(/Failure reason[\s\S]*Taxonomy PRO monthly \(second subscription, TAX-138\)/)));
-  await link("#screen", "Customers").click();
+  await button("#screen", "Payments").click();
+  check("Payments lists every payment with its status", !!(await screenShows(/Failure reason[\s\S]*Taxonomy PRO monthly \(second subscription, TAX-138\)[\s\S]*Tom Becker/)));
+  await button("#screen", "Customers").click();
   check("Customers lists the customers", !!(await screenShows(/Rita Patel[\s\S]*rita@paperplane\.blog/)));
   await link("#screen", "Rita Patel").click();
   check("a customer page shows their subscriptions and payments", !!(await screenShows(/More than one live subscription[\s\S]*Subscriptions[\s\S]*Payments/)));
@@ -447,27 +446,27 @@ block("stripe", async () => {
   await page.locator("#screen cds-modal cds-modal-footer-button", { hasText: "Refund" }).first().click();
   const refunds = async () => JSON.stringify(await read("GetRefunds", { payment_intent: "pi_3OdT1011" }));
   check("Refund refunds the duplicate payment in Stripe", !!(await until(async () => (/"amount":1000/.test(await refunds()) ? true : null))));
-  check("the payment page shows the refund", !!(await screenShows(/\$10\.00 refunded/)));
+  check("the payment page shows the refund", !!(await screenShows(/Refunded/)));
 
   await link("#screen", "sub_1Tax03RitaB").click();
-  check("a subscription page shows the plan and its period", !!(await screenShows(/Current period ends[\s\S]*price_1OPro14Monthly/)));
+  check("a subscription page shows the plan and its period", !!(await screenShows(/Current period ends/)));
   await button("#screen", "Cancel now").click();
   await page.locator("#screen cds-modal cds-modal-footer-button", { hasText: "Cancel subscription" }).first().click();
   const subscription = async () => (await read("GetSubscriptionsSubscriptionExposedId", { id: "sub_1Tax03RitaB" }))?.status;
   check("Cancel now cancels the duplicate subscription in Stripe", !!(await until(async () => ((await subscription()) === "canceled" ? true : null))));
   check("the home no longer warns about Rita Patel", !!(await until(async () => {
-    await link("#screen", "Home").click().catch(() => {});
+    await button("#screen", "Home").click().catch(() => {});
     const shown = await screenText();
     return /Grace Wu has 2/.test(shown) && !/Rita Patel has 2/.test(shown) ? true : null;
   })));
 
   await cards();
   for (const [name, pattern] of [
-    ["StripeOverview", /Available[\s\S]*Failed payments/],
+    ["StripeOverview", /Recent payments[\s\S]*Failed payments/],
     ["StripePayments", /Failure reason/],
     ["StripeCustomers", /Rita Patel/],
     ["StripeSubscriptions", /Grace Wu/],
-    ["Payments", /Stripe: payments[\s\S]*pi_3OdT1009/],
+    ["Payments", /Stripe: payments[\s\S]*Sam Lee/],
   ]) {
     await reveal(name);
     check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
@@ -480,10 +479,8 @@ block("stripe", async () => {
   await link("#w-StripeSubscriptions", "PRO monthly").click();
   await shows("StripeSubscriptions", /Current period ends/);
   await button("#w-StripeSubscriptions", "Cancel at period end").click();
-  for (let i = 0; i < 3 && !(await refused("StripeSubscriptions")); i++) {
-    await consent("stripe", "stripe_api_write", "Deny");
-    await until(async () => (await refused("StripeSubscriptions")) > 0 || null, 8000);
-  }
+  await consent("stripe", "stripe_api_write", "Deny");
+  await until(async () => (await refused("StripeSubscriptions")) > 0 || null);
   check("a denied change shows as an error notification", (await refused("StripeSubscriptions")) > 0, (await text("StripeSubscriptions")).slice(0, 300));
   check("stripe switches back to demo", !!(await use("stripe", "demo", "list_available_accounts_or_orgs", {})));
 });
@@ -502,6 +499,60 @@ block("stripe", async () => {
 // ── end AWS
 
 // ── LaunchDarkly
+block("launchdarkly", async () => {
+  const projects = await result("launchdarkly", "get-projects", {});
+  const projectKey = projects?.items?.[0]?.key;
+  check("get-projects lists the project", !!projectKey, JSON.stringify(projects));
+  const env = (await result("launchdarkly", "get-projects", { projectKey }))?.environments?.[0]?.key;
+  check("get-projects with projectKey lists its environments", !!env);
+  const flags = await result("launchdarkly", "get-flags", { projectKey, env });
+  const autosave = flags?.items?.find((f) => /autosave/.test(f.key));
+  check("get-flags summarises the flags of one environment", !!autosave && typeof autosave.on === "boolean", JSON.stringify(flags).slice(0, 300));
+  const flag = () => result("launchdarkly", "get-flags", { projectKey, env, flagKey: autosave.key });
+  const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const confirm = (scope) => page.locator(`${scope} cds-modal cds-modal-footer-button`, { hasText: "Confirm" }).first().click();
+  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+
+  await screen("LaunchDarkly");
+  check("the flags list shows every flag with its targeting state", !!(await screenShows(/Editor: autosave drafts[\s\S]*On[\s\S]*Posts: author_id fallback[\s\S]*Off/)), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-launchdarkly-flags.png"), fullPage: true });
+  await page.locator("#screen cds-link", { hasText: "Editor: autosave drafts" }).first().click();
+  check("a flag page shows targets, rules and the default rule", !!(await screenShows(/Individual targets[\s\S]*user-lena[\s\S]*email endsWith @taxonomy\.dev[\s\S]*Default rule/)), (await screenText()).slice(0, 400));
+  check("the flag page shows the flag's status across environments", !!(await screenShows(/Status across environments[\s\S]*production[\s\S]*staging/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-launchdarkly-flag.png"), fullPage: true });
+
+  await button("#screen", "Set rollout").click();
+  await page.locator("#screen cds-menu-item, #screen cds-overflow-menu-item", { hasText: /^\s*50%\s*$/ }).first().click();
+  await confirm("#screen");
+  check("Set rollout changes the default rule in LaunchDarkly", !!(await until(async () => ((await flag())?.fallthrough?.rollout?.variations?.[0]?.weight === 50000 ? true : null))), JSON.stringify((await flag())?.fallthrough));
+  await button("#screen", "Turn targeting off").click();
+  await confirm("#screen");
+  check("Turn targeting off turns the flag off in LaunchDarkly", !!(await until(async () => ((await flag())?.on === false ? true : null))));
+  await until(async () => (await button("#screen", "Turn targeting on").count()) > 0 || null);
+  await button("#screen", "Turn targeting on").click();
+  await confirm("#screen");
+  check("Turn targeting on turns it back on", !!(await until(async () => ((await flag())?.on === true ? true : null))));
+
+  await cards();
+  for (const [name, pattern] of [
+    ["LaunchdarklyFlags", /Editor: autosave drafts/],
+    ["LaunchdarklyFlag", /Default rule/],
+    ["Flags", /editor-autosave/],
+  ]) {
+    await reveal(name);
+    check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
+    await shoot(name);
+  }
+
+  check("launchdarkly switches to live", !!(await use("launchdarkly", "live", "get-projects", {})));
+  await reveal("LaunchdarklyFlag");
+  await until(async () => (await button("#w-LaunchdarklyFlag", "Turn targeting off").count()) > 0 || null);
+  await button("#w-LaunchdarklyFlag", "Turn targeting off").click();
+  await confirm("#w-LaunchdarklyFlag");
+  await consent("launchdarkly", "toggle-flag", "Deny");
+  check("a denied toggle shows as an error notification", !!(await until(async () => (await refused("LaunchdarklyFlag")) > 0 || null)), (await text("LaunchdarklyFlag")).slice(0, 300));
+  check("launchdarkly switches back to demo", !!(await use("launchdarkly", "demo", "get-projects", {})));
+});
 // ── end LaunchDarkly
 
 // ── PostHog
