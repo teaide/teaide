@@ -119,14 +119,66 @@ let world =
           ];
       };
     notion =
-      {
-        World.Notion.pages =
-          [
-            ("N1", "Release 2.4 checklist", "Anya", "yesterday", "Freeze Thursday 18:00. Go/no-go Friday 17:30. Release owner: Igor.");
-            ("N2", "Onboarding: research", "Lena", "3 days ago", "8 of 12 users drop off at the address step. Hypothesis: auto-detection.");
-            ("N3", "Prod on-call rota", "Igor", "a week ago", "Week 47: Igor, week 48: Misha.");
-          ];
-      };
+      (let id n = Printf.sprintf "7c3a9e1b5d2f4a68b0e2c4d6f8a1%04d" n in
+       let checklist = id 1 and research = id 2 and rota = id 3 and launch = id 50 in
+       let page id title icon parent author edited properties blocks = { World.Notion.id; title; icon; parent; author; edited; properties; blocks } in
+       let task n title status owner due =
+         page (id (100 + n)) title "" (World.Notion.Row launch) owner "2026-11-19T07:00:00.000Z"
+           [ ("Status", status); ("Owner", owner); ("date:Due:start", due); ("Jira", "KAI-113") ]
+           [ World.Notion.Paragraph title ]
+       in
+       {
+         World.Notion.pages =
+           [
+             page checklist "Release 2.4 checklist" "🚀" World.Notion.Workspace "Anya" "2026-11-18T18:00:00.000Z" []
+               [
+                 World.Notion.Paragraph "Release owner: Igor. Freeze Thursday 18:00, go/no-go Friday 17:30.";
+                 World.Notion.Todo (`Checked, "APNs certificate renewed (MOB-32)");
+                 World.Notion.Todo (`Unchecked, "iOS push registers again (KAI-108)");
+                 World.Notion.Todo (`Unchecked, "Address step blocks Next on an empty field (KAI-111)");
+                 World.Notion.Todo (`Unchecked, "TestFlight smoke test of 2.4");
+                 World.Notion.Database launch;
+               ];
+             page research "Onboarding: research" "🧭" World.Notion.Workspace "Lena" "2026-11-16T11:00:00.000Z" []
+               [
+                 World.Notion.Paragraph "8 of 12 users drop off at the address step.";
+                 World.Notion.Heading "Hypothesis";
+                 World.Notion.Bullet "Detect the address from the location";
+               ];
+             page rota "Prod on-call rota" "📟" World.Notion.Workspace "Igor" "2026-11-11T09:00:00.000Z" []
+               [ World.Notion.Table [ [ "Week"; "Primary" ]; [ "47"; "Igor" ]; [ "48"; "Misha" ] ] ];
+             task 1 "Store copy for 2.4" "In progress" "Anya" "2026-11-19";
+             task 2 "Store screenshots" "Not started" "Lena" "2026-11-19";
+             task 3 "TestFlight smoke test" "Not started" "Oleg" "2026-11-20";
+           ];
+         databases =
+           [
+             {
+               World.Notion.id = launch;
+               source = "4d8b2f6a-1c3e-4a5b-9d7f-000000000050";
+               title = "Launch tasks";
+               parent = checklist;
+               columns =
+                 [
+                   ("Name", World.Notion.Title);
+                   ("Status", World.Notion.Status { to_do = [ "Not started" ]; in_progress = [ "In progress" ]; complete = [ "Done" ] });
+                   ("Owner", World.Notion.Select [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ]);
+                   ("Due", World.Notion.Date);
+                   ("Jira", World.Notion.Text);
+                 ];
+             };
+           ];
+         discussions =
+           [
+             {
+               World.Notion.id = "d1";
+               page = checklist;
+               anchor = "";
+               state = `Open;
+               comments = [ { World.Notion.author = "Igor"; created = "2026-11-18T18:30:00.000Z"; text = "Push fix is in review, MOB-31." } ];
+             };
+           ];
+       });
     linear =
       {
         World.Linear.issues =
@@ -625,23 +677,41 @@ let world =
           ];
       };
     stripe =
-      {
-        World.Stripe.currency = "rub";
-        available = 4_812_300_00;
-        pending = 1_244_000_00;
-        intents =
-          [
-            ("pi_3QKa1041", 189000, "Maria Koroleva", "Order #1041", "succeeded", "");
-            ("pi_3QKa1042", 245000, "Ekaterina Lis", "Order #1042", "succeeded", "");
-            ("pi_3QKa1043", 99000, "Maria Koroleva", "Order #1043", "processing", "");
-            ("pi_3QKa1044", 312000, "Olga Belova", "Order #1044", "requires_payment_method", "sbp_gateway_timeout: the SBP gateway did not respond within 30 s (504)");
-            ("pi_3QKa1046", 278000, "Pavel Gromov", "Order #1046", "succeeded", "");
-            ("pi_3QKa1047", 134000, "Timur Akhmetov", "Order #1047", "requires_payment_method", "sbp_gateway_timeout: the SBP gateway did not respond within 30 s (504)");
-            ("pi_3QKa1049", 405000, "Nikita Zuev", "Order #1049", "succeeded", "");
-            ("pi_3QKb1049", 405000, "Nikita Zuev", "Order #1049 (duplicate charge, KAI-113)", "succeeded", "");
-            ("pi_3QKa1050", 117000, "Dmitry Orlov", "Order #1050", "canceled", "");
-          ];
-      };
+      (let nov19 = 1_795_046_400 in
+       let customer id name email = { World.Stripe.id; name; email; description = ""; created = nov19 - 2_592_000 } in
+       let timeout = World.Stripe.Failed { code = "processing_error"; decline_code = ""; message = "The SBP gateway did not respond within 30 s (504)." } in
+       let paid id amount customer description outcome minutes = { World.Stripe.id; amount; customer; description; outcome; created = nov19 + 28_800 + (minutes * 60); subscription = "" } in
+       {
+         World.Stripe.account = "acct_1QKaiten24";
+         name = "Kaiten";
+         currency = "rub";
+         available = 4_812_300_00;
+         pending = 1_244_000_00;
+         customers =
+           [
+             customer "cus_KaiMaria" "Maria Koroleva" "maria@example.org";
+             customer "cus_KaiEkaterina" "Ekaterina Lis" "ekaterina@example.org";
+             customer "cus_KaiOlga" "Olga Belova" "olga@example.org";
+             customer "cus_KaiPavel" "Pavel Gromov" "pavel@example.org";
+             customer "cus_KaiTimur" "Timur Akhmetov" "timur@example.org";
+             customer "cus_KaiNikita" "Nikita Zuev" "nikita@example.org";
+             customer "cus_KaiDmitry" "Dmitry Orlov" "dmitry@example.org";
+           ];
+         prices = [];
+         subscriptions = [];
+         intents =
+           [
+             paid "pi_3QKa1050" 117000 "cus_KaiDmitry" "Order #1050" World.Stripe.Canceled 90;
+             paid "pi_3QKb1049" 405000 "cus_KaiNikita" "Order #1049 (duplicate charge, KAI-113)" World.Stripe.Succeeded 81;
+             paid "pi_3QKa1049" 405000 "cus_KaiNikita" "Order #1049" World.Stripe.Succeeded 80;
+             paid "pi_3QKa1047" 134000 "cus_KaiTimur" "Order #1047" timeout 70;
+             paid "pi_3QKa1046" 278000 "cus_KaiPavel" "Order #1046" World.Stripe.Succeeded 60;
+             paid "pi_3QKa1044" 312000 "cus_KaiOlga" "Order #1044" timeout 40;
+             paid "pi_3QKa1043" 99000 "cus_KaiMaria" "Order #1043" World.Stripe.Processing 30;
+             paid "pi_3QKa1042" 245000 "cus_KaiEkaterina" "Order #1042" World.Stripe.Succeeded 20;
+             paid "pi_3QKa1041" 189000 "cus_KaiMaria" "Order #1041" World.Stripe.Succeeded 10;
+           ];
+       });
     aws =
       {
         World.Aws.account = "kaiten-prod";
@@ -746,27 +816,31 @@ let world =
           ];
       };
     launchdarkly =
-      {
-        World.Launchdarkly.project = "kaiten";
-        flags =
-          [
-            ("new-onboarding", "New onboarding: screens 1–3", "Lena", "KAI-105", "New onboarding screens with the address step before the catalog.");
-            ("checkout-v2", "New checkout 2.4", "Igor", "KAI-111", "Kill switch for the new checkout: turning it off brings back the old address form.");
-            ("sbp-payments", "SBP payments", "Igor", "KAI-104", "Show SBP among the payment methods.");
-            ("ios-push-v2", "Push notifications via the new APNs key", "Misha", "KAI-108", "Send iOS push notifications with the new key and tokens.");
-            ("address-autodetect", "Address auto-detection", "Lena", "KAI-112", "Fill in the address from geolocation at the address step.");
-            ("reorder-one-tap", "One-tap reorder", "Misha", "KAI-109", "A \"Reorder\" button in the order history.");
-          ];
-        states =
-          [
-            ("new-onboarding", (`On, 20, "yesterday 17:40"));
-            ("checkout-v2", (`On, 100, "08:46"));
-            ("sbp-payments", (`On, 50, "08:30"));
-            ("ios-push-v2", (`On, 10, "yesterday 15:05"));
-            ("address-autodetect", (`Off, 0, "3 days ago"));
-            ("reorder-one-tap", (`Off, 0, "a week ago"));
-          ];
-      };
+      (let flag key name maintainer issue description state rollout updated rules targets =
+         let everywhere = { World.Launchdarkly.state = `On; rollout = 100; updated = "2026-11-12T10:00:00Z"; rules = []; targets = [] } in
+         {
+           World.Launchdarkly.key;
+           name;
+           maintainer;
+           description;
+           tags = [ issue; "release" ];
+           environments = [ ("production", { World.Launchdarkly.state; rollout; updated; rules; targets }); ("staging", everywhere); ("test", everywhere) ];
+         }
+       in
+       {
+         World.Launchdarkly.project = "kaiten";
+         title = "Kaiten";
+         environments = [ ("production", "Production"); ("staging", "Staging"); ("test", "Test") ];
+         flags =
+           [
+             flag "new-onboarding" "New onboarding: screens 1–3" "Lena" "KAI-105" "New onboarding screens with the address step before the catalog." `On 20 "2026-11-18T08:10:00Z" [ { World.Launchdarkly.description = "Staff first"; attribute = "email"; op = "endsWith"; values = [ "@kaiten.ru" ] } ] [ "user-lena" ];
+             flag "checkout-v2" "New checkout 2.4" "Igor" "KAI-111" "Kill switch for the new checkout: turning it off brings back the old address form." `On 100 "2026-11-19T09:10:00Z" [] [];
+             flag "sbp-payments" "SBP payments" "Igor" "KAI-104" "Show SBP among the payment methods." `On 50 "2026-11-18T10:10:00Z" [] [];
+             flag "ios-push-v2" "Push notifications via the new APNs key" "Misha" "KAI-108" "Send iOS push notifications with the new key and tokens." `On 10 "2026-11-19T11:10:00Z" [] [];
+             flag "address-autodetect" "Address auto-detection" "Lena" "KAI-112" "Fill in the address from geolocation at the address step." `Off 0 "2026-11-18T12:10:00Z" [] [];
+             flag "reorder-one-tap" "One-tap reorder" "Misha" "KAI-109" "A \"Reorder\" button in the order history." `Off 0 "2026-11-19T13:10:00Z" [] [];
+           ];
+       });
     posthog =
       {
         World.Posthog.project = "Kaiten";

@@ -36,7 +36,63 @@ module Sentry = struct
 end
 
 module Notion = struct
-  type t = { pages : (string * string * string * string * string) list  (** Id, title, author, updated, text. *) }
+  (** One block of a page body, in Notion's own kinds. *)
+  type block =
+    | Heading of string
+    | Paragraph of string
+    | Bullet of string
+    | Todo of [ `Checked | `Unchecked ] * string
+    | Quote of string
+    | Callout of string
+    | Code of string
+    | Table of string list list  (** Rows of cells, the header row first. *)
+    | Subpage of string  (** A child page, by id. *)
+    | Database of string  (** A child database, by id. *)
+
+  (** Where a page lives. *)
+  type parent =
+    | Workspace
+    | Under of string  (** A child of the page with this id. *)
+    | Row of string  (** A row of the database with this id. *)
+
+  type page = {
+    id : string;  (** 32 hexadecimal digits, as in a Notion URL. *)
+    title : string;
+    icon : string;
+    parent : parent;
+    author : string;
+    edited : string;  (** ISO 8601. *)
+    properties : (string * string) list;  (** A row's values by column name; a date column under Notion's `date:<Name>:start`. *)
+    blocks : block list;
+  }
+
+  (** What a database column holds. *)
+  type kind =
+    | Title
+    | Status of { to_do : string list; in_progress : string list; complete : string list }
+    | Select of string list
+    | Date
+    | Text
+
+  type database = {
+    id : string;
+    source : string;  (** The data source's UUID. *)
+    title : string;
+    parent : string;  (** The page it sits on. *)
+    columns : (string * kind) list;
+  }
+
+  type comment = { author : string; created : string; text : string }
+
+  type discussion = {
+    id : string;
+    page : string;
+    anchor : string;  (** The page text it is attached to; empty on a page-level discussion. *)
+    state : [ `Open | `Resolved ];
+    comments : comment list;  (** Oldest first. *)
+  }
+
+  type t = { pages : page list; databases : database list; discussions : discussion list }
 end
 
 module Linear = struct
@@ -203,11 +259,41 @@ module Postgres = struct
 end
 
 module Stripe = struct
+  type customer = { id : string; name : string; email : string; description : string; created : int  (** Unix seconds, like every time here. *) }
+
+  type price = { id : string; nickname : string; product : string; amount : int; interval : [ `Month | `Year ] }
+
+  (** Why a payment did not go through, as Stripe's last_payment_error has it. *)
+  type failure = { code : string; decline_code : string; message : string }
+
+  (** Where a payment stands. *)
+  type outcome = Succeeded | Processing | Failed of failure | Canceled
+
+  type intent = {
+    id : string;
+    amount : int;  (** In the currency's smallest unit, like every amount here. *)
+    customer : string;
+    description : string;
+    outcome : outcome;
+    created : int;
+    subscription : string;  (** The subscription it paid for; empty for a one-off payment. *)
+  }
+
+  (** Where a subscription stands, and whether it ends at the period's end. *)
+  type standing = Active of [ `Renews | `Ends_at_period_end ] | Past_due | Canceled of int  (** When it was canceled. *)
+
+  type subscription = { id : string; customer : string; price : string; item : string; standing : standing; created : int; period_end : int }
+
   type t = {
+    account : string;  (** The stripe_context of the one account. *)
+    name : string;
     currency : string;
-    available : int;  (** In the currency's smallest unit, like every amount here. *)
+    available : int;
     pending : int;
-    intents : (string * int * string * string * string * string) list;  (** Id, amount, customer, description, status, error. *)
+    customers : customer list;
+    prices : price list;
+    subscriptions : subscription list;
+    intents : intent list;  (** Newest first. *)
   }
 end
 
@@ -251,11 +337,28 @@ module Actions = struct
 end
 
 module Launchdarkly = struct
-  type t = {
-    project : string;
-    flags : (string * string * string * string * string) list;  (** Key, name, maintainer, issue, description. *)
-    states : (string * ([ `On | `Off ] * int * string)) list;  (** Flag key, whether it serves, rollout percent, updated. *)
+  (** A targeting rule that serves true: the attribute, the operator and the values it matches. *)
+  type rule = { description : string; attribute : string; op : string; values : string list }
+
+  (** What one environment serves for a flag. *)
+  type serving = {
+    state : [ `On | `Off ];
+    rollout : int;  (** Percent of contexts the default rule serves true to. *)
+    updated : string;  (** ISO 8601. *)
+    rules : rule list;
+    targets : string list;  (** Context keys that always get true. *)
   }
+
+  type flag = {
+    key : string;
+    name : string;
+    maintainer : string;
+    description : string;
+    tags : string list;  (** The issue key among them. *)
+    environments : (string * serving) list;  (** By environment key. *)
+  }
+
+  type t = { project : string; title : string; environments : (string * string) list;  (** Key and name, the critical one first. *) flags : flag list }
 end
 
 module Posthog = struct

@@ -549,77 +549,6 @@ let postgres { World.Postgres.database; tables } =
     };
   ]
 
-let stripe { World.Stripe.currency; available; pending; intents } =
-  let refunded = Hashtbl.create 8 in
-  let refunds = ref 0 in
-  let intent (id, amount, customer, description, status, error) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("amount", `Int amount);
-        ("amount_refunded", `Int (Option.value ~default:0 (Hashtbl.find_opt refunded id)));
-        ("currency", `String currency);
-        ("status", `String status);
-        ("customer", `String customer);
-        ("description", `String description);
-        ("error", `String error);
-      ]
-  in
-  [
-    {
-      Tool.name = "retrieve_balance";
-      about = "Account balance in the smallest currency unit.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          let back = Hashtbl.fold (fun _ amount sum -> sum + amount) refunded 0 in
-          Ok (`Assoc [ ("available", `Int (available - back)); ("pending", `Int pending); ("currency", `String currency) ]));
-    };
-    {
-      name = "list_payment_intents";
-      about = "Today's payments, amounts in the smallest currency unit.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "status" `String "succeeded, processing, requires_payment_method, canceled" ];
-      run =
-        (fun arguments ->
-          let keeps (_, _, _, _, status, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = status) (Tool.text arguments "status") in
-          Ok (`Assoc [ ("payment_intents", `List (List.map intent (List.filter keeps intents))) ]));
-    };
-    {
-      name = "create_refund";
-      about = "Refund a payment in full or in part.";
-      access = Tool.Changes;
-      fields =
-        [ Tool.required "payment_intent" `String "Payment id"; Tool.optional "amount" `Integer "Amount in the smallest currency unit, the remainder by default" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "payment_intent") (fun id ->
-              Result.bind
-                (Option.to_result ~none:(Tool.unknown "payment" (`String id)) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) intents))
-                (fun (_, total, _, _, status, _) ->
-                  let left = total - Option.value ~default:0 (Hashtbl.find_opt refunded id) in
-                  let amount = Tool.number arguments "amount" ~default:left in
-                  match status with
-                  | "succeeded" when amount > 0 && amount <= left ->
-                      Hashtbl.replace refunded id (total - left + amount);
-                      incr refunds;
-                      Ok
-                        (`Assoc
-                           [
-                             ("id", `String ("re_3QKr" ^ string_of_int !refunds));
-                             ("payment_intent", `String id);
-                             ("amount", `Int amount);
-                             ("currency", `String currency);
-                             ("status", `String "succeeded");
-                             ("created", `String (clock ()));
-                           ])
-                  | "succeeded" when left = 0 -> Error { Tool.code = "already_refunded"; id = `String id; text = "Payment " ^ id ^ " is already fully refunded" }
-                  | "succeeded" -> Error { Tool.code = "out_of_range"; id = `String id; text = Printf.sprintf "You can refund 1 to %d" left }
-                  | other -> Error { Tool.code = "not_refundable"; id = `String id; text = "Payment is " ^ other ^ ", nothing to refund" })));
-    };
-  ]
-
 let aws { World.Aws.account; instances; stopped; alarms; metrics } =
   let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, "stopped")) stopped)) in
   let instance (id, name, kind, zone, cpu) =
@@ -885,76 +814,6 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
     };
   ]
 
-let launchdarkly { World.Launchdarkly.project; flags; states } =
-  let states = Hashtbl.of_seq (List.to_seq states) in
-  let flag (key, name, maintainer, issue, _) =
-    let state, rollout, updated = Option.value ~default:(`Off, 0, "") (Hashtbl.find_opt states key) in
-    [
-      ("key", `String key);
-      ("name", `String name);
-      ("kind", `String "boolean");
-      ("on", `Bool (state = `On));
-      ("rollout", `Int rollout);
-      ("environment", `String "production");
-      ("maintainer", `String maintainer);
-      ("issue", `String issue);
-      ("updated", `String updated);
-    ]
-  in
-  let found arguments =
-    Result.bind (Tool.given arguments "flagKey") (fun key ->
-        Option.to_result ~none:(Tool.unknown "flag" (`String key)) (List.find_opt (fun (k, _, _, _, _) -> k = key) flags))
-  in
-  [
-    {
-      Tool.name = "list-feature-flags";
-      about = "Flags of the " ^ project ^ " project in the production environment.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("flags", `List (List.map (fun found -> `Assoc (flag found)) flags)) ]));
-    };
-    {
-      name = "get-feature-flag";
-      about = "One flag with its description.";
-      access = Tool.Reads;
-      fields = [ Tool.required "flagKey" `String "Flag key" ];
-      run =
-        (fun arguments ->
-          Result.map (fun ((_, _, _, _, description) as found) -> `Assoc (flag found @ [ ("description", `String description) ])) (found arguments));
-    };
-    {
-      name = "patch-feature-flag";
-      about = "Turn a flag on or off and set its rollout percentage. Without state it toggles the flag.";
-      access = Tool.Changes;
-      fields =
-        [
-          Tool.required "flagKey" `String "Flag key";
-          Tool.optional "state" `String "on or off";
-          Tool.optional "rollout" `Integer "Percentage of users, 0–100";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (found arguments) (fun ((key, _, _, _, _) as found) ->
-              let current, rollout, _ = Option.value ~default:(`Off, 0, "") (Hashtbl.find_opt states key) in
-              Result.bind
-                (Option.fold
-                   ~none:
-                     (Ok
-                        (Option.fold
-                           ~none:(match current with `On -> `Off | `Off -> `On)
-                           ~some:(fun _ -> current)
-                           (Yojson.Safe.Util.to_int_option (Yojson.Safe.Util.member "rollout" arguments))))
-                   ~some:(function "on" -> Ok `On | "off" -> Ok `Off | other -> Error { Tool.code = "invalid_state"; id = `String other; text = "state must be on or off, not " ^ other })
-                   (Tool.text arguments "state"))
-                (fun next ->
-                  let percent = Tool.number arguments "rollout" ~default:(match (current, next) with `Off, `On when rollout = 0 -> 100 | _ -> rollout) in
-                  if percent < 0 || percent > 100 then Error { Tool.code = "out_of_range"; id = `Int percent; text = "rollout must be between 0 and 100" }
-                  else (
-                    Hashtbl.replace states key (next, percent, clock ());
-                    Ok (`Assoc (flag found))))));
-    };
-  ]
-
 let posthog { World.Posthog.project; insights } =
   let funnel steps =
     let first = Option.fold ~none:1 ~some:(fun (_, count) -> max 1 count) (List.nth_opt steps 0) in
@@ -1074,11 +933,11 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("grafana", fun () -> grafana world.World.grafana);
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
     ("postgres", fun () -> postgres world.World.postgres);
-    ("stripe", fun () -> stripe world.World.stripe);
+    ("stripe", fun () -> Demo_stripe.tools world.World.stripe);
     ("aws", fun () -> aws world.World.aws);
     ("cloudflare", fun () -> cloudflare world.World.cloudflare);
     ("actions", fun () -> actions world.World.actions);
-    ("launchdarkly", fun () -> launchdarkly world.World.launchdarkly);
+    ("launchdarkly", fun () -> Demo_launchdarkly.tools world.World.launchdarkly);
     ("posthog", fun () -> posthog world.World.posthog);
     ("docker", fun () -> docker world.World.docker);
   ]

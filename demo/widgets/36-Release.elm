@@ -120,10 +120,10 @@ main =
                      , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
                      , Actions.listWorkflowRunsFeed (Json.Encode.object []) GotRuns
                      , Launchdarkly.listFeatureFlagsFeed (Json.Encode.object []) GotFlags
-                     , Notion.searchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release" ) ]) GotPages
+                     , Notion.notionSearchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release" ) ]) GotPages
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
                      ]
-                        ++ List.map (\page -> Notion.fetchFeed (Json.Encode.object [ ( "id", Json.Encode.string page.id ) ]) GotChecklist)
+                        ++ List.map (\page -> Notion.notionFetchFeed (Json.Encode.object [ ( "id", Json.Encode.string page.id ) ]) GotChecklist)
                             (List.take 1 (checklists model))
                     )
         }
@@ -249,7 +249,7 @@ update msg model =
             )
 
         GotPages value ->
-            ( { model | pages = received (many "pages" (Json.Decode.map2 Page (text "id") (text "title"))) value }, Cmd.none )
+            ( { model | pages = received (many "results" (Json.Decode.map2 Page (text "url") (text "title"))) value }, Cmd.none )
 
         GotChecklist value ->
             ( { model | checklist = received (text "text") value }, Cmd.none )
@@ -338,23 +338,30 @@ view model =
         named =
             release model
 
-        items =
+        todos =
             case model.checklist of
                 Ready body ->
-                    List.filter (\item -> not (String.isEmpty item))
-                        (List.map
-                            (\item ->
-                                if String.endsWith "." item then
-                                    String.dropRight 1 (String.trim item)
+                    List.filterMap
+                        (\line ->
+                            if String.startsWith "- [x] " (String.trim line) then
+                                Just ( String.dropLeft 6 (String.trim line), Widget.On )
 
-                                else
-                                    String.trim item
-                            )
-                            (String.split ". " (String.trim body))
+                            else if String.startsWith "- [ ] " (String.trim line) then
+                                Just ( String.dropLeft 6 (String.trim line), Widget.Off )
+
+                            else
+                                Nothing
                         )
+                        (String.lines body)
 
                 _ ->
                     []
+
+        items =
+            List.map Tuple.first todos
+
+        ticked item =
+            Set.member item model.ticked || List.member ( item, Widget.On ) todos
 
         meeting =
             List.head (List.filter (\event -> String.contains "go/no-go" event.title) (listed model.events))
@@ -427,7 +434,7 @@ view model =
                     (\_ ->
                         let
                             left =
-                                List.filter (\item -> not (Set.member item model.ticked)) items
+                                List.filter (\item -> not (ticked item)) items
                         in
                         if List.isEmpty left then
                             Clear "all checked"
@@ -556,7 +563,7 @@ view model =
          , Widget.steps (List.map (\( title, verdict ) -> ( title, step verdict )) checks)
          , Widget.columns
             [ Widget.progress "Issues done" done (List.length issues)
-            , Widget.progress "Checklist" (List.length (List.filter (\item -> Set.member item model.ticked) items)) (List.length items)
+            , Widget.progress "Checklist" (List.length (List.filter ticked items)) (List.length items)
             , Maybe.withDefault (Widget.muted "flag not found")
                 (Maybe.map
                     (\one ->
@@ -625,7 +632,7 @@ view model =
                             (List.map
                                 (\item ->
                                     Widget.checkbox item
-                                        (if Set.member item model.ticked then
+                                        (if ticked item then
                                             Widget.On
 
                                          else

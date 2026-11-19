@@ -331,39 +331,6 @@ let sentry { World.Sentry.project; issues; frames } =
     };
   ]
 
-let notion { World.Notion.pages } =
-  let page (id, title, author, updated, _) = `Assoc [ ("id", `String id); ("title", `String title); ("author", `String author); ("updated", `String updated) ] in
-  [
-    {
-      Tool.name = "search";
-      about = "Pages whose title contains the query.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of the title" ];
-      run =
-        (fun arguments ->
-          let query = String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments "query")) in
-          let has (_, title, _, _, _) =
-            let title = String.lowercase_ascii title and n = String.length query in
-            let rec at i = i + n <= String.length title && (String.sub title i n = query || at (i + 1)) in
-            n = 0 || at 0
-          in
-          Ok (`Assoc [ ("pages", `List (List.map page (List.filter has pages))) ]));
-    };
-    {
-      name = "fetch";
-      about = "Page text.";
-      access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Page id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "page" (`String id))
-                (Option.map
-                   (fun ((_, _, _, _, text) as p) -> match page p with `Assoc fields -> `Assoc (fields @ [ ("text", `String text) ]) | other -> other)
-                   (List.find_opt (fun (i, _, _, _, _) -> i = id) pages))));
-    };
-  ]
-
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
     ("slack", fun () -> slack world.World.slack);
@@ -372,5 +339,5 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("github", fun () -> github world.World.github);
     ("calendar", fun () -> calendar world.World.calendar);
     ("sentry", fun () -> sentry world.World.sentry);
-    ("notion", fun () -> notion world.World.notion);
+    ("notion", fun () -> Demo_notion.tools world.World.notion);
   ]
