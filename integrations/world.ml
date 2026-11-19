@@ -130,10 +130,21 @@ module Trello = struct
 end
 
 module Confluence = struct
-  type t = {
-    spaces : (string * string) list;  (** Key, name. *)
-    pages : (string * string * string * string * string * string) list;  (** Id, space, title, author, updated, body. *)
+  type space = { key : string; name : string; about : string }
+  type comment = { author : string; created : string; body : string }
+
+  type page = {
+    id : string;
+    space : string;  (** The space's key. *)
+    parent : string option;  (** The page above it in the tree; a space's home page has none. *)
+    title : string;
+    author : string;
+    updated : string;
+    body : string;  (** Markdown. *)
+    comments : comment list;
   }
+
+  type t = { me : string;  (** Who writes new pages and comments. *) spaces : space list; pages : page list }
 end
 
 module Figma = struct

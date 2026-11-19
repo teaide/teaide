@@ -196,83 +196,6 @@ let trello { World.Trello.board; lists; cards } =
     };
   ]
 
-let confluence { World.Confluence.spaces; pages } =
-  let pages = ref pages in
-  let fields (id, space, title, author, updated, _) =
-    [ ("id", `String id); ("space", `String space); ("title", `String title); ("author", `String author); ("updated", `String updated) ]
-  in
-  [
-    {
-      Tool.name = "getConfluenceSpaces";
-      about = "Confluence spaces.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`Assoc
-               [
-                 ( "spaces",
-                   `List
-                     (List.map
-                        (fun (key, name) ->
-                          `Assoc
-                            [
-                              ("key", `String key);
-                              ("name", `String name);
-                              ("pages", `Int (List.length (List.filter (fun (_, s, _, _, _, _) -> s = key) !pages)));
-                            ])
-                        spaces) );
-               ]));
-    };
-    {
-      name = "searchConfluenceUsingCql";
-      about = "Pages whose title or text contains the query; an empty query returns all pages.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "cql" `String "Text to search for" ];
-      run =
-        (fun arguments ->
-          Ok
-            (`Assoc
-               [
-                 ( "results",
-                   `List
-                     (List.filter_map
-                        (fun ((_, _, title, _, _, body) as page) -> if searched arguments "cql" [ title; body ] then Some (`Assoc (fields page)) else None)
-                        !pages) );
-               ]));
-    };
-    {
-      name = "getConfluencePage";
-      about = "A page with its text.";
-      access = Tool.Reads;
-      fields = [ Tool.required "pageId" `String "Page id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "pageId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "page" (`String id))
-                (Option.map
-                   (fun ((_, _, _, _, _, body) as page) -> `Assoc (fields page @ [ ("body", `String body) ]))
-                   (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !pages))));
-    };
-    {
-      name = "createConfluencePage";
-      about = "Create a page in a space.";
-      access = Tool.Changes;
-      fields = [ Tool.required "spaceKey" `String "Space key"; Tool.required "title" `String "Title"; Tool.required "body" `String "Text" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "spaceKey") (fun space ->
-              Result.bind (Tool.given arguments "title") (fun title ->
-                  Result.map
-                    (fun body ->
-                      let created = (string_of_int (101 + List.length !pages), space, title, "You", "2026-11-18", body) in
-                      pages := !pages @ [ created ];
-                      `Assoc (fields created @ [ ("body", `String body) ]))
-                    (Tool.given arguments "body"))));
-    };
-  ]
-
 let figma { World.Figma.files; comments } =
   let comments = ref comments in
   let summary (key, name, modified, editor, _) =
@@ -978,7 +901,6 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
     ("asana", fun () -> asana world.World.asana);
     ("trello", fun () -> trello world.World.trello);
-    ("confluence", fun () -> confluence world.World.confluence);
     ("figma", fun () -> figma world.World.figma);
     ("gdrive", fun () -> gdrive world.World.gdrive);
     ("gmail", fun () -> gmail world.World.gmail);

@@ -384,6 +384,78 @@ block("linear", async () => {
 // ── end Notion
 
 // ── Confluence
+block("confluence", async () => {
+  const cloudId = (await result("confluence", "getAccessibleAtlassianResources", {}))?.[0]?.id;
+  check("Confluence: getAccessibleAtlassianResources gives the site's cloudId", !!cloudId);
+  const content = (contentId) => result("confluence", "getConfluenceContent", { cloudId, contentId });
+  const comments = async (contentId) => (await result("confluence", "listConfluenceComments", { cloudId, contentId }))?.results ?? [];
+  const submit = async (scope, placeholder, value) => {
+    const area = page.locator(`${scope} cds-textarea[placeholder^="${placeholder}"]`).first();
+    await area.locator("textarea").fill(value);
+    await area.locator("textarea").press("Meta+Enter");
+  };
+
+  await screen("Confluence");
+  check("Confluence: a space opens on its page tree and home page", !!(await screenShows(/Taxonomy[\s\S]*Taxonomy home[\s\S]*Release 1\.4 ships Friday/, 60000)) && !!(await until(async () => ((await page.locator('#screen [data-branch="108"]').count()) > 0 ? true : null))), (await screenText()).slice(0, 400));
+  check("Confluence: the tree nests pages under their parents", (await page.locator('#screen [data-branch="108"] [data-branch="105"], #screen cds-tree-node[data-branch="108"] cds-tree-node[data-branch="105"]').count()) > 0);
+  if (shots) await page.screenshot({ path: join(shots, "native-confluence-home.png") });
+
+  await page.locator('#screen [data-branch="105"]').first().click();
+  check("Confluence: a page opens from the tree with its body, breadcrumb and comments", !!(await screenShows(/Postmortem: posts API 500s[\s\S]*posts\.authorId[\s\S]*Comments[\s\S]*PagerDuty Q3TAX8P1/)), (await screenText()).slice(0, 400));
+  check("Confluence: the breadcrumb follows the page's ancestors", /Taxonomy home\s*\/?\s*Engineering/.test((await page.locator("#screen cds-breadcrumb").first().innerText()).replace(/\n/g, " ")), await page.locator("#screen cds-breadcrumb").first().innerText());
+  if (shots) await page.screenshot({ path: join(shots, "native-confluence-page.png") });
+  await submit("#screen", "Add a comment", "Linked the Vercel build log of dpl_9Kx2mT");
+  check("Confluence: a comment is added and drawn", !!(await screenShows(/Linked the Vercel build log of dpl_9Kx2mT/)) && (await comments("105")).length === 3);
+  await page.locator("#screen cds-accordion-item", { hasText: "Edit page" }).first().click();
+  await submit("#screen", "New body", "08:40 deploy, 08:52 page, 09:20 fix: STRIPE_PRO_PRICE_ID added and prod redeployed.");
+  check("Confluence: the edit form saves a new body", !!(await until(async () => (/09:20 fix/.test((await content("105"))?.body ?? "") ? true : null))) && !!(await screenShows(/09:20 fix: STRIPE_PRO_PRICE_ID/)));
+
+  const search = page.locator("#screen cds-search").first();
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "webhooks" }, bubbles: true })));
+  check("Confluence: search lists matching pages in place of the tree", !!(await screenShows(/Stripe billing: checkout, portal and webhooks[\s\S]*BillingForm/)) && (await page.locator("#screen cds-tree-view").count()) === 0);
+  await page.locator("#screen cds-link", { hasText: "Stripe billing" }).first().click();
+  check("Confluence: a search result opens the page", !!(await screenShows(/Stripe billing: checkout, portal and webhooks[\s\S]*lib\/subscription\.ts/)));
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "" }, bubbles: true })));
+
+  await page.locator("#screen cds-button", { hasText: "Create page" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Runbook: failed production build");
+  await submit("#screen", "Body in Markdown", "Check the Vercel build log first, then the environment variables.");
+  check("Confluence: the new page form publishes a page and opens it", !!(await screenShows(/Published Runbook: failed production build[\s\S]*Check the Vercel build log first/)), (await screenText()).slice(0, 300));
+  check("Confluence: the new page joins the tree under the space's home", !!(await until(async () => ((await page.locator('#screen [data-branch="110"]').count()) > 0 ? true : null))) && (await content("110"))?.parentId === "100");
+
+  await page.locator("#screen cds-dropdown[title-text=Space]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "Support" } }, bubbles: true })));
+  check("Confluence: the space dropdown switches spaces", !!(await screenShows(/Support home[\s\S]*Macros for the most common tickets/)) && !!(await until(async () => ((await page.locator('#screen [data-branch="106"]').count()) > 0 ? true : null))));
+
+  await cards();
+  for (const name of ["ConfluenceSpaces", "ConfluenceTree", "ConfluencePage", "ConfluenceSearch"]) await reveal(name);
+  check("Confluence: spaces stand alone as a widget", !!(await shows("ConfluenceSpaces", /TAX[\s\S]*Taxonomy[\s\S]*SUP[\s\S]*Support/)));
+  check("Confluence: the page tree stands alone as a widget", !!(await shows("ConfluenceTree", /Taxonomy home[\s\S]*Release 1\.4 ships Friday/)) && (await page.locator('#w-ConfluenceTree [data-branch="105"]').count()) > 0);
+  check("Confluence: the page view stands alone on the page changed last", !!(await shows("ConfluencePage", /Runbook: failed production build[\s\S]*Comments/)), (await text("ConfluencePage")).slice(0, 200));
+  check("Confluence: search stands alone as a widget", !!(await shows("ConfluenceSearch", /Release notes 1\.4[\s\S]*TAX/)));
+  await shoot("ConfluencePage");
+  await shoot("ConfluenceTree");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"ConfluencePage"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("Confluence: switched to live", !!(await use("confluence", "live", "getAccessibleAtlassianResources", {})));
+  await reveal("ConfluencePage");
+  check("Confluence: the page widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /Comments/.test(await text("ConfluencePage")) ? true : null), 60000)));
+  await submit("#w-ConfluencePage", "Add a comment", "Looks good");
+  await consent("confluence", "createConfluenceComment", "Deny");
+  check(
+    "Confluence: a denied comment shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-ConfluencePage .cds--inline-notification--error").count()) > 0 ? true : null))),
+    (await text("ConfluencePage")).slice(0, 200),
+  );
+  check("Confluence: back to demo", !!(await use("confluence", "demo", "getAccessibleAtlassianResources", {})));
+});
 // ── end Confluence
 
 // ── Vercel

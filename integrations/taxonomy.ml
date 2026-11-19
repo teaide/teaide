@@ -665,26 +665,111 @@ let world =
       };
     confluence =
       {
-        World.Confluence.spaces = [ ("TAX", "Taxonomy"); ("SUP", "Support") ];
+        World.Confluence.me = "Anya";
+        spaces =
+          [ { World.Confluence.key = "TAX"; name = "Taxonomy"; about = "Product and engineering docs for Taxonomy" }; { World.Confluence.key = "SUP"; name = "Support"; about = "Macros and scripts for the support team" } ];
         pages =
           [
-            ("101", "TAX", "Release notes 1.4", "Anya", "2026-11-17", "Editor autosave (TAX-128). Billing page with the renewal date (TAX-121). Dark mode toggle in the header (TAX-136). Stripe API 2023-10-16 (TAX-124). Fixed the Editor.js double mount (TAX-129).");
-            ( "102",
-              "TAX",
-              "Stripe billing: checkout, portal and webhooks",
-              "Igor",
-              "2026-11-12",
-              "BillingForm → GET /api/users/stripe → Stripe Checkout or the billing portal → POST /api/webhooks/stripe. checkout.session.completed stores the subscription on users; invoice.payment_succeeded moves stripe_current_period_end. lib/subscription.ts treats the plan as PRO for a day after the period ends." );
-            ("103", "TAX", "Editor 1.4: requirements", "Lena", "2026-11-15", "Autosave every 10 seconds, a quiet Saved toast, no lost first block (TAX-129). 7 of 10 writers lost a draft at least once.");
-            ("104", "TAX", "Release 1.4 test plan", "Oleg", "2026-11-17", "Regression on the preview Thursday before the freeze. Blockers: TAX-131 (posts API) and TAX-138 (double PRO). Cases are in Airtable \"1.4 test cases\".");
-            ( "105",
-              "TAX",
-              "Postmortem: posts API 500s after the author_id migration",
-              "Igor",
-              "2026-11-18",
-              "08:40 Deploy prod ran prisma migrate deploy, then vercel build failed on STRIPE_PRO_PRICE_ID. Production kept the 1.3.2 Prisma client, which queries posts.authorId in app/api/posts/route.ts:23. 1240 events in Sentry (TAXONOMY-4F)." );
-            ("106", "SUP", "Support macro: double PRO subscription", "Oleg", "2026-11-16", "Apologize, cancel the second subscription in Stripe and refund it. Bug TAX-138 is fixed in 1.4.");
-            ("107", "TAX", "Auth: magic links and GitHub", "Igor", "2026-11-10", "lib/auth.ts: GitHubProvider and EmailProvider through Postmark, JWT sessions; middleware.ts guards /dashboard and /editor. Previews need POSTMARK_SIGN_IN_TEMPLATE (TAX-133).");
+            {
+              World.Confluence.id = "100";
+              space = "TAX";
+              parent = None;
+              title = "Taxonomy home";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "Release 1.4 ships Friday, November 20. Start with the release notes and the test plan; engineering notes live under Engineering.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "101";
+              space = "TAX";
+              parent = Some "100";
+              title = "Release notes 1.4";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "Editor autosave (TAX-128). Billing page with the renewal date (TAX-121). Dark mode toggle in the header (TAX-136). Stripe API 2023-10-16 (TAX-124). Fixed the Editor.js double mount (TAX-129).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "102";
+              space = "TAX";
+              parent = Some "108";
+              title = "Stripe billing: checkout, portal and webhooks";
+              author = "Igor";
+              updated = "2026-11-12";
+              body = "BillingForm → GET /api/users/stripe → Stripe Checkout or the billing portal → POST /api/webhooks/stripe. checkout.session.completed stores the subscription on users; invoice.payment_succeeded moves stripe_current_period_end. lib/subscription.ts treats the plan as PRO for a day after the period ends.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "103";
+              space = "TAX";
+              parent = Some "100";
+              title = "Editor 1.4: requirements";
+              author = "Lena";
+              updated = "2026-11-15";
+              body = "Autosave every 10 seconds, a quiet Saved toast, no lost first block (TAX-129). 7 of 10 writers lost a draft at least once.";
+              comments = [ { World.Confluence.author = "Misha"; created = "2026-11-16T12:00"; body = "Autosave is behind the editor-autosave flag until PR #91 is merged, TAX-128." } ];
+            };
+            {
+              World.Confluence.id = "104";
+              space = "TAX";
+              parent = Some "101";
+              title = "Release 1.4 test plan";
+              author = "Oleg";
+              updated = "2026-11-17";
+              body = "Regression on the preview Thursday before the freeze. Blockers: TAX-131 (posts API) and TAX-138 (double PRO). Cases are in Airtable \"1.4 test cases\".";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "105";
+              space = "TAX";
+              parent = Some "108";
+              title = "Postmortem: posts API 500s after the author_id migration";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "08:40 Deploy prod ran prisma migrate deploy, then vercel build failed on STRIPE_PRO_PRICE_ID. Production kept the 1.3.2 Prisma client, which queries posts.authorId in app/api/posts/route.ts:23. 1240 events in Sentry (TAXONOMY-4F).";
+              comments = [ { World.Confluence.author = "Anya"; created = "2026-11-19T09:10"; body = "Please add the timeline of the Vercel build dpl_9Kx2mT and who was paged (PagerDuty Q3TAX8P1)." }; { World.Confluence.author = "Igor"; created = "2026-11-19T09:40"; body = "Added. Action item: fail the deploy before prisma migrate deploy when the build cannot pass, TAX-131." } ];
+            };
+            {
+              World.Confluence.id = "106";
+              space = "SUP";
+              parent = Some "109";
+              title = "Support macro: double PRO subscription";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Apologize, cancel the second subscription in Stripe and refund it. Bug TAX-138 is fixed in 1.4.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "107";
+              space = "TAX";
+              parent = Some "108";
+              title = "Auth: magic links and GitHub";
+              author = "Igor";
+              updated = "2026-11-10";
+              body = "lib/auth.ts: GitHubProvider and EmailProvider through Postmark, JWT sessions; middleware.ts guards /dashboard and /editor. Previews need POSTMARK_SIGN_IN_TEMPLATE (TAX-133).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "108";
+              space = "TAX";
+              parent = Some "100";
+              title = "Engineering";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "How the app is built: billing, auth and the postmortems. Code lives in app/, components/ and lib/.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "109";
+              space = "SUP";
+              parent = None;
+              title = "Support home";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Macros for the most common tickets. Billing questions first.";
+              comments = [  ];
+            };
           ];
       };
     figma =

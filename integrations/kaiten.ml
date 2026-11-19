@@ -471,16 +471,111 @@ let world =
       };
     confluence =
       {
-        World.Confluence.spaces = [ ("KAI", "Kaiten"); ("SUP", "Support") ];
+        World.Confluence.me = "Anya";
+        spaces =
+          [ { World.Confluence.key = "KAI"; name = "Kaiten"; about = "Product and engineering docs for Kaiten" }; { World.Confluence.key = "SUP"; name = "Support"; about = "Scripts for the support team" } ];
         pages =
           [
-            ("101", "KAI", "Release notes 2.4", "Anya", "2026-11-17", "SBP payments (KAI-104). New four-screen onboarding (KAI-105). Push notifications on iOS 18 arrive again (KAI-108). Fixed the cart crash on an empty address (KAI-111).");
-            ("102", "KAI", "SBP: integration flow and refunds", "Igor", "2026-11-12", "Client → Voskhod bank via deeplink → webhook /payments/sbp/callback → kaiten://pay/result. Refunds go through the bank API within 3 days. Gateway 504 timeouts are retried (Sentry S-874).");
-            ("103", "KAI", "Onboarding 2.4: requirements", "Lena", "2026-11-15", "Screens: Welcome → Address → Catalog → First order. 8 of 12 users drop off at the address step, so 2.5 gets auto-detection (KAI-112).");
-            ("104", "KAI", "Release 2.4 test plan", "Oleg", "2026-11-17", "Regression on staging Thursday before the freeze. Blockers: KAI-111 (cart) and KAI-113 (double charge). Cases are in Airtable \"2.4 test cases\".");
-            ("105", "KAI", "Postmortem: cart crash on an empty address", "Igor", "2026-11-18", "After the profile migration some users have address = null. checkout.ts:88 reads address.street without a check. 312 events in Sentry (S-881).");
-            ("106", "SUP", "Support script: double charge", "Oleg", "2026-11-16", "Apologize, check the payment in the admin panel, refund the second charge. Bug KAI-113 is being fixed for 2.4.");
-            ("107", "KAI", "iOS push: APNs checklist", "Misha", "2026-11-14", "New APNs certificate, token re-registration on launch, testing on iOS 18. Issue MOB-31 in Linear.");
+            {
+              World.Confluence.id = "100";
+              space = "KAI";
+              parent = None;
+              title = "Kaiten home";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "Release 2.4 ships Friday. Start with the release notes and the test plan; engineering notes live under Engineering.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "101";
+              space = "KAI";
+              parent = Some "100";
+              title = "Release notes 2.4";
+              author = "Anya";
+              updated = "2026-11-17";
+              body = "SBP payments (KAI-104). New four-screen onboarding (KAI-105). Push notifications on iOS 18 arrive again (KAI-108). Fixed the cart crash on an empty address (KAI-111).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "102";
+              space = "KAI";
+              parent = Some "108";
+              title = "SBP: integration flow and refunds";
+              author = "Igor";
+              updated = "2026-11-12";
+              body = "Client → Voskhod bank via deeplink → webhook /payments/sbp/callback → kaiten://pay/result. Refunds go through the bank API within 3 days. Gateway 504 timeouts are retried (Sentry S-874).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "103";
+              space = "KAI";
+              parent = Some "100";
+              title = "Onboarding 2.4: requirements";
+              author = "Lena";
+              updated = "2026-11-15";
+              body = "Screens: Welcome → Address → Catalog → First order. 8 of 12 users drop off at the address step, so 2.5 gets auto-detection (KAI-112).";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "104";
+              space = "KAI";
+              parent = Some "101";
+              title = "Release 2.4 test plan";
+              author = "Oleg";
+              updated = "2026-11-17";
+              body = "Regression on staging Thursday before the freeze. Blockers: KAI-111 (cart) and KAI-113 (double charge). Cases are in Airtable \"2.4 test cases\".";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "105";
+              space = "KAI";
+              parent = Some "108";
+              title = "Postmortem: cart crash on an empty address";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "After the profile migration some users have address = null. checkout.ts:88 reads address.street without a check. 312 events in Sentry (S-881).";
+              comments = [ { World.Confluence.author = "Anya"; created = "2026-11-19T09:10"; body = "Please add how many orders were affected." } ];
+            };
+            {
+              World.Confluence.id = "106";
+              space = "SUP";
+              parent = Some "109";
+              title = "Support script: double charge";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Apologize, check the payment in the admin panel, refund the second charge. Bug KAI-113 is being fixed for 2.4.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "107";
+              space = "KAI";
+              parent = Some "108";
+              title = "iOS push: APNs checklist";
+              author = "Misha";
+              updated = "2026-11-14";
+              body = "New APNs certificate, token re-registration on launch, testing on iOS 18. Issue MOB-31 in Linear.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "108";
+              space = "KAI";
+              parent = Some "100";
+              title = "Engineering";
+              author = "Igor";
+              updated = "2026-11-18";
+              body = "How the app is built: payments, push notifications and the postmortems.";
+              comments = [  ];
+            };
+            {
+              World.Confluence.id = "109";
+              space = "SUP";
+              parent = None;
+              title = "Support home";
+              author = "Oleg";
+              updated = "2026-11-16";
+              body = "Scripts for the most common tickets. Payment questions first.";
+              comments = [  ];
+            };
           ];
       };
     figma =
