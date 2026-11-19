@@ -289,13 +289,58 @@ module Pagerduty = struct
 end
 
 module Grafana = struct
-  (** Words that pick it, PromQL, unit, 10-minute points from 08:00. *)
-  type query = string list * string * string * float list
+  (** One time series a PromQL expression answers with. *)
+  type series = {
+    words : string list;  (** An expression that mentions any of them gets this series. *)
+    expr : string;  (** The PromQL it stands for. *)
+    metric : string;  (** The metric name, as [list_prometheus_metric_names] lists it. *)
+    labels : (string * string) list;
+    values : float list;  (** 10-minute points from [start]. *)
+  }
+
+  (** How a panel draws its query. *)
+  type drawing = Timeseries | Stat
+
+  type panel = { title : string; drawing : drawing; expr : string; unit : string  (** A Grafana unit id, e.g. reqps. *) }
+
+  (** Whether the person starred a dashboard. *)
+  type pin = Starred | Plain
+
+  type dashboard = {
+    uid : string;
+    title : string;
+    about : string;
+    folder : string;  (** A folder's uid. *)
+    tags : string list;
+    pin : pin;
+    panels : panel list;
+  }
+
+  (** Where an alert rule stands. *)
+  type state = Firing | Pending | Normal
+
+  type rule = {
+    uid : string;
+    title : string;
+    state : state;
+    folder : string;  (** A folder's uid. *)
+    group : string;
+    wait : string;  (** The pending period as a Go duration, e.g. 5m0s. *)
+    expr : string;
+    labels : (string * string) list;
+    summary : string;
+  }
+
+  type datasource = { uid : string; name : string; kind : string  (** prometheus, loki… *) }
 
   type t = {
-    dashboards : (string * string * string * string list) list;  (** Uid, title, folder, tags. *)
-    queries : query * query list;  (** The default query first. *)
-    rules : (string * string * string * string * string) list;  (** Uid, title, state, service, pending period. *)
+    site : string;  (** The Grafana base URL. *)
+    start : string;  (** When every series starts, ISO 8601 in UTC. *)
+    datasources : datasource list;  (** The default one first. *)
+    folders : (string * string) list;  (** Uid, title. *)
+    dashboards : dashboard list;
+    series : series * series list;  (** The series of an expression nothing else matches first. *)
+    rules : rule list;
   }
 end
 

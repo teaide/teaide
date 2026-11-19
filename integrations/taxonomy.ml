@@ -1103,36 +1103,167 @@ let world =
           ];
       };
     grafana =
-      {
-        World.Grafana.dashboards =
-          [
-            ("tax-api", "API: RED metrics for /api/*", "Taxonomy", [ "api"; "sre" ]);
-            ("tax-posts", "Posts: created, updated, published", "Taxonomy", [ "posts" ]);
-            ("tax-billing", "Billing: Stripe checkout and webhooks", "Taxonomy", [ "billing"; "stripe" ]);
-            ("tax-db", "Postgres and pgbouncer", "Infrastructure", [ "db" ]);
-            ("tax-release", "Release 1.4: rollout", "Releases", [ "release"; "1.4" ]);
-            ("tax-web", "Web vitals: dashboard and editor", "Taxonomy", [ "web" ]);
-            ("tax-business", "Signups and PRO subscriptions", "Business", [ "pro" ]);
-          ];
-        queries =
-          ( ([ "post" ], "sum(rate(taxonomy_posts_created_total[5m])) * 60", "posts/min", [ 18.; 21.; 24.; 26.; 29.; 9.; 2.; 1.; 1.; 2.; 1.; 1. ]),
-            [
-              ( [ "5xx"; "error"; "api" ],
-                "sum(rate(http_requests_total{service=\"api\",code=~\"5..\"}[5m]))",
-                "req/s",
-                [ 0.1; 0.1; 0.2; 0.1; 0.2; 18.4; 31.2; 33.9; 32.6; 30.8; 29.4; 27.7 ] );
-              ([ "pro"; "subscription" ], "sum(taxonomy_pro_subscriptions)", "subscriptions", [ 412.; 412.; 413.; 413.; 414.; 414.; 415.; 416.; 416.; 417.; 418.; 418. ]);
-            ] );
-        rules =
-          [
-            ("ar-api-5xx", "api 5xx > 1 req/s", "firing", "api", "5m");
-            ("ar-posts-drop", "Fewer than 5 posts per minute", "firing", "api", "10m");
-            ("ar-pgbouncer-waiting", "pgbouncer clients waiting > 30", "firing", "db", "5m");
-            ("ar-webhook-lag", "Stripe webhook lag > 60 s", "pending", "webhooks", "10m");
-            ("ar-og-latency", "OG image p95 > 2 s", "pending", "web", "15m");
-            ("ar-dashboard-lcp", "Dashboard LCP > 2.5 s", "normal", "web", "30m");
-          ];
-      };
+      (let posts = "sum(rate(taxonomy_posts_created_total[5m])) * 60" in
+       let errors = "sum(rate(http_requests_total{service=\"api\",code=~\"5..\"}[5m]))" in
+       let requests = "sum(rate(http_requests_total{service=\"api\"}[5m]))" in
+       let latency = "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{route=\"/api/posts\"}[5m])) by (le))" in
+       let waiting = "max(pgbouncer_pools_client_waiting_connections{database=\"taxonomy\"})" in
+       let subscriptions = "sum(taxonomy_pro_subscriptions)" in
+       let lag = "max(stripe_webhook_lag_seconds)" in
+       let lcp = "histogram_quantile(0.75, sum(rate(web_vitals_lcp_seconds_bucket{view=\"/dashboard\"}[30m])) by (le))" in
+       {
+         World.Grafana.site = "https://taxonomy.grafana.net";
+         start = "2026-11-18T08:00:00Z";
+         datasources = [ { uid = "prom-prod"; name = "Prometheus (prod)"; kind = "prometheus" }; { uid = "loki-prod"; name = "Loki (prod)"; kind = "loki" } ];
+         folders = [ ("f-taxonomy", "Taxonomy"); ("f-infra", "Infrastructure"); ("f-releases", "Releases"); ("f-business", "Business") ];
+         dashboards =
+           [
+             {
+               uid = "tax-api";
+               title = "API: RED metrics for /api/*";
+               about = "Rate, errors and duration of the Next.js API routes";
+               folder = "f-taxonomy";
+               tags = [ "api"; "sre" ];
+               pin = Plain;
+               panels =
+                 [
+                   { title = "Requests per second"; drawing = Timeseries; expr = requests; unit = "reqps" };
+                   { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" };
+                   { title = "GET /api/posts p95"; drawing = Timeseries; expr = latency; unit = "s" };
+                   { title = "pgbouncer clients waiting"; drawing = Stat; expr = waiting; unit = "short" };
+                 ];
+             };
+             {
+               uid = "tax-posts";
+               title = "Posts: created, updated, published";
+               about = "What writers do in the editor";
+               folder = "f-taxonomy";
+               tags = [ "posts" ];
+               pin = Plain;
+               panels = [ { title = "Posts created per minute"; drawing = Timeseries; expr = posts; unit = "short" }; { title = "GET /api/posts p95"; drawing = Timeseries; expr = latency; unit = "s" } ];
+             };
+             {
+               uid = "tax-billing";
+               title = "Billing: Stripe checkout and webhooks";
+               about = "PRO subscriptions and the webhook queue";
+               folder = "f-taxonomy";
+               tags = [ "billing"; "stripe" ];
+               pin = Plain;
+               panels = [ { title = "PRO subscriptions"; drawing = Stat; expr = subscriptions; unit = "short" }; { title = "Stripe webhook lag"; drawing = Timeseries; expr = lag; unit = "s" } ];
+             };
+             {
+               uid = "tax-db";
+               title = "Postgres and pgbouncer";
+               about = "Connections and waiting clients";
+               folder = "f-infra";
+               tags = [ "db" ];
+               pin = Plain;
+               panels = [ { title = "pgbouncer clients waiting"; drawing = Timeseries; expr = waiting; unit = "short" } ];
+             };
+             {
+               uid = "tax-release";
+               title = "Release 1.4: rollout";
+               about = "Errors and posts while 1.4 rolls out";
+               folder = "f-releases";
+               tags = [ "release"; "1.4" ];
+               pin = Plain;
+               panels = [ { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" }; { title = "Posts created per minute"; drawing = Timeseries; expr = posts; unit = "short" } ];
+             };
+             {
+               uid = "tax-web";
+               title = "Web vitals: dashboard and editor";
+               about = "LCP of the dashboard";
+               folder = "f-taxonomy";
+               tags = [ "web" ];
+               pin = Plain;
+               panels = [ { title = "Dashboard LCP p75"; drawing = Timeseries; expr = lcp; unit = "s" } ];
+             };
+             {
+               uid = "tax-business";
+               title = "Signups and PRO subscriptions";
+               about = "The numbers the go/no-go looks at";
+               folder = "f-business";
+               tags = [ "pro" ];
+               pin = Starred;
+               panels = [ { title = "Posts created per minute"; drawing = Timeseries; expr = posts; unit = "short" }; { title = "PRO subscriptions"; drawing = Stat; expr = subscriptions; unit = "short" } ];
+             };
+           ];
+         series =
+           ( { words = [ "post" ]; expr = posts; metric = "taxonomy_posts_created_total"; labels = [ ("service", "api") ]; values = [ 18.; 21.; 24.; 26.; 29.; 9.; 2.; 1.; 1.; 2.; 1.; 1. ] },
+             [
+               {
+                 words = [ "5.."; "5xx"; "error" ];
+                 expr = errors;
+                 metric = "http_requests_total";
+                 labels = [ ("service", "api"); ("code", "500") ];
+                 values = [ 0.1; 0.1; 0.2; 0.1; 0.2; 18.4; 31.2; 33.9; 32.6; 30.8; 29.4; 27.7 ];
+               };
+               { words = [ "duration"; "latency" ]; expr = latency; metric = "http_request_duration_seconds_bucket"; labels = [ ("route", "/api/posts") ]; values = [ 0.04; 0.04; 0.05; 0.04; 0.05; 0.64; 1.22; 1.31; 1.19; 0.98; 0.87; 0.76 ] };
+               { words = [ "pgbouncer"; "waiting" ]; expr = waiting; metric = "pgbouncer_pools_client_waiting_connections"; labels = [ ("database", "taxonomy") ]; values = [ 0.; 0.; 1.; 0.; 2.; 21.; 34.; 38.; 36.; 35.; 33.; 31. ] };
+               { words = [ "pro"; "subscription" ]; expr = subscriptions; metric = "taxonomy_pro_subscriptions"; labels = []; values = [ 412.; 412.; 413.; 413.; 414.; 414.; 415.; 416.; 416.; 417.; 418.; 418. ] };
+               { words = [ "webhook"; "lag" ]; expr = lag; metric = "stripe_webhook_lag_seconds"; labels = [ ("service", "webhooks") ]; values = [ 2.; 3.; 2.; 4.; 3.; 12.; 38.; 52.; 47.; 41.; 36.; 30. ] };
+               { words = [ "lcp"; "vitals" ]; expr = lcp; metric = "web_vitals_lcp_seconds_bucket"; labels = [ ("view", "/dashboard") ]; values = [ 1.8; 1.9; 1.8; 2.0; 1.9; 2.1; 2.2; 2.1; 2.0; 2.1; 2.0; 1.9 ] };
+               { words = [ "http_requests_total"; "rps" ]; expr = requests; metric = "http_requests_total"; labels = [ ("service", "api") ]; values = [ 42.; 49.; 58.; 66.; 74.; 88.; 101.; 104.; 112.; 115.; 121.; 127. ] };
+             ] );
+         rules =
+           [
+             {
+               uid = "ar-api-5xx";
+               title = "api 5xx > 1 req/s";
+               state = Firing;
+               folder = "f-taxonomy";
+               group = "api";
+               wait = "5m0s";
+               expr = errors ^ " > 1";
+               labels = [ ("service", "api"); ("severity", "critical") ];
+               summary = "GET /api/posts answers 500 since the 08:40 migration";
+             };
+             {
+               uid = "ar-posts-drop";
+               title = "Fewer than 5 posts per minute";
+               state = Firing;
+               folder = "f-taxonomy";
+               group = "api";
+               wait = "10m0s";
+               expr = posts ^ " < 5";
+               labels = [ ("service", "api"); ("severity", "warning") ];
+               summary = "Writers cannot load or save posts";
+             };
+             {
+               uid = "ar-pgbouncer-waiting";
+               title = "pgbouncer clients waiting > 30";
+               state = Firing;
+               folder = "f-infra";
+               group = "db";
+               wait = "5m0s";
+               expr = waiting ^ " > 30";
+               labels = [ ("service", "db"); ("severity", "warning") ];
+               summary = "Failing queries are retried and hold connections";
+             };
+             {
+               uid = "ar-webhook-lag";
+               title = "Stripe webhook lag > 60 s";
+               state = Pending;
+               folder = "f-taxonomy";
+               group = "billing";
+               wait = "10m0s";
+               expr = lag ^ " > 60";
+               labels = [ ("service", "webhooks"); ("severity", "warning") ];
+               summary = "Webhooks queue behind the slow database";
+             };
+             {
+               uid = "ar-dashboard-lcp";
+               title = "Dashboard LCP > 2.5 s";
+               state = Normal;
+               folder = "f-taxonomy";
+               group = "web";
+               wait = "30m0s";
+               expr = lcp ^ " > 2.5";
+               labels = [ ("service", "web"); ("severity", "info") ];
+               summary = "The dashboard paints slowly";
+             };
+           ];
+       });
     kubernetes =
       {
         World.Kubernetes.namespace = "taxonomy-prod";

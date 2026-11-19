@@ -43,6 +43,12 @@ type Metric
     | Business
 
 
+{-| A panel's query in Grafana: the panel, its PromQL and the datasource that answers it.
+-}
+type alias Target =
+    { title : String, expr : String, source : String }
+
+
 type alias Insight =
     { id : Int, kind : String }
 
@@ -52,6 +58,8 @@ type alias Model =
     , latency : Feed Series
     , apiRps : Feed Series
     , business : Feed Series
+    , starred : Feed String
+    , target : Feed Target
     , traffic : Feed Traffic
     , insights : Feed (List Insight)
     , funnel : Feed Funnel
@@ -60,6 +68,8 @@ type alias Model =
 
 type Msg
     = GotSeries Metric (Feed Series)
+    | GotStarred (Feed String)
+    | GotTarget (Feed Target)
     | GotTraffic (Feed Traffic)
     | GotInsights (Feed (List Insight))
     | GotFunnel (Feed Funnel)
@@ -68,7 +78,7 @@ type Msg
 main =
     Live.program
         { init =
-            ( { errorRate = Waiting, latency = Waiting, apiRps = Waiting, business = Waiting, traffic = Waiting, insights = Waiting, funnel = Waiting }
+            ( { errorRate = Waiting, latency = Waiting, apiRps = Waiting, business = Waiting, starred = Waiting, target = Waiting, traffic = Waiting, insights = Waiting, funnel = Waiting }
             , Cmd.none
             )
         , update = update
@@ -116,8 +126,8 @@ subscriptions model =
         ([ datadog ErrorRate "error"
          , datadog Latency "latency p95"
          , datadog ApiRps "rps"
-         , Grafana.queryPrometheusFeed (Encode.object [])
-            (\value -> GotSeries Business (feed (series "expr") value))
+         , Grafana.searchDashboardsFeed (Encode.object [ ( "starred", Encode.bool True ), ( "limit", Encode.int 1 ) ])
+            (\value -> GotStarred (feed (Decode.field "dashboards" (Decode.index 0 (Decode.field "uid" Decode.string))) value))
          , Posthog.insightsGetAllFeed (Encode.object [])
             (\value -> GotInsights (feed (Decode.field "insights" (Decode.list (Decode.map2 Insight (Decode.field "id" Decode.int) (Decode.field "kind" Decode.string)))) value))
          , Cloudflare.getZoneAnalyticsFeed (Encode.object [])
@@ -133,6 +143,72 @@ subscriptions model =
                     )
             )
          ]
+            ++ (case model.starred of
+                    Ready uid ->
+                        [ Grafana.getDashboardPanelQueriesFeed (Encode.object [ ( "uid", Encode.string uid ) ])
+                            (\value ->
+                                GotTarget
+                                    (feed
+                                        (Decode.index 0
+                                            (Decode.map3 Target
+                                                (Decode.field "title" Decode.string)
+                                                (Decode.field "query" Decode.string)
+                                                (Decode.at [ "datasource", "uid" ] Decode.string)
+                                            )
+                                        )
+                                        value
+                                    )
+                            )
+                        ]
+
+                    _ ->
+                        []
+               )
+            ++ (case model.target of
+                    Ready target ->
+                        [ Grafana.queryPrometheusFeed
+                            (Encode.object
+                                [ ( "datasourceUid", Encode.string target.source )
+                                , ( "expr", Encode.string target.expr )
+                                , ( "startTime", Encode.string "now-2h" )
+                                , ( "endTime", Encode.string "now" )
+                                , ( "stepSeconds", Encode.int 600 )
+                                ]
+                            )
+                            (\value ->
+                                GotSeries Business
+                                    (feed
+                                        (Decode.map (Series target.expr target.title)
+                                            (Decode.field "data"
+                                                (Decode.index 0
+                                                    (Decode.field "values"
+                                                        (Decode.list
+                                                            (Decode.map2
+                                                                (\seconds written ->
+                                                                    let
+                                                                        minutes =
+                                                                            modBy 1440 (floor seconds // 60)
+                                                                    in
+                                                                    ( String.padLeft 2 '0' (String.fromInt (minutes // 60)) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minutes))
+                                                                    , String.toFloat written |> Maybe.withDefault 0
+                                                                    )
+                                                                )
+                                                                (Decode.index 0 Decode.float)
+                                                                (Decode.index 1 Decode.string)
+                                                            )
+                                                        )
+                                                    )
+                                                )
+                                            )
+                                        )
+                                        value
+                                    )
+                            )
+                        ]
+
+                    _ ->
+                        []
+               )
             ++ List.map
                 (\insight ->
                     Posthog.insightGetFeed (Encode.object [ ( "insightId", Encode.int insight.id ) ])
@@ -173,6 +249,12 @@ update msg model =
 
         GotSeries Business data ->
             ( { model | business = data }, Cmd.none )
+
+        GotStarred data ->
+            ( { model | starred = data }, Cmd.none )
+
+        GotTarget data ->
+            ( { model | target = data }, Cmd.none )
 
         GotTraffic data ->
             ( { model | traffic = data }, Cmd.none )

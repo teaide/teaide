@@ -656,39 +656,78 @@ let world =
           ];
       };
     grafana =
-      {
-        World.Grafana.dashboards =
-          [
-            ("kaiten-checkout", "Checkout: errors and latency", "Kaiten", [ "checkout"; "sre" ]);
-            ("kaiten-payments", "Payments: SBP and cards", "Kaiten", [ "payments"; "sbp" ]);
-            ("kaiten-api", "API: RED metrics", "Kaiten", [ "api"; "sre" ]);
-            ("kaiten-push", "Push: APNs and FCM delivery", "Kaiten", [ "push"; "mobile" ]);
-            ("kaiten-release", "Release 2.4: canary", "Releases", [ "release"; "2.4" ]);
-            ("kaiten-k8s", "Prod cluster: nodes and pods", "Infrastructure", [ "kubernetes" ]);
-            ("kaiten-business", "Orders and revenue", "Business", [ "orders" ]);
-          ];
-        queries =
-          ( ([ "order" ], "sum(rate(orders_created_total[5m])) * 60", "orders/min", [ 42.; 48.; 55.; 61.; 66.; 52.; 38.; 35.; 37.; 40.; 43.; 45. ]),
-            [
-            ( [ "5xx"; "error"; "checkout" ],
-              "sum(rate(http_requests_total{service=\"checkout\",code=~\"5..\"}[5m]))",
-              "req/s",
-              [ 0.1; 0.1; 0.2; 0.1; 0.2; 3.4; 4.1; 3.8; 3.6; 3.9; 3.2; 3.0 ] );
-            ( [ "cpu" ],
-              "sum(rate(container_cpu_usage_seconds_total{pod=~\"checkout-.*\"}[5m]))",
-              "cores",
-              [ 0.8; 0.9; 1.0; 1.1; 1.2; 1.9; 2.3; 2.2; 2.1; 2.4; 2.0; 1.9 ] );
-            ] );
-        rules =
-          [
-            ("ar-checkout-5xx", "Checkout 5xx > 1 req/s", "firing", "checkout", "5m");
-            ("ar-orders-drop", "Fewer than 40 orders per minute", "firing", "api", "10m");
-            ("ar-sbp-latency", "SBP p95 > 3 s", "firing", "payments", "5m");
-            ("ar-checkout-cpu", "Checkout CPU > 2 cores", "pending", "checkout", "15m");
-            ("ar-push-backlog", "Push queue > 5000", "pending", "push", "10m");
-            ("ar-web-lcp", "Web LCP > 2.5 s", "normal", "web", "30m");
-          ];
-      };
+      (let orders = "sum(rate(orders_created_total[5m])) * 60" in
+       let errors = "sum(rate(http_requests_total{service=\"checkout\",code=~\"5..\"}[5m]))" in
+       let cpu = "sum(rate(container_cpu_usage_seconds_total{pod=~\"checkout-.*\"}[5m]))" in
+       let sbp = "histogram_quantile(0.95, sum(rate(sbp_request_duration_seconds_bucket[5m])) by (le))" in
+       {
+         World.Grafana.site = "https://kaiten.grafana.net";
+         start = "2026-11-18T08:00:00Z";
+         datasources = [ { uid = "prom-prod"; name = "Prometheus (prod)"; kind = "prometheus" }; { uid = "loki-prod"; name = "Loki (prod)"; kind = "loki" } ];
+         folders = [ ("f-kaiten", "Kaiten"); ("f-infra", "Infrastructure"); ("f-releases", "Releases"); ("f-business", "Business") ];
+         dashboards =
+           [
+             {
+               uid = "kaiten-checkout";
+               title = "Checkout: errors and latency";
+               about = "Order placement";
+               folder = "f-kaiten";
+               tags = [ "checkout"; "sre" ];
+               pin = Plain;
+               panels = [ { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" }; { title = "Checkout CPU"; drawing = Timeseries; expr = cpu; unit = "short" } ];
+             };
+             {
+               uid = "kaiten-payments";
+               title = "Payments: SBP and cards";
+               about = "Gateway latency";
+               folder = "f-kaiten";
+               tags = [ "payments"; "sbp" ];
+               pin = Plain;
+               panels = [ { title = "SBP p95"; drawing = Timeseries; expr = sbp; unit = "s" } ];
+             };
+             {
+               uid = "kaiten-release";
+               title = "Release 2.4: canary";
+               about = "Errors and orders during the canary";
+               folder = "f-releases";
+               tags = [ "release"; "2.4" ];
+               pin = Plain;
+               panels = [ { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" }; { title = "Orders per minute"; drawing = Timeseries; expr = orders; unit = "short" } ];
+             };
+             {
+               uid = "kaiten-k8s";
+               title = "Prod cluster: nodes and pods";
+               about = "CPU of the checkout pods";
+               folder = "f-infra";
+               tags = [ "kubernetes" ];
+               pin = Plain;
+               panels = [ { title = "Checkout CPU"; drawing = Timeseries; expr = cpu; unit = "short" } ];
+             };
+             {
+               uid = "kaiten-business";
+               title = "Orders and revenue";
+               about = "Orders per minute";
+               folder = "f-business";
+               tags = [ "orders" ];
+               pin = Starred;
+               panels = [ { title = "Orders per minute"; drawing = Timeseries; expr = orders; unit = "short" } ];
+             };
+           ];
+         series =
+           ( { words = [ "order" ]; expr = orders; metric = "orders_created_total"; labels = [ ("service", "checkout") ]; values = [ 42.; 48.; 55.; 61.; 66.; 52.; 38.; 35.; 37.; 40.; 43.; 45. ] },
+             [
+               { words = [ "5.."; "5xx"; "error" ]; expr = errors; metric = "http_requests_total"; labels = [ ("service", "checkout"); ("code", "500") ]; values = [ 0.1; 0.1; 0.2; 0.1; 0.2; 3.4; 4.1; 3.8; 3.6; 3.9; 3.2; 3.0 ] };
+               { words = [ "cpu" ]; expr = cpu; metric = "container_cpu_usage_seconds_total"; labels = [ ("pod", "checkout") ]; values = [ 0.8; 0.9; 1.0; 1.1; 1.2; 1.9; 2.3; 2.2; 2.1; 2.4; 2.0; 1.9 ] };
+               { words = [ "sbp"; "latency" ]; expr = sbp; metric = "sbp_request_duration_seconds_bucket"; labels = [ ("env", "prod") ]; values = [ 0.4; 0.4; 0.5; 0.6; 0.9; 2.9; 4.8; 5.1; 4.7; 3.2; 2.1; 1.5 ] };
+             ] );
+         rules =
+           [
+             { uid = "ar-checkout-5xx"; title = "Checkout 5xx > 1 req/s"; state = Firing; folder = "f-kaiten"; group = "checkout"; wait = "5m0s"; expr = errors ^ " > 1"; labels = [ ("service", "checkout"); ("severity", "critical") ]; summary = "Orders without an address crash checkout" };
+             { uid = "ar-orders-drop"; title = "Fewer than 40 orders per minute"; state = Firing; folder = "f-kaiten"; group = "checkout"; wait = "10m0s"; expr = orders ^ " < 40"; labels = [ ("service", "api"); ("severity", "warning") ]; summary = "Orders dropped after the checkout errors" };
+             { uid = "ar-sbp-latency"; title = "SBP p95 > 3 s"; state = Firing; folder = "f-kaiten"; group = "payments"; wait = "5m0s"; expr = sbp ^ " > 3"; labels = [ ("service", "payments"); ("severity", "warning") ]; summary = "The bank gateway is slow" };
+             { uid = "ar-checkout-cpu"; title = "Checkout CPU > 2 cores"; state = Pending; folder = "f-infra"; group = "checkout"; wait = "15m0s"; expr = cpu ^ " > 2"; labels = [ ("service", "checkout"); ("severity", "info") ]; summary = "Retries burn CPU" };
+           ];
+       });
     kubernetes =
       {
         World.Kubernetes.namespace = "kaiten-prod";

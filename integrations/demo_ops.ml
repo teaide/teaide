@@ -237,67 +237,6 @@ let datadog { World.Datadog.monitors; statuses; metrics; logs } =
   ]
 
 
-let grafana { World.Grafana.dashboards; queries; rules } =
-  [
-    {
-      Tool.name = "search_dashboards";
-      about = "Grafana dashboards; filter by a substring of the title.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of the title" ];
-      run =
-        (fun arguments ->
-          let keeps (_, title, _, _) = Option.fold ~none:true ~some:(mentions title) (Tool.text arguments "query") in
-          Ok
-            (`Assoc
-               [
-                 ( "dashboards",
-                   `List
-                     (List.map
-                        (fun (uid, title, folder, tags) ->
-                          `Assoc
-                            [
-                              ("uid", `String uid);
-                              ("title", `String title);
-                              ("folder", `String folder);
-                              ("tags", `List (List.map (fun tag -> `String tag) tags));
-                            ])
-                        (List.filter keeps dashboards)) );
-               ]));
-    };
-    {
-      name = "query_prometheus";
-      about = "A PromQL query over the last two hours in 10-minute steps, picked by the words of the expression.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "expr" `String "PromQL expression" ];
-      run =
-        (fun arguments ->
-          let fallback, others = queries in
-          let _, expr, unit, values =
-            Option.value ~default:fallback
-              (Option.bind (Tool.text arguments "expr") (fun asked ->
-                   List.find_opt (fun (keys, _, _, _) -> List.exists (mentions asked) keys) (fallback :: others)))
-          in
-          Ok (`Assoc [ ("expr", `String expr); ("unit", `String unit); ("points", series ~start:(8, 0) ~step:10 values) ]));
-    };
-    {
-      name = "list_alert_rules";
-      about = "Grafana alert rules and their state.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`Assoc
-               [
-                 ( "rules",
-                   `List
-                     (List.map
-                        (fun (uid, title, state, service, wait) ->
-                          `Assoc [ ("uid", `String uid); ("title", `String title); ("state", `String state); ("service", `String service); ("for", `String wait) ])
-                        rules) );
-               ]));
-    };
-  ]
 
 let kubernetes { World.Kubernetes.namespace; deployments; troubles; logs; quiet } =
   let replicas = Hashtbl.of_seq (List.to_seq (List.map (fun (name, _, _, _, count) -> (name, count)) deployments)) in
@@ -1001,7 +940,7 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("vercel", fun () -> vercel world.World.vercel);
     ("datadog", fun () -> datadog world.World.datadog);
     ("pagerduty", fun () -> Demo_pagerduty.tools world.World.pagerduty);
-    ("grafana", fun () -> grafana world.World.grafana);
+    ("grafana", fun () -> Demo_grafana.tools world.World.grafana);
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
     ("postgres", fun () -> postgres world.World.postgres);
     ("stripe", fun () -> stripe world.World.stripe);

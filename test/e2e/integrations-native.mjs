@@ -382,6 +382,79 @@ block("pagerduty", async () => {
 // ── end PagerDuty
 
 // ── Grafana
+block("grafana", async () => {
+  const button = (scope, label) => scope.locator("cds-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const tab = (scope, label) => scope.locator("cds-tab", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  // A metric is a Carbon big number: its label and value are attributes.
+  const big = (scope, label, value) => until(async () => ((await scope.locator(`cds-big-number[label="${label}"][value="${value}"]`).count()) > 0 ? true : null));
+  const silences = async () => ((await tool("grafana", "alerting_silences_read", { operation: "list" })).payload?.result ?? []).filter((s) => s.status.state === "active");
+  await cards();
+
+  await reveal("GrafanaDashboards");
+  check("GrafanaDashboards lists the dashboards with folder and tags", !!(await shows("GrafanaDashboards", /API: RED metrics[\s\S]*Taxonomy[\s\S]*sre[\s\S]*Release 1\.4: rollout/)), await text("GrafanaDashboards"));
+  await widget("GrafanaDashboards").locator("cds-search input").first().fill("billing");
+  check("searching narrows the dashboards", !!(await until(async () => (/Billing: Stripe/.test(await text("GrafanaDashboards")) && !/API: RED/.test(await text("GrafanaDashboards")) ? true : null))));
+  await widget("GrafanaDashboards").locator("cds-link", { hasText: "Billing: Stripe checkout" }).first().click();
+  check("a picked dashboard links to Grafana", !!(await until(async () => ((await widget("GrafanaDashboards").locator('a[href$="/d/tax-billing"], cds-link[href$="/d/tax-billing"]').count()) > 0 ? true : null))), await text("GrafanaDashboards"));
+  await shoot("GrafanaDashboards");
+
+  await reveal("GrafanaDashboard");
+  check("GrafanaDashboard shows the starred dashboard", !!(await shows("GrafanaDashboard", /Signups and PRO subscriptions[\s\S]*Posts created per minute[\s\S]*taxonomy_posts_created_total/)), await text("GrafanaDashboard"));
+  check("a stat panel shows the latest value", !!(await big(widget("GrafanaDashboard"), "PRO subscriptions", "418")));
+  check("a time series panel is a chart", !!(await until(async () => ((await widget("GrafanaDashboard").locator("x-chart").count()) >= 1 ? true : null))));
+  await shoot("GrafanaDashboard");
+
+  await reveal("GrafanaAlerts");
+  check("GrafanaAlerts lists the rules with their state", !!(await shows("GrafanaAlerts", /Firing[\s\S]*api 5xx > 1 req\/s[\s\S]*severity=critical[\s\S]*Pending[\s\S]*Stripe webhook lag/)), await text("GrafanaAlerts"));
+  check("GrafanaAlerts counts the states", !!(await big(widget("GrafanaAlerts"), "Firing", "3")) && !!(await big(widget("GrafanaAlerts"), "Pending", "1")) && !!(await big(widget("GrafanaAlerts"), "Normal", "1")));
+  await button(widget("GrafanaAlerts"), "Silence").click();
+  check("Silence creates a silence for the rule", !!(await until(async () => ((await silences()).some((s) => s.matchers.some((m) => m.name === "__alert_rule_uid__" && m.value === "ar-api-5xx")) ? true : null))));
+  check("the rule shows as silenced", !!(await shows("GrafanaAlerts", /Firing\s*Silenced[\s\S]*Unsilence/)), await text("GrafanaAlerts"));
+  await shoot("GrafanaAlerts");
+  await button(widget("GrafanaAlerts"), "Unsilence").click();
+  check("Unsilence expires it", !!(await until(async () => ((await silences()).length === 0 ? true : null))));
+
+  await reveal("GrafanaExplore");
+  check("GrafanaExplore lists the metric names", !!(await shows("GrafanaExplore", /http_requests_total[\s\S]*taxonomy_posts_created_total/)), await text("GrafanaExplore"));
+  await widget("GrafanaExplore").locator("cds-link", { hasText: "pgbouncer_pools_client_waiting_connections" }).first().click();
+  check("a picked metric is queried and charted", !!(await shows("GrafanaExplore", /pgbouncer_pools_client_waiting_connections[\s\S]*Last[\s\S]*31[\s\S]*38/)) && (await widget("GrafanaExplore").locator("x-chart").count()) > 0, await text("GrafanaExplore"));
+  const promql = widget("GrafanaExplore").locator("cds-text-input input, input").last();
+  await promql.fill('sum(rate(http_requests_total{code=~"5.."}[5m]))');
+  await promql.press("Enter");
+  check("a typed PromQL expression is queried", !!(await shows("GrafanaExplore", /code=~"5\.\."[\s\S]*33\.9/)), await text("GrafanaExplore"));
+  await shoot("GrafanaExplore");
+
+  await screen("Grafana");
+  check("the Grafana screen browses dashboards by folder", !!(await screenShows(/Taxonomy[\s\S]*API: RED metrics[\s\S]*Infrastructure[\s\S]*Postgres and pgbouncer[\s\S]*Starred/)), await screenText());
+  await page.locator("#screen cds-link", { hasText: "API: RED metrics" }).first().click();
+  check("a dashboard opens with its panels and a breadcrumb", !!(await screenShows(/Dashboards[\s\S]*tax-api[\s\S]*Requests per second[\s\S]*5xx per second[\s\S]*pgbouncer clients waiting/)), await screenText());
+  check("its panels are charts", !!(await until(async () => ((await page.locator("#screen x-chart").count()) >= 3 ? true : null))));
+  if (shots) await page.screenshot({ path: join(shots, "native-GrafanaApp.png") });
+  await page.locator("#screen cds-breadcrumb-link", { hasText: /^\s*Dashboards\s*$/ }).first().click();
+  check("the breadcrumb leads back to the browser", !!(await screenShows(/Signups and PRO subscriptions/)));
+  await tab(page.locator("#screen"), "Alerting").click();
+  check("the Alerting tab embeds the rules", !!(await screenShows(/pgbouncer clients waiting > 30/)));
+  await tab(page.locator("#screen"), "Explore").click();
+  check("the Explore tab embeds Explore", !!(await screenShows(/Metrics[\s\S]*http_requests_total/)), await screenText());
+
+  await screen("Metrics");
+  check("Metrics reads the starred Grafana dashboard's first panel", !!(await screenShows(/Grafana: Posts created per minute/)), await screenText());
+
+  await cards();
+  await reveal("GrafanaAlerts");
+  const state = widget("GrafanaAlerts").locator("cds-dropdown").first();
+  await state.click();
+  await widget("GrafanaAlerts").locator("cds-dropdown-item", { hasText: /^\s*normal\s*$/ }).first().evaluate((item) => item.click());
+  await until(async () => (!/api 5xx/.test(await text("GrafanaAlerts")) ? true : null));
+  check("the live Grafana answers", !!(await use("grafana", "live", "list_datasources", {})));
+  await reveal("GrafanaAlerts");
+  check("GrafanaAlerts is rebuilt on the live Grafana", !!(await shows("GrafanaAlerts", /api 5xx/, 120000)));
+  await button(widget("GrafanaAlerts"), "Silence").click();
+  await consent("grafana", "alerting_silences_write", "Deny");
+  check("a refused live change shows as an error", !!(await shows("GrafanaAlerts", /was refused/)), await text("GrafanaAlerts"));
+  check("the refused change silenced nothing", (await silences()).length === 0);
+  check("Grafana back on the demo", !!(await use("grafana", "demo", "list_datasources", {})));
+});
 // ── end Grafana
 
 // ── Stripe
