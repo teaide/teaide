@@ -369,7 +369,16 @@ groupList model =
 
 openPaths : Model -> List String
 openPaths model =
-    List.map .path (List.concatMap (\group -> tabList group.tabs) (groupList model))
+    List.filterMap
+        (\tab ->
+            case tab.showing of
+                AsText ->
+                    Just tab.path
+
+                _ ->
+                    Nothing
+        )
+        (List.concatMap (\group -> tabList group.tabs) (groupList model))
 
 
 activePath : Model -> Maybe String

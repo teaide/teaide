@@ -156,16 +156,15 @@ check(
   JSON.stringify(await crumbs(1)),
 );
 await goTo(shownIn(1), 1, 1);
-await page.locator(`${group(1)} .code-crumbs cds-breadcrumb-link.code-crumb-symbol`).first().click().catch(() => {});
 await goTo(shownIn(1), formatLine + 2, 5);
 await settled((selector) => !!document.querySelector(`${selector} .code-crumbs .code-crumb-symbol`), group(1), 5000);
 await inView(shownIn(1), "view.dispatch({ selection: { anchor: 0 } })");
-await page.locator(`${group(1)} .code-crumbs .code-crumb-symbol`, { hasText: "formatDate" }).click();
+await page.evaluate((selector) => [...document.querySelectorAll(`${selector} .code-crumbs .code-crumb-symbol`)].find((link) => link.textContent.trim() === "formatDate")?.click(), group(1));
 check("a symbol crumb moves the cursor to the symbol", await settled((selector) => {
   const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
   return view.state.doc.lineAt(view.state.selection.main.head).text.includes("export function formatDate");
 }, shownIn(1), 5000));
-await page.locator(`${group(1)} .code-crumbs .code-crumb-folder`, { hasText: "lib" }).click();
+await page.evaluate((selector) => document.querySelector(`${selector} .code-crumbs .code-crumb-folder`)?.click(), group(1));
 check("a folder crumb opens the palette on that folder", await settled(() => !!document.querySelector("#finder") && document.querySelector("#file-search")?.value === "lib/", null, 5000), await page.evaluate(() => document.querySelector("#file-search")?.value ?? "no palette"));
 await page.keyboard.press("Escape");
 await settled(() => !document.querySelector("#finder"), null, 5000);
