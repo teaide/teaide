@@ -1,89 +1,3 @@
-let jira { World.Jira.issues } =
-  let issues = ref issues in
-  let issue (key, kind, summary, status, assignee, priority, points, _) =
-    `Assoc
-      [
-        ("key", `String key);
-        ("type", `String kind);
-        ("summary", `String summary);
-        ("status", `String status);
-        ("assignee", `String assignee);
-        ("priority", `String priority);
-        ("points", `Int points);
-      ]
-  in
-  let found key = List.find_opt (fun (k, _, _, _, _, _, _, _) -> k = key) !issues in
-  [
-    {
-      Tool.name = "searchJiraIssuesUsingJql";
-      about = "Issues by JQL. Understands status = \"…\", assignee = \"…\", type = \"…\" joined with AND; an empty query returns the whole sprint.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "jql" `String "For example: status = \"In Progress\" AND assignee = \"Igor\"" ];
-      run =
-        (fun arguments ->
-          let conditions =
-            List.filter_map
-              (fun part ->
-                match String.split_on_char '=' part with
-                | [ field; value ] ->
-                    let unquoted = String.trim value |> String.split_on_char '"' |> String.concat "" in
-                    Some (String.lowercase_ascii (String.trim field), unquoted)
-                | _ -> None)
-              (let text = Option.value ~default:"" (Tool.text arguments "jql") in
-               let rec go start i acc =
-                 if i + 5 > String.length text then List.rev (String.sub text start (String.length text - start) :: acc)
-                 else if String.uppercase_ascii (String.sub text i 5) = " AND " then go (i + 5) (i + 5) (String.sub text start (i - start) :: acc)
-                 else go start (i + 1) acc
-               in
-               go 0 0 [])
-          in
-          let keeps (_, kind, _, status, assignee, _, _, _) =
-            List.for_all
-              (fun (field, value) ->
-                match field with
-                | "status" -> status = value
-                | "assignee" -> assignee = value
-                | "type" -> kind = value
-                | _ -> true)
-              conditions
-          in
-          Ok (`Assoc [ ("issues", `List (List.map issue (List.filter keeps !issues))) ]));
-    };
-    {
-      name = "getJiraIssue";
-      about = "One issue with its description.";
-      access = Tool.Reads;
-      fields = [ Tool.required "issueIdOrKey" `String "Issue key" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "issueIdOrKey") (fun key ->
-              Option.to_result ~none:(Tool.unknown "issue" (`String key))
-                (Option.map
-                   (fun ((_, _, _, _, _, _, _, description) as found) ->
-                     match issue found with
-                     | `Assoc fields -> `Assoc (fields @ [ ("description", `String description) ])
-                     | other -> other)
-                   (found key))));
-    };
-    {
-      name = "transitionJiraIssue";
-      about = "Move an issue to another status.";
-      access = Tool.Changes;
-      fields = [ Tool.required "issueIdOrKey" `String "Key"; Tool.required "status" `String "New status" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "issueIdOrKey") (fun key ->
-              Result.bind (Tool.given arguments "status") (fun status ->
-                  Option.to_result ~none:(Tool.unknown "issue" (`String key))
-                    (Option.map
-                       (fun (k, kind, summary, _, assignee, priority, points, description) ->
-                         let moved = (k, kind, summary, status, assignee, priority, points, description) in
-                         issues := List.map (fun ((k', _, _, _, _, _, _, _) as i) -> if k' = key then moved else i) !issues;
-                         issue moved)
-                       (found key)))));
-    };
-  ]
-
 let miro { World.Miro.boards; items } =
   let items = ref items in
   let item (_, id, kind, text, color, x, y, width, height, parent) =
@@ -239,44 +153,10 @@ let sentry { World.Sentry.project; issues; frames } =
     };
   ]
 
-let notion { World.Notion.pages } =
-  let page (id, title, author, updated, _) = `Assoc [ ("id", `String id); ("title", `String title); ("author", `String author); ("updated", `String updated) ] in
-  [
-    {
-      Tool.name = "search";
-      about = "Pages whose title contains the query.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of the title" ];
-      run =
-        (fun arguments ->
-          let query = String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments "query")) in
-          let has (_, title, _, _, _) =
-            let title = String.lowercase_ascii title and n = String.length query in
-            let rec at i = i + n <= String.length title && (String.sub title i n = query || at (i + 1)) in
-            n = 0 || at 0
-          in
-          Ok (`Assoc [ ("pages", `List (List.map page (List.filter has pages))) ]));
-    };
-    {
-      name = "fetch";
-      about = "Page text.";
-      access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Page id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "page" (`String id))
-                (Option.map
-                   (fun ((_, _, _, _, text) as p) -> match page p with `Assoc fields -> `Assoc (fields @ [ ("text", `String text) ]) | other -> other)
-                   (List.find_opt (fun (i, _, _, _, _) -> i = id) pages))));
-    };
-  ]
-
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
-    ("jira", fun () -> jira world.World.jira);
     ("miro", fun () -> miro world.World.miro);
     ("github", fun () -> github world.World.github);
     ("sentry", fun () -> sentry world.World.sentry);
-    ("notion", fun () -> notion world.World.notion);
+    ("notion", fun () -> Demo_notion.tools world.World.notion);
   ]

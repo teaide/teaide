@@ -128,100 +128,316 @@ let world =
              };
            ];
        });
+    atlassian = { World.Atlassian.cloud = "6f1c2a9e-4b7d-4c3a-9e15-7a0d2b8c4f11"; url = "https://taxonomy-team.atlassian.net"; name = "taxonomy-team" };
     jira =
       {
-        World.Jira.issues =
+        World.Jira.project = ("TAX", "Taxonomy");
+        me = "Anya";
+        people = [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ];
+        statuses =
           [
-            ( "TAX-121",
-              "Story",
-              "Billing page: renewal date and cancel state",
-              "Done",
-              "Misha",
-              "Medium",
-              3,
-              "app/(dashboard)/dashboard/billing/page.tsx reads cancel_at_period_end from stripe.subscriptions.retrieve and shows when the PRO plan renews or ends." );
-            ( "TAX-124",
-              "Story",
-              "Stripe API 2023-10-16 and STRIPE_PRO_PRICE_ID",
-              "Done",
-              "Igor",
-              "High",
-              5,
-              "Bump apiVersion in lib/stripe.ts and rename STRIPE_PRO_MONTHLY_PLAN_ID to STRIPE_PRO_PRICE_ID in env.mjs and config/subscriptions.ts. Merged in PR #87." );
-            ( "TAX-125",
-              "Task",
-              "Prisma: snake_case column for Post.authorId",
-              "Done",
-              "Igor",
-              "Medium",
-              2,
-              "@map(\"author_id\") on Post.authorId in prisma/schema.prisma, migration 20261118083500_posts_author_id_snake_case. PR #85." );
-            ( "TAX-128",
-              "Story",
-              "Editor: autosave drafts every 10 seconds",
-              "In Review",
-              "Misha",
-              "High",
-              5,
-              "components/editor.tsx sends ref.current.save() to PATCH /api/posts/[postId] on a timer instead of waiting for Save. PR #91, flag editor-autosave." );
-            ( "TAX-129",
-              "Bug",
-              "Editor.js mounts twice and loses the first block",
-              "Testing",
-              "Misha",
-              "High",
-              3,
-              "initializeEditor in components/editor.tsx runs twice under React strict mode; the second new EditorJS finds no #editor holder. Sentry TAXONOMY-3K." );
-            ( "TAX-131",
-              "Bug",
-              "GET /api/posts returns 500 after the author_id migration",
-              "In Progress",
-              "Igor",
-              "Critical",
-              3,
-              "Prod still runs the 1.3.2 Prisma client, which queries posts.authorId in app/api/posts/route.ts:23 and verifyCurrentUserHasAccessToPost. Sentry TAXONOMY-4F, PagerDuty Q3TAX8P1." );
-            ( "TAX-133",
-              "Bug",
-              "Magic link sign-in fails: Missing template id",
-              "To Do",
-              "Igor",
-              "Medium",
-              2,
-              "sendVerificationRequest in lib/auth.ts:45 throws when POSTMARK_SIGN_IN_TEMPLATE is not set, which is the case in preview deployments. Sentry TAXONOMY-3P." );
-            ( "TAX-134",
-              "Story",
-              "Keep ?from= on the login redirect",
-              "Done",
-              "Misha",
-              "Low",
-              2,
-              "middleware.ts sends signed-out visits to /dashboard and /editor to /login?from=… and back after sign-in. PR #84." );
-            ("TAX-135", "Task", "Docs: Contentlayer guide for the editor", "In Progress", "Anya", "Low", 2, "A new page in content/docs on writing posts with Editor.js blocks, built by contentlayer.config.js.");
-            ( "TAX-136",
-              "Story",
-              "Dark mode toggle in the dashboard header",
-              "In Progress",
-              "Lena",
-              "Medium",
-              3,
-              "Move ModeToggle from components/site-footer.tsx to the dashboard header next to UserAccountNav. Screens in Figma \"Taxonomy — Dashboard 1.4\". PR #90." );
-            ("TAX-137", "Task", "OG images: dark variant for blog posts", "To Do", "Lena", "Low", 2, "app/api/og/route.tsx already accepts mode=dark; blog posts need to pass it. Candidate to move to 1.5.");
-            ( "TAX-138",
-              "Bug",
-              "Two PRO subscriptions when Upgrade is clicked twice",
-              "Testing",
-              "Oleg",
-              "Critical",
-              3,
-              "setIsLoading(!isLoading) in components/billing-form.tsx:34 re-enables the button on the second click, so /api/users/stripe opens two checkout sessions. PR #93." );
-            ( "TAX-140",
-              "Task",
-              "Empty dashboard: a Create post call to action",
-              "To Do",
-              "Lena",
-              "Medium",
-              2,
-              "components/empty-placeholder.tsx on /dashboard with a PostCreateButton, from the Miro board \"Onboarding and editor UX\"." );
+            { World.Jira.id = "11"; name = "To Do"; category = World.Jira.To_do };
+            { id = "21"; name = "In Progress"; category = World.Jira.In_progress };
+            { id = "31"; name = "In Review"; category = World.Jira.In_progress };
+            { id = "41"; name = "Testing"; category = World.Jira.In_progress };
+            { id = "51"; name = "Done"; category = World.Jira.Done };
+          ];
+        sprints =
+          [
+            { World.Jira.id = 20; name = "TAX Sprint 21"; state = World.Jira.Closed; goal = "Stripe API upgrade and the billing page"; starts = "2026-10-26T09:00"; ends = "2026-11-06T18:00" };
+            { World.Jira.id = 21; name = "TAX Sprint 22"; state = World.Jira.Active; goal = "Ship release 1.4: editor autosave, dark mode toggle, billing fixes"; starts = "2026-11-09T09:00"; ends = "2026-11-20T18:00" };
+            { World.Jira.id = 22; name = "TAX Sprint 23"; state = World.Jira.Future; goal = "1.5: dark OG images, post rate limits, Stripe clean-up"; starts = "2026-11-23T09:00"; ends = "2026-12-04T18:00" };
+          ];
+        issues =
+          [
+            {
+              World.Jira.key = "TAX-121";
+              kind = "Story";
+              summary = "Billing page: renewal date and cancel state";
+              status = "Done";
+              assignee = Some "Misha";
+              reporter = "Anya";
+              priority = "Medium";
+              points = Some 3;
+              sprint = Some 21;
+              labels = [ "billing" ];
+              created = "2026-11-03T10:12";
+              updated = "2026-11-12T16:40";
+              description = "app/(dashboard)/dashboard/billing/page.tsx reads cancel_at_period_end from stripe.subscriptions.retrieve and shows when the PRO plan renews or ends.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-124";
+              kind = "Story";
+              summary = "Stripe API 2023-10-16 and STRIPE_PRO_PRICE_ID";
+              status = "Done";
+              assignee = Some "Igor";
+              reporter = "Anya";
+              priority = "High";
+              points = Some 5;
+              sprint = Some 21;
+              labels = [ "billing"; "stripe" ];
+              created = "2026-11-02T11:00";
+              updated = "2026-11-17T15:05";
+              description = "Bump apiVersion in lib/stripe.ts and rename STRIPE_PRO_MONTHLY_PLAN_ID to STRIPE_PRO_PRICE_ID in env.mjs and config/subscriptions.ts. Merged in PR #87.";
+              comments = [ { World.Jira.author = "Igor"; created = "2026-11-17T15:05"; body = "Merged. Vercel production still needs STRIPE_PRO_PRICE_ID before the next deploy." } ];
+            };
+            {
+              World.Jira.key = "TAX-125";
+              kind = "Task";
+              summary = "Prisma: snake_case column for Post.authorId";
+              status = "Done";
+              assignee = Some "Igor";
+              reporter = "Igor";
+              priority = "Medium";
+              points = Some 2;
+              sprint = Some 21;
+              labels = [ "prisma" ];
+              created = "2026-11-10T09:30";
+              updated = "2026-11-18T08:35";
+              description = "@map(\"author_id\") on Post.authorId in prisma/schema.prisma, migration 20261118083500_posts_author_id_snake_case. PR #85.";
+              comments = [ { World.Jira.author = "Igor"; created = "2026-11-18T08:35"; body = "Migration 20261118083500 ran on production at 08:35." } ];
+            };
+            {
+              World.Jira.key = "TAX-128";
+              kind = "Story";
+              summary = "Editor: autosave drafts every 10 seconds";
+              status = "In Review";
+              assignee = Some "Misha";
+              reporter = "Anya";
+              priority = "High";
+              points = Some 5;
+              sprint = Some 21;
+              labels = [ "editor" ];
+              created = "2026-11-09T10:00";
+              updated = "2026-11-19T09:41";
+              description = "components/editor.tsx sends ref.current.save() to PATCH /api/posts/[postId] on a timer instead of waiting for Save. PR #91, flag editor-autosave.";
+              comments = [ { World.Jira.author = "Misha"; created = "2026-11-19T09:41"; body = "Preview is up, PR #91 needs a second review." }; { World.Jira.author = "Lena"; created = "2026-11-19T10:02"; body = "I'll take it after the dark mode fix. Does autosave pause while the title is empty?" } ];
+            };
+            {
+              World.Jira.key = "TAX-129";
+              kind = "Bug";
+              summary = "Editor.js mounts twice and loses the first block";
+              status = "Testing";
+              assignee = Some "Misha";
+              reporter = "Lena";
+              priority = "High";
+              points = Some 3;
+              sprint = Some 21;
+              labels = [ "editor" ];
+              created = "2026-11-11T14:20";
+              updated = "2026-11-18T17:30";
+              description = "initializeEditor in components/editor.tsx runs twice under React strict mode; the second new EditorJS finds no #editor holder. Sentry TAXONOMY-3K.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-131";
+              kind = "Bug";
+              summary = "GET /api/posts returns 500 after the author_id migration";
+              status = "In Progress";
+              assignee = Some "Igor";
+              reporter = "Anya";
+              priority = "Critical";
+              points = Some 3;
+              sprint = Some 21;
+              labels = [ "incident"; "prisma" ];
+              created = "2026-11-19T08:58";
+              updated = "2026-11-19T09:35";
+              description = "Prod still runs the 1.3.2 Prisma client, which queries posts.authorId in app/api/posts/route.ts:23 and verifyCurrentUserHasAccessToPost. Sentry TAXONOMY-4F, PagerDuty Q3TAX8P1.";
+              comments = [ { World.Jira.author = "Anya"; created = "2026-11-19T09:00"; body = "Blocks the release. Igor, please take it, PagerDuty Q3TAX8P1 is yours." }; { World.Jira.author = "Igor"; created = "2026-11-19T09:35"; body = "The Vercel build dpl_9Kx2mT failed on STRIPE_PRO_PRICE_ID, so prod kept the old client. Adding the variable and redeploying; PR #92 makes the route safe either way." } ];
+            };
+            {
+              World.Jira.key = "TAX-133";
+              kind = "Bug";
+              summary = "Magic link sign-in fails: Missing template id";
+              status = "To Do";
+              assignee = Some "Igor";
+              reporter = "Oleg";
+              priority = "Medium";
+              points = Some 2;
+              sprint = Some 21;
+              labels = [ "auth" ];
+              created = "2026-11-13T12:00";
+              updated = "2026-11-13T12:00";
+              description = "sendVerificationRequest in lib/auth.ts:45 throws when POSTMARK_SIGN_IN_TEMPLATE is not set, which is the case in preview deployments. Sentry TAXONOMY-3P.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-134";
+              kind = "Story";
+              summary = "Keep ?from= on the login redirect";
+              status = "Done";
+              assignee = Some "Misha";
+              reporter = "Anya";
+              priority = "Low";
+              points = Some 2;
+              sprint = Some 21;
+              labels = [ "auth" ];
+              created = "2026-11-09T11:00";
+              updated = "2026-11-12T10:00";
+              description = "middleware.ts sends signed-out visits to /dashboard and /editor to /login?from=… and back after sign-in. PR #84.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-135";
+              kind = "Task";
+              summary = "Docs: Contentlayer guide for the editor";
+              status = "In Progress";
+              assignee = Some "Anya";
+              reporter = "Anya";
+              priority = "Low";
+              points = Some 2;
+              sprint = Some 21;
+              labels = [ "docs" ];
+              created = "2026-11-10T15:00";
+              updated = "2026-11-18T11:20";
+              description = "A new page in content/docs on writing posts with Editor.js blocks, built by contentlayer.config.js.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-136";
+              kind = "Story";
+              summary = "Dark mode toggle in the dashboard header";
+              status = "In Progress";
+              assignee = Some "Lena";
+              reporter = "Anya";
+              priority = "Medium";
+              points = Some 3;
+              sprint = Some 21;
+              labels = [ "ui" ];
+              created = "2026-11-09T10:30";
+              updated = "2026-11-19T10:31";
+              description = "Move ModeToggle from components/site-footer.tsx to the dashboard header next to UserAccountNav. Screens in Figma \"Taxonomy — Dashboard 1.4\". PR #90.";
+              comments = [ { World.Jira.author = "Lena"; created = "2026-11-19T10:31"; body = "PR #90 fails tsc: button.tsx has no size=\"icon\". Fixing after the editor review." } ];
+            };
+            {
+              World.Jira.key = "TAX-137";
+              kind = "Task";
+              summary = "OG images: dark variant for blog posts";
+              status = "To Do";
+              assignee = Some "Lena";
+              reporter = "Anya";
+              priority = "Low";
+              points = Some 2;
+              sprint = Some 22;
+              labels = [ "ui" ];
+              created = "2026-11-12T09:00";
+              updated = "2026-11-19T11:15";
+              description = "app/api/og/route.tsx already accepts mode=dark; blog posts need to pass it. Candidate to move to 1.5.";
+              comments = [ { World.Jira.author = "Anya"; created = "2026-11-19T11:15"; body = "Moved to Sprint 23 after standup: not needed for 1.4." } ];
+            };
+            {
+              World.Jira.key = "TAX-138";
+              kind = "Bug";
+              summary = "Two PRO subscriptions when Upgrade is clicked twice";
+              status = "Testing";
+              assignee = Some "Oleg";
+              reporter = "Oleg";
+              priority = "Critical";
+              points = Some 3;
+              sprint = Some 21;
+              labels = [ "billing"; "stripe" ];
+              created = "2026-11-19T10:05";
+              updated = "2026-11-19T10:40";
+              description = "setIsLoading(!isLoading) in components/billing-form.tsx:34 re-enables the button on the second click, so /api/users/stripe opens two checkout sessions. PR #93.";
+              comments = [ { World.Jira.author = "Oleg"; created = "2026-11-19T10:05"; body = "Reproduced on preview: two clicks, two subscriptions in Stripe test mode." }; { World.Jira.author = "Igor"; created = "2026-11-19T10:40"; body = "PR #93 sets the flag once and disables the button until the redirect." } ];
+            };
+            {
+              World.Jira.key = "TAX-139";
+              kind = "Task";
+              summary = "Refund duplicate PRO subscriptions";
+              status = "To Do";
+              assignee = Some "Oleg";
+              reporter = "Oleg";
+              priority = "High";
+              points = Some 2;
+              sprint = Some 22;
+              labels = [ "billing"; "stripe" ];
+              created = "2026-11-19T10:45";
+              updated = "2026-11-19T10:45";
+              description = "Find customers with two active PRO subscriptions created by TAX-138, cancel the newer one and refund it from Stripe.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-140";
+              kind = "Task";
+              summary = "Empty dashboard: a Create post call to action";
+              status = "To Do";
+              assignee = Some "Lena";
+              reporter = "Anya";
+              priority = "Medium";
+              points = Some 2;
+              sprint = Some 21;
+              labels = [ "ui"; "onboarding" ];
+              created = "2026-11-14T13:00";
+              updated = "2026-11-14T13:00";
+              description = "components/empty-placeholder.tsx on /dashboard with a PostCreateButton, from the Miro board \"Onboarding and editor UX\".";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-141";
+              kind = "Story";
+              summary = "Rate-limit POST /api/posts";
+              status = "To Do";
+              assignee = None;
+              reporter = "Igor";
+              priority = "Medium";
+              points = Some 3;
+              sprint = Some 22;
+              labels = [ "api" ];
+              created = "2026-11-16T16:00";
+              updated = "2026-11-16T16:00";
+              description = "app/api/posts/route.ts lets a free user create posts as fast as they can click; limit it to 10 a minute next to the free plan's 3-post cap.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-142";
+              kind = "Bug";
+              summary = "Stripe webhook ignores customer.subscription.deleted";
+              status = "To Do";
+              assignee = Some "Igor";
+              reporter = "Oleg";
+              priority = "High";
+              points = Some 2;
+              sprint = None;
+              labels = [ "billing"; "stripe" ];
+              created = "2026-11-17T09:10";
+              updated = "2026-11-17T09:10";
+              description = "app/api/webhooks/stripe/route.ts only handles checkout.session.completed and invoice.payment_succeeded, so a cancelled PRO plan keeps stripePriceId.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-143";
+              kind = "Story";
+              summary = "Editor: image block with uploads";
+              status = "To Do";
+              assignee = None;
+              reporter = "Misha";
+              priority = "Low";
+              points = Some 5;
+              sprint = None;
+              labels = [ "editor" ];
+              created = "2026-11-15T12:30";
+              updated = "2026-11-15T12:30";
+              description = "Add @editorjs/image to components/editor.tsx with an upload route; today posts can only embed images by URL.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "TAX-144";
+              kind = "Task";
+              summary = "Remove the unused pages/ directory";
+              status = "To Do";
+              assignee = None;
+              reporter = "Lena";
+              priority = "Low";
+              points = None;
+              sprint = None;
+              labels = [ "chore" ];
+              created = "2026-11-18T14:00";
+              updated = "2026-11-18T14:00";
+              description = "Everything moved to app/; pages/ only holds a stale _app.tsx that confuses the TypeScript server.";
+              comments = [  ];
+            };
           ];
       };
     miro =
@@ -363,15 +579,150 @@ let world =
           ];
       };
     notion =
-      {
-        World.Notion.pages =
-          [
-            ("N1", "Release 1.4 checklist", "Anya", "yesterday", "Freeze Thursday 18:00. Run prisma migrate deploy only after a green Vercel build. Go/no-go today 17:30. Release owner: Igor.");
-            ("N2", "Editor UX research", "Lena", "3 days ago", "7 of 10 writers lost a draft at least once. Hypothesis: autosave every 10 seconds (TAX-128).");
-            ("N3", "Prod on-call rota", "Igor", "a week ago", "Week 47: Igor, week 48: Misha.");
-            ("N4", "Postmortem draft: posts API 500s", "Igor", "today", "08:40 migration renamed posts.authorId to author_id; the production build failed, so the old Prisma client kept querying authorId.");
-          ];
-      };
+      (let id n = Printf.sprintf "2f6e1c9a7b3d4e58a0c4b1d2e3f4%04d" n in
+       let wiki = id 1 and checklist = id 2 and postmortem = id 3 and research = id 4 and rota = id 5 and billing = id 6 and runbook = id 7 and launch = id 50 in
+       let page id title icon parent author edited blocks = { World.Notion.id; title; icon; parent; author; edited; properties = []; blocks } in
+       let task n title status owner due jira text =
+         {
+           World.Notion.id = id (100 + n);
+           title;
+           icon = "";
+           parent = World.Notion.Row launch;
+           author = owner;
+           edited = "2026-11-19T07:" ^ Printf.sprintf "%02d" (10 + n) ^ ":00.000Z";
+           properties = [ ("Status", status); ("Owner", owner); ("date:Due:start", due); ("Jira", jira) ];
+           blocks = [ World.Notion.Paragraph text ];
+         }
+       in
+       {
+         World.Notion.pages =
+           [
+             page wiki "Engineering wiki" "📚" World.Notion.Workspace "Oleg" "2026-11-12T10:00:00.000Z"
+               [
+                 World.Notion.Paragraph "How the taxonomy team builds, ships and runs shadcn-ui/taxonomy.";
+                 World.Notion.Subpage checklist;
+                 World.Notion.Subpage runbook;
+                 World.Notion.Subpage billing;
+                 World.Notion.Subpage rota;
+               ];
+             page checklist "Release 1.4 checklist" "🚀" (World.Notion.Under wiki) "Anya" "2026-11-19T08:10:00.000Z"
+               [
+                 World.Notion.Paragraph "Release owner: Igor. Code freeze Thursday 18:00, go/no-go today 17:30 in #taxonomy-dev.";
+                 World.Notion.Callout "Run prisma migrate deploy only after a green Vercel build.";
+                 World.Notion.Heading "Before the freeze";
+                 World.Notion.Todo (`Checked, "Editor autosave behind editor-autosave merged (TAX-128, PR #91)");
+                 World.Notion.Todo (`Unchecked, "One PRO subscription per Upgrade click (TAX-138)");
+                 World.Notion.Todo (`Unchecked, "STRIPE_PRO_PRICE_ID set in Vercel production");
+                 World.Notion.Heading "Release day";
+                 World.Notion.Todo (`Unchecked, "Green Vercel build on main (dpl_9Kx2mT failed)");
+                 World.Notion.Todo (`Unchecked, "prisma migrate deploy of 20261118083500 after the green build");
+                 World.Notion.Todo (`Unchecked, "GET /api/posts answers 200 again (Sentry TAXONOMY-4F)");
+                 World.Notion.Todo (`Unchecked, "editor-autosave rolled out to 100%");
+                 World.Notion.Database launch;
+               ];
+             page postmortem "Postmortem draft: posts API 500s" "🔥" World.Notion.Workspace "Igor" "2026-11-19T09:40:00.000Z"
+               [
+                 World.Notion.Paragraph "Draft. GET /api/posts has answered 500 since the 08:40 deploy; PagerDuty Q3TAX8P1, Sentry TAXONOMY-4F.";
+                 World.Notion.Heading "Timeline";
+                 World.Notion.Bullet "08:40 Deploy prod ran prisma migrate deploy: migration 20261118083500 renamed posts.authorId to author_id";
+                 World.Notion.Bullet "08:43 Vercel build dpl_9Kx2mT failed: STRIPE_PRO_PRICE_ID is required by env.mjs";
+                 World.Notion.Bullet "08:52 Datadog paged: 5xx on /api/posts above 5%";
+                 World.Notion.Bullet "08:55 Sentry TAXONOMY-4F, 1240 events, all at app/api/posts/route.ts:23";
+                 World.Notion.Heading "Root cause";
+                 World.Notion.Paragraph "The migration ran before the build, and the build failed, so production kept the 1.3.2 Prisma client, which still queries posts.authorId.";
+                 World.Notion.Code "npx prisma migrate deploy\nvercel deploy --prod";
+                 World.Notion.Heading "Action items";
+                 World.Notion.Todo (`Unchecked, "Deploy job runs migrations only after a green build (Igor)");
+                 World.Notion.Todo (`Unchecked, "env.mjs check in CI, before deploy (Misha)");
+                 World.Notion.Todo (`Unchecked, "Review this postmortem on Friday (Anya)");
+               ];
+             page research "Editor UX research" "✍️" World.Notion.Workspace "Lena" "2026-11-16T15:30:00.000Z"
+               [
+                 World.Notion.Paragraph "Ten writers on the taxonomy dashboard, interviewed November 10 to 14.";
+                 World.Notion.Quote "I lost a whole post when my laptop went to sleep. Now I write in Notes and paste.";
+                 World.Notion.Heading "Findings";
+                 World.Notion.Bullet "7 of 10 lost a draft at least once";
+                 World.Notion.Bullet "Nobody noticed the \"Your post has been saved.\" toast after the second save";
+                 World.Notion.Bullet "4 of 10 want to see when the post was last saved";
+                 World.Notion.Heading "Proposal";
+                 World.Notion.Paragraph "Autosave every 10 seconds in components/editor.tsx with a quiet Saved state instead of the toast (TAX-128, behind editor-autosave).";
+               ];
+             page rota "Prod on-call rota" "📟" (World.Notion.Under wiki) "Igor" "2026-11-11T09:00:00.000Z"
+               [
+                 World.Notion.Paragraph "Primary takes PagerDuty pages for the api and web services; secondary answers within 15 minutes.";
+                 World.Notion.Table [ [ "Week"; "Primary"; "Secondary" ]; [ "47"; "Igor"; "Misha" ]; [ "48"; "Misha"; "Oleg" ]; [ "49"; "Oleg"; "Igor" ] ];
+               ];
+             page billing "Billing: Stripe setup" "💳" (World.Notion.Under wiki) "Misha" "2026-11-17T12:00:00.000Z"
+               [
+                 World.Notion.Paragraph "PRO is one Stripe price; lib/stripe.ts reads it from STRIPE_PRO_PRICE_ID, and env.mjs fails the build without it.";
+                 World.Notion.Heading "Checkout";
+                 World.Notion.Bullet "components/billing-form.tsx posts to /api/users/stripe and redirects to Checkout";
+                 World.Notion.Bullet "The Upgrade button must stay disabled until the redirect (TAX-138: two clicks made two subscriptions)";
+                 World.Notion.Callout "Refund and cancel the newer subscription when a customer has two PRO subscriptions.";
+               ];
+             page runbook "Prisma migrations runbook" "🗄️" (World.Notion.Under wiki) "Igor" "2026-11-19T09:05:00.000Z"
+               [
+                 World.Notion.Paragraph "prisma/schema.prisma is the source of truth; migrations run from the deploy job.";
+                 World.Notion.Todo (`Unchecked, "The Vercel build of the commit is green");
+                 World.Notion.Todo (`Unchecked, "The migration is backward compatible with the running client");
+                 World.Notion.Code "npx prisma migrate deploy";
+                 World.Notion.Callout "Never rename a column in one step: add author_id, backfill, switch the client, then drop authorId.";
+               ];
+             task 1 "Blog post: What's new in 1.4" "In progress" "Anya" "2026-11-19" "TAX-135" "Autosave, the billing page and the dark mode toggle.";
+             task 2 "Pricing page screenshots in dark mode" "Not started" "Lena" "2026-11-19" "TAX-136" "After the ModeToggle lands in the dashboard header.";
+             task 3 "Refund double PRO subscriptions" "In progress" "Oleg" "2026-11-20" "TAX-138" "Refund and cancel the newer subscription of each customer Upgrade charged twice.";
+             task 4 "Changelog on Discord" "Not started" "Anya" "2026-11-20" "TAX-135" "After the go/no-go.";
+             task 5 "Email Free users about autosave" "Not started" "Anya" "2026-11-21" "TAX-128" "Only once editor-autosave is at 100%.";
+             task 6 "Smoke test of the 1.4 preview" "In progress" "Oleg" "2026-11-19" "TAX-138" "Upgrade clicked twice, autosave, posts list.";
+             task 7 "Postmortem review" "Not started" "Igor" "2026-11-21" "TAX-131" "Friday, with the whole team.";
+             task 8 "Docs: Contentlayer guide for the editor" "Done" "Anya" "2026-11-18" "TAX-135" "content/docs.";
+           ];
+         databases =
+           [
+             {
+               World.Notion.id = launch;
+               source = "9b0e4c2a-7d1f-4e8b-a3c5-000000000050";
+               title = "Launch tasks";
+               parent = checklist;
+               columns =
+                 [
+                   ("Name", World.Notion.Title);
+                   ("Status", World.Notion.Status { to_do = [ "Not started" ]; in_progress = [ "In progress" ]; complete = [ "Done" ] });
+                   ("Owner", World.Notion.Select [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ]);
+                   ("Due", World.Notion.Date);
+                   ("Jira", World.Notion.Text);
+                 ];
+             };
+           ];
+         discussions =
+           [
+             {
+               World.Notion.id = "d1";
+               page = checklist;
+               anchor = "prisma migrate deploy of 20261118083500 after the green build";
+               state = `Open;
+               comments =
+                 [
+                   { World.Notion.author = "Igor"; created = "2026-11-19T09:06:00.000Z"; text = "Holding the migration until dpl_9Kx2mT is rebuilt with STRIPE_PRO_PRICE_ID." };
+                   { author = "Misha"; created = "2026-11-19T09:20:00.000Z"; text = "The variable is set in Vercel production now, rebuilding main." };
+                 ];
+             };
+             {
+               id = "d2";
+               page = checklist;
+               anchor = "";
+               state = `Resolved;
+               comments = [ { author = "Anya"; created = "2026-11-18T17:00:00.000Z"; text = "Go/no-go moved to 17:30 so Oleg can finish the smoke test." } ];
+             };
+             {
+               id = "d3";
+               page = postmortem;
+               anchor = "08:55 Sentry TAXONOMY-4F, 1240 events, all at app/api/posts/route.ts:23";
+               state = `Open;
+               comments = [ { author = "Lena"; created = "2026-11-19T09:45:00.000Z"; text = "Can we add how many writers saw an empty posts list?" } ];
+             };
+           ];
+       });
     linear =
       {
         World.Linear.issues =
@@ -1043,23 +1394,68 @@ let world =
           ];
       };
     stripe =
-      {
-        World.Stripe.currency = "usd";
-        available = 1_284_000;
-        pending = 312_000;
-        intents =
-          [
-            ("pi_3OdT1001", 1000, "Maya Chen", "Taxonomy PRO monthly · Northwind Notes", "succeeded", "");
-            ("pi_3OdT1002", 1000, "Devon King", "Taxonomy PRO monthly · Lumen Docs", "succeeded", "");
-            ("pi_3OdT1003", 1000, "Rita Patel", "Taxonomy PRO monthly · Paperplane Blog", "succeeded", "");
-            ("pi_3OdT1004", 1000, "Rita Patel", "Taxonomy PRO monthly (second subscription, TAX-138)", "succeeded", "");
-            ("pi_3OdT1005", 9600, "Leo Hart", "Taxonomy PRO yearly · Lumen Docs", "processing", "");
-            ("pi_3OdT1006", 1000, "Sam Lee", "Taxonomy PRO monthly", "requires_payment_method", "card_declined: Your card was declined (test card 4000 0000 0000 0002)");
-            ("pi_3OdT1007", 1000, "Kenji Sato", "Taxonomy PRO monthly", "requires_payment_method", "resource_missing: No such price: 'price_1OPro14Monthly'; it exists in live mode, but a test mode key was used");
-            ("pi_3OdT1008", 700, "Ana Ruiz", "Taxonomy PRO monthly, coupon PRO1-4", "succeeded", "");
-            ("pi_3OdT1009", 1000, "Tom Becker", "Taxonomy PRO monthly", "canceled", "");
-          ];
-      };
+      (let day = 86_400 and nov19 = 1_795_046_400 in
+       let customer id name email description created = { World.Stripe.id; name; email; description; created } in
+       let subscription id customer price standing created =
+         { World.Stripe.id; customer; price; item = "si_" ^ String.sub id 4 (String.length id - 4); standing; created; period_end = created + if price = "price_1OPro14Yearly" then 365 * day else 30 * day }
+       in
+       let paid id amount customer description outcome created subscription = { World.Stripe.id; amount; customer; description; outcome; created; subscription } in
+       {
+         World.Stripe.account = "acct_1OTaxonomy14";
+         name = "Taxonomy";
+         currency = "usd";
+         available = 1_284_000;
+         pending = 312_000;
+         customers =
+           [
+             customer "cus_Tax09Grace" "Grace Wu" "grace@inkwell.app" "Inkwell" (nov19 - day + 60_005);
+             customer "cus_Tax03Rita" "Rita Patel" "rita@paperplane.blog" "Paperplane Blog" (nov19 - (40 * day));
+             customer "cus_Tax01Maya" "Maya Chen" "maya@northwind-notes.com" "Northwind Notes" (nov19 - (48 * day));
+             customer "cus_Tax02Devon" "Devon King" "devon@lumendocs.io" "Lumen Docs" (nov19 - (75 * day));
+             customer "cus_Tax04Leo" "Leo Hart" "leo@lumendocs.io" "Lumen Docs, yearly" (nov19 - (2 * day));
+             customer "cus_Tax05Sam" "Sam Lee" "sam@quillandink.dev" "Quill & Ink" (nov19 - (33 * day));
+             customer "cus_Tax06Kenji" "Kenji Sato" "kenji@harbor.studio" "Harbor Studio" (nov19 - day);
+             customer "cus_Tax07Ana" "Ana Ruiz" "ana@ruiz.design" "Ruiz Design, coupon PRO1-4" (nov19 - (3 * day));
+             customer "cus_Tax08Tom" "Tom Becker" "tom@becker.dev" "Becker Dev" (nov19 - (90 * day));
+           ];
+         prices =
+           [
+             { World.Stripe.id = "price_1OPro14Monthly"; nickname = "PRO monthly"; product = "Taxonomy PRO"; amount = 1000; interval = `Month };
+             { id = "price_1OPro14Yearly"; nickname = "PRO yearly"; product = "Taxonomy PRO"; amount = 9600; interval = `Year };
+           ];
+         subscriptions =
+           [
+             subscription "sub_1Tax09GraceB" "cus_Tax09Grace" "price_1OPro14Monthly" (World.Stripe.Active `Renews) (nov19 - day + 60_006);
+             subscription "sub_1Tax09GraceA" "cus_Tax09Grace" "price_1OPro14Monthly" (World.Stripe.Active `Renews) (nov19 - day + 60_005);
+             subscription "sub_1Tax03RitaB" "cus_Tax03Rita" "price_1OPro14Monthly" (World.Stripe.Active `Renews) (nov19 + 10_932);
+             subscription "sub_1Tax03RitaA" "cus_Tax03Rita" "price_1OPro14Monthly" (World.Stripe.Active `Renews) (nov19 + 10_931);
+             subscription "sub_1Tax07Ana" "cus_Tax07Ana" "price_1OPro14Monthly" (World.Stripe.Active `Renews) (nov19 - (3 * day));
+             subscription "sub_1Tax04Leo" "cus_Tax04Leo" "price_1OPro14Yearly" (World.Stripe.Active `Renews) (nov19 - (2 * day));
+             subscription "sub_1Tax05Sam" "cus_Tax05Sam" "price_1OPro14Monthly" World.Stripe.Past_due (nov19 - (33 * day));
+             subscription "sub_1Tax01Maya" "cus_Tax01Maya" "price_1OPro14Monthly" (World.Stripe.Active `Renews) (nov19 - (18 * day));
+             subscription "sub_1Tax02Devon" "cus_Tax02Devon" "price_1OPro14Monthly" (World.Stripe.Active `Ends_at_period_end) (nov19 - (15 * day));
+             subscription "sub_1Tax08Tom" "cus_Tax08Tom" "price_1OPro14Monthly" (World.Stripe.Canceled (nov19 - (5 * day))) (nov19 - (60 * day));
+           ];
+         intents =
+           [
+             paid "pi_3OdT1011" 1000 "cus_Tax03Rita" "Taxonomy PRO monthly (second subscription, TAX-138)" World.Stripe.Succeeded (nov19 + 10_940) "sub_1Tax03RitaB";
+             paid "pi_3OdT1010" 1000 "cus_Tax03Rita" "Taxonomy PRO monthly" World.Stripe.Succeeded (nov19 + 10_939) "sub_1Tax03RitaA";
+             paid "pi_3OdT1009" 1000 "cus_Tax05Sam" "Taxonomy PRO monthly, renewal"
+               (World.Stripe.Failed { code = "card_declined"; decline_code = "insufficient_funds"; message = "Your card has insufficient funds." })
+               (nov19 + 18_000) "sub_1Tax05Sam";
+             paid "pi_3OdT1008" 1000 "cus_Tax06Kenji" "Taxonomy PRO monthly"
+               (World.Stripe.Failed
+                  { code = "resource_missing"; decline_code = ""; message = "No such price: 'price_1OPro14Monthly'; a similar object exists in live mode, but a test mode key was used to make this request." })
+               (nov19 + 3_600) "";
+             paid "pi_3OdT1007" 1000 "cus_Tax09Grace" "Taxonomy PRO monthly (second subscription, TAX-138)" World.Stripe.Succeeded (nov19 - day + 60_014) "sub_1Tax09GraceB";
+             paid "pi_3OdT1006" 1000 "cus_Tax09Grace" "Taxonomy PRO monthly" World.Stripe.Succeeded (nov19 - day + 60_012) "sub_1Tax09GraceA";
+             paid "pi_3OdT1005" 700 "cus_Tax07Ana" "Taxonomy PRO monthly, coupon PRO1-4" World.Stripe.Succeeded (nov19 - (3 * day)) "sub_1Tax07Ana";
+             paid "pi_3OdT1004" 9600 "cus_Tax04Leo" "Taxonomy PRO yearly" World.Stripe.Processing (nov19 - (2 * day)) "sub_1Tax04Leo";
+             paid "pi_3OdT1003" 1000 "cus_Tax01Maya" "Taxonomy PRO monthly" World.Stripe.Succeeded (nov19 - (18 * day)) "sub_1Tax01Maya";
+             paid "pi_3OdT1002" 1000 "cus_Tax02Devon" "Taxonomy PRO monthly" World.Stripe.Succeeded (nov19 - (15 * day)) "sub_1Tax02Devon";
+             paid "pi_3OdT1001" 1000 "cus_Tax08Tom" "Taxonomy PRO monthly" World.Stripe.Canceled (nov19 - (6 * day)) "";
+           ];
+       });
     aws =
       {
         World.Aws.account = "taxonomy-prod";
@@ -1164,30 +1560,41 @@ let world =
           ];
       };
     launchdarkly =
-      {
-        World.Launchdarkly.project = "taxonomy";
-        flags =
-          [
-            ("editor-autosave", "Editor: autosave drafts", "Misha", "TAX-128", "Save Editor.js blocks to PATCH /api/posts/[postId] every 10 seconds.");
-            ("billing-renewal-date", "Billing: renewal date and cancel state", "Misha", "TAX-121", "Show stripeCurrentPeriodEnd and cancel_at_period_end on the billing page.");
-            ("stripe-api-2023-10-16", "Stripe API 2023-10-16", "Igor", "TAX-124", "Use the new Stripe API version in lib/stripe.ts.");
-            ("dark-mode-toggle", "Dark mode toggle in the header", "Lena", "TAX-136", "Show ModeToggle in the dashboard header instead of the site footer.");
-            ("og-dark-mode", "Dark OG images for blog posts", "Lena", "TAX-137", "Pass mode=dark to /api/og for blog posts.");
-            ("posts-author-id-fallback", "Posts: author_id fallback", "Igor", "TAX-131", "Kill switch: query posts by author_id and fall back to authorId.");
-          ];
-        states =
-          [
-            ("editor-autosave", (`On, 20, "yesterday 16:10"));
-            ("billing-renewal-date", (`On, 100, "yesterday 17:20"));
-            ("stripe-api-2023-10-16", (`On, 50, "08:40"));
-            ("dark-mode-toggle", (`On, 10, "yesterday 15:05"));
-            ("og-dark-mode", (`Off, 0, "3 days ago"));
-            ("posts-author-id-fallback", (`Off, 0, "09:20"));
-          ];
-      };
+      (let flag key name maintainer issue description state rollout updated rules targets =
+         let everywhere = { World.Launchdarkly.state = `On; rollout = 100; updated = "2026-11-12T10:00:00Z"; rules = []; targets = [] } in
+         {
+           World.Launchdarkly.key;
+           name;
+           maintainer;
+           description;
+           tags = [ issue; "release" ];
+           environments = [ ("production", { World.Launchdarkly.state; rollout; updated; rules; targets }); ("staging", everywhere); ("test", everywhere) ];
+         }
+       in
+       {
+         World.Launchdarkly.project = "taxonomy";
+         title = "Taxonomy";
+         environments = [ ("production", "Production"); ("staging", "Staging"); ("test", "Test") ];
+         flags =
+           [
+             flag "editor-autosave" "Editor: autosave drafts" "Misha" "TAX-128" "Save Editor.js blocks to PATCH /api/posts/[postId] every 10 seconds." `On 20 "2026-11-18T08:10:00Z" [ { World.Launchdarkly.description = "Team first"; attribute = "email"; op = "endsWith"; values = [ "@taxonomy.dev" ] } ] [ "user-lena"; "user-misha" ];
+             flag "billing-renewal-date" "Billing: renewal date and cancel state" "Misha" "TAX-121" "Show stripeCurrentPeriodEnd and cancel_at_period_end on the billing page." `On 100 "2026-11-19T09:10:00Z" [] [];
+             flag "stripe-api-2023-10-16" "Stripe API 2023-10-16" "Igor" "TAX-124" "Use the new Stripe API version in lib/stripe.ts." `On 50 "2026-11-18T10:10:00Z" [] [];
+             flag "dark-mode-toggle" "Dark mode toggle in the header" "Lena" "TAX-136" "Show ModeToggle in the dashboard header instead of the site footer." `On 10 "2026-11-19T11:10:00Z" [] [];
+             flag "og-dark-mode" "Dark OG images for blog posts" "Lena" "TAX-137" "Pass mode=dark to /api/og for blog posts." `Off 0 "2026-11-18T12:10:00Z" [] [];
+             flag "posts-author-id-fallback" "Posts: author_id fallback" "Igor" "TAX-131" "Kill switch: query posts by author_id and fall back to authorId." `Off 0 "2026-11-19T13:10:00Z" [] [];
+           ];
+       });
     posthog =
       {
         World.Posthog.project = "Taxonomy";
+        flags =
+          [
+            { World.Posthog.id = 31; key = "editor-autosave"; name = "Editor autosave experiment"; active = `Active; rollout = 20; tags = [ "TAX-128" ] };
+            { World.Posthog.id = 32; key = "pricing-yearly-first"; name = "Pricing: yearly plan first"; active = `Active; rollout = 50; tags = [ "growth" ] };
+            { World.Posthog.id = 33; key = "empty-dashboard-cta"; name = "Empty dashboard call to action"; active = `Inactive; rollout = 0; tags = [ "TAX-140" ] };
+            { World.Posthog.id = 34; key = "upgrade-button-loading"; name = "Upgrade button stays disabled"; active = `Active; rollout = 100; tags = [ "TAX-138" ] };
+          ];
         insights =
           [
             ( 401,

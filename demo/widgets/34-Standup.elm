@@ -53,6 +53,7 @@ type alias Model =
     , boards : Feed (List Named)
     , messages : Feed (List Message)
     , issues : Feed (List Issue)
+    , sites : List String
     , stickies : Feed (List Sticky)
     , events : Feed (List Event)
     , pulls : Feed (List Pull)
@@ -64,6 +65,7 @@ type Msg
     = GotChannels Json.Decode.Value
     | GotBoards Json.Decode.Value
     | GotMessages Json.Decode.Value
+    | GotSites Json.Decode.Value
     | GotIssues Json.Decode.Value
     | GotStickies Json.Decode.Value
     | GotEvents Json.Decode.Value
@@ -76,7 +78,7 @@ main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
         { init =
-            ( { channels = Waiting, boards = Waiting, messages = Waiting, issues = Waiting, stickies = Waiting, events = Waiting, pulls = Waiting, outbox = Quiet }
+            ( { channels = Waiting, boards = Waiting, messages = Waiting, issues = Waiting, sites = [], stickies = Waiting, events = Waiting, pulls = Waiting, outbox = Quiet }
             , Cmd.none
             )
         , update = update
@@ -86,12 +88,25 @@ main =
                 Sub.batch
                     ([ Slack.slackSearchChannelsFeed (Json.Encode.object [ ( "query", Json.Encode.string "" ) ]) GotChannels
                      , Miro.boardListFeed (Json.Encode.object []) GotBoards
-                     , Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object []) GotIssues
+                     , Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
                      , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
                      ]
                         ++ List.map (\channel -> Slack.slackReadChannelFeed (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ) ]) GotMessages)
                             (List.filterMap identity [ development model ])
+                        ++ List.map
+                            (\cloud ->
+                                Jira.searchJiraIssuesUsingJqlFeed
+                                    (Json.Encode.object
+                                        [ ( "cloudId", Json.Encode.string cloud )
+                                        , ( "jql", Json.Encode.string "sprint in openSprints() AND sprint not in futureSprints() ORDER BY rank" )
+                                        , ( "fields", Json.Encode.list Json.Encode.string [ "summary", "status", "issuetype", "priority", "assignee", "customfield_10016" ] )
+                                        , ( "maxResults", Json.Encode.int 100 )
+                                        ]
+                                    )
+                                    GotIssues
+                            )
+                            (List.take 1 model.sites)
                         ++ List.map (\board -> Miro.boardListItemsFeed (Json.Encode.object [ ( "board_id", Json.Encode.string board.id ) ]) GotStickies)
                             (List.filterMap identity [ retro model ])
                     )
@@ -165,11 +180,14 @@ update msg model =
             , Cmd.none
             )
 
+        GotSites value ->
+            ( { model | sites = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.list (Json.Decode.field "id" Json.Decode.string)) value) }, Cmd.none )
+
         GotIssues value ->
             ( { model
                 | issues =
                     received "issues"
-                        (Json.Decode.map6 Issue (text "key") (text "type") (text "summary") (text "status") (text "assignee") (text "priority"))
+                        (Json.Decode.map6 Issue (Json.Decode.field "key" Json.Decode.string) (Json.Decode.at [ "fields", "issuetype", "name" ] Json.Decode.string) (Json.Decode.at [ "fields", "summary" ] Json.Decode.string) (Json.Decode.at [ "fields", "status", "name" ] Json.Decode.string) (Json.Decode.at [ "fields", "assignee" ] (Json.Decode.nullable (Json.Decode.field "displayName" Json.Decode.string)) |> Json.Decode.map (Maybe.withDefault "Unassigned")) (Json.Decode.at [ "fields", "priority", "name" ] Json.Decode.string))
                         value
               }
             , Cmd.none

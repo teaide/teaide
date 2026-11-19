@@ -55,6 +55,7 @@ type alias Model =
     , items : Feed (List Item)
     , assigned : Feed (List String)
     , issues : Dict String Issue
+    , sites : List String
     , frame : Maybe String
     , outbox : Outbox
     }
@@ -66,6 +67,7 @@ type Msg
     | GotComments Json.Decode.Value
     | GotBoards Json.Decode.Value
     | GotItems Json.Decode.Value
+    | GotSites Json.Decode.Value
     | GotAssigned Json.Decode.Value
     | GotIssue Json.Decode.Value
     | Framed String
@@ -85,6 +87,7 @@ main =
               , items = Waiting
               , assigned = Waiting
               , issues = Dict.empty
+              , sites = []
               , frame = Nothing
               , outbox = Quiet
               }
@@ -97,20 +100,41 @@ main =
                 Sub.batch
                     ([ Figma.getProjectFilesFeed (Json.Encode.object []) GotFiles
                      , Miro.boardListFeed (Json.Encode.object []) GotBoards
+                     , Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
                      ]
                         ++ List.concatMap
                             (\file ->
                                 [ Figma.getFileFeed (fileKey file) GotFrames
                                 , Figma.getCommentsFeed (fileKey file) GotComments
-                                , Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object [ ( "jql", Json.Encode.string ("assignee = \"" ++ file.editor ++ "\"") ) ]) GotAssigned
                                 ]
+                                    ++ List.map
+                                        (\cloud ->
+                                            Jira.searchJiraIssuesUsingJqlFeed
+                                                (Json.Encode.object
+                                                    [ ( "cloudId", Json.Encode.string cloud )
+                                                    , ( "jql", Json.Encode.string ("assignee = \"" ++ file.editor ++ "\"") )
+                                                    , ( "fields", Json.Encode.list Json.Encode.string [ "summary" ] )
+                                                    ]
+                                                )
+                                                GotAssigned
+                                        )
+                                        (List.take 1 model.sites)
                             )
                             (designFile model)
                         ++ List.map
                             (\board -> Miro.boardListItemsFeed (Json.Encode.object [ ( "board_id", Json.Encode.string board.id ) ]) GotItems)
                             (designBoard model)
-                        ++ List.map (\key -> Jira.getJiraIssueFeed (Json.Encode.object [ ( "issueIdOrKey", Json.Encode.string key ) ]) GotIssue)
-                            (listed model.assigned)
+                        ++ List.concatMap
+                            (\cloud ->
+                                List.map
+                                    (\key ->
+                                        Jira.getJiraIssueFeed
+                                            (Json.Encode.object [ ( "cloudId", Json.Encode.string cloud ), ( "issueIdOrKey", Json.Encode.string key ) ])
+                                            GotIssue
+                                    )
+                                    (listed model.assigned)
+                            )
+                            (List.take 1 model.sites)
                     )
         }
 
@@ -244,6 +268,9 @@ update msg model =
             , Cmd.none
             )
 
+        GotSites value ->
+            ( { model | sites = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.list (Json.Decode.field "id" Json.Decode.string)) value) }, Cmd.none )
+
         GotAssigned value ->
             ( { model | assigned = received (Json.Decode.field "issues" (Json.Decode.list (text "key"))) value }, Cmd.none )
 
@@ -251,7 +278,29 @@ update msg model =
             ( Result.withDefault model
                 (Result.map (\issue -> { model | issues = Dict.insert issue.key issue model.issues })
                     (Json.Decode.decodeValue
-                        (Json.Decode.map5 Issue (text "key") (text "summary") (text "status") (text "assignee") (text "description"))
+                        (Json.Decode.map5 Issue
+                            (Json.Decode.field "key" Json.Decode.string)
+                            (Json.Decode.at [ "fields", "summary" ] Json.Decode.string)
+                            (Json.Decode.at [ "fields", "status", "name" ] Json.Decode.string)
+                            (Json.Decode.at [ "fields", "assignee" ] (Json.Decode.nullable (Json.Decode.field "displayName" Json.Decode.string)) |> Json.Decode.map (Maybe.withDefault "Unassigned"))
+                            (Json.Decode.at [ "fields", "description" ]
+                                (Json.Decode.oneOf
+                                    [ Json.Decode.string
+                                    , Json.Decode.field "content"
+                                        (Json.Decode.list
+                                            (Json.Decode.oneOf
+                                                [ Json.Decode.field "content" (Json.Decode.list (Json.Decode.oneOf [ Json.Decode.field "text" Json.Decode.string, Json.Decode.succeed "" ]))
+                                                    |> Json.Decode.map String.concat
+                                                , Json.Decode.succeed ""
+                                                ]
+                                            )
+                                        )
+                                        |> Json.Decode.map (String.join "\n")
+                                    , Json.Decode.succeed ""
+                                    ]
+                                )
+                            )
+                        )
                         value
                     )
                 )
