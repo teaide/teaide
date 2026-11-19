@@ -268,7 +268,37 @@ view : Widget msg -> Html msg
 view widget =
     let
         stack direction children =
-            Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-3") ] (List.map view children)
+            let
+                kept =
+                    present children
+            in
+            Html.div
+                [ class
+                    ("cds--stack-"
+                        ++ directionName direction
+                        ++ (case
+                                ( direction
+                                , List.filterMap
+                                    (\child ->
+                                        case child of
+                                            Stack Column ((Label title) :: _) ->
+                                                Just title
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    kept
+                                )
+                            of
+                                ( Column, _ :: _ ) ->
+                                    " cds--stack-scale-6"
+
+                                _ ->
+                                    " cds--stack-scale-3"
+                           )
+                    )
+                ]
+                (List.map view kept)
 
         panelId key index =
             key ++ "-" ++ String.fromInt index
@@ -310,7 +340,10 @@ view widget =
                     quiet "sm" "danger-ghost" "ghost" content
 
                 Stack direction items ->
-                    Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-2") ] (List.map cell items)
+                    Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-2") ] (List.map cell (present items))
+
+                Code code ->
+                    Html.node "cds-code-snippet" [ attribute "type" "inline", attribute "hide-copy-button" "" ] [ Html.text code ]
 
                 _ ->
                     view content
@@ -713,26 +746,28 @@ view widget =
             Html.node "cds-clickable-tile" [ attribute "href" "#", pressing tile.onPress ] [ stack Column tile.body ]
 
         Grid cells ->
-            Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
-                (List.map
-                    (\item ->
-                        Html.div
-                            [ class
-                                ("cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-"
-                                    ++ (if item.span >= 6 then
-                                            "8"
+            Html.div [ class "w-grid-frame" ]
+                [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
+                    (List.map
+                        (\item ->
+                            Html.div
+                                [ class
+                                    ("cds--css-grid-column cds--sm:col-span-4 "
+                                        ++ (if item.span >= 6 then
+                                                "cds--md:col-span-8 w-wide"
 
-                                        else
-                                            "4"
-                                       )
-                                    ++ " cds--lg:col-span-"
-                                    ++ String.fromInt (clamp 1 16 item.span)
-                                )
-                            ]
-                            [ view item.body ]
+                                            else
+                                                "cds--md:col-span-4 w-narrow"
+                                           )
+                                        ++ " cds--lg:col-span-"
+                                        ++ String.fromInt (clamp 1 16 item.span)
+                                    )
+                                ]
+                                [ view item.body ]
+                        )
+                        cells
                     )
-                    cells
-                )
+                ]
 
         Tabs tabs ->
             switching "cds-tabs" "cds-tab" (\panel -> Html.text panel.label :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
@@ -797,9 +832,11 @@ view widget =
             Html.node "cds-user-avatar" [ attribute "name" name, attribute "size" "md" ] []
 
         Steps steps ->
-            Html.node "cds-progress-indicator"
-                [ attribute "space-equally" "" ]
-                (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
+            Html.div [ class "w-table" ]
+                [ Html.node "cds-progress-indicator"
+                    [ attribute "space-equally" "" ]
+                    (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
+                ]
 
         InlineLoading loading ->
             Html.node "cds-inline-loading" [ attribute "status" (loadingName loading.state) ] [ Html.text loading.label ]
@@ -808,7 +845,7 @@ view widget =
             Html.div [] (List.repeat (max 1 lines) (Html.p [ class "cds--skeleton__text" ] []))
 
         StructuredList list ->
-            Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows)
+            Html.div [ class "w-table" ] [ Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows) ]
 
         ContainedList list ->
             Html.node "cds-contained-list"
@@ -1482,11 +1519,30 @@ quiet size danger plain content =
             view content
 
 
+present : List (Widget msg) -> List (Widget msg)
+present children =
+    List.concatMap
+        (\child ->
+            case child of
+                Stack direction items ->
+                    case present items of
+                        [] ->
+                            []
+
+                        kept ->
+                            [ Stack direction kept ]
+
+                _ ->
+                    [ child ]
+        )
+        children
+
+
 pageHeader : { title : String, description : String, aside : List (Html msg), actions : List (Html msg) } -> Html msg
 pageHeader header =
     Html.div [ class "cds--page-header" ]
         [ Html.div [ class "cds--page-header__content" ]
-            [ Html.div [ class "cds--css-grid cds--css-grid--full-width" ]
+            [ Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow" ]
                 [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
                     (Html.div [ class "cds--page-header__content__title-wrapper" ]
                         [ Html.div [ class "cds--page-header__content__start" ]
@@ -1532,22 +1588,33 @@ page widget =
                     ( { title = title, subtitle = "", actions = [] }, [ other ] )
 
         flat =
-            List.concatMap
-                (\section ->
-                    case section of
-                        Stack Column items ->
-                            items
+            present
+                (List.concatMap
+                    (\section ->
+                        case section of
+                            Stack Column items ->
+                                items
 
-                        other ->
-                            [ other ]
+                            other ->
+                                [ other ]
+                    )
+                    sections
                 )
-                sections
     in
     Html.div [ class "w-page" ]
         [ pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
-        , case flat of
-            [ Canvas _ ] ->
+        , case ( flat, List.reverse flat ) of
+            ( [ Canvas _ ], _ ) ->
                 Html.div [ class "w-page-canvas" ] (List.map view flat)
+
+            ( _, (Terminal _) :: _ ) ->
+                Html.div [ class "w-page-fill" ] (List.map view flat)
+
+            ( _, (Preview _) :: _ ) ->
+                Html.div [ class "w-page-fill" ] (List.map view flat)
+
+            ( _, (Editor _) :: _ ) ->
+                Html.div [ class "w-page-fill" ] (List.map view flat)
 
             _ ->
                 Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]

@@ -747,7 +747,7 @@ view (Model model) =
                     Widget.line [ Widget.tag Widget.Teal branch, Widget.muted "no commits yet" ]
 
         remote =
-            Widget.toolbar
+            Widget.line
                 [ Widget.tonedButton Widget.Normal "Fetch" (Run Fetch)
                 , Widget.tonedButton Widget.Normal "Pull" (Run Pull)
                 , Widget.tonedButton Widget.Normal "Push" (Run Push)

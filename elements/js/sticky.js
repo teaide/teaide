@@ -10,6 +10,7 @@ const look = EditorView.theme({
   ".cm-teaide-sticky": {
     position: "absolute",
     insetInlineStart: "0",
+    maxInlineSize: "100%",
     zIndex: "3",
     backgroundColor: "var(--cds-layer-01)",
     borderBlockEnd: "1px solid var(--cds-border-subtle-01)",
