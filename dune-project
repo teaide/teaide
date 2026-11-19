@@ -17,6 +17,7 @@
   dune
   lwt
   yojson
+  re
   digestif
   base64
   eqaf

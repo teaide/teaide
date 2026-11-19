@@ -31,6 +31,7 @@ type elsewhere = {
       (** Runs in the background, like [tool_call]. *)
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  editor_focused : path:string option -> unit Lwt.t;  (** The active file of the Code screen changed. *)
 }
 
 val create : Log.t -> Workspace.t -> session:Protocol.session_id -> t

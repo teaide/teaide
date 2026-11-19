@@ -105,3 +105,23 @@ x-terminal [hidden] { display: none !important; }
 .code-side-empty { padding: var(--cds-spacing-03) 0; }
 .code-line { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 cds-tree-node x-icon { pointer-events: none; }
+
+/* File trees: git status as Carbon support colours and a letter, a drop target, naming in place */
+x-files { display: block; --w-entry-text: var(--cds-text-secondary); --w-entry-strong: var(--cds-text-primary); }
+x-files cds-tree-node { position: relative; --cds-text-secondary: var(--w-entry-text); --cds-text-primary: var(--w-entry-strong); }
+x-files cds-tree-node[data-change="unchanged"] { --w-change: initial; }
+x-files cds-tree-node[data-change="modified"], x-files cds-tree-node[data-change="renamed"] { --w-change: var(--cds-support-warning); }
+x-files cds-tree-node[data-change="added"], x-files cds-tree-node[data-change="untracked"] { --w-change: var(--cds-support-success); }
+x-files cds-tree-node[data-change="deleted"], x-files cds-tree-node[data-change="conflicted"] { --w-change: var(--cds-support-error); }
+x-files cds-tree-node[data-change="inside"] { --w-change: var(--cds-support-warning); }
+x-files cds-tree-node:not([data-change="unchanged"]) { --cds-text-secondary: var(--w-change); --cds-text-primary: var(--w-change); }
+x-files cds-tree-node[data-change="unchanged"] { --cds-text-secondary: var(--w-entry-text); --cds-text-primary: var(--w-entry-strong); }
+x-files .w-change { position: absolute; inset-block-start: 0; inset-inline-end: var(--cds-spacing-05); line-height: var(--cds-spacing-07); color: var(--w-change); pointer-events: none; }
+x-files cds-tree-node[data-over] { outline: 1px solid var(--cds-focus); outline-offset: -1px; }
+x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
+
+/* Excerpts of find in files: the match on the highlight token, a replacement as removed and inserted text */
+.w-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.w-found { background: var(--cds-highlight); color: var(--cds-text-primary); }
+.w-removed { background: var(--cds-support-error); color: var(--cds-text-inverse); text-decoration: line-through; }
+.w-inserted { background: var(--cds-support-success); color: var(--cds-text-inverse); text-decoration: none; }

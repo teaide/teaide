@@ -26,6 +26,7 @@ type elsewhere = {
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  editor_focused : path:string option -> unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -82,6 +83,7 @@ let handle t elsewhere ~reply (command : Protocol.command) =
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Input_submit { text } -> elsewhere.input_submit ~text ~reply
+  | Editor_focused { path } -> elsewhere.editor_focused ~path
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply
   | Widget_create_from_bus { name; source } -> elsewhere.widget_create_from_bus ~name ~source ~reply
   | Auto_view { call; value } ->

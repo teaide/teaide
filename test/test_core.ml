@@ -178,6 +178,7 @@ let () =
           auto_view = (fun ~call:_ ~value:_ -> unrouted);
           goal_stop = (fun ~goal:_ -> unrouted);
           agent_stop = (fun ~agent:_ -> unrouted);
+          editor_focused = (fun ~path:_ -> Lwt.return_unit);
         }
       in
       let answered command =

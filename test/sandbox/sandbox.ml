@@ -197,6 +197,7 @@ let () =
           auto_view = Widgets.Host.view host;
           goal_stop = (fun ~goal ~reply -> reply (Protocol.Problem { problem = Goal_not_running { goal } }));
           agent_stop = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
+          editor_focused = Widgets.Host.focus host;
         }
       in
       Lwt_main.run

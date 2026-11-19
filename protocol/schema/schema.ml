@@ -414,6 +414,7 @@ let protocol =
         { kind = "agent.stop"; fields = [ field "agent" (Id "agent") ] };
         { kind = "consent.answer"; fields = [ field "consent" (Id "consent"); field "grant" String ] };
         { kind = "merge.resolve"; fields = [ field "diff" (Id "diff"); field "side" String ] };
+        { kind = "editor.focused"; fields = [ field "path" (Option String) ] };
       ];
     replies =
       [

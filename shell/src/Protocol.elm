@@ -1019,6 +1019,7 @@ type Command
     | AgentStop { agent : AgentId }
     | ConsentAnswer { consent : ConsentId, grant : String }
     | MergeResolve { diff : DiffId, side : String }
+    | EditorFocused { path : Maybe String }
 
 type Reply
     = Problem { problem : Problem }
@@ -1409,4 +1410,9 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "merge.resolve" )
                 , ( "payload", Encode.object [ ( "diff", Encode.string (diffIdToString payload.diff) ), ( "side", Encode.string payload.side ) ] )
+                ]
+        EditorFocused payload ->
+            Encode.object
+                [ ( "kind", Encode.string "editor.focused" )
+                , ( "payload", Encode.object [ ( "path", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.path)) ) ] )
                 ]

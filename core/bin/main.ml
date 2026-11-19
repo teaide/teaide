@@ -93,6 +93,7 @@ let () =
           agent_stop =
             (fun ~agent ~reply ->
               Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_agent agents agent));
+          editor_focused = Widgets.Host.focus host;
         }
       in
       Lwt_main.run

@@ -111,7 +111,34 @@ type Empty
 
 
 type Branch
-    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold }
+    = Branch { id : String, label : String, icon : Maybe Icon, children : List Branch, fold : Fold, change : Change }
+
+
+{-| What source control says of a tree entry; a folder with changes inside takes the colour alone.
+-}
+type Change
+    = Unchanged
+    | Modified
+    | Added
+    | Untracked
+    | Deleted
+    | Renamed
+    | Conflicted
+    | Inside
+
+
+{-| Whether a dialog's action can be undone; a destructive one confirms with the danger button.
+-}
+type Stakes
+    = Safe
+    | Destructive
+
+
+{-| What an excerpt shows of its match: the match, or the match struck through and its replacement.
+-}
+type Swap
+    = Kept
+    | Swapped String
 
 
 {-| Whether a branch of a tree shows its children: the widget's choice until the person folds it.
@@ -221,7 +248,7 @@ type Widget msg
     | Form (List (Widget msg))
     | Toolbar (List (Widget msg))
     | Timeline (List { label : String, note : String, step : Step })
-    | Modal { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
+    | Modal { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg, stakes : Stakes }
     | Glyph Icon
     | ExternalLink { label : String, url : String }
     | Editable { path : String, language : String, text : String, onChange : String -> msg, onSave : String -> msg }
@@ -229,6 +256,12 @@ type Widget msg
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
     | Preview { url : String, title : String }
     | Terminal { session : Maybe String, place : String }
+    | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg }
+    | Excerpt { before : String, match : String, after : String, swap : Swap }
+    | TextInput { label : String, placeholder : String, onInput : String -> msg }
+    | FindInFiles { placeholder : String, onInput : String -> msg }
+    | ReplaceInFiles { placeholder : String, onInput : String -> msg }
+    | Copy { label : String, text : String }
 
 
 view : Widget msg -> Html msg
@@ -1130,6 +1163,188 @@ view widget =
                 )
                 []
 
+        Files files ->
+            let
+                changeName change =
+                    case change of
+                        Unchanged ->
+                            ( "unchanged", "" )
+
+                        Modified ->
+                            ( "modified", "M" )
+
+                        Added ->
+                            ( "added", "A" )
+
+                        Untracked ->
+                            ( "untracked", "U" )
+
+                        Deleted ->
+                            ( "deleted", "D" )
+
+                        Renamed ->
+                            ( "renamed", "R" )
+
+                        Conflicted ->
+                            ( "conflicted", "C" )
+
+                        Inside ->
+                            ( "inside", "" )
+
+                nodes branches =
+                    List.map
+                        (\(Branch branch) ->
+                            let
+                                ( changeWord, letter ) =
+                                    changeName branch.change
+
+                                naming =
+                                    List.filterMap
+                                        (\named ->
+                                            if named == branch.id then
+                                                Just branch.label
+
+                                            else
+                                                Nothing
+                                        )
+                                        (Maybe.withDefault [] (Maybe.map List.singleton files.naming))
+
+                                picked =
+                                    Encode.bool (files.selected == Just branch.id)
+                            in
+                            ( branch.id
+                            , Html.Keyed.node "cds-tree-node"
+                                [ attribute "label" (Maybe.withDefault branch.label (Maybe.map (\_ -> "") (List.head naming)))
+                                , attribute "data-branch" branch.id
+                                , attribute "data-change" changeWord
+                                , attribute "draggable" "true"
+                                , attribute "data-fold"
+                                    (case branch.fold of
+                                        Expanded ->
+                                            "expanded"
+
+                                        Collapsed ->
+                                            "collapsed"
+                                    )
+                                , property "isExpanded" (Encode.bool (branch.fold == Expanded))
+                                , property "selected" picked
+                                , property "active" picked
+                                ]
+                                (Maybe.withDefault [] (Maybe.map (\shape -> [ ( " icon", icon (iconName shape) (attribute "slot" "icon" :: iconTone shape) ) ]) branch.icon)
+                                    ++ List.map (\shown -> ( " change", Html.span [ attribute "slot" "icon", class "w-change cds--type-label-01" ] [ Html.text shown ] )) (List.filter (\shown -> shown /= "") [ letter ])
+                                    ++ List.map
+                                        (\start ->
+                                            ( " naming"
+                                            , Html.node "x-naming"
+                                                [ attribute "slot" "icon"
+                                                , Html.Events.on "naming-done" (Decode.map files.onName (Decode.field "detail" Decode.string))
+                                                , Html.Events.on "naming-cancel" (Decode.succeed files.onCancel)
+                                                ]
+                                                [ Html.node "cds-text-input" [ attribute "size" "sm", attribute "label" "Name", attribute "hide-label" "", attribute "value" start ] [] ]
+                                            )
+                                        )
+                                        naming
+                                    ++ nodes branch.children
+                                )
+                            )
+                        )
+                        branches
+
+                target =
+                    Decode.at [ "target", "dataset", "branch" ] Decode.string
+            in
+            Html.node "x-files"
+                [ class "w-files"
+                , Html.Events.on "files-drag" (Decode.map files.onDrag (Decode.field "detail" Decode.string))
+                , Html.Events.on "files-drop" (Decode.map files.onDrop (Decode.field "detail" Decode.string))
+                ]
+                [ Html.Keyed.node "cds-tree-view"
+                    [ attribute "label" files.label
+                    , attribute "hide-label" ""
+                    , attribute "size" "sm"
+                    , Html.Events.on "click" (Decode.map files.onSelect target)
+                    , Html.Events.on "keydown"
+                        (Decode.field "key" Decode.string
+                            |> Decode.andThen
+                                (\pressedKey ->
+                                    if pressedKey == "Enter" || pressedKey == " " then
+                                        Decode.map files.onSelect target
+
+                                    else
+                                        Decode.fail pressedKey
+                                )
+                        )
+                    , Html.Events.on "cds-tree-node-toggled"
+                        (Decode.map3 (\branch open given -> ( branch, open, given ))
+                            target
+                            (Decode.at [ "detail", "expanded" ] Decode.bool)
+                            (Decode.at [ "target", "dataset", "fold" ] Decode.string)
+                            |> Decode.andThen
+                                (\( branch, open, given ) ->
+                                    case ( open, given ) of
+                                        ( True, "collapsed" ) ->
+                                            Decode.succeed (files.onFold ("Expanded " ++ branch))
+
+                                        ( False, "expanded" ) ->
+                                            Decode.succeed (files.onFold ("Collapsed " ++ branch))
+
+                                        _ ->
+                                            Decode.fail "unchanged"
+                                )
+                        )
+                    ]
+                    (nodes files.branches)
+                ]
+
+        Excerpt excerpt ->
+            Html.span [ class "cds--type-code-01 w-excerpt" ]
+                (Html.text excerpt.before
+                    :: (case excerpt.swap of
+                            Kept ->
+                                [ Html.mark [ class "w-found" ] [ Html.text excerpt.match ] ]
+
+                            Swapped replacement ->
+                                [ Html.del [ class "w-removed" ] [ Html.text excerpt.match ], Html.ins [ class "w-inserted" ] [ Html.text replacement ] ]
+                       )
+                    ++ [ Html.text excerpt.after ]
+                )
+
+        TextInput input ->
+            Html.node "cds-text-input"
+                [ class "w-input"
+                , attribute "label" input.label
+                , attribute "placeholder" input.placeholder
+                , attribute "size" "sm"
+                , Html.Events.on "input" (Decode.map input.onInput (Decode.at [ "target", "value" ] Decode.string))
+                ]
+                []
+
+        FindInFiles find ->
+            Html.node "cds-search"
+                [ id "find-in-files"
+                , class "w-input"
+                , attribute "label-text" find.placeholder
+                , attribute "placeholder" find.placeholder
+                , attribute "size" "md"
+                , picked "cds-search-input" (Decode.at [ "detail", "value" ] Decode.string) find.onInput
+                ]
+                []
+
+        ReplaceInFiles replace ->
+            Html.node "cds-text-input"
+                [ id "replace-in-files"
+                , class "w-input"
+                , attribute "label" replace.placeholder
+                , attribute "hide-label" ""
+                , attribute "placeholder" replace.placeholder
+                , attribute "size" "md"
+                , Html.Events.on "input" (Decode.map replace.onInput (Decode.at [ "target", "value" ] Decode.string))
+                ]
+                []
+
+        Copy copy ->
+            Html.node "cds-copy-button" [ attribute "data-copy" copy.text, attribute "size" "sm", attribute "feedback" "Copied" ] [ Html.text copy.label ]
+
         Preview preview ->
             Html.node "x-preview"
                 [ class "w-preview"
@@ -1206,6 +1421,13 @@ view widget =
                 ([ attribute "size" "sm"
                  , Html.Events.on "cds-modal-closed" (Decode.succeed modal.onClose)
                  ]
+                    ++ (case modal.stakes of
+                            Safe ->
+                                []
+
+                            Destructive ->
+                                [ attribute "alert" "", attribute "danger" "" ]
+                       )
                     ++ (case modal.open of
                             On ->
                                 [ attribute "open" "" ]
@@ -1219,7 +1441,18 @@ view widget =
                 , Html.node "cds-modal-footer"
                     []
                     [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", attribute "data-modal-close" "" ] [ Html.text "Cancel" ]
-                    , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", Html.Events.onClick modal.onConfirm ] [ Html.text modal.confirm ]
+                    , Html.node "cds-modal-footer-button"
+                        [ attribute "kind"
+                            (case modal.stakes of
+                                Safe ->
+                                    "primary"
+
+                                Destructive ->
+                                    "danger"
+                            )
+                        , Html.Events.onClick modal.onConfirm
+                        ]
+                        [ Html.text modal.confirm ]
                     ]
                 ]
 
@@ -1481,12 +1714,28 @@ fromWire wiring path =
 
         branchOf _ =
             at 1
-                (Decode.map5 (\id label shape branches fold -> Branch { id = id, label = label, icon = shape, children = branches, fold = fold })
+                (Decode.map6 (\id label shape branches fold change -> Branch { id = id, label = label, icon = shape, children = branches, fold = fold, change = change })
                     (text "id")
                     (text "label")
                     (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
                     (Decode.field "children" (Decode.list (Decode.lazy branchOf)))
                     (Decode.oneOf [ Decode.field "fold" (nullary [ ( "Expanded", Expanded ), ( "Collapsed", Collapsed ) ]), Decode.succeed Collapsed ])
+                    (Decode.oneOf
+                        [ Decode.field "change"
+                            (nullary
+                                [ ( "Unchanged", Unchanged )
+                                , ( "Modified", Modified )
+                                , ( "Added", Added )
+                                , ( "Untracked", Untracked )
+                                , ( "Deleted", Deleted )
+                                , ( "Renamed", Renamed )
+                                , ( "Conflicted", Conflicted )
+                                , ( "Inside", Inside )
+                                ]
+                            )
+                        , Decode.succeed Unchanged
+                        ]
+                    )
                 )
     in
     at 0 Decode.string
@@ -1806,13 +2055,75 @@ fromWire wiring path =
                                         , confirm = confirm
                                         , onConfirm = pressed [ int 1, key "onConfirm" ]
                                         , onClose = pressed [ int 1, key "onClose" ]
+                                        , stakes = Safe
                                         }
                                 )
                                 (text "title")
                                 (Decode.field "open" switchOf)
                                 (Decode.field "body" (child [ int 1, key "body" ]))
                                 (text "confirm")
+                                |> Decode.andThen
+                                    (\built ->
+                                        Decode.map
+                                            (\stakes ->
+                                                case built of
+                                                    Modal modal ->
+                                                        Modal { modal | stakes = stakes }
+
+                                                    other ->
+                                                        other
+                                            )
+                                            (Decode.oneOf [ Decode.field "stakes" (nullary [ ( "Safe", Safe ), ( "Destructive", Destructive ) ]), Decode.succeed Safe ])
+                                    )
                             )
+
+                    "Files" ->
+                        let
+                            maybeText name =
+                                Decode.field name (Decode.oneOf [ Decode.map Just (Decode.index 1 Decode.string), Decode.succeed Nothing ])
+                        in
+                        at 1
+                            (Decode.map4
+                                (\label branches selected naming ->
+                                    Files
+                                        { label = label
+                                        , branches = branches
+                                        , selected = selected
+                                        , naming = naming
+                                        , onSelect = sent [ int 1, key "onSelect" ]
+                                        , onFold = sent [ int 1, key "onFold" ]
+                                        , onName = sent [ int 1, key "onName" ]
+                                        , onCancel = pressed [ int 1, key "onCancel" ]
+                                        , onDrag = sent [ int 1, key "onDrag" ]
+                                        , onDrop = sent [ int 1, key "onDrop" ]
+                                        }
+                                )
+                                (text "label")
+                                (Decode.field "branches" (Decode.list (branchOf ())))
+                                (maybeText "selected")
+                                (maybeText "naming")
+                            )
+
+                    "Excerpt" ->
+                        at 1
+                            (Decode.map4 (\before found after swap -> Excerpt { before = before, match = found, after = after, swap = swap })
+                                (text "before")
+                                (text "match")
+                                (text "after")
+                                (Decode.field "swap" (Decode.oneOf [ nullary [ ( "Kept", Kept ) ], Decode.map Swapped (Decode.index 1 Decode.string) ]))
+                            )
+
+                    "TextInput" ->
+                        at 1 (Decode.map2 (\label placeholder -> TextInput { label = label, placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "label") (text "placeholder"))
+
+                    "FindInFiles" ->
+                        at 1 (Decode.map (\placeholder -> FindInFiles { placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "placeholder"))
+
+                    "ReplaceInFiles" ->
+                        at 1 (Decode.map (\placeholder -> ReplaceInFiles { placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "placeholder"))
+
+                    "Copy" ->
+                        at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))
 
                     "Embed" ->
                         Decode.map (\name -> Embedded { name = name, body = wiring.embed scoped name }) (at 1 Decode.string)
