@@ -2,7 +2,7 @@ import { Decoration, EditorView, hoverTooltip, keymap, showTooltip, ViewPlugin }
 import { StateField, StateEffect, Prec } from "@codemirror/state";
 import { autocompletion, closeCompletion } from "@codemirror/autocomplete";
 import { linter, lintGutter, lintKeymap, forceLinting, forEachDiagnostic } from "@codemirror/lint";
-import { language } from "@codemirror/language";
+import { language, syntaxTree } from "@codemirror/language";
 import { highlightCode } from "@lezer/highlight";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import { call } from "./tools.js";
@@ -466,6 +466,13 @@ export const assist = (editor, host) => {
       dom.append(where, rendered(view, "```\n" + lines.map((line) => line.slice(indent)).join("\n") + "\n```"));
       return dom;
     };
+    const spotAt = (position) => {
+      const node = syntaxTree(view.state).resolveInner(position, 1);
+      const line = view.state.doc.lineAt(position);
+      return /String/.test(node.name) && node.to - node.from > 2 && node.from >= line.from && node.to <= line.to
+        ? { from: node.from + 1, to: node.to - 1, text: view.state.sliceDoc(node.from + 1, node.to - 1) }
+        : wordAt(view, position);
+    };
     const definitionOf = (spot) => {
       const key = `${spot.from}:${spot.text}`;
       if (!found.has(key)) found.set(key, quietly(ask("lsp_definition", view, spot.from)).then((result) => result?.locations?.[0] ?? null));
@@ -474,7 +481,7 @@ export const assist = (editor, host) => {
     const look = () => {
       if (pointer === null) return clear();
       const position = view.posAtCoords(pointer, false);
-      const spot = position === null ? null : wordAt(view, position);
+      const spot = position === null ? null : spotAt(position);
       if (spot === null || spot.text === "" || /^\d/.test(spot.text)) return clear();
       if (probe !== null && probe.from === spot.from && probe.text === spot.text) return;
       probe = spot;
@@ -483,10 +490,15 @@ export const assist = (editor, host) => {
         definitionOf(spot).then((target) => {
           if (probe !== spot) return;
           if (target === null) return view.state.field(links) !== null && view.dispatch({ effects: linked.of(null) });
-          view.dispatch({ effects: linked.of({ from: spot.from, to: spot.to, preview: null, target }) });
-          if (target.path === editor.path && placeOf(view.state.doc, spot.from).line === target.line) return;
+          const doc = view.state.doc;
+          const { from, to } =
+            target.origin === undefined
+              ? spot
+              : { from: offsetOf(doc, target.origin.line, target.origin.column), to: offsetOf(doc, target.origin.endLine, target.origin.endColumn) };
+          view.dispatch({ effects: linked.of({ from, to, preview: null, target }) });
+          if (target.path === editor.path && placeOf(doc, from).line === target.line) return;
           textOf(target).then((text) => {
-            if (probe === spot && text !== null) view.dispatch({ effects: linked.of({ from: spot.from, to: spot.to, preview: previewOf(target, text), target }) });
+            if (probe === spot && text !== null) view.dispatch({ effects: linked.of({ from, to, preview: previewOf(target, text), target }) });
           });
         });
       }, 30);

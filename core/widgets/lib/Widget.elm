@@ -1016,7 +1016,7 @@ none =
 
 masterDetail : Widget msg -> Widget msg -> Widget msg
 masterDetail master detail =
-    Grid [ { span = 5, body = master }, { span = 11, body = detail } ]
+    Grid [ { span = 6, body = master }, { span = 10, body = detail } ]
 
 
 emptyState : Empty -> String -> String -> List (Widget msg) -> Widget msg

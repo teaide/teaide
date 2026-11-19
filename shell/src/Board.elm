@@ -402,6 +402,21 @@ settle body board =
         ThreadResolved _ ->
             board
 
+        ScheduleCreated _ ->
+            board
+
+        SchedulePaused _ ->
+            board
+
+        ScheduleResumed _ ->
+            board
+
+        ScheduleDeleted _ ->
+            board
+
+        ScheduleFired _ ->
+            board
+
         Unknown _ ->
             board
 

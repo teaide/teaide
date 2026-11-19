@@ -142,12 +142,27 @@ let lsp () =
                  in
                  let start = Lsp_text.place (read uri) (Lsp_json.member "start" range) in
                  `Assoc
-                   [
-                     ("path", `String (shown uri));
-                     ("line", `Int start.line);
-                     ("column", `Int start.column);
-                     ("text", `String (Lsp_text.line (read uri) start.line));
-                   ])
+                   ([
+                      ("path", `String (shown uri));
+                      ("line", `Int start.line);
+                      ("column", `Int start.column);
+                      ("text", `String (Lsp_text.line (read uri) start.line));
+                    ]
+                   @ Option.fold ~none:[]
+                       ~some:(fun origin ->
+                         let first = Lsp_text.place opened.document (Lsp_json.member "start" origin)
+                         and last = Lsp_text.place opened.document (Lsp_json.member "end" origin) in
+                         [
+                           ( "origin",
+                             `Assoc
+                               [
+                                 ("line", `Int first.line);
+                                 ("column", `Int first.column);
+                                 ("endLine", `Int last.line);
+                                 ("endColumn", `Int last.column);
+                               ] );
+                         ])
+                       (Lsp_json.present (Lsp_json.member "originSelectionRange" link))))
                (match reply with `List links -> links | `Null -> [] | link -> [ link ])) );
       ]
   in

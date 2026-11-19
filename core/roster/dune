@@ -1,0 +1,4 @@
+(library
+ (name roster)
+ (public_name teaide.roster)
+ (libraries protocol log agents widgets integration lwt lwt.unix yojson))

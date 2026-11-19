@@ -26,6 +26,8 @@ and problem =
 type service =
   | Mcp of { client : Client.t; tools : Client.tool list }
   | Rest of Openapi.t  (** An HTTP API from its OpenAPI description. *)
+  | Core of { tools : Client.tool list; serve : string -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
+      (** Tools the core answers itself, in this process. *)
 
 (** Where one integration's connection stands. *)
 type link =
@@ -50,6 +52,9 @@ type bound = {
   run : unit -> (Value.t, Value.t) result Lwt.t;
 }
 
+(** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)
+type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
+
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
 
@@ -63,7 +68,7 @@ type t = {
   project : string;
   path : string list;
   file : string;
-  entries : entry list;
+  mutable entries : entry list;
   control : Device.t list;
   cache : (string, Yojson.Safe.t) Hashtbl.t;
   wanted : (string, source) Hashtbl.t;
@@ -184,6 +189,15 @@ let fetch t name source =
             Lwt_condition.broadcast t.signal ()
           end)
         (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
+  | Some { link = Ready { service = Core { serve; _ }; _ }; _ } ->
+      Lwt.map
+        (fun result ->
+          let value = Result.fold ~ok:Fun.id ~error:(fun error -> `Assoc [ ("error", error) ]) result in
+          if Hashtbl.find_opt t.cache name <> Some value then begin
+            Hashtbl.replace t.cache name value;
+            Lwt_condition.broadcast t.signal ()
+          end)
+        (serve source.tool source.arguments)
   | Some _ | None -> Lwt.return_unit
 
 let configured t =
@@ -218,81 +232,81 @@ let configured t =
            (fun name -> Lwt.map (fun found -> (name, Result.value ~default:None found)) (Keychain.find ("secret:" ^ name)))
            unset)
 
+let clipped text limit =
+  if String.length text <= limit then text
+  else
+    let rec boundary i = if i > 0 && Char.code text.[i] land 0xC0 = 0x80 then boundary (i - 1) else i in
+    String.sub text 0 (boundary limit) ^ "…"
+
+let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) list) =
+  let lower = String.lowercase_ascii (module_name config.name) in
+  let described ((tool : Client.tool), example) =
+    let open Yojson.Safe.Util in
+    let required = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" tool.schema))) in
+    let fields =
+      List.map
+        (fun (key, field) ->
+          Printf.sprintf "    %s : %s%s%s" key
+            (Option.value ~default:"any" (to_string_option (member "type" field)))
+            (if List.mem key required then "" else " (optional)")
+            (Option.fold ~none:"" ~some:(fun about -> " - " ^ about) (to_string_option (member "description" field))))
+        (match tool.schema with `Assoc _ -> Option.value ~default:[] (to_option to_assoc (member "properties" tool.schema)) | _ -> [])
+    in
+    String.concat "\n"
+      ([
+         tool.about;
+         "";
+         (match tool.access with Reads -> "Only reads." | Changes -> "Changes data: a person confirms the call.");
+         "Arguments (Encode.object):";
+       ]
+      @ (match fields with [] -> [ "    none" ] | _ :: _ -> fields)
+      @ Option.fold ~none:[]
+          ~some:(fun example ->
+            let cut = clipped (Yojson.Safe.to_string example) 900 in
+            let safe = Buffer.create (String.length cut) in
+            String.iteri
+              (fun i c ->
+                Buffer.add_char safe c;
+                if i + 1 < String.length cut && ((c = '-' && cut.[i + 1] = '}') || (c = '{' && cut.[i + 1] = '-')) then Buffer.add_char safe ' ')
+              cut;
+            [ "Example answer (Decode.Value):"; "    " ^ Buffer.contents safe ])
+          example)
+  in
+  let functions =
+    List.concat_map
+      (fun (((tool : Client.tool), _) as described_tool) ->
+        let name = function_name tool.name and call = lower ^ "." ^ tool.name in
+        let action =
+          Printf.sprintf "{-| %s\n-}\n%s : Encode.Value -> Task String Decode.Value\n%s arguments =\n    Elm.Kernel.Agent.call %S arguments\n"
+            (described described_tool) name name call
+        in
+        let feed =
+          Printf.sprintf
+            "{-| Live data of %s: it arrives again whenever it changes.\n-}\n%sFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg\n%sFeed arguments toMsg =\n    Live.listen (%S ++ Encode.encode 0 arguments) toMsg\n"
+            name name name
+            ("mcp:" ^ config.name ^ "/" ^ tool.name ^ "?")
+        in
+        match tool.access with Reads -> [ (name, action); (name ^ "Feed", feed) ] | Changes -> [ (name, action) ])
+      tools
+  in
+  Device.hosted ~name:(module_name config.name)
+    ~source:
+      (Printf.sprintf
+         "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s"
+         (module_name config.name)
+         (String.concat ", " (List.map fst functions))
+         config.title config.category
+         (String.concat "\n\n" (List.map snd functions)))
+    ~calls:
+      (List.map
+         (fun ((tool : Client.tool), _) ->
+           ( lower ^ "." ^ tool.name,
+             match tool.access with
+             | Reads -> Value.Pure
+             | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "The person did not allow the call." } ))
+         tools)
+
 let connect t entry =
-  let clipped text limit =
-    if String.length text <= limit then text
-    else
-      let rec boundary i = if i > 0 && Char.code text.[i] land 0xC0 = 0x80 then boundary (i - 1) else i in
-      String.sub text 0 (boundary limit) ^ "…"
-  in
-  let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) list) =
-    let lower = String.lowercase_ascii (module_name config.name) in
-    let described ((tool : Client.tool), example) =
-      let open Yojson.Safe.Util in
-      let required = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" tool.schema))) in
-      let fields =
-        List.map
-          (fun (key, field) ->
-            Printf.sprintf "    %s : %s%s%s" key
-              (Option.value ~default:"any" (to_string_option (member "type" field)))
-              (if List.mem key required then "" else " (optional)")
-              (Option.fold ~none:"" ~some:(fun about -> " - " ^ about) (to_string_option (member "description" field))))
-          (match tool.schema with `Assoc _ -> Option.value ~default:[] (to_option to_assoc (member "properties" tool.schema)) | _ -> [])
-      in
-      String.concat "\n"
-        ([
-           tool.about;
-           "";
-           (match tool.access with Reads -> "Only reads." | Changes -> "Changes data: a person confirms the call.");
-           "Arguments (Encode.object):";
-         ]
-        @ (match fields with [] -> [ "    none" ] | _ :: _ -> fields)
-        @ Option.fold ~none:[]
-            ~some:(fun example ->
-              let cut = clipped (Yojson.Safe.to_string example) 900 in
-              let safe = Buffer.create (String.length cut) in
-              String.iteri
-                (fun i c ->
-                  Buffer.add_char safe c;
-                  if i + 1 < String.length cut && ((c = '-' && cut.[i + 1] = '}') || (c = '{' && cut.[i + 1] = '-')) then Buffer.add_char safe ' ')
-                cut;
-              [ "Example answer (Decode.Value):"; "    " ^ Buffer.contents safe ])
-            example)
-    in
-    let functions =
-      List.concat_map
-        (fun (((tool : Client.tool), _) as described_tool) ->
-          let name = function_name tool.name and call = lower ^ "." ^ tool.name in
-          let action =
-            Printf.sprintf "{-| %s\n-}\n%s : Encode.Value -> Task String Decode.Value\n%s arguments =\n    Elm.Kernel.Agent.call %S arguments\n"
-              (described described_tool) name name call
-          in
-          let feed =
-            Printf.sprintf
-              "{-| Live data of %s: it arrives again whenever it changes.\n-}\n%sFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg\n%sFeed arguments toMsg =\n    Live.listen (%S ++ Encode.encode 0 arguments) toMsg\n"
-              name name name
-              ("mcp:" ^ config.name ^ "/" ^ tool.name ^ "?")
-          in
-          match tool.access with Reads -> [ (name, action); (name ^ "Feed", feed) ] | Changes -> [ (name, action) ])
-        tools
-    in
-    Device.hosted ~name:(module_name config.name)
-      ~source:
-        (Printf.sprintf
-           "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s"
-           (module_name config.name)
-           (String.concat ", " (List.map fst functions))
-           config.title config.category
-           (String.concat "\n\n" (List.map snd functions)))
-      ~calls:
-        (List.map
-           (fun ((tool : Client.tool), _) ->
-             ( lower ^ "." ^ tool.name,
-               match tool.access with
-               | Reads -> Value.Pure
-               | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "The person did not allow the call." } ))
-           tools)
-  in
   entry.attempt <- entry.attempt + 1;
   let attempt = entry.attempt and config = entry.config in
   let settle link =
@@ -387,7 +401,7 @@ let connect t entry =
 let restart t entry =
   (match entry.link with
   | Ready { service = Mcp { client; _ }; _ } -> Lwt.async (fun () -> Client.close client)
-  | Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> ());
+  | Ready { service = Rest _ | Core _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> ());
   relinked t entry Starting;
   Lwt.async (fun () -> connect t entry)
 
@@ -406,6 +420,12 @@ let reload t =
         t.entries)
     (configured t)
 
+let stirred t integration =
+  Lwt.async (fun () ->
+      Lwt_list.iter_p
+        (fun (name, (source : source)) -> if source.integration = integration then fetch t name source else Lwt.return_unit)
+        (List.of_seq (Hashtbl.to_seq t.wanted)))
+
 let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
   | None -> Lwt.return_error (`Hub (Unknown_integration integration))
@@ -414,14 +434,29 @@ let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
         (fun result ->
           (match (result, List.find_opt (fun (known : Client.tool) -> known.name = tool) tools) with
           | Error (`Client (Client.Unauthorized _)), _ -> restart t entry
-          | _, Some { access = Changes; _ } ->
-              Lwt.async (fun () ->
-                  Lwt_list.iter_p
-                    (fun (name, (source : source)) -> if source.integration = integration then fetch t name source else Lwt.return_unit)
-                    (List.of_seq (Hashtbl.to_seq t.wanted)))
+          | _, Some { access = Changes; _ } -> stirred t integration
           | _, (Some { access = Reads; _ } | None) -> ());
           result)
         (called client ~integration ~tool ~cause:"call" arguments)
+  | Some { link = Ready { service = Core { tools; serve }; _ }; _ } -> (
+      match List.find_opt (fun (known : Client.tool) -> known.name = tool) tools with
+      | None -> Lwt.return_error (`Hub (Unknown_call (integration ^ "." ^ tool)))
+      | Some known ->
+          Lwt.map
+            (fun result ->
+              (match (result, known.access) with
+              | Ok _, Changes -> stirred t integration
+              | Ok _, Reads | Error _, (Reads | Changes) -> ());
+              Result.map_error
+                (fun error ->
+                  `Client
+                    (Client.Tool_failed
+                       { text = Option.value ~default:"failed" Yojson.Safe.Util.(to_string_option (member "code" error)); error }))
+                result)
+            (Telemetry.Span.lwt Nested
+               ("integration.call " ^ integration ^ "." ^ tool)
+               [ ("teaide.integration", `String integration); ("teaide.tool", `String tool); ("teaide.cause", `String "call") ]
+               (fun _ -> serve tool arguments)))
   | Some { link = Needs_auth { login; _ } | Authorizing { login; _ }; _ } ->
       Lwt.return_error (`Hub (Needs_login { integration; url = Oauth.url login }))
   | Some { link = Needs_secrets variables; _ } -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
@@ -586,9 +621,18 @@ let read t names =
                ("name", `String entry.config.name);
                ("title", `String entry.config.title);
                ("category", `String entry.config.category);
-               ("mode", `String (match entry.config.use with Demo _ -> "demo" | Live _ -> "live" | Off -> "off"));
+               ( "mode",
+                 `String
+                   (match (entry.link, entry.config.use) with
+                   | Ready { service = Core _; _ }, _ | _, Live _ -> "live"
+                   | _, Demo _ -> "demo"
+                   | _, Off -> "off") );
                ( "modes",
-                 `List (List.map (fun side -> `String (match side with `Demo -> "demo" | `Live -> "live")) entry.config.sides @ [ `String "off" ]) );
+                 `List
+                   (List.map
+                      (fun side -> `String (match side with `Demo -> "demo" | `Live -> "live"))
+                      entry.config.sides
+                   @ match entry.link with Ready { service = Core _; _ } -> [] | _ -> [ `String "off" ]) );
                ( "link",
                  match entry.link with
                  | Off -> tag "off" []
@@ -614,7 +658,7 @@ let read t names =
                             ("form", `List (List.map Form.json form));
                           ])
                       (match entry.link with
-                      | Ready { service = Mcp { tools; _ }; _ } ->
+                      | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
                           List.map
                             (fun (tool : Client.tool) ->
                               ( tool.name,
@@ -654,7 +698,7 @@ let keep t names =
 let tool t ~integration ~tool =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
   | None -> Error (`Hub (No_integration integration))
-  | Some { config; link = Ready { service = Mcp { tools; _ }; _ }; _ } ->
+  | Some { config; link = Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ }; _ } ->
       Option.to_result ~none:(`Hub (No_tool { integration; tool }))
         (Option.map
            (fun (found : Client.tool) ->
@@ -727,7 +771,7 @@ let apis t =
   List.filter_map
     (fun entry ->
       match entry.link with
-      | Ready { service = Mcp { tools; _ }; _ } ->
+      | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
           Result.to_option (Bridge.api ~module_name:(module_name entry.config.name) ~integration:entry.config.name tools)
       | Ready { service = Rest api; _ } -> Some (Openapi.api api)
       | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> None)
@@ -741,7 +785,7 @@ let bound t ~name argument =
       List.find_map
         (fun entry ->
           match (module_name entry.config.name = module_called, entry.link) with
-          | true, Ready { service = Mcp { tools; _ }; _ } ->
+          | true, Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
               Option.bind (Result.to_option (Bridge.api ~module_name:module_called ~integration:entry.config.name tools)) (fun api ->
                   Option.bind (Api.operation api key) (fun operation ->
                       let tool = String.sub operation.path 1 (String.length operation.path - 1) in
@@ -789,7 +833,7 @@ let bound t ~name argument =
       List.find_map
         (fun entry ->
           match (String.lowercase_ascii (module_name entry.config.name) = lower, entry.link) with
-          | true, Ready { service = Mcp { tools; _ }; _ } ->
+          | true, Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
               Option.map
                 (fun (found : Client.tool) : bound ->
                   let arguments = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Assoc [] in
@@ -809,6 +853,28 @@ let bound t ~name argument =
           | _, _ -> None)
         t.entries
   | _ -> None
+
+let host t ~name ~title ~category ~changed tools =
+  let config : Config.t =
+    { name; title; category; use = Off; sides = [ `Live ]; live = { needs = []; reach = "core"; docs = "" } }
+  in
+  let serve tool arguments =
+    Option.fold
+      ~none:(Lwt.return_error (`Assoc [ ("code", `String "unknown_tool"); ("tool", `String tool) ]))
+      ~some:(fun (served : served) -> served.serve arguments)
+      (List.find_opt (fun (served : served) -> served.tool.name = tool) tools)
+  in
+  let offered = List.map (fun (served : served) -> served.tool) tools in
+  Result.map
+    (fun device ->
+      t.entries <-
+        List.filter (fun entry -> entry.config.name <> name) t.entries
+        @ [ { config; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0 } ];
+      incr t.generation;
+      Lwt_condition.broadcast t.signal ();
+      let rec follow () = Lwt.bind (changed ()) (fun () -> stirred t name; follow ()) in
+      Lwt.async follow)
+    (Result.map_error (fun reason -> `Hub (Not_built reason)) (generated config (List.map (fun tool -> (tool, None)) offered)))
 
 let changed t = Lwt_condition.wait t.signal
 

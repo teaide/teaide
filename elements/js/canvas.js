@@ -41,12 +41,15 @@ const look = `
 
 const readable = 0.8;
 
+const margins = (host) => ({ top: 48, left: 48, right: 48, bottom: host.hasAttribute("minimap") ? 48 + 128 + 16 : 48 });
+
 const fit = (canvas) => {
   const { graph, board } = canvas;
   if (!canvas.following || graph.getNodes().length === 0 || board.clientWidth === 0 || board.clientHeight === 0) return;
   const box = graph.getContentBBox();
-  const scale = Math.min((board.clientWidth - 96) / box.width, (board.clientHeight - 96) / box.height, 1);
-  if (scale >= readable) graph.zoomToFit({ padding: 48, maxScale: 1 });
+  const padding = margins(canvas.host);
+  const scale = Math.min((board.clientWidth - padding.left - padding.right) / box.width, (board.clientHeight - padding.top - padding.bottom) / box.height, 1);
+  if (scale >= readable) graph.zoomToFit({ padding, maxScale: 1 });
   else {
     graph.zoomTo(1);
     graph.translate(48 - box.x, 48 - box.y);
@@ -101,7 +104,7 @@ export const create = (host) => {
   for (const [label, glyph, act] of [
     ["Zoom in", zoomIn, () => graph.zoom(0.1, { maxScale: 3 })],
     ["Zoom out", zoomOut, () => graph.zoom(-0.1, { minScale: 0.1 })],
-    ["Fit to screen", fitToScreen, () => graph.zoomToFit({ padding: 48, maxScale: 1 })],
+    ["Fit to screen", fitToScreen, () => graph.zoomToFit({ padding: margins(host), maxScale: 1 })],
   ]) {
     const button = document.createElement("cds-button");
     button.setAttribute("kind", "ghost");
@@ -115,6 +118,22 @@ export const create = (host) => {
     });
     controls.append(button);
   }
+  host.addEventListener(
+    "wheel",
+    (event) => {
+      if (event.ctrlKey || event.metaKey) return;
+      const room = (element) => {
+        const style = getComputedStyle(element);
+        const down = event.deltaY > 0 ? element.scrollHeight - element.clientHeight - element.scrollTop > 1 : element.scrollTop > 0;
+        const right = event.deltaX > 0 ? element.scrollWidth - element.clientWidth - element.scrollLeft > 1 : element.scrollLeft > 0;
+        return (event.deltaY !== 0 && /auto|scroll/.test(style.overflowY) && down) || (event.deltaX !== 0 && /auto|scroll/.test(style.overflowX) && right);
+      };
+      const inside = event.composedPath();
+      const scroller = inside.slice(0, inside.indexOf(host)).find((element) => element instanceof Element && room(element));
+      if (scroller) event.stopPropagation();
+    },
+    { capture: true },
+  );
   board.addEventListener("wheel", () => (canvas.following = false), { passive: true });
   board.addEventListener("mousedown", () => (canvas.following = false));
   attach(canvas);

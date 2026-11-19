@@ -1999,26 +1999,37 @@ view model =
 
 card : Dict String Widget.Fold -> Dict String Hosted -> Sight -> Hosted -> Html Msg
 card folds all sight hosted =
+    let
+        ( title, content ) =
+            case sight of
+                Seen ->
+                    case drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
+                        Stack Column ((Label label) :: rest) ->
+                            ( label, Widget.view (Stack Column rest) )
+
+                        widget ->
+                            ( hosted.title, Widget.view widget )
+
+                Unseen ->
+                    ( hosted.title
+                    , Html.node "x-lazy"
+                        [ Html.Events.on "lazy-visible" (Decode.succeed (Revealed hosted.id)) ]
+                        [ Html.div [ class "w-unseen" ] [] ]
+                    )
+    in
     Html.div
         [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8" ]
         [ Html.div
             [ class "cds--tile w-tile hosted", id ("w-" ++ Protocol.widgetIdToString hosted.id) ]
             [ Html.div [ class "cds--layer-two cds--stack-vertical cds--stack-scale-5" ]
                 [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
-                    (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text hosted.title ]
+                    (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text title ]
                         :: List.map
                             (\source -> Html.div [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text source ] ])
                             (List.filter (\source -> not (String.isEmpty source)) (List.map String.trim (String.split "," hosted.source)))
                         ++ [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
                     )
-                , case sight of
-                    Seen ->
-                        Widget.view (drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted)
-
-                    Unseen ->
-                        Html.node "x-lazy"
-                            [ Html.Events.on "lazy-visible" (Decode.succeed (Revealed hosted.id)) ]
-                            [ Html.div [ class "w-unseen" ] [] ]
+                , content
                 ]
             ]
         ]

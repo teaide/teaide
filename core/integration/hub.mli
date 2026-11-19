@@ -45,6 +45,9 @@ type bound = {
   run : unit -> (Value.t, Value.t) result Lwt.t;
 }
 
+(** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)
+type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
+
 (** Module names a call module never takes: Dartea's core modules and TeaIDE's widget library. *)
 val reserved : string list
 
@@ -53,6 +56,7 @@ val module_name : string -> string
 
 val start : project:string -> path:string list -> t
 val near : string -> string list
+val clipped : string -> int -> string
 val serving : t -> origin:string -> unit
 val callback : t -> (string * string) list -> string Lwt.t
 val devices : t -> Device.t list
@@ -63,6 +67,15 @@ val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing 
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
 val apis : t -> Api.t list
 val bound : t -> name:string -> Value.t -> bound option
+val host :
+  t ->
+  name:string ->
+  title:string ->
+  category:string ->
+  changed:(unit -> unit Lwt.t) ->
+  served list ->
+  (unit, [> `Hub of problem ]) result
+
 val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
 val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
