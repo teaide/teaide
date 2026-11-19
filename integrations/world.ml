@@ -220,10 +220,54 @@ module Airtable = struct
 end
 
 module Gitlab = struct
+  type note = { author : string; created : string; body : string }
+
+  (** One changed file of a merge request, with its unified diff. *)
+  type change = { path : string; additions : int; deletions : int; patch : string }
+
+  type merge_state = Opened | Merged | Closed
+
+  type merge_request = {
+    iid : int;
+    title : string;
+    author : string;
+    state : merge_state;
+    source : string;
+    target : string;
+    issue : string;  (** The Jira key it works on. *)
+    description : string;
+    labels : string list;
+    reviewers : string list;
+    approved_by : string list;
+    changes : change list;
+    notes : note list;
+    created : string;
+    updated : string;
+  }
+
+  type run = Created | Running | Success | Failed | Canceled | Skipped
+  type job = { id : int; name : string; stage : string; status : run; seconds : int; log : string list }
+  type pipeline = { id : int; branch : string; status : run; seconds : int; author : string; created : string; jobs : job list }
+  type issue_state = Issue_opened | Issue_closed
+
+  type issue = {
+    iid : int;
+    title : string;
+    state : issue_state;
+    author : string;
+    assignee : string option;
+    labels : string list;
+    created : string;
+    description : string;
+    notes : note list;
+  }
+
   type t = {
-    repository : string;
-    merge_requests : (int * string * string * string * string * string) list;  (** Iid, title, author, state, source branch, issue. *)
-    pipelines : (int * string * string * string * int * string * string) list;  (** Id, branch, status, stage, seconds, author, created. *)
+    repository : string;  (** The project's full path. *)
+    me : string;  (** Who approves, merges and comments. *)
+    merge_requests : merge_request list;
+    pipelines : pipeline list;
+    issues : issue list;
   }
 end
 

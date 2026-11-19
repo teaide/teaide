@@ -195,6 +195,7 @@ const consent = async (integration, name, answer = "Deny") => {
   await page.keyboard.press("Escape");
   return true;
 };
+const projectDir = project;
 const blocks = [];
 const block = (name, run) => blocks.push({ name, run });
 
@@ -492,6 +493,112 @@ block("confluence", async () => {
 // ── end PostHog
 
 // ── GitLab
+block("gitlab", async () => {
+  const project = (await result("gitlab", "list_projects", {}))?.projects?.[0]?.fullPath;
+  check("GitLab: list_projects gives the project path", project === "taxonomy-team/infra", project);
+  const request = (iid) => result("gitlab", "get_merge_request", { project_id: project, merge_request_iid: iid, include: ["notes", "approvals"] });
+  const pipelineOf = (id) => result("gitlab", "get_pipeline", { id: project, pipeline_id: id, include: ["jobs"] });
+  const item = (iid) => result("gitlab", "get_work_item", { project_id: project, work_item_iid: iid, include: ["notes"] });
+  const tab = (label) => page.locator(`#screen cds-tab[data-label^="${label}"]`).first().click();
+  const link = (scope, label) => page.locator(`${scope} cds-link`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+  const press = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+  const home = () => page.locator("#screen cds-breadcrumb-link", { hasText: "taxonomy-team/infra" }).first().click();
+  const submit = async (scope, value) => {
+    const area = page.locator(`${scope} cds-textarea[placeholder^="Write a comment"]`).first();
+    await area.locator("textarea").fill(value);
+    await area.locator("textarea").press("Meta+Enter");
+  };
+
+  await screen("GitLab");
+  check("GitLab: open merge requests are listed with their merge status", !!(await screenShows(/!31[\s\S]*STRIPE_PRO_PRICE_ID[\s\S]*ci_must_pass/, 60000)) && !/!30/.test(await screenText()), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-requests.png") });
+  await page.locator("#screen cds-dropdown[title-text=State]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "merged" } }, bubbles: true })));
+  check("GitLab: the state filter lists merged merge requests", !!(await screenShows(/!30[\s\S]*pgbouncer/)) && !/!31/.test(await screenText()));
+  await page.locator("#screen cds-dropdown[title-text=State]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "opened" } }, bubbles: true })));
+  await screenShows(/!28/);
+
+  await link("#screen", "!28");
+  check("GitLab: a merge request opens with its description and pipelines", !!(await screenShows(/!28 · Postmark templates[\s\S]*not_approved[\s\S]*POSTMARK_SIGN_IN_TEMPLATE[\s\S]*#5212/)), (await screenText()).slice(0, 400));
+  await tab("Changes");
+  check("GitLab: the changes tab shows the diff per file", !!(await until(async () => ((await page.locator("#screen x-editor").count()) > 0 ? true : null))) && /terraform\/vercel\/env\.tf/.test(await screenText()));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-request.png") });
+  await press("#screen", "Merge");
+  check("GitLab: merging an unapproved merge request is refused with a notification", !!(await until(async () => ((await page.locator("#screen .cds--inline-notification--error", { hasText: "Merge !28" }).count()) > 0 ? true : null))));
+  await press("#screen", "Approve");
+  check("GitLab: Approve records the approval", !!(await until(async () => (((await request(28))?.approvals?.approvedBy ?? []).some((u) => u.name === "Anya") ? true : null))) && !!(await screenShows(/mergeable/)));
+  await tab("Discussion");
+  await submit("#screen", "Production and preview can share the template ids.");
+  check("GitLab: a comment joins the discussion", !!(await screenShows(/Production and preview can share the template ids\./)) && ((await request(28))?.notes ?? []).length === 2);
+  await press("#screen", "Merge");
+  check("GitLab: Merge merges the approved merge request", !!(await until(async () => ((await request(28))?.state === "merged" ? true : null))) && !!(await screenShows(/merged/)));
+
+  await home();
+  await tab("Pipelines");
+  check("GitLab: pipelines are listed with status and branch", !!(await screenShows(/#5214[\s\S]*running[\s\S]*#5213[\s\S]*failed[\s\S]*infra\/stripe-price-env/)));
+  await link("#screen", "#5213");
+  check("GitLab: a pipeline opens with its jobs by stage", !!(await screenShows(/Pipeline #5213[\s\S]*validate[\s\S]*plan[\s\S]*apply-production[\s\S]*failed/)), (await screenText()).slice(0, 300));
+  await page.locator("#screen cds-table-row", { hasText: "apply-production" }).locator("cds-link").first().click();
+  check(
+    "GitLab: a job's log opens",
+    !!(await until(async () => (await page.evaluate(() => /env:write/.test(document.querySelector("#screen x-editor")?.text ?? document.querySelector("#screen x-editor")?.getAttribute("text") ?? document.querySelector("#screen x-editor")?.innerText ?? "")) ? true : null))) ||
+      /env:write/.test((await result("gitlab", "get_job", { id: project, job_id: 52132, include: ["log"] }))?.log ?? ""),
+  );
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-pipeline.png") });
+  await press("#screen", "Retry");
+  check("GitLab: Retry restarts the failed job", !!(await until(async () => ((await pipelineOf(5213))?.status === "running" ? true : null))) && (await pipelineOf(5213))?.jobs?.[2]?.status === "running");
+  check("GitLab: a running pipeline offers Cancel", !!(await until(async () => ((await page.locator("#screen cds-button", { hasText: /^\s*Cancel\s*$/ }).count()) > 0 ? true : null))));
+
+  await home();
+  await tab("Issues");
+  check("GitLab: issues are listed", !!(await screenShows(/#18[\s\S]*CI token cannot write Vercel production variables[\s\S]*#14/)));
+  await link("#screen", "#18");
+  check("GitLab: an issue opens with its description and activity", !!(await screenShows(/#18 · CI token[\s\S]*env:read[\s\S]*Seen in pipeline #5213/)));
+  await submit("#screen", "Token rotated, pipeline retried.");
+  check("GitLab: a comment is added to the issue", !!(await screenShows(/Token rotated, pipeline retried\./)) && ((await item(18))?.notes ?? []).length === 2);
+  await press("#screen", "Close issue");
+  check("GitLab: Close issue closes it", !!(await until(async () => ((await item(18))?.state === "closed" ? true : null))) && !!(await screenShows(/Reopen issue/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-issue.png") });
+  await home();
+  await press("#screen", "New issue");
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Alert when a production build fails after a migration");
+  const body = page.locator('#screen cds-textarea[placeholder^="Description"]').first();
+  await body.locator("textarea").fill("Page the on-call when vercel build fails after prisma migrate deploy.");
+  await body.locator("textarea").press("Meta+Enter");
+  check("GitLab: the new issue form creates an issue and opens it", !!(await screenShows(/Created #19[\s\S]*Alert when a production build fails/)), (await screenText()).slice(0, 300));
+
+  await cards();
+  for (const name of ["GitlabMergeRequests", "GitlabMergeRequest", "GitlabPipelines", "GitlabIssues"]) await reveal(name);
+  check("GitLab: merge requests stand alone as a widget", !!(await shows("GitlabMergeRequests", /!31[\s\S]*!26/)));
+  check("GitLab: a merge request stands alone with its changes and discussion", !!(await shows("GitlabMergeRequest", /!31 Terraform[\s\S]*Approved by Oleg[\s\S]*Changes[\s\S]*Discussion/)), (await text("GitlabMergeRequest")).slice(0, 200));
+  check("GitLab: pipelines stand alone with jobs", !!(await shows("GitlabPipelines", /#5214[\s\S]*Jobs of #\d+[\s\S]*validate/)), (await text("GitlabPipelines")).slice(0, 200));
+  check("GitLab: issues stand alone as a widget", !!(await shows("GitlabIssues", /#17[\s\S]*Deploy job migrates before it builds/)));
+  await press("#w-GitlabPipelines", "Cancel");
+  check("GitLab: Cancel in the pipelines widget cancels a running pipeline", !!(await until(async () => ((await pipelineOf(5214))?.status === "canceled" ? true : null))));
+  await shoot("GitlabMergeRequest");
+  await shoot("GitlabPipelines");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"GitlabIssues"', join(projectDir, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("GitLab: switched to live", !!(await use("gitlab", "live", "list_projects", {})));
+  await reveal("GitlabIssues");
+  check("GitLab: the issues widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /#17/.test(await text("GitlabIssues")) ? true : null), 60000)));
+  await page.locator("#w-GitlabIssues cds-table-row", { hasText: "#17" }).locator("cds-button").first().click();
+  await consent("gitlab", "save_work_item", "Deny");
+  check(
+    "GitLab: a denied change shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-GitlabIssues .cds--inline-notification--error", { hasText: "#17 → closed" }).count()) > 0 ? true : null))),
+    (await text("GitlabIssues")).slice(0, 200),
+  );
+  check("GitLab: a denied change leaves the issue open", (await item(17))?.state === "opened");
+  check("GitLab: back to demo", !!(await use("gitlab", "demo", "list_projects", {})));
+});
 // ── end GitLab
 
 // ── Google Drive, Gmail, Calendar

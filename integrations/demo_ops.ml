@@ -16,81 +16,6 @@ let mentions text word =
   let rec at i = i + n <= String.length text && (String.sub text i n = word || at (i + 1)) in
   at 0
 
-let gitlab { World.Gitlab.repository; merge_requests; pipelines } =
-  let pipelines = ref pipelines in
-  let pipeline (id, branch, status, stage, duration, author, created) =
-    `Assoc
-      [
-        ("id", `Int id);
-        ("ref", `String branch);
-        ("status", `String status);
-        ("stage", `String stage);
-        ("duration", `Int duration);
-        ("author", `String author);
-        ("created", `String created);
-      ]
-  in
-  [
-    {
-      Tool.name = "list_merge_requests";
-      about = "Merge requests in the " ^ repository ^ " repository.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "opened, merged or all" ];
-      run =
-        (fun arguments ->
-          let state = Option.value ~default:"all" (Tool.text arguments "state") in
-          Ok
-            (`Assoc
-               [
-                 ( "merge_requests",
-                   `List
-                     (List.map
-                        (fun (iid, title, author, st, branch, issue) ->
-                              `Assoc
-                                [
-                                  ("iid", `Int iid);
-                                  ("title", `String title);
-                                  ("author", `String author);
-                                  ("state", `String st);
-                                  ("source_branch", `String branch);
-                                  ( "pipeline",
-                                    `String
-                                      (Option.fold ~none:"none"
-                                         ~some:(fun (_, _, status, _, _, _, _) -> status)
-                                         (List.find_opt (fun (_, b, _, _, _, _, _) -> b = branch) !pipelines)) );
-                                  ("issue", `String issue);
-                                ])
-                        (List.filter (fun (_, _, _, st, _, _) -> state = "all" || state = st) merge_requests)) );
-               ]));
-    };
-    {
-      name = "list_pipelines";
-      about = repository ^ " pipelines, newest first.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "ref" `String "Branch, e.g. main" ];
-      run =
-        (fun arguments ->
-          let keeps (_, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) (Tool.text arguments "ref") in
-          Ok (`Assoc [ ("pipelines", `List (List.map pipeline (List.filter keeps !pipelines))) ]));
-    };
-    {
-      name = "retry_pipeline";
-      about = "Retry the failed and canceled jobs of a pipeline.";
-      access = Tool.Changes;
-      fields = [ Tool.required "pipeline_id" `Integer "Pipeline id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given_number arguments "pipeline_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "pipeline" (`Int id))
-                (Option.map
-                   (fun (i, branch, _, stage, _, author, _) ->
-                     let retried = (i, branch, "running", stage, 0, author, clock ()) in
-                     pipelines := List.map (fun ((i', _, _, _, _, _, _) as p) -> if i' = id then retried else p) !pipelines;
-                     pipeline retried)
-                   (List.find_opt (fun (i, _, _, _, _, _, _) -> i = id) !pipelines))));
-    };
-  ]
-
 let vercel { World.Vercel.repository; deployments; failures } =
   let deployments = ref deployments in
   let deployment (id, project, state, target, branch, commit, author, created) =
@@ -1067,7 +992,6 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
 
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
-    ("gitlab", fun () -> gitlab world.World.gitlab);
     ("vercel", fun () -> vercel world.World.vercel);
     ("datadog", fun () -> datadog world.World.datadog);
     ("pagerduty", fun () -> pagerduty world.World.pagerduty);

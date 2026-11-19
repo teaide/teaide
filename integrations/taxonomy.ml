@@ -987,25 +987,263 @@ let world =
     gitlab =
       {
         World.Gitlab.repository = "taxonomy-team/infra";
+        me = "Anya";
         merge_requests =
           [
-            (31, "Terraform: STRIPE_PRO_PRICE_ID in the Vercel production env", "Igor", "opened", "infra/stripe-price-env", "TAX-124");
-            (30, "Helm: pgbouncer pool size 40 for Prisma", "Igor", "merged", "infra/pgbouncer-pool", "TAX-131");
-            (29, "Datadog monitor: 5xx on /api/posts", "Oleg", "merged", "infra/posts-5xx-monitor", "TAX-131");
-            (28, "Postmark templates in preview environments", "Misha", "opened", "infra/postmark-preview", "TAX-133");
-            (27, "Cloudflare cache rule for /api/og", "Lena", "opened", "infra/og-cache", "TAX-137");
-            (26, "Run prisma migrate deploy after vercel build", "Igor", "opened", "infra/migrate-after-build", "TAX-131");
+            ({
+              iid = 31;
+              title = "Terraform: STRIPE_PRO_PRICE_ID in the Vercel production env";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/stripe-price-env";
+              target = "main";
+              issue = "TAX-124";
+              description = "The production build dpl_9Kx2mT failed because STRIPE_PRO_PRICE_ID only exists in preview. Adds it to the production target. Needed to unblock TAX-131.";
+              labels = [ "terraform"; "incident" ];
+              reviewers = [ "Anya"; "Oleg" ];
+              approved_by = [ "Oleg" ];
+              changes = [ ({ path = "terraform/vercel/env.tf"; additions = 9; deletions = 1; patch = "@@ -14,7 +14,15 @@ resource \"vercel_project_environment_variable\" \"stripe_api_key\" {\n   target     = [\"production\", \"preview\"]\n }\n \n-# STRIPE_PRO_MONTHLY_PLAN_ID was renamed in TAX-124\n+resource \"vercel_project_environment_variable\" \"stripe_pro_price_id\" {\n+  project_id = vercel_project.taxonomy.id\n+  key        = \"STRIPE_PRO_PRICE_ID\"\n+  value      = var.stripe_pro_price_id\n+  target     = [\"production\", \"preview\"]\n+  sensitive  = true\n+}\n" } : World.Gitlab.change); ({ path = "terraform/vercel/variables.tf"; additions = 5; deletions = 0; patch = "@@ -21,3 +21,8 @@ variable \"stripe_api_key\" {\n   sensitive = true\n }\n+\n+variable \"stripe_pro_price_id\" {\n+  type      = string\n+  sensitive = true\n+}\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Igor"; created = "2026-11-19T09:28"; body = "Prod is still on the 1.3.2 Prisma client until this lands and Vercel redeploys." } : World.Gitlab.note); ({ author = "Oleg"; created = "2026-11-19T09:33"; body = "Approved. The apply job failed though: the CI token cannot write production variables." } : World.Gitlab.note); ({ author = "Igor"; created = "2026-11-19T09:36"; body = "Rotating VERCEL_API_TOKEN with the env:write scope, then retrying pipeline #5213." } : World.Gitlab.note) ];
+              created = "2026-11-19T09:25";
+              updated = "2026-11-19T09:36";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 30;
+              title = "Helm: pgbouncer pool size 40 for Prisma";
+              author = "Igor";
+              state = World.Gitlab.Merged;
+              source = "infra/pgbouncer-pool";
+              target = "main";
+              issue = "TAX-131";
+              description = "Prisma opens a pool per serverless function; 20 connections ran out during the 500s.";
+              labels = [ "helm" ];
+              reviewers = [ "Oleg" ];
+              approved_by = [ "Oleg" ];
+              changes = [ ({ path = "helm/pgbouncer/values.yaml"; additions = 1; deletions = 1; patch = "@@ -8,7 +8,7 @@ pgbouncer:\n   poolMode: transaction\n-  defaultPoolSize: 20\n+  defaultPoolSize: 40\n   maxClientConn: 400\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Oleg"; created = "2026-11-18T18:50"; body = "Fine for now, let's watch the Datadog connections graph." } : World.Gitlab.note) ];
+              created = "2026-11-18T18:30";
+              updated = "2026-11-18T19:02";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 29;
+              title = "Datadog monitor: 5xx on /api/posts";
+              author = "Oleg";
+              state = World.Gitlab.Merged;
+              source = "infra/posts-5xx-monitor";
+              target = "main";
+              issue = "TAX-131";
+              description = "Pages the on-call when more than 5% of /api/posts requests answer 5xx for 5 minutes.";
+              labels = [ "monitoring" ];
+              reviewers = [ "Igor" ];
+              approved_by = [ "Igor" ];
+              changes = [ ({ path = "terraform/datadog/monitors.tf"; additions = 14; deletions = 0; patch = "@@ -40,3 +40,17 @@\n+resource \"datadog_monitor\" \"posts_5xx\" {\n+  name    = \"api: 5xx on /api/posts > 5%\"\n+  type    = \"query alert\"\n+  query   = \"sum(last_5m):sum:trace.next.request.errors{resource_name:/api/posts}.as_count() / sum:trace.next.request.hits{resource_name:/api/posts}.as_count() > 0.05\"\n+  message = \"@pagerduty-taxonomy-api\"\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:05";
+              updated = "2026-11-19T08:20";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 28;
+              title = "Postmark templates in preview environments";
+              author = "Misha";
+              state = World.Gitlab.Opened;
+              source = "infra/postmark-preview";
+              target = "main";
+              issue = "TAX-133";
+              description = "Sets POSTMARK_SIGN_IN_TEMPLATE and POSTMARK_ACTIVATION_TEMPLATE for the preview target so magic links work there.";
+              labels = [ "terraform" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "terraform/vercel/env.tf"; additions = 6; deletions = 0; patch = "@@ -40,3 +40,9 @@\n+resource \"vercel_project_environment_variable\" \"postmark_sign_in_template\" {\n+  project_id = vercel_project.taxonomy.id\n+  key        = \"POSTMARK_SIGN_IN_TEMPLATE\"\n+  value      = var.postmark_sign_in_template\n+  target     = [\"preview\"]\n+}\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Igor"; created = "2026-11-19T09:20"; body = "Can production and preview share the template ids?" } : World.Gitlab.note) ];
+              created = "2026-11-19T09:10";
+              updated = "2026-11-19T09:20";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 27;
+              title = "Cloudflare cache rule for /api/og";
+              author = "Lena";
+              state = World.Gitlab.Opened;
+              source = "infra/og-cache";
+              target = "main";
+              issue = "TAX-137";
+              description = "Caches OG images at the edge for a day, keyed by heading, type and mode.";
+              labels = [ "cloudflare" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "terraform/cloudflare/rules.tf"; additions = 11; deletions = 0; patch = "@@ -12,3 +12,14 @@\n+resource \"cloudflare_ruleset\" \"og_cache\" {\n+  zone_id = var.zone_id\n+  name    = \"Cache /api/og\"\n+  kind    = \"zone\"\n+  phase   = \"http_request_cache_settings\"\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:58";
+              updated = "2026-11-19T09:05";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 26;
+              title = "Run prisma migrate deploy after vercel build";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/migrate-after-build";
+              target = "main";
+              issue = "TAX-131";
+              description = "The deploy job migrated the database before the build, so a failed build left production on the old Prisma client with the new schema (migration 20261118083500). Build first, migrate second.";
+              labels = [ "ci"; "incident" ];
+              reviewers = [ "Anya"; "Misha" ];
+              approved_by = [  ];
+              changes = [ ({ path = "ci/deploy.yml"; additions = 4; deletions = 4; patch = "@@ -18,10 +18,10 @@ deploy-production:\n   stage: apply-production\n   script:\n-    - npx prisma migrate deploy\n-    - vercel build --prod\n+    - vercel build --prod\n+    - npx prisma migrate deploy\n     - vercel deploy --prebuilt --prod\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Anya"; created = "2026-11-19T09:44"; body = "This is the action item from the postmortem. Misha, please review today." } : World.Gitlab.note) ];
+              created = "2026-11-19T09:38";
+              updated = "2026-11-19T09:44";
+            }
+              : World.Gitlab.merge_request);
           ];
         pipelines =
           [
-            (5214, "infra/migrate-after-build", "running", "plan", 80, "Igor", "09:40");
-            (5213, "infra/stripe-price-env", "failed", "apply-production", 130, "Igor", "09:31");
-            (5212, "infra/postmark-preview", "success", "plan", 95, "Misha", "09:18");
-            (5211, "infra/og-cache", "success", "plan", 70, "Lena", "09:05");
-            (5210, "main", "success", "apply-production", 210, "Igor", "08:30");
-            (5209, "infra/posts-5xx-monitor", "success", "apply-production", 120, "Oleg", "08:20");
-            (5208, "infra/pgbouncer-pool", "success", "apply-production", 180, "Igor", "yesterday 19:02");
-            (5207, "main", "canceled", "apply-production", 41, "Igor", "yesterday 18:40");
+            ({
+              id = 5214;
+              branch = "infra/migrate-after-build";
+              status = World.Gitlab.Running;
+              seconds = 80;
+              author = "Igor";
+              created = "2026-11-19T09:40";
+              jobs = [ ({ id = 52140; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 26; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52141; name = "plan"; stage = "plan"; status = World.Gitlab.Running; seconds = 54; log = [ "$ make plan" ] } : World.Gitlab.job); ({ id = 52142; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Created; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5213;
+              branch = "infra/stripe-price-env";
+              status = World.Gitlab.Failed;
+              seconds = 130;
+              author = "Igor";
+              created = "2026-11-19T09:31";
+              jobs = [ ({ id = 52130; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 32; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52131; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 32; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52132; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Failed; seconds = 66; log = [ "$ terraform apply -auto-approve tfplan"; "vercel_project_environment_variable.stripe_pro_price_id: Creating..."; "Error: Error creating project environment variable: 403 forbidden - token lacks the env:write scope"; "  with vercel_project_environment_variable.stripe_pro_price_id,"; "  on terraform/vercel/env.tf line 17"; "ERROR: Job failed: exit code 1" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5212;
+              branch = "infra/postmark-preview";
+              status = World.Gitlab.Success;
+              seconds = 95;
+              author = "Misha";
+              created = "2026-11-19T09:18";
+              jobs = [ ({ id = 52120; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 31; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52121; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 64; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52122; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5211;
+              branch = "infra/og-cache";
+              status = World.Gitlab.Success;
+              seconds = 70;
+              author = "Lena";
+              created = "2026-11-19T09:05";
+              jobs = [ ({ id = 52110; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 23; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52111; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 47; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52112; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5210;
+              branch = "main";
+              status = World.Gitlab.Success;
+              seconds = 210;
+              author = "Igor";
+              created = "2026-11-19T08:30";
+              jobs = [ ({ id = 52100; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 52; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52101; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 52; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52102; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Success; seconds = 106; log = [ "$ make apply-production"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5209;
+              branch = "infra/posts-5xx-monitor";
+              status = World.Gitlab.Success;
+              seconds = 120;
+              author = "Oleg";
+              created = "2026-11-19T08:20";
+              jobs = [ ({ id = 52090; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 30; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52091; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 30; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52092; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Success; seconds = 60; log = [ "$ make apply-production"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5208;
+              branch = "infra/pgbouncer-pool";
+              status = World.Gitlab.Success;
+              seconds = 180;
+              author = "Igor";
+              created = "2026-11-18T19:02";
+              jobs = [ ({ id = 52080; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 45; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52081; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 45; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52082; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Success; seconds = 90; log = [ "$ make apply-production"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 5207;
+              branch = "main";
+              status = World.Gitlab.Canceled;
+              seconds = 41;
+              author = "Igor";
+              created = "2026-11-18T18:40";
+              jobs = [ ({ id = 52070; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 10; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52071; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 10; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 52072; name = "apply-production"; stage = "apply-production"; status = World.Gitlab.Canceled; seconds = 21; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+          ];
+        issues =
+          [
+            ({
+              iid = 18;
+              title = "CI token cannot write Vercel production variables";
+              state = World.Gitlab.Issue_opened;
+              author = "Igor";
+              assignee = Some "Igor";
+              labels = [ "ci"; "incident" ];
+              created = "2026-11-19T09:34";
+              description = "VERCEL_API_TOKEN in the CI variables has the env:read scope only, so apply-production fails with 403 on vercel_project_environment_variable. Blocks !31 and TAX-131.";
+              notes = [ ({ author = "Oleg"; created = "2026-11-19T09:35"; body = "Seen in pipeline #5213." } : World.Gitlab.note) ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 17;
+              title = "Deploy job migrates before it builds";
+              state = World.Gitlab.Issue_opened;
+              author = "Anya";
+              assignee = Some "Igor";
+              labels = [ "ci"; "incident" ];
+              created = "2026-11-19T09:30";
+              description = "prisma migrate deploy ran at 08:35 (20261118083500), the Vercel build dpl_9Kx2mT then failed. Swap the steps, see !26.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 16;
+              title = "Preview deployments miss the Postmark templates";
+              state = World.Gitlab.Issue_opened;
+              author = "Oleg";
+              assignee = Some "Misha";
+              labels = [ "terraform" ];
+              created = "2026-11-13T12:10";
+              description = "sendVerificationRequest throws Missing template id on previews, Jira TAX-133. See !28.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 15;
+              title = "Rotate the Datadog API key";
+              state = World.Gitlab.Issue_opened;
+              author = "Oleg";
+              assignee = None;
+              labels = [ "monitoring" ];
+              created = "2026-11-10T10:00";
+              description = "The key is a year old.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 14;
+              title = "pgbouncer runs out of connections under load";
+              state = World.Gitlab.Issue_closed;
+              author = "Igor";
+              assignee = Some "Igor";
+              labels = [ "helm" ];
+              created = "2026-11-18T18:20";
+              description = "Pool of 20 was exhausted during the posts API incident. Fixed by !30.";
+              notes = [ ({ author = "Igor"; created = "2026-11-18T19:05"; body = "Merged and rolled out." } : World.Gitlab.note) ];
+            }
+              : World.Gitlab.issue);
           ];
       };
     vercel =

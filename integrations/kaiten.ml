@@ -791,25 +791,239 @@ let world =
     gitlab =
       {
         World.Gitlab.repository = "kaiten/infra";
+        me = "Anya";
         merge_requests =
           [
-            (42, "new-onboarding flag in the web config", "Misha", "opened", "infra/onboarding-flag", "KAI-105");
-            (41, "Helm: memory limits and readiness for checkout", "Igor", "opened", "infra/checkout-limits", "KAI-111");
-            (40, "Terraform: fallback SBP gateway", "Igor", "opened", "infra/sbp-fallback", "KAI-104");
-            (39, "Datadog alert on checkout error rate", "Oleg", "merged", "infra/checkout-alert", "KAI-111");
-            (38, "APNs: new push notification key", "Misha", "opened", "infra/apns-key", "KAI-108");
-            (36, "Canary rollout of 2.4 to 10% of traffic", "Igor", "merged", "infra/canary-2.4", "KAI-101");
+            ({
+              iid = 42;
+              title = "new-onboarding flag in the web config";
+              author = "Misha";
+              state = World.Gitlab.Opened;
+              source = "infra/onboarding-flag";
+              target = "main";
+              issue = "KAI-105";
+              description = "Adds the new-onboarding flag to the web config map.";
+              labels = [ "config" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "helm/web/values.yaml"; additions = 2; deletions = 0; patch = "@@ -20,3 +20,5 @@ flags:\n   sbp-payments: true\n+  new-onboarding: false\n+  new-onboarding-rollout: 0\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T09:10";
+              updated = "2026-11-19T09:18";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 41;
+              title = "Helm: memory limits and readiness for checkout";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/checkout-limits";
+              target = "main";
+              issue = "KAI-111";
+              description = "checkout pods restart under load; raise the memory limit and add a readiness probe.";
+              labels = [ "helm"; "incident" ];
+              reviewers = [ "Oleg" ];
+              approved_by = [  ];
+              changes = [ ({ path = "helm/checkout/values.yaml"; additions = 6; deletions = 1; patch = "@@ -10,7 +10,12 @@ resources:\n   limits:\n-    memory: 256Mi\n+    memory: 512Mi\n+readinessProbe:\n+  httpGet:\n+    path: /healthz\n+    port: 8080\n+  periodSeconds: 5\n" } : World.Gitlab.change) ];
+              notes = [ ({ author = "Oleg"; created = "2026-11-19T09:35"; body = "deploy-staging failed on the readiness probe: /healthz answers 404." } : World.Gitlab.note) ];
+              created = "2026-11-19T09:25";
+              updated = "2026-11-19T09:35";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 40;
+              title = "Terraform: fallback SBP gateway";
+              author = "Igor";
+              state = World.Gitlab.Opened;
+              source = "infra/sbp-fallback";
+              target = "main";
+              issue = "KAI-104";
+              description = "A second SBP gateway for when Voskhod bank is down.";
+              labels = [ "terraform" ];
+              reviewers = [ "Oleg" ];
+              approved_by = [ "Oleg" ];
+              changes = [ ({ path = "terraform/sbp/gateway.tf"; additions = 8; deletions = 0; patch = "@@ -30,3 +30,11 @@\n+resource \"kaiten_gateway\" \"sbp_fallback\" {\n+  name     = \"sbp-fallback\"\n+  upstream = var.sbp_fallback_url\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:55";
+              updated = "2026-11-19T09:05";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 39;
+              title = "Datadog alert on checkout error rate";
+              author = "Oleg";
+              state = World.Gitlab.Merged;
+              source = "infra/checkout-alert";
+              target = "main";
+              issue = "KAI-111";
+              description = "Pages the on-call when checkout errors pass 5%.";
+              labels = [ "monitoring" ];
+              reviewers = [ "Igor" ];
+              approved_by = [ "Igor" ];
+              changes = [ ({ path = "terraform/datadog/monitors.tf"; additions = 9; deletions = 0; patch = "@@ -40,3 +40,12 @@\n+resource \"datadog_monitor\" \"checkout_errors\" {\n+  name = \"checkout: error rate > 5%\"\n+}\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T08:05";
+              updated = "2026-11-19T08:20";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 38;
+              title = "APNs: new push notification key";
+              author = "Misha";
+              state = World.Gitlab.Opened;
+              source = "infra/apns-key";
+              target = "main";
+              issue = "KAI-108";
+              description = "The new APNs key from the vault for iOS 18 pushes.";
+              labels = [ "ios" ];
+              reviewers = [ "Igor" ];
+              approved_by = [  ];
+              changes = [ ({ path = "terraform/push/apns.tf"; additions = 3; deletions = 3; patch = "@@ -4,7 +4,7 @@ resource \"kaiten_push_key\" \"apns\" {\n-  key_id = \"8XK2\"\n+  key_id = \"Q4T9\"\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-19T09:32";
+              updated = "2026-11-19T09:40";
+            }
+              : World.Gitlab.merge_request);
+            ({
+              iid = 36;
+              title = "Canary rollout of 2.4 to 10% of traffic";
+              author = "Igor";
+              state = World.Gitlab.Merged;
+              source = "infra/canary-2.4";
+              target = "main";
+              issue = "KAI-101";
+              description = "Routes 10% of traffic to 2.4.";
+              labels = [ "release" ];
+              reviewers = [ "Anya" ];
+              approved_by = [ "Anya" ];
+              changes = [ ({ path = "helm/web/canary.yaml"; additions = 2; deletions = 2; patch = "@@ -3,4 +3,4 @@ canary:\n-  weight: 0\n+  weight: 10\n" } : World.Gitlab.change) ];
+              notes = [  ];
+              created = "2026-11-18T18:45";
+              updated = "2026-11-18T19:02";
+            }
+              : World.Gitlab.merge_request);
           ];
         pipelines =
           [
-            (9814, "infra/apns-key", "running", "plan", 95, "Misha", "09:40");
-            (9813, "infra/checkout-limits", "failed", "deploy-staging", 412, "Igor", "09:31");
-            (9812, "infra/onboarding-flag", "success", "deploy-staging", 380, "Misha", "09:18");
-            (9811, "infra/sbp-fallback", "success", "plan", 230, "Igor", "09:05");
-            (9810, "main", "success", "deploy-prod", 655, "Igor", "08:44");
-            (9809, "infra/checkout-alert", "success", "deploy-prod", 298, "Oleg", "08:20");
-            (9808, "infra/canary-2.4", "success", "deploy-prod", 512, "Igor", "yesterday 19:02");
-            (9807, "main", "canceled", "deploy-prod", 41, "Igor", "yesterday 18:40");
+            ({
+              id = 9814;
+              branch = "infra/apns-key";
+              status = World.Gitlab.Running;
+              seconds = 95;
+              author = "Misha";
+              created = "2026-11-19T09:40";
+              jobs = [ ({ id = 98140; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 31; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98141; name = "plan"; stage = "plan"; status = World.Gitlab.Running; seconds = 64; log = [ "$ make plan" ] } : World.Gitlab.job); ({ id = 98142; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Created; seconds = 0; log = [  ] } : World.Gitlab.job); ({ id = 98143; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Created; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9813;
+              branch = "infra/checkout-limits";
+              status = World.Gitlab.Failed;
+              seconds = 412;
+              author = "Igor";
+              created = "2026-11-19T09:31";
+              jobs = [ ({ id = 98130; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 103; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98131; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 103; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98132; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Failed; seconds = 206; log = [ "$ helm upgrade --install checkout helm/checkout --wait"; "Error: timed out waiting for the condition"; "Readiness probe failed: HTTP probe failed with statuscode: 404"; "ERROR: Job failed: exit code 1" ] } : World.Gitlab.job); ({ id = 98133; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9812;
+              branch = "infra/onboarding-flag";
+              status = World.Gitlab.Success;
+              seconds = 380;
+              author = "Misha";
+              created = "2026-11-19T09:18";
+              jobs = [ ({ id = 98120; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 95; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98121; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 95; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98122; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 190; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98123; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9811;
+              branch = "infra/sbp-fallback";
+              status = World.Gitlab.Success;
+              seconds = 230;
+              author = "Igor";
+              created = "2026-11-19T09:05";
+              jobs = [ ({ id = 98110; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 76; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98111; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 154; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98112; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job); ({ id = 98113; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Skipped; seconds = 0; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9810;
+              branch = "main";
+              status = World.Gitlab.Success;
+              seconds = 655;
+              author = "Igor";
+              created = "2026-11-19T08:44";
+              jobs = [ ({ id = 98100; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 131; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98101; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 131; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98102; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 131; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98103; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Success; seconds = 262; log = [ "$ make deploy-prod"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9809;
+              branch = "infra/checkout-alert";
+              status = World.Gitlab.Success;
+              seconds = 298;
+              author = "Oleg";
+              created = "2026-11-19T08:20";
+              jobs = [ ({ id = 98090; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 59; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98091; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 59; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98092; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 59; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98093; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Success; seconds = 121; log = [ "$ make deploy-prod"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9808;
+              branch = "infra/canary-2.4";
+              status = World.Gitlab.Success;
+              seconds = 512;
+              author = "Igor";
+              created = "2026-11-18T19:02";
+              jobs = [ ({ id = 98080; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 102; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98081; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 102; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98082; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 102; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98083; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Success; seconds = 206; log = [ "$ make deploy-prod"; "Job succeeded" ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+            ({
+              id = 9807;
+              branch = "main";
+              status = World.Gitlab.Canceled;
+              seconds = 41;
+              author = "Igor";
+              created = "2026-11-18T18:40";
+              jobs = [ ({ id = 98070; name = "lint"; stage = "validate"; status = World.Gitlab.Success; seconds = 8; log = [ "$ make lint"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98071; name = "plan"; stage = "plan"; status = World.Gitlab.Success; seconds = 8; log = [ "$ make plan"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98072; name = "deploy-staging"; stage = "deploy-staging"; status = World.Gitlab.Success; seconds = 8; log = [ "$ make deploy-staging"; "Job succeeded" ] } : World.Gitlab.job); ({ id = 98073; name = "deploy-prod"; stage = "deploy-prod"; status = World.Gitlab.Canceled; seconds = 17; log = [  ] } : World.Gitlab.job) ];
+            }
+              : World.Gitlab.pipeline);
+          ];
+        issues =
+          [
+            ({
+              iid = 12;
+              title = "checkout has no /healthz endpoint";
+              state = World.Gitlab.Issue_opened;
+              author = "Oleg";
+              assignee = Some "Igor";
+              labels = [ "incident" ];
+              created = "2026-11-19T09:36";
+              description = "The readiness probe from !41 gets 404, so staging never becomes ready.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 11;
+              title = "Rotate the APNs key before December 1";
+              state = World.Gitlab.Issue_opened;
+              author = "Misha";
+              assignee = Some "Misha";
+              labels = [ "ios" ];
+              created = "2026-11-12T10:00";
+              description = "See !38.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
+            ({
+              iid = 10;
+              title = "Staging went down 3 times this sprint";
+              state = World.Gitlab.Issue_closed;
+              author = "Anya";
+              assignee = Some "Igor";
+              labels = [ "staging" ];
+              created = "2026-11-06T10:00";
+              description = "From the Sprint 13 retro.";
+              notes = [  ];
+            }
+              : World.Gitlab.issue);
           ];
       };
     vercel =
