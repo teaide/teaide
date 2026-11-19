@@ -328,15 +328,31 @@ let call t tool arguments =
           (match field "content" result with Some (`List parts) -> parts | _ -> [])
       in
       let text = String.concat "\n" texts in
+      let resources =
+        List.filter_map
+          (fun part ->
+            match (field "type" part, field "resource" part) with
+            | Some (`String "resource"), Some (`Assoc fields) ->
+                Some (`Assoc (List.filter (fun (key, _) -> List.mem key [ "uri"; "mimeType"; "text" ]) fields))
+            | _ -> None)
+          (match field "content" result with Some (`List parts) -> parts | _ -> [])
+      in
+      let with_resources answer =
+        match (resources, answer) with
+        | [], answer -> answer
+        | _, `Assoc fields -> `Assoc (List.remove_assoc "resources" fields @ [ ("resources", `List resources) ])
+        | _, `String said -> `Assoc [ ("text", `String said); ("resources", `List resources) ]
+        | _, other -> `Assoc [ ("answer", other); ("resources", `List resources) ]
+      in
       Lwt.return
         (match (field "isError" result, field "structuredContent" result) with
         | Some (`Bool true), structured ->
             Error (`Client (Tool_failed { text; error = Option.value ~default:`Null (Option.bind structured (field "error")) }))
-        | _, Some (`Assoc _ as structured) -> Ok structured
+        | _, Some (`Assoc _ as structured) -> Ok (with_resources structured)
         | _ -> (
             match Yojson.Safe.from_string text with
-            | json -> Ok json
+            | json -> Ok (with_resources json)
             | exception Yojson.Json_error _ -> (
                 match List.map Yojson.Safe.from_string texts with
-                | _ :: _ :: _ as rows -> Ok (`List rows)
-                | _ | (exception Yojson.Json_error _) -> Ok (`String text)))))
+                | _ :: _ :: _ as rows -> Ok (with_resources (`List rows))
+                | _ | (exception Yojson.Json_error _) -> Ok (with_resources (`String text))))))

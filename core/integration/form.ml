@@ -3,25 +3,26 @@ type need = Required | Optional
 type t = { name : string; kind : kind; need : need; default : Yojson.Safe.t option; about : string }
 
 let of_schema schema =
-  let open Yojson.Safe.Util in
-  let needed = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" schema))) in
+  let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
+  let text = function `String text -> Some text | _ -> None in
+  let needed = match member "required" schema with `List names -> List.filter_map text names | _ -> [] in
   List.map
     (fun (name, property) ->
       {
         name;
         kind =
-          (match (to_string_option (member "type" property), member "enum" property) with
+          (match (text (member "type" property), member "enum" property) with
           | _, `List options -> Choice (List.map (function `String text -> text | other -> Yojson.Safe.to_string other) options)
           | Some "string", _ -> Text
           | Some ("integer" | "number"), _ -> Number
           | Some "boolean", _ -> Toggle
-          | Some "array", _ when to_string_option (member "type" (member "items" property)) = Some "string" -> Strings
+          | Some "array", _ when text (member "type" (member "items" property)) = Some "string" -> Strings
           | _ -> Json);
         need = (if List.mem name needed then Required else Optional);
         default = (match member "default" property with `Null -> None | found -> Some found);
-        about = Option.value ~default:"" (to_string_option (member "description" property));
+        about = Option.value ~default:"" (text (member "description" property));
       })
-    (Option.value ~default:[] (to_option to_assoc (member "properties" schema)))
+    (match member "properties" schema with `Assoc properties -> properties | _ -> [])
 
 let json field =
   `Assoc

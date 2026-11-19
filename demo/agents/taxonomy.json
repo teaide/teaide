@@ -184,10 +184,11 @@
         "",
         "main : Task String String",
         "main =",
-        "    Slack.slackPostMessage",
+        "    Slack.slackSendMessage",
         "        { channelId = \"C01\"",
-        "        , text = \"GET /api/posts fails with TAXONOMY-4F: prod still runs the 1.3.2 Prisma client after the author_id migration. A fix that answers 503 instead of crashing is in review in TeaIDE.\"",
+        "        , message = \"GET /api/posts fails with TAXONOMY-4F: prod still runs the 1.3.2 Prisma client after the author_id migration. A fix that answers 503 instead of crashing is in review in TeaIDE.\"",
         "        }",
+        "        { threadTs = Nothing, replyBroadcast = Nothing, draftId = Nothing }",
         "        |> mapErr (\\_ -> \"Slack did not take the message\")",
         "```"
        ],
@@ -196,10 +197,75 @@
       },
       {
        "reply": [
-        "The summary for #taxonomy-dev went through Slack.slackPostMessage; the value above says whether Slack took it."
+        "The summary for #taxonomy-dev went through Slack.slackSendMessage; the value above says whether Slack took it."
        ],
        "input": 6500,
        "output": 80
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "goal": "Hand the crash to a team",
+   "planner": [
+    {
+     "reply": [
+      "Looking at the posts routes first.",
+      "",
+      "```elm",
+      "module Main exposing (main)",
+      "",
+      "import Agent exposing (..)",
+      "",
+      "",
+      "main : Task String String",
+      "main =",
+      "    grep { pattern = \"db.post\", glob = \"app/api/**\" }",
+      "        |> map (\\found -> String.join \"\\n\" (List.unique (List.map .path found)))",
+      "```"
+     ],
+     "input": 2900,
+     "output": 120
+    },
+    {
+     "reply": [
+      "The crash needs its own goal with its own agents; one part starts it and reports back.",
+      "- Start a goal for the posts API crash through the agents integration and say which goal took it"
+     ],
+     "input": 3100,
+     "output": 90
+    }
+   ],
+   "parts": [
+    {
+     "part": "Start a goal for the posts API crash",
+     "turns": [
+      {
+       "reply": [
+        "Starting a separate goal for the crash, so its agents get their own worktrees and review.",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "import Agents",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    Agents.startGoal { text = \"Fix the posts API crash after the Prisma migration\" }",
+        "        |> mapErr (\\_ -> \"The goal did not start\")",
+        "```"
+       ],
+       "input": 4200,
+       "output": 140
+      },
+      {
+       "reply": [
+        "The posts API crash now runs as its own goal; the value above names it."
+       ],
+       "input": 4600,
+       "output": 40
       }
      ]
     }

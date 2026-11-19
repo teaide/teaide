@@ -34,9 +34,13 @@ Every e2e test starts its sandbox or core in a process group of its own (`test/e
 
 Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
 
+The layout rules of `docs/design.md` on every screen and state of the demo at 1440×900, 1920×1080, 1280×800 and 1024×768 (runs `demo/run.sh --project taxonomy`, so it needs `$DARTEA` and the taxonomy submodule; `TEAIDE_LAYOUT_URL=<address>` checks a demo that is already running instead; a directory as the argument keeps a screenshot of each state): `cd test/e2e && node layout.mjs [shots]`.
+
 The command palette (commands, tools with their forms and Auto results, files, `@` and `:`; run with the opam environment so the OCaml server answers `@`): `cd test/e2e && node palette.mjs`.
 
 Find in files, replace, the Explorer's file operations, the Timeline and the palette's workspace commands on a taxonomy clone (needs the taxonomy submodule, no npm packages): `cd test/e2e && node workspace.mjs`.
+
+GitHub (every screen and action of the GitHub workspace on the demo server, then a live GitHub entry whose writes ask the consent card; needs the taxonomy submodule, no npm packages): `cd test/e2e && node github.mjs`.
 
 Debugging (needs `node`; the first run downloads js-debug into the cache, see below): `cd test/e2e && node debug.mjs`.
 A Next.js route under the debugger (heavy: the first run clones taxonomy with its mocks and installs about 700 MB of npm packages into `$TMPDIR/teaide-taxonomy-debug`): `cd test/e2e && node debug-next.mjs`.
@@ -60,6 +64,14 @@ Live agents run in the core. A goal typed in the command line needs `.teaide/mod
 ```
 
 The project must be a git repository with a commit: each goal gets a branch `teaide/<goal>` and each agent `teaide/<goal>-<agent>`, in worktrees under `.teaide/worktrees/`. `.teaide/agents.json` is optional: `{"budget": 400000, "allow": ["npm test", …], "skip": ["workspace", "files", "debug", "telemetry"]}` (the token budget per goal, terminal commands that run without a consent card, integrations agents do not get). The live agents test: `cd test/e2e && node agents.mjs` (replay, no tokens).
+
+Agents are also the `agents` integration, answered by the core itself (`core/roster`, `Hub.host`): `call agents.goals`, `call agents.timeline id=g1`, `call agents.schedule_goal text="Triage Sentry" every_minutes=1440` in the command line, the same tools in the palette (`>agents`), and the `Agents` module in widgets and agent programs. A new core-side capability goes the same way: a list of `Hub.served` tools given to `Hub.host`. Its test: `cd test/e2e && node orchestra.mjs` (replay, no tokens).
+
+Property tests run with `dune test` (qcheck-core): `test/pbt/` (protocol, log, consent, restarts, widget patches, feeds, parsers, worktree merges) and `test/scm/` (LSP text, find in files, hunks). `PBT_COUNT=n` multiplies every count, `PBT_SEED=n` repeats a run (each test prints its seed). The JavaScript side (fast-check) checks `connect.js`, the editor's positions and line breaks, and rooms against the core through `test/pbt/oracle`: `cd test/e2e && npm install && node pbt.mjs` after `dune build` and `npm install` in `shell`. A long soak:
+
+```
+PBT_COUNT=50 dune test --force && (cd test/e2e && PBT_COUNT=20 node pbt.mjs)
+```
 
 A sandbox to play with screens without teagent:
 
@@ -103,3 +115,9 @@ Running `npm run kit` before the first `dune build` bundles stale or missing ele
   database is created and seeded; the DevServer and Preview widgets start its `npm: dev` task. See that folder's README.
 - The sandbox's scripted agents write a few OCaml files (`src/report.ml`, `src/auth/`, `src/http/`); for taxonomy they
   are excluded from git via `.git/info/exclude`, so the Changes widget shows only real edits.
+
+## GitHub
+- `demo/widgets/80-GitHubWorkspace.elm` is all of GitHub for the project's repository (the first github.com remote); `81-PullRequestReview.elm` and `82-ActionsRuns.elm` are single screens of it, `85-PullRequestTriage.elm` joins a pull request with Sentry and the tests. All screens live in `core/widgets/lib/GitHubKit.elm`; a new standalone screen is a widget that calls `GitHubKit.program { start = GitHubKit.IssueList, scope = GitHubKit.Alone "Issues", calls = … }` and maps the tool names it needs.
+- Demo: `demo/run.sh --project taxonomy`. The repository is the project's first github.com remote; without one it is the first repository of the signed-in user, which in the demo world is `taxonomy-team/taxonomy`.
+- Real GitHub: in the Integrations widget switch GitHub to Live and give it `GITHUB_PERSONAL_ACCESS_TOKEN` (scopes `repo`, `read:org`, `notifications`, `project`); it is kept in the Keychain. The entry uses the official remote server's `all` toolset. Every changing call then shows the consent card.
+- The demo server's tools and shapes follow github/github-mcp-server; when that server renames a tool, change `integrations/demo_github.ml` and the name in `GitHubKit.elm` together.

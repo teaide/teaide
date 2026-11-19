@@ -61,6 +61,7 @@ end = struct
       "bot/20";
       "meter/20";
       "connect/20";
+      "error--outline/20";
       "warning--alt/20";
       "search/20";
       "error--filled/20";

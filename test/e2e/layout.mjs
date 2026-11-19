@@ -1,0 +1,463 @@
+import { chromium } from "playwright-core";
+import { createInterface } from "node:readline";
+import { mkdirSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { start } from "./harness.mjs";
+
+// The layout rules of docs/design.md, checked on the demo as the person runs it (demo/run.sh --project taxonomy), on
+// every screen and state at four viewports: one scroll owner per axis and region, no horizontal page overflow,
+// spacing on Carbon's scale, the wheel moves every scroll owner, no clipped text in tiles and headers, every icon drawn.
+// Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead.
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const shots = process.argv[2];
+if (shots) mkdirSync(shots, { recursive: true });
+const viewports = [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 1280, height: 800 },
+  { width: 1024, height: 768 },
+];
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  if (!ok || process.env.TEAIDE_LAYOUT_VERBOSE) console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? " — " + detail : ""}`);
+};
+
+const url =
+  process.env.TEAIDE_LAYOUT_URL ??
+  (await (async () => {
+    const child = start("sh", [join(root, "demo/run.sh"), "--project", "taxonomy"], { stdio: ["ignore", "pipe", "inherit"], env: process.env });
+    return new Promise((found) =>
+      createInterface({ input: child.stdout }).on("line", (line) => {
+        if (line.startsWith("TeaIDE: ")) found(line.slice("TeaIDE: ".length));
+      }),
+    );
+  })());
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await browser.newPage({ viewport: viewports[0] });
+const errors = [];
+page.on("pageerror", (error) => errors.push(String(error)));
+await page.goto(url);
+await page.waitForSelector("cds-side-nav-link", { state: "attached" });
+
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+const frames = () =>
+  page.evaluate(async () => {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const scopes = [document, ...[...document.querySelectorAll("*")].flatMap((element) => (element.shadowRoot ? [element.shadowRoot] : []))];
+    const moving = scopes.flatMap((scope) => scope.getAnimations()).filter((animation) => animation instanceof CSSTransition);
+    await Promise.all(moving.map((animation) => animation.finished.catch(() => null)));
+  });
+
+const probe = () =>
+  page.evaluate(() => {
+    const scale = [0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96, 160];
+    const onScale = (value) => scale.some((step) => Math.abs(Math.abs(value) - step) < 0.6);
+    const parentOf = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host ?? null;
+    const rendered = (element) => {
+      for (let at = element; at; at = parentOf(at)) {
+        const style = getComputedStyle(at);
+        if (style.display === "none" || style.visibility === "hidden" || at.hidden) return false;
+      }
+      return true;
+    };
+    const shown = (element) => {
+      const box = element.getBoundingClientRect();
+      return !(box.width === 0 && box.height === 0) && rendered(element);
+    };
+    const describe = (element) => {
+      const parts = [];
+      for (let at = element; at && parts.length < 4; at = parentOf(at)) {
+        const id = at.id ? `#${at.id}` : "";
+        const classes = typeof at.className === "string" && at.className ? "." + at.className.trim().split(/\s+/).slice(0, 2).join(".") : "";
+        parts.unshift(`${at.localName}${id}${classes}`);
+        if (id) break;
+      }
+      return parts.join(" > ");
+    };
+    const everything = [];
+    const visit = (scope, inShadow) => {
+      for (const element of scope.querySelectorAll("*")) {
+        everything.push({ element, inShadow });
+        if (element.shadowRoot) visit(element.shadowRoot, true);
+      }
+    };
+    visit(document, false);
+    const regions = "cds-header, cds-side-nav, .place, cds-modal, [slot^='node-'], x-editor, x-terminal, x-diff, iframe, #notices, .cm-tooltip, .cm-teaide-peek, .cds--snippet, cds-code-snippet";
+    const regionOf = (element) => {
+      for (let at = parentOf(element); at; at = parentOf(at)) if (at.matches?.(regions)) return at;
+      return null;
+    };
+    const scrolls = (element, axis) => {
+      const style = getComputedStyle(element);
+      const overflow = axis === "y" ? style.overflowY : style.overflowX;
+      if (!/auto|scroll|overlay/.test(overflow)) return false;
+      return axis === "y" ? element.scrollHeight > element.clientHeight + 1 : element.scrollWidth > element.clientWidth + 1;
+    };
+    const visible = everything.filter(({ element }) => shown(element));
+    const scrollers = visible.filter(({ element }) => scrolls(element, "y") || scrolls(element, "x"));
+    const nested = [];
+    for (const { element } of scrollers)
+      for (const axis of ["y", "x"]) {
+        if (!scrolls(element, axis) || element.matches(regions)) continue;
+        const region = regionOf(element);
+        for (let at = parentOf(element); at && at !== region; at = parentOf(at))
+          if (scrolls(at, axis)) {
+            nested.push(`${axis}: ${describe(element)} inside ${describe(at)}`);
+            break;
+          }
+      }
+    const page = document.scrollingElement;
+    const overflow = [page, ...document.querySelectorAll(".place")]
+      .filter((element) => element === page || shown(element))
+      .filter((element) => element.scrollWidth > element.clientWidth + 1)
+      .map((element) => `${describe(element)} is ${element.scrollWidth - element.clientWidth}px too wide`);
+    const ours = [...document.styleSheets].filter((sheet) => /shell\.css/.test(sheet.href ?? ""));
+    const rulesOf = (sheets) => sheets.flatMap((sheet) => [...sheet.cssRules].flatMap((rule) => (rule.cssRules && !rule.selectorText ? [...rule.cssRules] : [rule])));
+    const ourRules = rulesOf(ours).filter((rule) => rule.selectorText);
+    const setByUs = (element, property) => {
+      const logical = { "margin-top": "margin-block-start", "margin-bottom": "margin-block-end", "margin-left": "margin-inline-start", "margin-right": "margin-inline-end", "padding-top": "padding-block-start", "padding-bottom": "padding-block-end", "padding-left": "padding-inline-start", "padding-right": "padding-inline-end" }[property];
+      const names = [property, logical, property.split("-")[0], property.replace(/-(top|bottom)$/, "-block").replace(/-(left|right)$/, "-inline"), property === "row-gap" || property === "column-gap" ? "gap" : null].filter(Boolean);
+      if (names.some((name) => element.style?.getPropertyValue(name))) return "inline style";
+      const hit = ourRules.find((rule) => {
+        try {
+          return element.matches(rule.selectorText) && names.some((name) => rule.style.getPropertyValue(name) && !/auto/.test(rule.style.getPropertyValue(name)));
+        } catch {
+          return false;
+        }
+      });
+      return hit ? hit.selectorText : null;
+    };
+    const internals = ".cm-editor, .xterm, svg, x-chart, .cds--chart-holder, iframe";
+    const spacing = [];
+    for (const { element, inShadow } of visible) {
+      if (inShadow || element.closest(internals)) continue;
+      const style = getComputedStyle(element);
+      const properties = ["margin-top", "margin-right", "margin-bottom", "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left"];
+      if (/flex|grid/.test(style.display)) properties.push("row-gap", "column-gap");
+      for (const property of properties) {
+        const value = parseFloat(style.getPropertyValue(property));
+        if (Number.isNaN(value) || onScale(value)) continue;
+        const source = setByUs(element, property);
+        if (source) spacing.push(`${describe(element)} ${property} ${value}px (${source})`);
+      }
+    }
+    const containers = visible.filter(({ element }) => element.matches(".cds--tile, cds-tile, .cds--page-header, .node, cds-header, [slot^='node-']"));
+    const clipped = [];
+    for (const { element: container } of containers) {
+      const box = container.getBoundingClientRect();
+      for (const { element } of visible) {
+        if (element === container || !container.contains(element) || element.closest(internals)) continue;
+        let apart = false;
+        for (let at = parentOf(element); at && at !== container; at = parentOf(at)) if (at.matches(regions) || getComputedStyle(at).position === "fixed") apart = true;
+        if (apart) continue;
+        const text = [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
+        const style = getComputedStyle(element);
+        if (text && ((/hidden|clip/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1) || (/hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1)))
+          clipped.push(`${describe(element)} clips "${element.textContent.trim().slice(0, 40)}"`);
+        if (/fixed|absolute/.test(style.position)) continue;
+        let between = false;
+        for (let at = parentOf(element); at && at !== container; at = parentOf(at)) if (scrolls(at, "x") || /hidden|clip/.test(getComputedStyle(at).overflowX)) between = true;
+        if (between) continue;
+        const own = element.getBoundingClientRect();
+        if (own.width > 0 && (own.right > box.right + 1 || own.left < box.left - 1)) clipped.push(`${describe(element)} spills ${Math.round(Math.max(own.right - box.right, box.left - own.left))}px out of ${describe(container)}`);
+      }
+    }
+    const innermost = (x, y) => {
+      let hit = document.elementFromPoint(x, y);
+      while (hit?.shadowRoot?.elementFromPoint(x, y) && hit.shadowRoot.elementFromPoint(x, y) !== hit) hit = hit.shadowRoot.elementFromPoint(x, y);
+      for (let at = hit; at; at = parentOf(at)) if (scrolls(at, "y")) return at;
+      return null;
+    };
+    const modal = [...document.querySelectorAll("cds-modal[open]")].filter(shown).at(-1);
+    const within = (element) => {
+      for (let at = element; at; at = parentOf(at)) if (at === modal) return true;
+      return false;
+    };
+    window.layoutOwners = [];
+    window.layoutPoints = [];
+    for (const { element } of scrollers) {
+      if (!scrolls(element, "y") || (modal && !within(element))) continue;
+      const box = element.getBoundingClientRect();
+      const top = Math.max(box.top, 0);
+      const bottom = Math.min(box.bottom, innerHeight);
+      const left = Math.max(box.left, 0);
+      const right = Math.min(box.right, innerWidth);
+      if (bottom - top < 8 || right - left < 8) continue;
+      let point = null;
+      for (let row = 1; row < 8 && !point; row++)
+        for (let column = 1; column < 8 && !point; column++) {
+          const x = left + ((right - left) * column) / 8;
+          const y = top + ((bottom - top) * row) / 8;
+          if (innermost(x, y) === element) point = { x, y };
+        }
+      if (point) {
+        window.layoutOwners.push(element);
+        window.layoutPoints.push(point);
+      }
+    }
+    const blank = everything.filter(({ element }) => element.localName === "x-icon" && !element.querySelector("svg") && rendered(element)).map(({ element }) => describe(element));
+    return {
+      blank,
+      nested: [...new Set(nested)],
+      overflow,
+      spacing: [...new Set(spacing)],
+      clipped: [...new Set(clipped)],
+      owners: window.layoutOwners.map(describe),
+    };
+  });
+
+const wheel = async () => {
+  const owners = await page.evaluate(() => window.layoutOwners.length);
+  const dead = [];
+  for (let index = 0; index < owners; index++) {
+    const where = await page.evaluate((index) => {
+      const element = window.layoutOwners[index];
+      const down = element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+      const name = element.localName + (element.id ? "#" + element.id : "") + (typeof element.className === "string" && element.className ? "." + element.className.trim().split(/\s+/)[0] : "");
+      return { ...window.layoutPoints[index], before: element.scrollTop, down, name };
+    }, index);
+    await page.mouse.move(where.x, where.y);
+    await page.mouse.wheel(0, where.down ? 160 : -160);
+    const moved = await settled(({ index, before }) => window.layoutOwners[index].scrollTop !== before, { index, before: where.before }, 1500);
+    if (!moved) dead.push(where.name);
+    await page.evaluate(({ index, before }) => (window.layoutOwners[index].scrollTop = before), { index, before: where.before });
+  }
+  return dead;
+};
+
+const states = [];
+const examine = async (name) => {
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await frames();
+    const label = `${name} @${viewport.width}×${viewport.height}`;
+    const found = await probe();
+    check(`${label}: one scroll owner per axis and region`, found.nested.length === 0, found.nested.join("; "));
+    check(`${label}: no horizontal page overflow`, found.overflow.length === 0, found.overflow.join("; "));
+    check(`${label}: spacing on the Carbon scale`, found.spacing.length === 0, found.spacing.slice(0, 8).join("; "));
+    check(`${label}: no clipped text in tiles and headers`, found.clipped.length === 0, found.clipped.slice(0, 8).join("; "));
+    check(`${label}: every icon is drawn`, found.blank.length === 0, found.blank.slice(0, 8).join("; "));
+    if (shots) await page.screenshot({ path: join(shots, `${name}-${viewport.width}x${viewport.height}.png`) });
+    const dead = await wheel();
+    check(`${label}: the wheel moves every scroll owner`, dead.length === 0, dead.join("; "));
+  }
+  await page.setViewportSize(viewports[0]);
+  await frames();
+  states.push(name);
+};
+
+const go = async (screen) => {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${screen}\\s*$`) }).first().evaluate((link) => link.click());
+  await frames();
+};
+const slug = (text) => text.toLowerCase().replace(/\W+/g, "-");
+const press = (selector, label) =>
+  page.evaluate(({ selector, label }) => [...document.querySelectorAll(selector)].find((button) => new RegExp(label).test(button.textContent.trim()))?.click(), { selector, label: label.source });
+const palette = async (query) => {
+  await page.keyboard.press("Escape");
+  await page.mouse.click(10, 10);
+  await page.keyboard.press(`${mod}+Shift+P`);
+  await page.waitForSelector("#finder", { timeout: 5000 });
+  await page.locator("#file-search input").fill(query);
+  await settled(() => document.querySelectorAll("#finder [role=option], #finder .cds--list-box__menu-item").length > 0 || /No/.test(document.querySelector("#finder")?.innerText ?? ""), null, 8000);
+};
+const closeOverlays = async () => {
+  for (let i = 0; i < 3 && (await page.evaluate(() => !!document.querySelector("#finder, #queue, #portal, #pin, cds-modal[open]"))); i++) {
+    await page.keyboard.press("Escape");
+    await frames();
+  }
+};
+
+// Agents, empty.
+await go("Agents");
+await examine("agents-empty");
+
+// Widgets: every card drawn (cards below the fold draw when they scroll into view).
+await go("Widgets");
+await settled(() => document.querySelectorAll("#screen .hosted").length > 10, null, 60000);
+for (let step = 0; step < 40; step++) {
+  const done = await page.evaluate(() => {
+    const place = document.querySelector("#screen");
+    place.scrollTop += place.clientHeight;
+    return place.scrollTop + place.clientHeight >= place.scrollHeight - 1;
+  });
+  await frames();
+  if (done) break;
+}
+await settled(() => document.querySelectorAll("#screen x-lazy").length === 0, null, 20000);
+await settled(() => document.querySelectorAll("#screen .hosted .cds--skeleton__text").length === 0, null, 20000);
+await page.evaluate(() => (document.querySelector("#screen").scrollTop = 0));
+await examine("widgets");
+
+// Every screen in the side navigation.
+const screens = await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].map((link) => link.textContent.trim()).filter((name) => !["Agents", "Widgets", "Code"].includes(name)));
+for (const screen of screens) {
+  await go(screen);
+  await settled(() => !!document.querySelector("#screen .cds--page-header"), null, 20000);
+  await settled(() => document.querySelectorAll("#screen .cds--skeleton__text").length === 0, null, 10000);
+  await examine(`screen-${slug(screen)}`);
+}
+
+// Search with results, and its Replace all modal.
+if (screens.includes("Search")) {
+  await go("Search");
+  await page.locator("#find-in-files input").fill("posts");
+  await settled(() => document.querySelectorAll("#screen .w-found").length > 0, null, 20000);
+  await examine("search-results");
+  await page.locator("#replace-in-files input").fill("articles");
+  await settled(() => document.querySelectorAll("#screen .w-inserted").length > 0, null, 10000);
+  await page.locator("#screen .cds--page-header cds-button", { hasText: "Replace all" }).click();
+  if (await settled(() => !!document.querySelector("#screen cds-modal[open]"), null, 5000)) await examine("search-replace-modal");
+  await page.locator("#screen cds-modal[open] cds-modal-footer-button", { hasText: "Cancel" }).click();
+  await settled(() => !document.querySelector("#screen cds-modal[open]"), null, 5000);
+}
+
+// The Explorer's danger modal.
+await go("Widgets");
+await page.locator('#w-Explorer cds-tree-node[data-branch="README.md"]').locator("#label").first().click();
+await go("Widgets");
+for (let attempt = 0; attempt < 5 && !(await page.evaluate(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"))); attempt++) {
+  await settled(() => !!document.querySelector("#w-Explorer cds-overflow-menu"), null, 10000);
+  await page.evaluate(() => document.querySelector("#w-Explorer cds-overflow-menu")?.click());
+  await settled(() => [...document.querySelectorAll("cds-menu-item, cds-overflow-menu-item")].some((item) => /Delete/.test(item.getAttribute("label") ?? item.textContent)), null, 3000);
+  await page.evaluate(() => [...document.querySelectorAll("cds-menu-item, cds-overflow-menu-item")].find((item) => /Delete/.test(item.getAttribute("label") ?? item.textContent))?.click());
+  await settled(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"), null, 5000);
+}
+const deleting = await page.evaluate(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"));
+check("the Explorer's Delete asks in its danger modal", deleting);
+if (deleting) await examine("explorer-delete-modal");
+await press("#w-Explorer cds-modal[open] cds-modal-footer-button", /^Cancel$/);
+await settled(() => !document.querySelector("#w-Explorer cds-modal[open]"), null, 5000);
+
+// Code: empty, a file with breadcrumbs, the side panes, sticky scroll, split groups, peek, the diff editor.
+await go("Code");
+await examine("code-empty");
+await page.evaluate(() => document.querySelector("#code").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path: "app/api/posts/route.ts", line: 1, column: 1 }, bubbles: true })));
+await settled(() => !!document.querySelector("#code .code-editor:not([hidden]) .cm-content"), null, 20000);
+await settled(() => document.querySelectorAll("#code .code-crumbs cds-breadcrumb-item").length > 1, null, 20000);
+await examine("code-file");
+for (const pane of ["Outline", "References", "Problems", "Hierarchy"]) {
+  const item = page.locator("#code-side cds-content-switcher-item", { hasText: pane });
+  if ((await item.count()) === 0) continue;
+  await item.first().click();
+  await frames();
+  await examine(`code-side-${slug(pane)}`);
+}
+await page.evaluate(() => {
+  const scroller = document.querySelector("#code .code-editor:not([hidden]) .cm-scroller");
+  scroller.scrollTop = scroller.scrollHeight / 2;
+});
+await settled(() => !!document.querySelector("#code .code-editor:not([hidden]) .cm-teaide-sticky, #code .code-editor:not([hidden]) [class*=sticky]"), null, 5000);
+await examine("code-sticky");
+await palette(">Split the editor right");
+await page.locator("#file-search input").press("Enter");
+await settled(() => document.querySelectorAll("#code .code-group").length > 1, null, 10000);
+await examine("code-groups");
+await page.evaluate(() => {
+  const content = document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
+  const view = content.cmTile.root.view;
+  const text = view.state.doc.toString();
+  const at = text.indexOf("db.post");
+  view.dispatch({ selection: { anchor: at + 1 }, scrollIntoView: true });
+  view.focus();
+});
+await page.keyboard.press("Alt+F12");
+if (await settled(() => !!document.querySelector("#code .cm-teaide-peek"), null, 20000)) await examine("code-peek");
+await page.keyboard.press("Escape");
+await page.evaluate(() => {
+  const content = document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
+  const view = content.cmTile.root.view;
+  view.dispatch({ changes: { from: 0, insert: "// layout check\n" } });
+  view.focus();
+});
+await page.keyboard.press(`${mod}+s`);
+await palette(">Open changes against HEAD");
+await page.locator("#file-search input").press("Enter");
+if (await settled(() => !!document.querySelector("#code .cm-mergeView, #code .code-diff-bar"), null, 15000)) await examine("code-diff");
+
+// The command palette in every mode, and a tool's form.
+for (const [mode, query] of [
+  ["files", ""],
+  ["commands", ">"],
+  ["outline", "@"],
+  ["symbols", "#post"],
+  ["line", ":12"],
+]) {
+  await palette(query);
+  await examine(`palette-${mode}`);
+}
+await palette(">workspace search_files");
+await settled(() => /search_files/.test(document.querySelector("#finder [role=option]")?.innerText ?? ""), null, 8000);
+await page.locator("#file-search input").press("Enter");
+if (await settled(() => !!document.querySelector('#palette-tool cds-text-input[data-field="query"]'), null, 8000)) {
+  await examine("palette-tool-form");
+  await page.locator('#palette-tool cds-text-input[data-field="query"] input').fill("posts");
+  await page.locator('#palette-tool cds-text-input[data-field="query"] input').press("Enter");
+  if (await settled(() => !!document.querySelector("#pin .pin-result") && !document.querySelector("#pin .cds--skeleton__text"), null, 20000)) await examine("palette-tool-result");
+}
+await closeOverlays();
+
+// Agents with the replay goal: tiles, then each kind of card in the review queue.
+await go("Agents");
+await page.locator("#command-line input").fill("Fix the posts API crash after the Prisma migration");
+await page.locator("#command-line input").press("Enter");
+await settled(() => document.querySelectorAll(".node.agent").length >= 3, null, 60000);
+await examine("agents-goal");
+const seen = new Set();
+const kind = () =>
+  page.evaluate(() => {
+    const modal = document.querySelector("#queue");
+    if (!modal) return "closed";
+    const heading = modal.querySelector("cds-modal-heading")?.innerText ?? "";
+    if (modal.querySelector("x-diff")) return "diff";
+    if (/^Allow /.test(heading)) return "consent";
+    if (/Merge conflict/.test(heading)) return "conflict";
+    if (modal.querySelector("cds-modal-body cds-button")) return "question";
+    return "empty";
+  });
+for (let round = 0; round < 40 && seen.size < 4; round++) {
+  if (!(await settled(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0") > 0, null, 20000))) break;
+  if ((await kind()) === "closed") await page.click("#queue-action");
+  await page.waitForSelector("#queue");
+  await settled(() => !document.querySelector("#queue .cds--skeleton__text"), null, 5000);
+  const now = await kind();
+  if (!seen.has(now)) {
+    seen.add(now);
+    await examine(`queue-${now}`);
+  }
+  if (now === "diff" && !states.includes("portal")) {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(" ");
+    if (await settled(() => document.querySelector("#portal x-editor .cm-content")?.textContent.length > 0, null, 5000)) await examine("portal");
+    await page.keyboard.press("Escape");
+    await settled(() => !document.querySelector("#portal"), null, 5000);
+    if ((await kind()) === "closed") await page.click("#queue-action");
+    await page.waitForSelector("#queue");
+  }
+  if (now === "consent") await press("#queue cds-modal-footer-button", /^Allow once$/);
+  else if (now === "question") await press("#queue cds-modal-body cds-button", /./);
+  else if (now === "diff") await press("#queue cds-modal-footer-button", /^Accept/);
+  else if (now === "conflict") await press("#queue cds-modal-footer-button", /Take/);
+  else break;
+  await frames();
+}
+await closeOverlays();
+await examine("agents-progress");
+if (await page.evaluate(() => document.querySelectorAll("#notices cds-toast-notification").length > 0)) await examine("toasts");
+
+console.log(`states: ${states.length} (${states.join(", ")})`);
+check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+const failed = results.filter((result) => !result.ok);
+console.log(`${results.length - failed.length}/${results.length} layout checks passed`);
+await browser.close();
+process.exit(failed.length === 0 ? 0 : 1);

@@ -56,6 +56,27 @@ const order = (kind, payload) =>
     { kind, payload },
   );
 
+// Answers a tool call through the core, as the shell's command line does.
+const called = (integration, tool, args) =>
+  page.evaluate(
+    async ({ integration, tool, args }) => {
+      const token = new URL(location.href).searchParams.get("token");
+      const socket = new WebSocket(`ws://${location.host}/ws?token=${token}`);
+      await new Promise((opened) => (socket.onopen = opened));
+      const reply = new Promise((answered) => {
+        socket.onmessage = (message) => {
+          const frame = JSON.parse(message.data);
+          if (frame.reply && (frame.reply.kind === "tool.answered" || frame.reply.kind === "tool.refused")) answered(frame.reply);
+        };
+      });
+      socket.send(JSON.stringify({ kind: "tool.call", payload: { call: "auto-site", integration, tool, arguments: args } }));
+      const answer = await reply;
+      socket.close();
+      return answer.kind === "tool.answered" ? answer.payload.result : null;
+    },
+    { integration, tool, args },
+  );
+
 const created = (reply) => (reply.kind === "info" && reply.payload.info.tag === "widget_created" ? reply.payload.info.widget : null);
 const problem = (reply) => (reply.kind === "problem" ? reply.payload.problem.tag : null);
 
@@ -74,12 +95,15 @@ const drawn = async (widget, selector, timeout = 30000) => {
 const shoot = async (widget) => shots && (await page.locator(`#w-${widget}`).screenshot({ path: join(shots, `auto-${widget}.png`) }).catch(() => {}));
 const text = (widget) => page.evaluate((id) => document.getElementById(id)?.innerText ?? "", `w-${widget}`);
 
-const jira = await order("widget.create", { name: null, integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: {} });
+// Jira tools take the Atlassian site's cloudId first.
+const cloudId = (await called("jira", "getAccessibleAtlassianResources", {}))?.[0]?.id;
+const sprintIssues = { cloudId, jql: "sprint in openSprints() ORDER BY rank", fields: ["summary", "status", "assignee", "priority"] };
+const jira = await order("widget.create", { name: null, integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: sprintIssues });
 const sprint = created(jira);
 check("widget.create from jira.searchJiraIssuesUsingJql answers created", sprint === "JiraSearchJiraIssuesUsingJql", JSON.stringify(jira));
 check("the core wrote the widget file from the Auto template", existsSync(join(project, "widgets", `${sprint}.elm`)) && /Auto\.tool/.test(readFileSync(join(project, "widgets", `${sprint}.elm`), "utf8")));
 check("the Jira issues are drawn as a table", await drawn(sprint, "cds-table-row"));
-check("status-like fields are drawn as tags", await drawn(sprint, "cds-table-row .cds--tag"));
+check("status-like and yes/no fields are drawn as tags (Jira's isLast)", await drawn(sprint, ".cds--tag"));
 await shoot(sprint);
 
 const datadog = await order("widget.create", { name: "ErrorRate", integration: "datadog", tool: "query_metrics", arguments: { query: "error checkout" } });
@@ -122,9 +146,9 @@ const agents = await order("widget.create_from_bus", { name: null, source: "agen
 check("widget.create_from_bus answers created", created(agents) === "BusAgents", JSON.stringify(agents));
 check("a Bus source is drawn as a table", await drawn("BusAgents", "cds-table-row"));
 
-check("a taken name is refused", problem(await order("widget.create", { name: "ErrorRate", integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: {} })) === "widget_exists");
-check("a library name is refused", problem(await order("widget.create", { name: "Widget", integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: {} })) === "widget_name_reserved");
-check("a name that is not a module name is refused", problem(await order("widget.create", { name: "sprint board", integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: {} })) === "widget_name_invalid");
+check("a taken name is refused", problem(await order("widget.create", { name: "ErrorRate", integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: sprintIssues })) === "widget_exists");
+check("a library name is refused", problem(await order("widget.create", { name: "Widget", integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: sprintIssues })) === "widget_name_reserved");
+check("a name that is not a module name is refused", problem(await order("widget.create", { name: "sprint board", integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: sprintIssues })) === "widget_name_invalid");
 check("an unknown integration is refused", problem(await order("widget.create", { name: null, integration: "nowhere", tool: "x", arguments: {} })) === "integration_unknown");
 check("an unknown tool is refused", problem(await order("widget.create", { name: null, integration: "jira", tool: "nothing", arguments: {} })) === "tool_unknown");
 check("an unknown Bus source is refused", problem(await order("widget.create_from_bus", { name: null, source: "nothing" })) === "source_unknown");
@@ -137,7 +161,7 @@ check(
   (await text("Integrations")).slice(0, 300),
 );
 
-await page.locator("#command-line input").fill("call jira.searchJiraIssuesUsingJql");
+await page.locator("#command-line input").fill(`call jira.searchJiraIssuesUsingJql cloudId=${cloudId} jql=project=KAI`);
 await page.locator("#command-line input").press("Enter");
 check("the shell shows a tool result it called", await page.waitForSelector("#pin .pin-result", { timeout: 15000 }).then(() => true, () => false));
 if (shots) await page.screenshot({ path: join(shots, "auto-pin.png") });

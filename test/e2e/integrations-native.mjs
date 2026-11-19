@@ -195,25 +195,454 @@ const consent = async (integration, name, answer = "Deny") => {
   await page.keyboard.press("Escape");
   return true;
 };
+const projectDir = project;
 const blocks = [];
 const block = (name, run) => blocks.push({ name, run });
 
 // ── Jira
+block("jira", async () => {
+  const sites = await result("jira", "getAccessibleAtlassianResources", {});
+  const cloudId = sites?.[0]?.id;
+  check("Jira: getAccessibleAtlassianResources gives the site's cloudId", !!cloudId, JSON.stringify(sites));
+  const issue = (key) => result("jira", "getJiraIssue", { cloudId, issueIdOrKey: key });
+  const fieldOf = async (key, read) => read((await issue(key))?.fields ?? {});
+  const pick = (locator, value) =>
+    locator.evaluate((element, value) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value } }, bubbles: true })), value);
+  const tab = (label) => page.locator(`#screen cds-tab[data-label="${label}"]`).first().click();
+  const link = (label) => page.locator("#screen cds-link", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+
+  await screen("Jira");
+  check("Jira: the board shows the active sprint by status", !!(await screenShows(/TAX Sprint 22[\s\S]*To Do[\s\S]*In Progress[\s\S]*In Review[\s\S]*Testing[\s\S]*Done/, 60000)), (await screenText()).slice(0, 300));
+  check("Jira: the board holds TAX-131 and not the next sprint's TAX-137", /TAX-131/.test(await screenText()) && !/TAX-137/.test(await screenText()));
+  if (shots) await page.screenshot({ path: join(shots, "native-jira-board.png") });
+
+  await pick(page.locator("#screen .cds--tile", { hasText: "TAX-133" }).locator("cds-dropdown").first(), "In Progress");
+  check("Jira: a card's status dropdown transitions the issue", !!(await until(async () => ((await fieldOf("TAX-133", (f) => f.status?.name)) === "In Progress" ? true : null))));
+  check("Jira: the board redraws the moved card", !!(await screenShows(/TAX-133 →/)));
+
+  await tab("Backlog");
+  check("Jira: the backlog lists sprints and the unplanned issues", !!(await screenShows(/TAX Sprint 23 · planned[\s\S]*Backlog/)), (await screenText()).slice(0, 300));
+  await page.locator("#screen cds-accordion-item", { hasText: "Backlog" }).last().click();
+  await pick(page.locator("#screen cds-table-row", { hasText: "TAX-142" }).locator("cds-dropdown").first(), "TAX Sprint 23");
+  check(
+    "Jira: the backlog moves TAX-142 into the next sprint through the sprint field",
+    !!(await until(async () => ((await fieldOf("TAX-142", (f) => f.customfield_10020?.[0]?.name)) === "TAX Sprint 23" ? true : null))),
+  );
+  if (shots) await page.screenshot({ path: join(shots, "native-jira-backlog.png") });
+
+  await tab("Search");
+  const search = page.locator("#screen cds-search").first();
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "assignee = Oleg AND statusCategory != Done" }, bubbles: true })));
+  check("Jira: a JQL search lists matching issues", !!(await screenShows(/TAX-139/)) && !/TAX-131 /.test(await page.locator("#screen .w-table").last().innerText()));
+
+  await tab("Board");
+  await link("TAX-131");
+  check("Jira: an issue opens with its description and comments", !!(await screenShows(/posts\.authorId[\s\S]*Blocks the release/)), (await screenText()).slice(0, 400));
+  check("Jira: the issue page shows a breadcrumb", (await page.locator("#screen cds-breadcrumb-item").count()) >= 3);
+  if (shots) await page.screenshot({ path: join(shots, "native-jira-issue.png") });
+  await page.locator("#screen cds-button", { hasText: /^\s*In Review\s*$/ }).first().click();
+  check("Jira: a transition button moves the issue", !!(await until(async () => ((await fieldOf("TAX-131", (f) => f.status?.name)) === "In Review" ? true : null))));
+  const area = page.locator('#screen cds-textarea[placeholder^="Add a comment"]').first();
+  await area.locator("textarea").fill("Redeployed with STRIPE_PRO_PRICE_ID, GET /api/posts is back to 200");
+  await area.locator("textarea").press("Meta+Enter");
+  check("Jira: a comment is added and drawn", !!(await screenShows(/GET \/api\/posts is back to 200/)));
+  await pick(page.locator("#screen cds-dropdown[title-text=Assignee]").first(), "Lena");
+  check("Jira: the assignee dropdown reassigns the issue", !!(await until(async () => ((await fieldOf("TAX-131", (f) => f.assignee?.displayName)) === "Lena" ? true : null))));
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "High");
+  check("Jira: the priority dropdown edits the issue", !!(await until(async () => ((await fieldOf("TAX-131", (f) => f.priority?.name)) === "High" ? true : null))));
+
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Taxonomy" }).first().click();
+  await page.locator("#screen cds-button", { hasText: "Create issue" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Summary"]');
+  await page.locator('#screen cds-text-input[label="Summary"] input').fill("Alert on Prisma client and schema drift");
+  await pick(page.locator("#screen cds-dropdown[title-text='Issue type']").first(), "Bug");
+  await pick(page.locator("#screen cds-dropdown[title-text=Sprint]").first(), "TAX Sprint 22");
+  await page.locator("#screen cds-button", { hasText: /^\s*Create\s*$/ }).last().click();
+  check("Jira: the create form makes an issue and opens it", !!(await screenShows(/Created TAX-145[\s\S]*Alert on Prisma client and schema drift/)), (await screenText()).slice(0, 300));
+  check("Jira: the new issue is a bug in the active sprint", (await fieldOf("TAX-145", (f) => `${f.issuetype?.name} ${f.customfield_10020?.[0]?.name}`)) === "Bug TAX Sprint 22");
+
+  await cards();
+  for (const name of ["JiraBoard", "JiraBacklog", "JiraIssue", "JiraCreate"]) await reveal(name);
+  check("Jira: the board stands alone as a widget", !!(await shows("JiraBoard", /In Review[\s\S]*TAX-128/)));
+  check("Jira: the backlog stands alone as a widget", !!(await shows("JiraBacklog", /TAX Sprint 22 · active[\s\S]*TAX Sprint 23 · planned[\s\S]*Backlog/)), (await text("JiraBacklog")).slice(0, 200));
+  check("Jira: the issue page stands alone and opens the most urgent issue", !!(await shows("JiraIssue", /TAX-138[\s\S]*Comments/)), (await text("JiraIssue")).slice(0, 200));
+  check("Jira: the create form stands alone", !!(await until(async () => ((await widget("JiraCreate").locator("cds-dropdown").count()) === 4 ? true : null))));
+  await shoot("JiraBoard");
+  await shoot("JiraIssue");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"JiraBoard"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  const live = await use("jira", "live", "getAccessibleAtlassianResources", {});
+  check("Jira: switched to live", !!live);
+  await reveal("JiraBoard");
+  check("Jira: the board is rebuilt on the live integration", !!(await until(async () => (installs() > before && /TAX-128/.test(await text("JiraBoard")) ? true : null), 60000)));
+  await pick(page.locator("#w-JiraBoard .cds--tile", { hasText: "TAX-140" }).locator("cds-dropdown").first(), "In Progress");
+  await consent("jira", "transitionJiraIssue", "Deny");
+  check(
+    "Jira: a denied transition shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-JiraBoard .cds--inline-notification--error", { hasText: "TAX-140 → In Progress" }).count()) > 0 ? true : null))),
+    (await text("JiraBoard")).slice(0, 200),
+  );
+  check("Jira: a denied transition leaves the issue where it was", (await fieldOf("TAX-140", (f) => f.status?.name)) === "To Do");
+  check("Jira: back to demo", !!(await use("jira", "demo", "getAccessibleAtlassianResources", {})));
+});
 // ── end Jira
 
 // ── Linear
+block("linear", async () => {
+  const issue = (id) => result("linear", "get_issue", { id });
+  const pick = (locator, value) =>
+    locator.evaluate((element, value) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value } }, bubbles: true })), value);
+  const tab = (label) => page.locator(`#screen cds-tab[data-label="${label}"]`).first().click();
+  const became = (id, read, wanted) => until(async () => (read(await issue(id)) === wanted ? true : null));
+
+  await screen("Linear");
+  check("Linear: my issues lists what is assigned to me", !!(await screenShows(/Taxonomy UI[\s\S]*UI-12[\s\S]*Lena/, 60000)) && !/UI-16/.test(await screenText()), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-mine.png") });
+
+  await tab("Team issues");
+  check("Linear: team issues stand in columns by status", !!(await screenShows(/Backlog[\s\S]*To Do[\s\S]*In Progress[\s\S]*In Review[\s\S]*Done/)) && /UI-16/.test(await screenText()));
+  await pick(page.locator("#screen .cds--tile", { hasText: "UI-19" }).locator("cds-dropdown").first(), "In Progress");
+  check("Linear: a card's status dropdown saves the issue's state", !!(await became("UI-19", (i) => i?.status, "In Progress")));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-team.png") });
+
+  await tab("Cycles");
+  check("Linear: cycles show the current one with its progress", !!(await screenShows(/Cycle 6[\s\S]*Cycle 7 · current[\s\S]*of \d+ done[\s\S]*Cycle 8/)), (await screenText()).slice(0, 300));
+  await tab("Projects");
+  check("Linear: projects show lead, target and issues", !!(await screenShows(/Release 1\.4[\s\S]*Lead Anya · target 2026-11-20[\s\S]*Release 1\.5/)), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-projects.png") });
+
+  await tab("Team issues");
+  await page.locator("#screen cds-link", { hasText: /^\s*UI-15\s*$/ }).first().click();
+  check("Linear: an issue opens with its description and comments", !!(await screenShows(/card-skeleton\.tsx[\s\S]*dpl_9Kx2mT/)), (await screenText()).slice(0, 400));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-issue.png") });
+  await pick(page.locator("#screen cds-dropdown[title-text=Status]").first(), "In Progress");
+  check("Linear: the issue page changes the status", !!(await became("UI-15", (i) => i?.status, "In Progress")));
+  await pick(page.locator("#screen cds-dropdown[title-text=Assignee]").first(), "Lena");
+  check("Linear: the issue page reassigns", !!(await became("UI-15", (i) => i?.assignee, "Lena")));
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "High");
+  check("Linear: the issue page sets the priority", !!(await became("UI-15", (i) => i?.priority?.value, 2)));
+  await pick(page.locator("#screen cds-dropdown[title-text=Cycle]").first(), "Cycle 8");
+  check("Linear: the issue page moves the issue to another cycle", !!(await became("UI-15", (i) => i?.cycle, "Cycle 8")));
+  const area = page.locator('#screen cds-textarea[placeholder^="Leave a comment"]').first();
+  await area.locator("textarea").fill("Skeleton is in, shows for the first 300 ms only");
+  await area.locator("textarea").press("Meta+Enter");
+  check("Linear: a comment is saved and drawn", !!(await screenShows(/Skeleton is in, shows for the first 300 ms only/)));
+
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Taxonomy UI" }).first().click();
+  await page.locator("#screen cds-button", { hasText: "New issue" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Saved label next to Draft in the editor header");
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "Medium");
+  await page.locator("#screen cds-button", { hasText: /^\s*Create issue\s*$/ }).last().click();
+  check("Linear: the new issue form creates an issue and opens it", !!(await screenShows(/Created UI-21[\s\S]*Saved label next to Draft/)), (await screenText()).slice(0, 300));
+  check("Linear: the new issue has the chosen priority", (await issue("UI-21"))?.priority?.value === 3);
+
+  await cards();
+  for (const name of ["LinearIssues", "LinearCycles", "LinearProjects", "LinearIssue"]) await reveal(name);
+  check("Linear: my and team issues stand alone as a widget", !!(await shows("LinearIssues", /My issues[\s\S]*UI-12/)));
+  check("Linear: cycles stand alone as a widget", !!(await shows("LinearCycles", /Cycle 7 · current/)));
+  check("Linear: projects stand alone as a widget", !!(await shows("LinearProjects", /Release 1\.4[\s\S]*Lead Anya/)));
+  check("Linear: the issue page stands alone on the most urgent open issue", !!(await shows("LinearIssue", /UI-16[\s\S]*Comments/)), (await text("LinearIssue")).slice(0, 200));
+  await shoot("LinearIssue");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"LinearIssue"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("Linear: switched to live", !!(await use("linear", "live", "list_teams", {})));
+  await reveal("LinearIssue");
+  check("Linear: the issue widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /UI-16[\s\S]*Comments/.test(await text("LinearIssue")) ? true : null), 60000)));
+  await pick(page.locator("#w-LinearIssue cds-dropdown[title-text=Status]").first(), "Done");
+  await consent("linear", "save_issue", "Deny");
+  check(
+    "Linear: a denied change shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-LinearIssue .cds--inline-notification--error", { hasText: "UI-16 → Done" }).count()) > 0 ? true : null))),
+    (await text("LinearIssue")).slice(0, 200),
+  );
+  check("Linear: a denied change leaves the issue as it was", (await issue("UI-16"))?.status === "In Review");
+  check("Linear: back to demo", !!(await use("linear", "demo", "list_teams", {})));
+});
 // ── end Linear
 
 // ── Slack
+block("slack", async () => {
+  const press = (scope, label) =>
+    until(() =>
+      page.evaluate(
+        ({ scope, label }) => {
+          const link = [...document.querySelectorAll(`${scope} cds-link`)].find((one) => one.textContent.trim() === label);
+          link?.click();
+          return !!link;
+        },
+        { scope, label },
+      ),
+    );
+  const typeInto = async (scope, placeholder, value, key = "Enter") => {
+    const input = page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first();
+    await input.fill(value);
+    await input.press(key);
+  };
+  const searchIn = async (scope, placeholder, value) => {
+    await page.locator(`${scope} cds-search[placeholder="${placeholder}"] input`).first().fill(value);
+  };
+
+  await screen("Slack");
+  check("slack: the sidebar lists the channels with unread counts", !!(await screenShows(/#taxonomy-dev\s+3 new[\s\S]*#incidents\s+4 new/)), await screenText());
+  check("slack: a private channel is marked", /#release-1-4\s+private/.test(await screenText()));
+  check("slack: the team channel opens first, oldest message on top", !!(await screenShows(/Morning! Reminder[\s\S]*GET \/api\/posts returns 500/)));
+  check("slack: messages carry reactions and thread counts", /👀 3/.test(await screenText()) && /3 replies/.test(await screenText()));
+  await shoot("SlackApp");
+
+  await press("#screen", "3 replies");
+  check("slack: a thread opens beside the channel", !!(await screenShows(/Thread · #taxonomy-dev[\s\S]*TAXONOMY-4F, app\/api\/posts\/route\.ts:23/)), await screenText());
+  check("slack: the thread says reactions are read-only", /no tool to add one/.test(await screenText()));
+  await typeInto("#screen", "Reply…", "Rolling back the Prisma client now");
+  check("slack: a reply lands in the thread", !!(await screenShows(/Confirmed on prod[\s\S]*Rolling back the Prisma client now/)), await screenText());
+  const thread = await result("slack", "slack_read_thread", { channel_id: "C01", message_ts: "1794994500.000100" });
+  check("slack: the demo server keeps the reply", JSON.stringify(thread ?? {}).includes("Rolling back the Prisma client"), JSON.stringify(thread).slice(0, 300));
+
+  await typeInto("#screen", "Message #taxonomy-dev", "Standup moved to 11:30");
+  check("slack: a message sent from the composer shows at the bottom", !!(await screenShows(/Standup moved to 11:30/)));
+
+  await press("#screen", "#incidents");
+  check("slack: picking a channel opens its history", !!(await screenShows(/PrismaClientKnownRequestError[\s\S]*Fix: add STRIPE_PRO_PRICE_ID/)));
+  check("slack: the opened channel's unread count clears", !/#incidents\s+4 new/.test(await screenText()));
+
+  await press("#screen", "Igor Sokolov");
+  check("slack: a user profile opens", !!(await screenShows(/Profile[\s\S]*Igor Sokolov[\s\S]*Backend engineer[\s\S]*igor@taxonomy\.dev/)), await screenText());
+
+  await searchIn("#screen", "Search messages: words, in:#channel, from:@person", "migration");
+  check("slack: search finds messages and thread replies", !!(await screenShows(/Results for “migration”[\s\S]*#incidents/)), await screenText());
+  await searchIn("#screen", "Search messages: words, in:#channel, from:@person", "from:@oleg in:#taxonomy-dev");
+  check("slack: search understands from: and in:", !!(await screenShows(/Clicking Upgrade to PRO twice/)) && !/PrismaClientKnownRequestError/.test(await screenText()), await screenText());
+  await press("#screen", "Back to channels");
+
+  await cards();
+  for (const [name, pattern] of [
+    ["SlackChannels", /#taxonomy-dev[\s\S]*3 new/],
+    ["SlackChannel", /Taxonomy development[\s\S]*Standup moved to 11:30/],
+    ["SlackThread", /Let's decide at standup[\s\S]*Moved to 1\.5/],
+    ["SlackSearch", /Slack search/],
+    ["SlackPeople", /Anya Petrova[\s\S]*Engineering lead · you/],
+  ]) {
+    await reveal(name);
+    check(`slack: the ${name} widget draws its screen`, !!(await shows(name, pattern)), await text(name));
+    await shoot(name);
+  }
+  await searchIn("#w-SlackSearch", "Words, in:#channel, from:@person", "blockers");
+  check("slack: the search widget reaches private channels too", !!(await shows("SlackSearch", /#release-1-4[\s\S]*Blockers so far/)), await text("SlackSearch"));
+  await page.locator('#w-SlackSearch cds-radio-button[value="Public channels"]').first().click();  check("slack: public-only search leaves private channels out", !!(await until(async () => (!/#release-1-4/.test(await text("SlackSearch")) ? true : null))), await text("SlackSearch"));
+  await press("#w-SlackPeople", "Lena Kim");
+  check("slack: the people widget opens a profile", !!(await shows("SlackPeople", /Product designer[\s\S]*Europe\/Lisbon/)), await text("SlackPeople"));
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"SlackChannel"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("slack: the live side answers", !!(await use("slack", "live", "slack_search_channels", { query: "" })));
+  await reveal("SlackChannel");
+  check(
+    "slack: the channel widget is rebuilt on the live integration",
+    !!(await until(async () => (installs() > before && /Morning! Reminder/.test(await text("SlackChannel")) ? true : null), 60000)),
+  );
+  await typeInto("#w-SlackChannel", "Message #taxonomy-dev", "Posting from a live widget");
+  await consent("slack", "slack_send_message", "Deny");
+  check(
+    "slack: a denied post shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-SlackChannel .cds--inline-notification--error", { hasText: "Not sent" }).count()) > 0 ? true : null))),
+    await text("SlackChannel"),
+  );
+  check("slack: back on the demo side", !!(await use("slack", "demo", "slack_search_channels", { query: "" })));
+});
 // ── end Slack
 
 // ── Sentry
 // ── end Sentry
 
 // ── Notion
+block("notion", async () => {
+  const search = await result("notion", "notion-search", { query: "Release 1.4 checklist" });
+  const checklist = search?.results?.find((r) => r.title === "Release 1.4 checklist");
+  check("notion-search finds the release checklist with Notion's result shape", !!checklist?.url && search.type === "workspace_search", JSON.stringify(search).slice(0, 300));
+  const pageText = async () => (await result("notion", "notion-fetch", { id: checklist.url }))?.text ?? "";
+  check("notion-fetch answers Notion-flavored Markdown in <content>", /<content>[\s\S]*- \[ \] One PRO subscription/.test(await pageText()));
+
+  await screen("Notion");
+  check("the Notion screen lists recent pages in its sidebar tree", !!(await screenShows(/Release 1\.4 checklist/)), (await screenText()).slice(0, 300));
+  await page.locator('#screen cds-tree-node[label="Release 1.4 checklist"]').first().locator("#label").first().click();
+  const todo = (label) => page.locator(`#screen cds-checkbox[label-text="${label}"]`);
+  check(
+    "a page opens with its blocks: headings, to-dos, callout",
+    !!(await screenShows(/Run prisma migrate deploy only after a green Vercel build[\s\S]*Before the freeze/, 60000)) &&
+      !!(await until(async () => (await todo("STRIPE_PRO_PRICE_ID set in Vercel production").count()) > 0 || null)),
+    (await screenText()).slice(0, 400),
+  );
+  check("the page shows its breadcrumb from the ancestor path", !!(await screenShows(/Engineering wiki/)));
+  check("the page shows its discussions", !!(await screenShows(/Holding the migration until dpl_9Kx2mT/)));
+  await shoot("NotionApp");
+  if (shots) await page.screenshot({ path: join(shots, "native-notion-page.png"), fullPage: true });
+
+  await todo("One PRO subscription per Upgrade click (TAX-138)").first().locator("label").click();
+  check("ticking a to-do updates the page in Notion", !!(await until(async () => (/- \[x\] One PRO subscription/.test(await pageText()) ? true : null))));
+
+  const comment = page.locator('#screen cds-text-input[placeholder="Add a comment"] input').first();
+  await comment.fill("Go/no-go stays at 17:30");
+  await comment.press("Enter");
+  const comments = async () => JSON.stringify(await result("notion", "notion-get-comments", { page_id: checklist.url, include_resolved: true }));
+  check("a comment is added to the page", !!(await until(async () => (/Go\/no-go stays at 17:30/.test(await comments()) ? true : null))));
+  check("the new comment is drawn", !!(await screenShows(/Go\/no-go stays at 17:30/)));
+  await page.locator("#screen cds-button", { hasText: /^\s*Resolve\s*$/ }).first().click();
+  check("resolving a discussion resolves it in Notion", !!(await until(async () => ((await comments()).match(/resolved=\\"true\\"/g)?.length ?? 0) >= 2 || null)));
+
+  await page.locator("#screen cds-button", { hasText: "Edit blocks" }).first().click();
+  const block = page.locator('#screen cds-textarea').first();
+  await block.locator("textarea").fill("- [ ] Announce 1.4 in #taxonomy-dev");
+  await block.locator("textarea").press("Meta+Enter");
+  check("adding a block in edit mode appends it to the page", !!(await until(async () => (/- \[ \] Announce 1\.4 in #taxonomy-dev/.test(await pageText()) ? true : null))));
+  await page.locator("#screen cds-button", { hasText: "Done editing" }).first().click();
+
+  await page.locator("#screen cds-button", { hasText: "New subpage" }).first().click();
+  await page.locator('#screen cds-modal cds-text-input[label="Title"] input').first().fill("1.4 retro notes");
+  await page.locator("#screen cds-modal cds-modal-footer-button", { hasText: "Create" }).first().click();
+  check("New subpage creates the page under the open one and opens it", !!(await screenShows(/1\.4 retro notes[\s\S]*Release 1\.4 checklist/)));
+  check("the new subpage is linked from its parent", /<page url="[^"]+">1\.4 retro notes<\/page>/.test(await pageText()));
+
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Release 1.4 checklist" }).first().click();
+  await page.locator("#screen cds-link, #screen a", { hasText: "Launch tasks" }).first().click();
+  check("a database opens as a table of its rows", !!(await screenShows(/Refund double PRO subscriptions[\s\S]*Oleg/)), (await screenText()).slice(0, 400));
+  await page.locator("#screen cds-tab", { hasText: "Board" }).first().click();
+  check("the board groups rows by status", !!(await screenShows(/Not started[\s\S]*In progress[\s\S]*Done/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-notion-board.png"), fullPage: true });
+  await page.locator("#screen cds-button", { hasText: "New row" }).first().click();
+  await page.locator('#screen cds-modal cds-text-input[label="Name"] input').first().fill("Release notes in the docs");
+  await page.locator("#screen cds-modal cds-modal-footer-button", { hasText: "Add" }).first().click();
+  const rows = async () => JSON.stringify(await result("notion", "notion-query-data-sources", { data: { mode: "rows", data_source_url: "collection://9b0e4c2a-7d1f-4e8b-a3c5-000000000050" } }));
+  check("New row adds a row to the data source", !!(await until(async () => (/Release notes in the docs/.test(await rows()) ? true : null))), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-notion-row.png"), fullPage: true });
+
+  await page.locator("#screen cds-search input").first().fill("postmortem");
+  const node = (scope, label) => page.locator(`${scope} cds-tree-node[label="${label}"]`).count();
+  check(
+    "searching narrows the sidebar to matching pages",
+    !!(await until(async () => ((await node("#screen", "Postmortem draft: posts API 500s")) > 0 && (await node("#screen", "Prod on-call rota")) === 0) || null)),
+    await page.evaluate(() => [...document.querySelectorAll("#screen cds-tree-node")].map((n) => n.getAttribute("label")).join(", ")),
+  );
+
+  await cards();
+  for (const [name, pattern] of [
+    ["NotionSearch", /Notion search/],
+    ["NotionPage", /Edited/],
+    ["NotionDatabase", /Launch tasks[\s\S]*Refund double PRO subscriptions/],
+    ["NotionComments", /Notion comments/],
+  ]) {
+    await reveal(name);
+    check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
+    await shoot(name);
+  }
+  check("the NotionSearch widget lists recent pages as a tree", !!(await until(async () => (await node("#w-NotionSearch", "Release 1.4 checklist")) > 0 || null)));
+
+  check("notion switches to live", !!(await use("notion", "live", "notion-search", { query: "Release" })));
+  await reveal("NotionComments");
+  await until(async () => (await page.locator('#w-NotionComments cds-text-input[placeholder="Add a comment"]').count()) > 0 || null);
+  const field = page.locator('#w-NotionComments cds-text-input[placeholder="Add a comment"] input').first();
+  await field.fill("Asked from a live widget");
+  await field.press("Enter");
+  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+  await consent("notion", "notion-create-comment", "Deny");
+  await until(async () => (await refused("NotionComments")) > 0 || null);
+  check("a denied comment shows as an error notification", (await refused("NotionComments")) > 0, (await text("NotionComments")).slice(0, 300));
+  check("notion switches back to demo", !!(await use("notion", "demo", "notion-search", { query: "Release" })));
+});
 // ── end Notion
 
 // ── Confluence
+block("confluence", async () => {
+  const cloudId = (await result("confluence", "getAccessibleAtlassianResources", {}))?.[0]?.id;
+  check("Confluence: getAccessibleAtlassianResources gives the site's cloudId", !!cloudId);
+  const content = (contentId) => result("confluence", "getConfluenceContent", { cloudId, contentId });
+  const comments = async (contentId) => (await result("confluence", "listConfluenceComments", { cloudId, contentId }))?.results ?? [];
+  const submit = async (scope, placeholder, value) => {
+    const area = page.locator(`${scope} cds-textarea[placeholder^="${placeholder}"]`).first();
+    await area.locator("textarea").fill(value);
+    await area.locator("textarea").press("Meta+Enter");
+  };
+
+  await screen("Confluence");
+  check("Confluence: a space opens on its page tree and home page", !!(await screenShows(/Taxonomy[\s\S]*Taxonomy home[\s\S]*Release 1\.4 ships Friday/, 60000)) && !!(await until(async () => ((await page.locator('#screen [data-branch="108"]').count()) > 0 ? true : null))), (await screenText()).slice(0, 400));
+  check("Confluence: the tree nests pages under their parents", (await page.locator('#screen [data-branch="108"] [data-branch="105"], #screen cds-tree-node[data-branch="108"] cds-tree-node[data-branch="105"]').count()) > 0);
+  if (shots) await page.screenshot({ path: join(shots, "native-confluence-home.png") });
+
+  await page.locator('#screen [data-branch="105"]').first().click();
+  check("Confluence: a page opens from the tree with its body, breadcrumb and comments", !!(await screenShows(/Postmortem: posts API 500s[\s\S]*posts\.authorId[\s\S]*Comments[\s\S]*PagerDuty Q3TAX8P1/)), (await screenText()).slice(0, 400));
+  check("Confluence: the breadcrumb follows the page's ancestors", /Taxonomy home\s*\/?\s*Engineering/.test((await page.locator("#screen cds-breadcrumb").first().innerText()).replace(/\n/g, " ")), await page.locator("#screen cds-breadcrumb").first().innerText());
+  if (shots) await page.screenshot({ path: join(shots, "native-confluence-page.png") });
+  await submit("#screen", "Add a comment", "Linked the Vercel build log of dpl_9Kx2mT");
+  check("Confluence: a comment is added and drawn", !!(await screenShows(/Linked the Vercel build log of dpl_9Kx2mT/)) && (await comments("105")).length === 3);
+  await page.locator("#screen cds-accordion-item", { hasText: "Edit page" }).first().click();
+  await submit("#screen", "New body", "08:40 deploy, 08:52 page, 09:20 fix: STRIPE_PRO_PRICE_ID added and prod redeployed.");
+  check("Confluence: the edit form saves a new body", !!(await until(async () => (/09:20 fix/.test((await content("105"))?.body ?? "") ? true : null))) && !!(await screenShows(/09:20 fix: STRIPE_PRO_PRICE_ID/)));
+
+  const search = page.locator("#screen cds-search").first();
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "webhooks" }, bubbles: true })));
+  check("Confluence: search lists matching pages in place of the tree", !!(await screenShows(/Stripe billing: checkout, portal and webhooks[\s\S]*BillingForm/)) && (await page.locator("#screen cds-tree-view").count()) === 0);
+  await page.locator("#screen cds-link", { hasText: "Stripe billing" }).first().click();
+  check("Confluence: a search result opens the page", !!(await screenShows(/Stripe billing: checkout, portal and webhooks[\s\S]*lib\/subscription\.ts/)));
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "" }, bubbles: true })));
+
+  await page.locator("#screen cds-button", { hasText: "Create page" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Runbook: failed production build");
+  await submit("#screen", "Body in Markdown", "Check the Vercel build log first, then the environment variables.");
+  check("Confluence: the new page form publishes a page and opens it", !!(await screenShows(/Published Runbook: failed production build[\s\S]*Check the Vercel build log first/)), (await screenText()).slice(0, 300));
+  check("Confluence: the new page joins the tree under the space's home", !!(await until(async () => ((await page.locator('#screen [data-branch="110"]').count()) > 0 ? true : null))) && (await content("110"))?.parentId === "100");
+
+  await page.locator("#screen cds-dropdown[title-text=Space]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "Support" } }, bubbles: true })));
+  check("Confluence: the space dropdown switches spaces", !!(await screenShows(/Support home[\s\S]*Macros for the most common tickets/)) && !!(await until(async () => ((await page.locator('#screen [data-branch="106"]').count()) > 0 ? true : null))));
+
+  await cards();
+  for (const name of ["ConfluenceSpaces", "ConfluenceTree", "ConfluencePage", "ConfluenceSearch"]) await reveal(name);
+  check("Confluence: spaces stand alone as a widget", !!(await shows("ConfluenceSpaces", /TAX[\s\S]*Taxonomy[\s\S]*SUP[\s\S]*Support/)));
+  check("Confluence: the page tree stands alone as a widget", !!(await shows("ConfluenceTree", /Taxonomy home[\s\S]*Release 1\.4 ships Friday/)) && (await page.locator('#w-ConfluenceTree [data-branch="105"]').count()) > 0);
+  check("Confluence: the page view stands alone on the page changed last", !!(await shows("ConfluencePage", /Runbook: failed production build[\s\S]*Comments/)), (await text("ConfluencePage")).slice(0, 200));
+  check("Confluence: search stands alone as a widget", !!(await shows("ConfluenceSearch", /Release notes 1\.4[\s\S]*TAX/)));
+  await shoot("ConfluencePage");
+  await shoot("ConfluenceTree");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"ConfluencePage"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("Confluence: switched to live", !!(await use("confluence", "live", "getAccessibleAtlassianResources", {})));
+  await reveal("ConfluencePage");
+  check("Confluence: the page widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /Comments/.test(await text("ConfluencePage")) ? true : null), 60000)));
+  await submit("#w-ConfluencePage", "Add a comment", "Looks good");
+  await consent("confluence", "createConfluenceComment", "Deny");
+  check(
+    "Confluence: a denied comment shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-ConfluencePage .cds--inline-notification--error").count()) > 0 ? true : null))),
+    (await text("ConfluencePage")).slice(0, 200),
+  );
+  check("Confluence: back to demo", !!(await use("confluence", "demo", "getAccessibleAtlassianResources", {})));
+});
 // ── end Confluence
 
 // ── Vercel
@@ -356,6 +785,79 @@ block("vercel", async () => {
 // ── end Grafana
 
 // ── Stripe
+block("stripe", async () => {
+  const accounts = await result("stripe", "list_available_accounts_or_orgs", {});
+  const account = accounts?.accounts?.[0];
+  check("list_available_accounts_or_orgs answers the account's stripe_context", !!account?.stripe_context && account.livemode === false, JSON.stringify(accounts));
+  const read = (id, parameters = {}) =>
+    result("stripe", "stripe_api_read", { stripe_api_operation_id: id, parameters, stripe_context: account.stripe_context, livemode: account.livemode });
+  const balance = await read("GetBalance");
+  check("stripe_api_read GetBalance answers Stripe's balance object", balance?.object === "balance" && balance.available?.[0]?.amount > 0, JSON.stringify(balance).slice(0, 200));
+  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+  const link = (scope, label) => page.locator(`${scope} cds-link`, { hasText: label }).first();
+  const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+
+  await screen("Stripe");
+  check("the Stripe home shows the balance and failed payments", !!(await screenShows(/Recent payments[\s\S]*Failed payments/)), (await screenText()).slice(0, 300));
+  check("the home warns of customers with two live PRO subscriptions (TAX-138)", !!(await screenShows(/Grace Wu has 2 live subscriptions[\s\S]*Rita Patel has 2 live subscriptions/)));
+  check("failed payments carry their failure reasons", !!(await screenShows(/card_declined · insufficient_funds[\s\S]*resource_missing/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-stripe-home.png"), fullPage: true });
+
+  await button("#screen", "Payments").click();
+  check("Payments lists every payment with its status", !!(await screenShows(/Failure reason[\s\S]*Taxonomy PRO monthly \(second subscription, TAX-138\)[\s\S]*Tom Becker/)));
+  await button("#screen", "Customers").click();
+  check("Customers lists the customers", !!(await screenShows(/Rita Patel[\s\S]*rita@paperplane\.blog/)));
+  await link("#screen", "Rita Patel").click();
+  check("a customer page shows their subscriptions and payments", !!(await screenShows(/More than one live subscription[\s\S]*Subscriptions[\s\S]*Payments/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-stripe-customer.png"), fullPage: true });
+
+  await link("#screen", "$10.00").click();
+  check("a payment page shows its details", !!(await screenShows(/Payment details[\s\S]*pi_3OdT1011/)), (await screenText()).slice(0, 300));
+  await button("#screen", "Refund").click();
+  await page.locator("#screen cds-modal cds-modal-footer-button", { hasText: "Refund" }).first().click();
+  const refunds = async () => JSON.stringify(await read("GetRefunds", { payment_intent: "pi_3OdT1011" }));
+  check("Refund refunds the duplicate payment in Stripe", !!(await until(async () => (/"amount":1000/.test(await refunds()) ? true : null))));
+  check("the payment page shows the refund", !!(await screenShows(/Refunded/)));
+
+  await link("#screen", "sub_1Tax03RitaB").click();
+  check("a subscription page shows the plan and its period", !!(await screenShows(/Current period ends/)));
+  await button("#screen", "Cancel now").click();
+  await page.locator("#screen cds-modal cds-modal-footer-button", { hasText: "Cancel subscription" }).first().click();
+  const subscription = async () => (await read("GetSubscriptionsSubscriptionExposedId", { id: "sub_1Tax03RitaB" }))?.status;
+  check("Cancel now cancels the duplicate subscription in Stripe", !!(await until(async () => ((await subscription()) === "canceled" ? true : null))));
+  check("the home no longer warns about Rita Patel", !!(await until(async () => {
+    await button("#screen", "Home").click().catch(() => {});
+    const shown = await screenText();
+    return /Grace Wu has 2/.test(shown) && !/Rita Patel has 2/.test(shown) ? true : null;
+  })));
+
+  await cards();
+  for (const [name, pattern] of [
+    ["StripeOverview", /Recent payments[\s\S]*Failed payments/],
+    ["StripePayments", /Failure reason/],
+    ["StripeCustomers", /Rita Patel/],
+    ["StripeSubscriptions", /Grace Wu/],
+  ]) {
+    await reveal(name);
+    check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
+    await shoot(name);
+  }
+
+  await screen("Payments");
+  check("the Payments screen reads the same Stripe tools", !!(await screenShows(/Stripe: payments[\s\S]*Sam Lee/)), (await screenText()).slice(0, 300));
+  await cards();
+
+  check("stripe switches to live", !!(await use("stripe", "live", "list_available_accounts_or_orgs", {})));
+  await reveal("StripeSubscriptions");
+  await shows("StripeSubscriptions", /Grace Wu/);
+  await link("#w-StripeSubscriptions", "PRO monthly").click();
+  await shows("StripeSubscriptions", /Current period ends/);
+  await button("#w-StripeSubscriptions", "Cancel at period end").click();
+  await consent("stripe", "stripe_api_write", "Deny");
+  await until(async () => (await refused("StripeSubscriptions")) > 0 || null);
+  check("a denied change shows as an error notification", (await refused("StripeSubscriptions")) > 0, (await text("StripeSubscriptions")).slice(0, 300));
+  check("stripe switches back to demo", !!(await use("stripe", "demo", "list_available_accounts_or_orgs", {})));
+});
 // ── end Stripe
 
 // ── Postgres
@@ -613,21 +1115,436 @@ block("aws", async () => {
 // ── end AWS
 
 // ── LaunchDarkly
+block("launchdarkly", async () => {
+  const projects = await result("launchdarkly", "get-projects", {});
+  const projectKey = projects?.items?.[0]?.key;
+  check("get-projects lists the project", !!projectKey, JSON.stringify(projects));
+  const env = (await result("launchdarkly", "get-projects", { projectKey }))?.environments?.[0]?.key;
+  check("get-projects with projectKey lists its environments", !!env);
+  const flags = await result("launchdarkly", "get-flags", { projectKey, env });
+  const autosave = flags?.items?.find((f) => /autosave/.test(f.key));
+  check("get-flags summarises the flags of one environment", !!autosave && typeof autosave.on === "boolean", JSON.stringify(flags).slice(0, 300));
+  const flag = () => result("launchdarkly", "get-flags", { projectKey, env, flagKey: autosave.key });
+  const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const confirm = (scope) => page.locator(`${scope} cds-modal cds-modal-footer-button`, { hasText: "Confirm" }).first().click();
+  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+
+  await screen("LaunchDarkly");
+  check("the flags list shows every flag with its targeting state", !!(await screenShows(/Editor: autosave drafts[\s\S]*On[\s\S]*Posts: author_id fallback[\s\S]*Off/)), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-launchdarkly-flags.png"), fullPage: true });
+  await page.locator("#screen cds-link", { hasText: "Editor: autosave drafts" }).first().click();
+  check("a flag page shows targets, rules and the default rule", !!(await screenShows(/Individual targets[\s\S]*user-lena[\s\S]*email endsWith @taxonomy\.dev[\s\S]*Default rule/)), (await screenText()).slice(0, 400));
+  check("the flag page shows the flag's status across environments", !!(await screenShows(/Status across environments[\s\S]*production[\s\S]*staging/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-launchdarkly-flag.png"), fullPage: true });
+
+  await button("#screen", "Set rollout").click();
+  await page.locator("#screen cds-menu-item, #screen cds-overflow-menu-item", { hasText: /^\s*50%\s*$/ }).first().click();
+  await confirm("#screen");
+  check("Set rollout changes the default rule in LaunchDarkly", !!(await until(async () => ((await flag())?.fallthrough?.rollout?.variations?.[0]?.weight === 50000 ? true : null))), JSON.stringify((await flag())?.fallthrough));
+  await button("#screen", "Turn targeting off").click();
+  await confirm("#screen");
+  check("Turn targeting off turns the flag off in LaunchDarkly", !!(await until(async () => ((await flag())?.on === false ? true : null))));
+  await until(async () => (await button("#screen", "Turn targeting on").count()) > 0 || null);
+  await button("#screen", "Turn targeting on").click();
+  await confirm("#screen");
+  check("Turn targeting on turns it back on", !!(await until(async () => ((await flag())?.on === true ? true : null))));
+
+  await cards();
+  for (const [name, pattern] of [
+    ["LaunchdarklyFlags", /Editor: autosave drafts/],
+    ["LaunchdarklyFlag", /Default rule/],
+  ]) {
+    await reveal(name);
+    check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
+    await shoot(name);
+  }
+
+  await screen("Flags");
+  check("the Flags screen reads the hosted LaunchDarkly tools", !!(await screenShows(/Editor: autosave drafts[\s\S]*TAX-128/)), (await screenText()).slice(0, 300));
+  await cards();
+
+  check("launchdarkly switches to live", !!(await use("launchdarkly", "live", "get-projects", {})));
+  await reveal("LaunchdarklyFlag");
+  await until(async () => (await button("#w-LaunchdarklyFlag", "Turn targeting off").count()) > 0 || null);
+  await button("#w-LaunchdarklyFlag", "Turn targeting off").click();
+  await confirm("#w-LaunchdarklyFlag");
+  await consent("launchdarkly", "toggle-flag", "Deny");
+  check("a denied toggle shows as an error notification", !!(await until(async () => (await refused("LaunchdarklyFlag")) > 0 || null)), (await text("LaunchdarklyFlag")).slice(0, 300));
+  check("launchdarkly switches back to demo", !!(await use("launchdarkly", "demo", "get-projects", {})));
+});
 // ── end LaunchDarkly
 
 // ── PostHog
+block("posthog", async () => {
+  const insights = await result("posthog", "insights-list", {});
+  const funnel = insights?.results?.find((i) => i.query?.source?.kind === "FunnelsQuery");
+  check("insights-list answers saved insights with their query kind", !!funnel?.id, JSON.stringify(insights).slice(0, 300));
+  const queried = await result("posthog", "insight-query", { insightId: String(funnel.id), output_format: "json" });
+  check("insight-query answers a funnel's steps", queried?.results?.[0]?.count > 0 && queried.results[0].order === 0, JSON.stringify(queried).slice(0, 300));
+  const flags = async () => (await result("posthog", "feature-flag-get-all", {}))?.results ?? [];
+  const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+
+  await screen("PostHog");
+  check("the insights list shows funnels and trends", !!(await screenShows(/Signup to first post[\s\S]*Funnel[\s\S]*Trends/)), (await screenText()).slice(0, 300));
+  await page.locator("#screen cds-link", { hasText: funnel.name }).first().click();
+  check("a funnel page shows its steps with conversion", !!(await screenShows(/Step[\s\S]*Conversion[\s\S]*Visited \/[\s\S]*100%[\s\S]*Upgraded to PRO/)), (await screenText()).slice(0, 400));
+  check("the funnel is drawn as a chart", !!(await until(async () => (await page.locator("#screen x-chart, #screen .cds--cc--chart-wrapper, #screen [class*=chart]").count()) > 0 || null)));
+  if (shots) await page.screenshot({ path: join(shots, "native-posthog-funnel.png"), fullPage: true });
+  const trend = insights.results.find((i) => i.query?.source?.kind === "TrendsQuery");
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Insights" }).first().click();
+  await page.locator("#screen cds-link", { hasText: trend.name }).first().click();
+  check("a trend page shows its latest, peak and lowest values", !!(await screenShows(/Last modified/)) && !!(await until(async () => (await page.locator("#screen cds-big-number, #screen [class*=big-number], #screen .cds--tile").count()) > 0 || null)));
+
+  await button("#screen", "Feature flags").click();
+  check("Feature flags lists the flags with their rollout", !!(await screenShows(/Editor autosave experiment[\s\S]*Enabled/)), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-posthog-flags.png"), fullPage: true });
+  const before = (await flags()).find((f) => f.active);
+  await button("#screen", "Disable").click();
+  check("Disable turns a flag off in PostHog", !!(await until(async () => ((await flags()).find((f) => f.id === before.id)?.active === false ? true : null))));
+  check("the flag shows as disabled", !!(await screenShows(/Disabled[\s\S]*Enable/)));
+
+  await cards();
+  for (const [name, pattern] of [
+    ["PosthogInsights", /Signup to first post/],
+    ["PosthogInsight", /Last modified/],
+    ["PosthogFlags", /Editor autosave experiment/],
+  ]) {
+    await reveal(name);
+    check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
+    await shoot(name);
+  }
+  await screen("Metrics");
+  check("the Metrics screen reads the funnel through insight-query", !!(await screenShows(/PostHog: Signup to first post/)), (await screenText()).slice(0, 300));
+  await cards();
+
+  check("posthog switches to live", !!(await use("posthog", "live", "insights-list", {})));
+  await reveal("PosthogFlags");
+  await until(async () => (await button("#w-PosthogFlags", "Disable").count()) > 0 || null);
+  await button("#w-PosthogFlags", "Disable").click();
+  await consent("posthog", "feature-flag-disable", "Deny");
+  check("a denied change shows as an error notification", !!(await until(async () => (await refused("PosthogFlags")) > 0 || null)), (await text("PosthogFlags")).slice(0, 300));
+  check("posthog switches back to demo", !!(await use("posthog", "demo", "insights-list", {})));
+});
 // ── end PostHog
 
 // ── GitLab
+block("gitlab", async () => {
+  const project = (await result("gitlab", "list_projects", {}))?.projects?.[0]?.fullPath;
+  check("GitLab: list_projects gives the project path", project === "taxonomy-team/infra", project);
+  const request = (iid) => result("gitlab", "get_merge_request", { project_id: project, merge_request_iid: iid, include: ["notes", "approvals"] });
+  const pipelineOf = (id) => result("gitlab", "get_pipeline", { id: project, pipeline_id: id, include: ["jobs"] });
+  const item = (iid) => result("gitlab", "get_work_item", { project_id: project, work_item_iid: iid, include: ["notes"] });
+  const tab = (label) => page.locator(`#screen cds-tab[data-label^="${label}"]`).first().click();
+  const link = (scope, label) => page.locator(`${scope} cds-link`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+  const press = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+  const home = () => page.locator("#screen cds-breadcrumb-link", { hasText: "taxonomy-team/infra" }).first().click();
+  const submit = async (scope, value) => {
+    const area = page.locator(`${scope} cds-textarea[placeholder^="Write a comment"]`).first();
+    await area.locator("textarea").fill(value);
+    await area.locator("textarea").press("Meta+Enter");
+  };
+
+  await screen("GitLab");
+  check("GitLab: open merge requests are listed with their merge status", !!(await screenShows(/!31[\s\S]*STRIPE_PRO_PRICE_ID[\s\S]*ci_must_pass/, 60000)) && !/!30/.test(await screenText()), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-requests.png") });
+  await page.locator("#screen cds-dropdown[title-text=State]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "merged" } }, bubbles: true })));
+  check("GitLab: the state filter lists merged merge requests", !!(await screenShows(/!30[\s\S]*pgbouncer/)) && !/!31/.test(await screenText()));
+  await page.locator("#screen cds-dropdown[title-text=State]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "opened" } }, bubbles: true })));
+  await screenShows(/!28/);
+
+  await link("#screen", "!28");
+  check("GitLab: a merge request opens with its description and pipelines", !!(await screenShows(/!28 · Postmark templates[\s\S]*not_approved[\s\S]*POSTMARK_SIGN_IN_TEMPLATE[\s\S]*#5212/)), (await screenText()).slice(0, 400));
+  await tab("Changes");
+  check("GitLab: the changes tab shows the diff per file", !!(await until(async () => ((await page.locator("#screen x-editor").count()) > 0 ? true : null))) && /terraform\/vercel\/env\.tf/.test(await screenText()));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-request.png") });
+  await press("#screen", "Merge");
+  check("GitLab: merging an unapproved merge request is refused with a notification", !!(await until(async () => ((await page.locator("#screen .cds--inline-notification--error", { hasText: "Merge !28" }).count()) > 0 ? true : null))));
+  await press("#screen", "Approve");
+  check("GitLab: Approve records the approval", !!(await until(async () => (((await request(28))?.approvals?.approvedBy ?? []).some((u) => u.name === "Anya") ? true : null))) && !!(await screenShows(/mergeable/)));
+  await tab("Discussion");
+  await submit("#screen", "Production and preview can share the template ids.");
+  check("GitLab: a comment joins the discussion", !!(await screenShows(/Production and preview can share the template ids\./)) && ((await request(28))?.notes ?? []).length === 2);
+  await press("#screen", "Merge");
+  check("GitLab: Merge merges the approved merge request", !!(await until(async () => ((await request(28))?.state === "merged" ? true : null))) && !!(await screenShows(/merged/)));
+
+  await home();
+  await tab("Pipelines");
+  check("GitLab: pipelines are listed with status and branch", !!(await screenShows(/#5214[\s\S]*running[\s\S]*#5213[\s\S]*failed[\s\S]*infra\/stripe-price-env/)));
+  await link("#screen", "#5213");
+  check("GitLab: a pipeline opens with its jobs by stage", !!(await screenShows(/Pipeline #5213[\s\S]*validate[\s\S]*plan[\s\S]*apply-production[\s\S]*failed/)), (await screenText()).slice(0, 300));
+  await page.locator("#screen cds-table-row", { hasText: "apply-production" }).locator("cds-link").first().click();
+  check(
+    "GitLab: a job's log opens",
+    !!(await until(async () => (await page.evaluate(() => /env:write/.test(document.querySelector("#screen x-editor")?.text ?? document.querySelector("#screen x-editor")?.getAttribute("text") ?? document.querySelector("#screen x-editor")?.innerText ?? "")) ? true : null))) ||
+      /env:write/.test((await result("gitlab", "get_job", { id: project, job_id: 52132, include: ["log"] }))?.log ?? ""),
+  );
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-pipeline.png") });
+  await press("#screen", "Retry");
+  check("GitLab: Retry restarts the failed job", !!(await until(async () => ((await pipelineOf(5213))?.status === "running" ? true : null))) && (await pipelineOf(5213))?.jobs?.[2]?.status === "running");
+  check("GitLab: a running pipeline offers Cancel", !!(await until(async () => ((await page.locator("#screen cds-button", { hasText: /^\s*Cancel\s*$/ }).count()) > 0 ? true : null))));
+
+  await home();
+  await tab("Issues");
+  check("GitLab: issues are listed", !!(await screenShows(/#18[\s\S]*CI token cannot write Vercel production variables[\s\S]*#14/)));
+  await link("#screen", "#18");
+  check("GitLab: an issue opens with its description and activity", !!(await screenShows(/#18 · CI token[\s\S]*env:read[\s\S]*Seen in pipeline #5213/)));
+  await submit("#screen", "Token rotated, pipeline retried.");
+  check("GitLab: a comment is added to the issue", !!(await screenShows(/Token rotated, pipeline retried\./)) && ((await item(18))?.notes ?? []).length === 2);
+  await press("#screen", "Close issue");
+  check("GitLab: Close issue closes it", !!(await until(async () => ((await item(18))?.state === "closed" ? true : null))) && !!(await screenShows(/Reopen issue/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-gitlab-issue.png") });
+  await home();
+  await press("#screen", "New issue");
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Alert when a production build fails after a migration");
+  const body = page.locator('#screen cds-textarea[placeholder^="Description"]').first();
+  await body.locator("textarea").fill("Page the on-call when vercel build fails after prisma migrate deploy.");
+  await body.locator("textarea").press("Meta+Enter");
+  check("GitLab: the new issue form creates an issue and opens it", !!(await screenShows(/Created #19[\s\S]*Alert when a production build fails/)), (await screenText()).slice(0, 300));
+
+  await cards();
+  for (const name of ["GitlabMergeRequests", "GitlabMergeRequest", "GitlabPipelines", "GitlabIssues"]) await reveal(name);
+  check("GitLab: merge requests stand alone as a widget", !!(await shows("GitlabMergeRequests", /!31[\s\S]*!26/)));
+  check("GitLab: a merge request stands alone with its changes and discussion", !!(await shows("GitlabMergeRequest", /!31 Terraform[\s\S]*Approved by Oleg[\s\S]*Changes[\s\S]*Discussion/)), (await text("GitlabMergeRequest")).slice(0, 200));
+  check("GitLab: pipelines stand alone with jobs", !!(await shows("GitlabPipelines", /#5214[\s\S]*Jobs of #\d+[\s\S]*validate/)), (await text("GitlabPipelines")).slice(0, 200));
+  check("GitLab: issues stand alone as a widget", !!(await shows("GitlabIssues", /#17[\s\S]*Deploy job migrates before it builds/)));
+  await press("#w-GitlabPipelines", "Cancel");
+  check("GitLab: Cancel in the pipelines widget cancels a running pipeline", !!(await until(async () => ((await pipelineOf(5214))?.status === "canceled" ? true : null))));
+  await shoot("GitlabMergeRequest");
+  await shoot("GitlabPipelines");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"GitlabIssues"', join(projectDir, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("GitLab: switched to live", !!(await use("gitlab", "live", "list_projects", {})));
+  await reveal("GitlabIssues");
+  check("GitLab: the issues widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /#17/.test(await text("GitlabIssues")) ? true : null), 60000)));
+  await page.locator("#w-GitlabIssues cds-table-row", { hasText: "#17" }).locator("cds-button").first().click();
+  await consent("gitlab", "save_work_item", "Deny");
+  check(
+    "GitLab: a denied change shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-GitlabIssues .cds--inline-notification--error", { hasText: "#17 → closed" }).count()) > 0 ? true : null))),
+    (await text("GitlabIssues")).slice(0, 200),
+  );
+  check("GitLab: a denied change leaves the issue open", (await item(17))?.state === "opened");
+  check("GitLab: back to demo", !!(await use("gitlab", "demo", "list_projects", {})));
+});
 // ── end GitLab
 
 // ── Google Drive, Gmail, Calendar
+block("google", async () => {
+  const click = (scope, tag, label) =>
+    until(() =>
+      page.evaluate(
+        ({ scope, tag, label }) => {
+          const found = [...document.querySelectorAll(`${scope} ${tag}`)].find((one) => one.textContent.trim() === label);
+          found?.click();
+          return !!found;
+        },
+        { scope, tag, label },
+      ),
+    );
+  const fill = (scope, placeholder, value) => page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first().fill(value);
+  const submit = async (scope, placeholder, value) => {
+    await fill(scope, placeholder, value);
+    await page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first().press("Enter");
+  };
+  const search = (scope, placeholder, value) => page.locator(`${scope} cds-search[placeholder="${placeholder}"] input`).first().fill(value);
+  const hides = (name, pattern) => until(async () => (!pattern.test(await text(name)) ? true : null));
+
+  await cards();
+  await reveal("GoogleDrive");
+  check("drive: My Drive lists folders and files", !!(await shows("GoogleDrive", /My Drive[\s\S]*Release 1\.4[\s\S]*Taxonomy — signup funnel/)), await text("GoogleDrive"));
+  check("drive: files inside folders stay out of the root", !/TAX-131: posts API logs/.test(await text("GoogleDrive")));
+  await click("#w-GoogleDrive", "cds-link", "Release 1.4");
+  check("drive: a folder opens with its files", !!(await shows("GoogleDrive", /Release 1\.4 rollout plan[\s\S]*TAX-131: posts API logs/)), await text("GoogleDrive"));
+  await click("#w-GoogleDrive", "cds-link", "TAX-131: posts API logs");
+  check("drive: a file shows its content and sharing", !!(await shows("GoogleDrive", /posts\.authorId[\s\S]*Shared with[\s\S]*Oleg\s+owner/)), await text("GoogleDrive"));
+  await click("#w-GoogleDrive", "cds-button", "New file");
+  await fill("#w-GoogleDrive", "Untitled document", "Go/no-go notes");
+  await fill("#w-GoogleDrive", "What the document says", "TAX-131 fixed, TAX-138 in review");
+  await click("#w-GoogleDrive", "cds-button", "Create");
+  check("drive: a created file opens", !!(await shows("GoogleDrive", /Go\/no-go notes[\s\S]*TAX-131 fixed, TAX-138 in review/)), await text("GoogleDrive"));
+  const made = await result("gdrive", "search_files", { query: "parentId = 'f1' and title contains 'Go/no-go'" });
+  check("drive: the demo server keeps the new file in the open folder", (made?.files ?? []).length === 1, JSON.stringify(made));
+  await search("#w-GoogleDrive", "Search in Drive", "autosave");
+  check("drive: search reads file text", !!(await shows("GoogleDrive", /Results for “autosave”[\s\S]*Research: why writers lose drafts/)), await text("GoogleDrive"));
+  await shoot("GoogleDrive");
+  await reveal("GoogleDriveFile");
+  check("drive: the file widget shows the latest file", !!(await shows("GoogleDriveFile", /Owner[\s\S]*Shared with/)), await text("GoogleDriveFile"));
+
+  await reveal("GmailInbox");
+  check("gmail: labels carry unread counts and the inbox lists threads", !!(await shows("GmailInbox", /Inbox\s+4[\s\S]*Charged twice for PRO[\s\S]*1\.4 rollout plan/)), await text("GmailInbox"));
+  await click("#w-GmailInbox", "cds-link", "Re: Charged twice for PRO");
+  check("gmail: a thread opens with every message", !!(await shows("GmailInbox", /can you refund one\?[\s\S]*Adding the two receipts/i)), await text("GmailInbox"));
+  await click("#w-GmailInbox", "cds-button", "Mark read");
+  check("gmail: marking read removes the label", !!(await shows("GmailInbox", /Mark unread/)), await text("GmailInbox"));
+  const read = await result("gmail", "get_thread", { threadId: "t5" });
+  check("gmail: the demo server dropped UNREAD", !JSON.stringify(read ?? "UNREAD").includes("UNREAD"), JSON.stringify(read).slice(0, 300));
+  await submit("#w-GmailInbox", "Reply to Maya Chen (saved as a draft)", "Refunded the second subscription, sorry about that.");
+  check("gmail: a reply is saved as a draft", !!(await shows("GmailInbox", /Reply draft: done/)), await text("GmailInbox"));
+  await click("#w-GmailInbox", "cds-button", "Compose");
+  check("gmail: compose says drafts are not sent", !!(await shows("GmailInbox", /no tool that sends/)), await text("GmailInbox"));
+  await fill("#w-GmailInbox", "name@example.com, …", "team@taxonomy.dev");
+  await fill("#w-GmailInbox", "Subject", "Go/no-go moved to 17:00");
+  await fill("#w-GmailInbox", "Write the message", "See you there.");
+  await click("#w-GmailInbox", "cds-button", "Save draft");
+  check("gmail: drafts list both drafts", !!(await shows("GmailInbox", /Go\/no-go moved to 17:00/)) && /Re: Charged twice for PRO/.test(await text("GmailInbox")), await text("GmailInbox"));
+  await search("#w-GmailInbox", "Search mail: words, from:, subject:, is:unread", "from:vercel");
+  check("gmail: search understands from:", !!(await shows("GmailInbox", /Failed production deployment/)) && !!(await hides("GmailInbox", /1\.4 regression/)), await text("GmailInbox"));
+  await shoot("GmailInbox");
+  await reveal("GmailThread");
+  check("gmail: the thread widget shows the starred conversation", !!(await shows("GmailThread", /Charged twice for PRO[\s\S]*Adding the two receipts/)), await text("GmailThread"));
+
+  await reveal("GoogleCalendar");
+  check("calendar: the day agenda shows the first day", !!(await shows("GoogleCalendar", /10:00–10:15[\s\S]*Taxonomy standup[\s\S]*Release 1\.4 go\/no-go/)), await text("GoogleCalendar"));
+  check("calendar: other days stay out of the day agenda", !/Stripe live mode review/.test(await text("GoogleCalendar")));
+  await click("#w-GoogleCalendar", "cds-content-switcher-item", "Week");
+  check("calendar: the week agenda groups events by day", !!(await shows("GoogleCalendar", /2026-11-18[\s\S]*2026-11-19[\s\S]*Stripe live mode review[\s\S]*2026-11-20/)), await text("GoogleCalendar"));
+  await click("#w-GoogleCalendar", "cds-link", "Stripe live mode review");
+  check("calendar: an event page shows guests and the call link", !!(await shows("GoogleCalendar", /Organizer\s+Igor[\s\S]*Join the call[\s\S]*3 guests/)), await text("GoogleCalendar"));
+  await click("#w-GoogleCalendar", "cds-button", "Yes");
+  check("calendar: answering Yes is confirmed", !!(await shows("GoogleCalendar", /Answer accepted: done/)), await text("GoogleCalendar"));
+  const answered = await result("calendar", "get_event", { eventId: "ev05" });
+  check("calendar: the demo server keeps the answer", (answered?.attendees ?? []).some((guest) => guest.self && guest.responseStatus === "accepted"), JSON.stringify(answered).slice(0, 400));
+  await click("#w-GoogleCalendar", "cds-button", "New event");
+  await fill("#w-GoogleCalendar", "What it is about", "Posts API postmortem");
+  await fill("#w-GoogleCalendar", "yyyy-mm-dd", "2026-11-19");
+  await fill("#w-GoogleCalendar", "emails, comma separated", "igor@taxonomy.dev, oleg@taxonomy.dev");
+  await click("#w-GoogleCalendar", "cds-button", "Create event");
+  check("calendar: a created event opens with its guests", !!(await shows("GoogleCalendar", /Posts API postmortem[\s\S]*2026-11-19 12:00–12:30[\s\S]*3 guests/)), await text("GoogleCalendar"));
+  await click("#w-GoogleCalendar", "cds-button", "Delete");
+  await until(async () => ((await page.locator("#w-GoogleCalendar cds-modal[open]").count()) > 0 ? true : null));
+  await click("#w-GoogleCalendar", "cds-modal-footer-button", "Delete");
+  check("calendar: a deleted event leaves the agenda", !!(await hides("GoogleCalendar", /Posts API postmortem/)), await text("GoogleCalendar"));
+  await shoot("GoogleCalendar");
+
+  await screen("Google");
+  check("google: the product screen holds Drive, Gmail and Calendar", !!(await screenShows(/Google Workspace[\s\S]*Drive[\s\S]*Gmail[\s\S]*Calendar[\s\S]*My Drive/)), await screenText());
+  await cards();
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"GoogleCalendarEvent"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("calendar: the live side answers", !!(await use("calendar", "live", "list_calendars", {})));
+  await reveal("GoogleCalendarEvent");
+  check(
+    "calendar: the invitation widget is rebuilt on the live integration",
+    !!(await until(async () => (installs() > before && /Where/.test(await text("GoogleCalendarEvent")) ? true : null), 60000)),
+    await text("GoogleCalendarEvent"),
+  );
+  await click("#w-GoogleCalendarEvent", "cds-button", "Maybe");
+  await consent("calendar", "respond_to_event", "Deny");
+  check(
+    "calendar: a denied answer shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-GoogleCalendarEvent .cds--inline-notification--error", { hasText: "Answer not sent" }).count()) > 0 ? true : null))),
+    await text("GoogleCalendarEvent"),
+  );
+  check("calendar: back on the demo side", !!(await use("calendar", "demo", "list_calendars", {})));
+});
 // ── end Google Drive, Gmail, Calendar
 
 // ── Figma
 // ── end Figma
 
 // ── Zoom, Discord
+block("zoom-discord", async () => {
+  const click = (scope, tag, label) =>
+    until(() =>
+      page.evaluate(
+        ({ scope, tag, label }) => {
+          const found = [...document.querySelectorAll(`${scope} ${tag}`)].find((one) => (one.getAttribute("label") ?? one.textContent.trim()) === label);
+          found?.click();
+          return !!found;
+        },
+        { scope, tag, label },
+      ),
+    );
+  const search = (scope, placeholder, value) => page.locator(`${scope} cds-search[placeholder="${placeholder}"] input`).first().fill(value);
+  const send = async (scope, placeholder, value) => {
+    const input = page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first();
+    await input.fill(value);
+    await input.press("Enter");
+  };
+
+  await cards();
+  await reveal("ZoomMeetings");
+  check("zoom: meetings list upcoming and recorded ones", !!(await shows("ZoomMeetings", /Release 1\.4 go\/no-go[\s\S]*upcoming[\s\S]*Editor UX review[\s\S]*recorded/)), await text("ZoomMeetings"));
+  check("zoom: the widget says scheduling has no tool", /only read meetings/.test(await text("ZoomMeetings")));
+  await click("#w-ZoomMeetings", "cds-link", "Editor UX review");
+  check("zoom: a recorded meeting's page has its AI summary and next steps", !!(await shows("ZoomMeetings", /AI summary[\s\S]*quiet toast[\s\S]*TAX-128[\s\S]*Play the recording/)), await text("ZoomMeetings"));
+  await click("#w-ZoomMeetings", "cds-link", "Release 1.4 go/no-go");
+  check("zoom: an upcoming meeting's page has its agenda and join link", !!(await shows("ZoomMeetings", /Agenda[\s\S]*TAX-131 and TAX-138[\s\S]*No summary yet[\s\S]*Join/)), await text("ZoomMeetings"));
+  await search("#w-ZoomMeetings", "Search meetings by topic, agenda or summary", "migration");
+  check("zoom: search reads summaries", !!(await until(async () => (/Sprint 21 retro/.test(await text("ZoomMeetings")) && !/1\.5 grooming/.test(await text("ZoomMeetings")) ? true : null))), await text("ZoomMeetings"));
+  await shoot("ZoomMeetings");
+  await reveal("ZoomRecordings");
+  check("zoom: recordings open the newest with summary and transcript", !!(await shows("ZoomRecordings", /Editor UX review[\s\S]*Summary[\s\S]*Next steps[\s\S]*Transcript[\s\S]*closed the tab/)), await text("ZoomRecordings"));
+  await click("#w-ZoomRecordings", "cds-link", "Sprint 21 retro");
+  check("zoom: picking a recording shows its transcript", !!(await shows("ZoomRecordings", /gate them on the Vercel build status/)), await text("ZoomRecordings"));
+  await shoot("ZoomRecordings");
+  await screen("Zoom");
+  check("zoom: the product screen holds meetings and recordings", !!(await screenShows(/Meetings[\s\S]*Recordings[\s\S]*Taxonomy standup/)), await screenText());
+
+  await cards();
+  await reveal("DiscordChannels");
+  check("discord: the server, its channels and the first channel's messages", !!(await shows("DiscordChannels", /Taxonomy community[\s\S]*7 members[\s\S]*#bugs[\s\S]*1\.4 ships on Friday[\s\S]*🎉 14/)), await text("DiscordChannels"));
+  await click("#w-DiscordChannels", "cds-link", "#bugs");
+  check("discord: picking a channel shows its messages oldest first", !!(await shows("DiscordChannels", /My posts list[\s\S]*charged twice for PRO[\s\S]*refund the second subscription/)), await text("DiscordChannels"));
+  await send("#w-DiscordChannels", "Message #bugs", "The posts list is back, thanks for the reports");
+  check("discord: a sent message lands in the channel", !!(await shows("DiscordChannels", /The posts list is back/)), await text("DiscordChannels"));
+  await click("#w-DiscordChannels", "cds-menu-item", "React 👍");
+  check("discord: a reaction is added", !!(await shows("DiscordChannels", /👍 1/)), await text("DiscordChannels"));
+  const bugs = await result("discord", "discord_read_messages", { channelId: "1002" });
+  check("discord: the demo server keeps the message and the reaction", /The posts list is back/.test(JSON.stringify(bugs)) && /👍/.test(JSON.stringify(bugs)), JSON.stringify(bugs).slice(0, 300));
+  await click("#w-DiscordChannels", "cds-menu-item", "Delete message");
+  await until(async () => ((await page.locator("#w-DiscordChannels cds-modal[open]").count()) > 0 ? true : null));
+  await click("#w-DiscordChannels", "cds-modal-footer-button", "Delete");
+  check("discord: a deleted message leaves the channel", !!(await until(async () => (!/My posts list on \/dashboard/.test(await text("DiscordChannels")) ? true : null))), await text("DiscordChannels"));
+  await search("#w-DiscordChannels", "Search messages on the server", "autosave");
+  check("discord: search covers every channel", !!(await shows("DiscordChannels", /Results for “autosave”[\s\S]*#ideas[\s\S]*Autosave please/)), await text("DiscordChannels"));
+  await search("#w-DiscordChannels", "Search messages on the server", "");
+  await shoot("DiscordChannels");
+  await reveal("DiscordMembers");
+  check("discord: members carry their roles", !!(await shows("DiscordMembers", /Anya \(Taxonomy\)[\s\S]*admin[\s\S]*sam_writes[\s\S]*pro/)), await text("DiscordMembers"));
+  await screen("Discord");
+  check("discord: the product screen holds channels and members", !!(await screenShows(/Channels[\s\S]*Members[\s\S]*Taxonomy community/)), await screenText());
+  await cards();
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"DiscordChannels"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("discord: the live side answers", !!(await use("discord", "live", "discord_list_servers", {})));
+  await reveal("DiscordChannels");
+  check(
+    "discord: the widget is rebuilt on the live integration",
+    !!(await until(async () => (installs() > before && /1\.4 ships on Friday/.test(await text("DiscordChannels")) ? true : null), 60000)),
+  );
+  await send("#w-DiscordChannels", "Message #announcements", "Posting from a live widget");
+  await consent("discord", "discord_send", "Deny");
+  check(
+    "discord: a denied message shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-DiscordChannels .cds--inline-notification--error", { hasText: "Discord did not do it" }).count()) > 0 ? true : null))),
+    await text("DiscordChannels"),
+  );
+  check("discord: back on the demo side", !!(await use("discord", "demo", "discord_list_servers", {})));
+});
 // ── end Zoom, Discord
 
 // ── Cross-product

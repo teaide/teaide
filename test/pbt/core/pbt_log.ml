@@ -1,0 +1,177 @@
+open QCheck2
+
+let session = Protocol.Session_id "s"
+
+let opened () =
+  let dir = Filename.temp_dir "teaide-pbt-log" "" in
+  (dir, Result.get_ok (Log.open_ ~dir))
+
+let file dir = List.fold_left Filename.concat dir [ ".teaide"; "log"; "events.jsonl" ]
+
+let bodies = Gen.list_size (Gen.int_range 0 25) Arbitrary.body
+
+let print_bodies bodies = String.concat "\n" (List.map (fun body -> Yojson.Safe.to_string (Protocol.event_to_json { seq = 0; ts = 0.; session; body })) bodies)
+
+let ask_scenario =
+  let open Gen in
+  let agent = map (fun n -> Protocol.Agent_id (Printf.sprintf "a%d" n)) (int_range 1 4) in
+  let asker =
+    oneof [ map (fun agent -> Protocol.For_agent agent) agent; map (fun n -> Protocol.For_widget (Widget_id (Printf.sprintf "w%d" n))) (int_range 1 2) ]
+  in
+  let call =
+    oneof
+      [
+        map2
+          (fun integration tool -> Protocol.Integration_call { integration; tool; arguments = `Assoc [] })
+          (oneof_list [ "slack"; "slack.chat"; "?" ])
+          (oneof_list [ "post"; "chat.post"; " q" ]);
+        map (fun question -> Protocol.Teagent_question { question }) (oneof_list [ "q"; ". q" ]);
+      ]
+  in
+  let goals = list_size (pure 4) (map (fun n -> Protocol.Goal_id (Printf.sprintf "g%d" n)) (int_range 1 2)) in
+  let past = list_size (int_range 0 8) (triple asker call (option (oneof_list Protocol.[ Once; Always; Deny ]))) in
+  quad goals past asker call
+
+let lifecycle =
+  let open Gen in
+  map
+    (fun actions ->
+      let state = Hashtbl.create 8 in
+      let agents = Hashtbl.create 8 in
+      List.filter_map
+        (fun (action, number) ->
+          let goal = Protocol.Goal_id (Printf.sprintf "g%d" (number mod 3)) in
+          let agent = Protocol.Agent_id (Printf.sprintf "a%d" (number mod 5)) in
+          let open_agents goal = Hashtbl.fold (fun agent (owner, ended) found -> if owner = goal && ended = `Open then agent :: found else found) agents [] in
+          match (action, Hashtbl.find_opt state goal, Hashtbl.find_opt agents agent) with
+          | 0, None, _ ->
+              Hashtbl.replace state goal `Written;
+              Some (Protocol.Goal_created { goal; text = "" })
+          | 1, Some `Written, _ ->
+              Hashtbl.replace state goal `Launched;
+              Some (Protocol.Goal_launched { goal; budget = 1; branch = ""; model = "" })
+          | 2, Some `Written, _ ->
+              Hashtbl.replace state goal `Ended;
+              Some (Protocol.Goal_ended { goal; ending = Isolation_failed { report = "" } })
+          | 3, Some `Launched, None ->
+              Hashtbl.replace agents agent (goal, `Open);
+              Some (Protocol.Agent_spawned { agent; goal; parent = None; task = "" })
+          | (4 | 5 | 6 | 7), _, Some (owner, `Open) ->
+              Hashtbl.replace agents agent (owner, `Ended);
+              Some
+                (match action with
+                | 4 -> Protocol.Agent_finished { agent; summary = "" }
+                | 5 -> Agent_failed { agent; reason = "" }
+                | 6 -> Agent_faulted { agent; fault = Reply_missing }
+                | _ -> Agent_stopped { agent; cause = Person_stopped })
+          | 8, Some `Launched, _ when open_agents goal = [] ->
+              Hashtbl.replace state goal `Ended;
+              Some (Protocol.Goal_ended { goal; ending = Completed { merged = 0 } })
+          | 9, _, Some (owner, `Open) ->
+              Some (Protocol.Agent_step { agent; step = 1; description = Protocol.(let (Goal_id goal) = owner in goal) })
+          | _ -> None)
+        actions)
+    (list_size (int_range 0 40) (pair (int_range 0 9) nat))
+
+let () =
+  let count = Pbt.count 200 in
+  Pbt.run
+    [
+      Test.make ~name:"a reopened log replays the same events" ~count ~print:print_bodies bodies (fun bodies ->
+          let dir, log = opened () in
+          let written = List.map (Log.append log ~session) bodies in
+          Log.since (Result.get_ok (Log.open_ ~dir)) 0 = written);
+      Test.make ~name:"a log cut anywhere reopens to its complete lines and appends after them" ~count
+        ~print:Print.(pair print_bodies int)
+        Gen.(pair bodies nat)
+        (fun (bodies, cut) ->
+          let dir, log = opened () in
+          let written = List.map (Log.append log ~session) bodies in
+          let text = In_channel.with_open_bin (file dir) In_channel.input_all in
+          let cut = if text = "" then 0 else cut mod (String.length text + 1) in
+          Unix.truncate (file dir) cut;
+          let kept = List.length (List.filter (( = ) '\n') (List.of_seq (String.to_seq (String.sub text 0 cut)))) in
+          let reopened = Result.get_ok (Log.open_ ~dir) in
+          let survivors = Log.since reopened 0 in
+          let next = Log.append reopened ~session (Goal_created { goal = Goal_id "next"; text = "" }) in
+          survivors = List.filteri (fun index _ -> index < kept) written
+          && next.seq = kept + 1
+          && Log.since (Result.get_ok (Log.open_ ~dir)) 0 = survivors @ [ next ]);
+      Test.make ~name:"Always lets a call through for the same goal or widget and the same call only" ~count
+        ~print:(fun (_, past, asker, call) ->
+          let shown asker call =
+            let asked = Protocol.event_to_json { seq = 0; ts = 0.; session; body = Consent_asked { consent = Consent_id ""; asker; call } } in
+            Yojson.Safe.to_string (Yojson.Safe.Util.member "payload" asked)
+          in
+          String.concat "\n"
+            (List.map
+               (fun (asker, call, grant) ->
+                 shown asker call ^ Option.fold ~none:" unanswered" ~some:(function Protocol.Once -> " once" | Always -> " always" | Deny -> " deny") grant)
+               past
+            @ [ "then " ^ shown asker call ]))
+        ask_scenario
+        (fun (goals, past, asker, call) ->
+          let _, log = opened () in
+          List.iteri
+            (fun index goal -> ignore (Log.append log ~session (Agent_spawned { agent = Agent_id (Printf.sprintf "a%d" (index + 1)); goal; parent = None; task = "" })))
+            goals;
+          let scope = function
+            | Protocol.For_agent (Agent_id agent) -> `Goal (List.nth goals (int_of_string (String.sub agent 1 1) - 1))
+            | For_widget widget -> `Widget widget
+          in
+          let always =
+            List.exists
+              (fun (before, granted, grant) -> grant = Some Protocol.Always && scope before = scope asker && granted = call)
+              past
+          in
+          List.iter
+            (fun (before, granted, grant) ->
+              let consent = Protocol.Consent_id (Printf.sprintf "past%d" (Log.last log)) in
+              ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted }));
+              Option.iter (fun grant -> ignore (Log.append log ~session (Consent_answered { consent; grant }))) grant)
+            past;
+          match (Lwt.state (Consent.ask log ~session asker call), always) with
+          | Return Agrees, true | Sleep, false -> true
+          | Return Agrees, false -> Test.fail_report "granted without an Always for this call"
+          | Sleep, true -> Test.fail_report "asked again after Always"
+          | (Return Declines | Fail _), _ -> Test.fail_report "declined");
+      Test.make ~name:"a restarted core ends every launched goal and its agents once, and a second restart adds nothing" ~count
+        ~print:print_bodies lifecycle (fun bodies ->
+          let dir, log = opened () in
+          List.iter (fun body -> ignore (Log.append log ~session body)) bodies;
+          let hub = Integration.Hub.start ~project:dir ~path:[] in
+          ignore (Agents.create log ~session ~project:dir ~hub);
+          let after = Log.since log 0 in
+          let ends_of key =
+            List.filter_map
+              (fun (event : Protocol.event) ->
+                match event.body with
+                | Goal_ended { goal = Goal_id goal; _ } when `Goal goal = key -> Some event.seq
+                | (Agent_finished { agent = Agent_id agent; _ } | Agent_failed { agent = Agent_id agent; _ }
+                  | Agent_faulted { agent = Agent_id agent; _ } | Agent_stopped { agent = Agent_id agent; _ })
+                  when `Agent agent = key ->
+                    Some event.seq
+                | _ -> None)
+              after
+          in
+          let launched =
+            List.filter_map (fun (event : Protocol.event) -> match event.body with Goal_launched { goal = Goal_id goal; _ } -> Some goal | _ -> None) after
+          in
+          let spawned =
+            List.filter_map
+              (fun (event : Protocol.event) ->
+                match event.body with Agent_spawned { agent = Agent_id agent; goal = Goal_id goal; _ } when List.mem goal launched -> Some (agent, goal) | _ -> None)
+              after
+          in
+          let reopened = Result.get_ok (Log.open_ ~dir) in
+          ignore (Agents.create reopened ~session ~project:dir ~hub);
+          List.for_all (fun goal -> List.length (ends_of (`Goal goal)) = 1) launched
+          && List.for_all
+               (fun (agent, goal) ->
+                 match (ends_of (`Agent agent), ends_of (`Goal goal)) with
+                 | [ stopped ], [ ended ] -> stopped < ended || Test.fail_reportf "%s ends after its goal %s" agent goal
+                 | _ -> Test.fail_reportf "%s does not end once" agent)
+               spawned
+          && Log.last reopened = List.length after
+          || Test.fail_reportf "a second restart appended %d events" (Log.last reopened - List.length after));
+    ]

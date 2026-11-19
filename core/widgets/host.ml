@@ -352,16 +352,19 @@ let build (t : t) name file =
   if List.mem name (taken t) then
     Lwt.return (broken t name Name_taken)
   else
+    let source = In_channel.with_open_bin file In_channel.input_all in
+    let imported =
+      List.filter_map
+        (fun (library, text) ->
+          if List.exists (fun line -> String.trim line = "import " ^ library || String.starts_with ~prefix:("import " ^ library ^ " ") (String.trim line)) (String.split_on_char '\n' source)
+          then Some (library, text)
+          else None)
+        [ ("GitHubKit", Library.github_kit) ]
+    in
     match
       Lang.compile_modules
         (Lang.Calls.plugging (devices t) Lang.Calls.pure)
-        [
-          ("Bus", Library.bus);
-          ("Widget", Library.widget);
-          ("Feed", Library.feed);
-          ("Auto", Library.auto);
-          (name, In_channel.with_open_bin file In_channel.input_all);
-        ]
+        ([ ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ] @ imported @ [ (name, source) ])
         ~entries:[ main ]
     with
     | Error report -> Lwt.return (broken t name (Compile_failed { report }))
@@ -457,7 +460,7 @@ let run (t : t) =
                   "## Feed";
                   "```elm\n" ^ Library.feed ^ "```";
                   "## Auto";
-                  "Start every widget from Auto, then customise it. `main = Auto.feed \"Sprint issues\" (Jira.searchJiraIssuesUsingJqlFeed (Encode.object []))` draws any source with no view to write: a list of flat objects as a table, a list of {time, value} as a line chart, an object as key-value pairs and metrics, nested objects as an accordion, status-like fields as tags, {error} as an error notification. `Auto.tool \"Outline\" [ Auto.required (Auto.text \"path\" \"src/x.ml\") ] Lsp.lspDocumentSymbolsFeed` adds a live form for the arguments (Auto.text, query, number, toggle, choice, values, json). `Auto.across \"Problems\" \"path\" [ \"src/a.ml\" ] [] Lsp.lspDiagnosticsFeed` merges one source per value of an argument. `Auto.action \"Title\" [ ... ] Jira.transitionJiraIssue` runs a changing tool by hand. `Auto.bus \"Agents\" \"agents\"` draws a Bus source. Inside your own view, `Auto.view value` draws any Decode.Value. When that is not enough, decode the fields you need and compose Widget patterns yourself.";
+                  "Start every widget from Auto, then customise it. `main = Auto.feed \"Atlassian sites\" (Jira.getAccessibleAtlassianResourcesFeed (Encode.object []))` draws any source with no view to write: a list of flat objects as a table, a list of {time, value} as a line chart, an object as key-value pairs and metrics, nested objects as an accordion, status-like fields as tags, {error} as an error notification. `Auto.tool \"Outline\" [ Auto.required (Auto.text \"path\" \"src/x.ml\") ] Lsp.lspDocumentSymbolsFeed` adds a live form for the arguments (Auto.text, query, number, toggle, choice, values, json). `Auto.across \"Problems\" \"path\" [ \"src/a.ml\" ] [] Lsp.lspDiagnosticsFeed` merges one source per value of an argument. `Auto.action \"Title\" [ ... ] Jira.transitionJiraIssue` runs a changing tool by hand. `Auto.bus \"Agents\" \"agents\"` draws a Bus source. Inside your own view, `Auto.view value` draws any Decode.Value. When that is not enough, decode the fields you need and compose Widget patterns yourself.";
                   "```elm\n" ^ Library.auto ^ "```";
                 ]
                @ debugging

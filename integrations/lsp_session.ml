@@ -398,7 +398,14 @@ let sync t ~uri ~language ~revision text =
             (`Assoc
                [
                  ("textDocument", `Assoc [ ("uri", `String uri); ("version", `Int (held.version + 1)) ]);
-                 ("contentChanges", `List [ `Assoc [ ("text", `String text) ] ]);
+                 ( "contentChanges",
+                   `List
+                     [
+                       (match Lsp_json.member "textDocumentSync" t.capabilities with
+                       | `Int 2 -> Lsp_text.changed held.text text
+                       | `Assoc _ as sync when Lsp_json.member "change" sync = `Int 2 -> Lsp_text.changed held.text text
+                       | _ -> `Assoc [ ("text", `String text) ]);
+                     ] );
                ])
       | None, _ ->
           change 1 "textDocument/didOpen"

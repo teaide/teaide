@@ -41,23 +41,23 @@ let () =
   (match
      Integration.Bridge.api ~module_name:"Slack" ~integration:"slack"
        [
-         tool "slack_list_channels" Reads [] [];
-         tool "slack_post_message" Changes [ ("channel_id", "string"); ("text", "string") ] [ "channel_id"; "text" ];
-         tool "slack_get_channel_history" Reads [ ("channel_id", "string"); ("limit", "integer") ] [ "channel_id" ];
+         tool "slack_search_channels" Reads [ ("query", "string") ] [ "query" ];
+         tool "slack_send_message" Changes [ ("channel_id", "string"); ("message", "string") ] [ "channel_id"; "message" ];
+         tool "slack_read_channel" Reads [ ("channel_id", "string"); ("limit", "integer") ] [ "channel_id" ];
        ]
    with
   | Error reason -> check "an MCP server becomes an API module" (Error reason)
   | Ok api ->
       holds "an MCP server becomes an API module with typed calls" (Api.source api)
         [
-          "slackPostMessage : { channelId : String, text : String } -> Task ApiErr String";
-          "slackGetChannelHistory : { channelId : String } -> { limit : Maybe Int } -> Task ApiErr String";
-          "slackListChannels : Task ApiErr String";
+          "slackSendMessage : { channelId : String, message : String } -> Task ApiErr String";
+          "slackReadChannel : { channelId : String } -> { limit : Maybe Int } -> Task ApiErr String";
+          "slackSearchChannels : { query : String } -> Task ApiErr String";
         ];
       check "a changing tool is a POST, a reading one a GET"
         (match
-           ( Option.map (fun (operation : Api.operation) -> operation.meth) (Api.operation api "slackPostMessage"),
-             Option.map (fun (operation : Api.operation) -> operation.meth) (Api.operation api "slackListChannels") )
+           ( Option.map (fun (operation : Api.operation) -> operation.meth) (Api.operation api "slackSendMessage"),
+             Option.map (fun (operation : Api.operation) -> operation.meth) (Api.operation api "slackSearchChannels") )
          with
         | Some Post, Some Get -> Ok ()
         | _ -> Error "methods");
@@ -76,7 +76,7 @@ let () =
              with
              | `Assoc [ ("channel_id", `String "C01"); ("limit", `Int 5) ] -> Ok ()
              | other -> Error (Yojson.Safe.to_string other))
-           (Api.operation api "slackGetChannelHistory")));
+           (Api.operation api "slackReadChannel")));
   let project = Filename.temp_dir "teaide-agents" "" in
   Unix.mkdir (Filename.concat project ".teaide") 0o755;
   write (Filename.concat project "script.json")
@@ -147,7 +147,7 @@ let () =
       ignore (Log.append log ~session (Goal_created { goal = Goal_id "g1"; text = "goal" }));
       ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t" }));
       ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t" }));
-      let call = Protocol.Integration_call { integration = "slack"; tool = "slack_post_message"; arguments = `Assoc [] } in
+      let call = Protocol.Integration_call { integration = "slack"; tool = "slack_send_message"; arguments = `Assoc [] } in
       let asked = Consent.ask log ~session (For_agent agent) call in
       check "a call without a grant asks the person" (match Lwt.state asked with Sleep -> Ok () | _ -> Error "answered");
       let consent =

@@ -50,6 +50,10 @@ type Outcome
 type alias Model =
     { flags : Feed (List Flag)
     , issues : Feed (List Issue)
+    , sites : List String
+    , projects : List String
+    , environments : List String
+    , keys : List String
     , focus : Focus
     , about : Feed String
     , outcome : Outcome
@@ -58,6 +62,11 @@ type alias Model =
 
 type Msg
     = GotFlags (Feed (List Flag))
+    | GotSites (List String)
+    | GotProjects (List String)
+    | GotEnvironments (List String)
+    | GotKeys (List String)
+    | GotFlag (Result Decode.Error Flag)
     | GotIssues (Feed (List Issue))
     | GotAbout (Feed String)
     | Pick String
@@ -67,7 +76,7 @@ type Msg
 
 main =
     Live.program
-        { init = ( { flags = Waiting, issues = Waiting, focus = First, about = Waiting, outcome = Quiet }, Cmd.none )
+        { init = ( { flags = Waiting, issues = Waiting, sites = [], projects = [], environments = [], keys = [], focus = First, about = Waiting, outcome = Quiet }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = subscriptions
@@ -101,10 +110,32 @@ flag =
                     )
             )
         )
-        (Decode.field "rollout" Decode.int)
-        (Decode.field "maintainer" Decode.string)
-        (Decode.field "issue" Decode.string)
-        (Decode.field "updated" Decode.string)
+        (Decode.oneOf
+            [ Decode.at [ "fallthrough", "rollout", "variations" ]
+                (Decode.list (Decode.map2 Tuple.pair (Decode.field "variation" Decode.int) (Decode.field "weight" Decode.int))
+                    |> Decode.map (List.filter (\( variation, _ ) -> variation == 0) >> List.map Tuple.second >> List.sum >> (\weight -> weight // 1000))
+                )
+            , Decode.at [ "fallthrough", "variation" ] Decode.int
+                |> Decode.map
+                    (\variation ->
+                        if variation == 0 then
+                            100
+
+                        else
+                            0
+                    )
+            ]
+        )
+        (Decode.oneOf [ Decode.at [ "maintainer", "name" ] Decode.string, Decode.succeed "" ])
+        (Decode.oneOf [ Decode.field "tags" (Decode.index 0 Decode.string), Decode.succeed "" ])
+        (Decode.oneOf [ Decode.field "lastModified" Decode.string, Decode.succeed "" ])
+
+
+scoped : Model -> List (List ( String, Encode.Value ))
+scoped model =
+    List.concatMap
+        (\project -> List.map (\environment -> [ ( "projectKey", Encode.string project ), ( "env", Encode.string environment ) ]) (List.take 1 model.environments))
+        (List.take 1 model.projects)
 
 
 focused : Model -> Maybe Flag
@@ -124,37 +155,79 @@ focused model =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
+    let
+        linked =
+            case model.flags of
+                Ready flags ->
+                    List.filter (\key -> key /= "") (List.map .issue flags)
+
+                _ ->
+                    []
+    in
     Sub.batch
-        ([ Launchdarkly.listFeatureFlagsFeed (Encode.object []) (\value -> GotFlags (feed (Decode.field "flags" (Decode.list flag)) value))
-         , Jira.searchJiraIssuesUsingJqlFeed (Encode.object [])
-            (\value ->
-                GotIssues
-                    (feed
-                        (Decode.field "issues"
-                            (Decode.list
-                                (Decode.map6 Issue
-                                    (Decode.field "key" Decode.string)
-                                    (Decode.field "type" Decode.string)
-                                    (Decode.field "summary" Decode.string)
-                                    (Decode.field "status" Decode.string)
-                                    (Decode.field "assignee" Decode.string)
-                                    (Decode.field "priority" Decode.string)
-                                )
-                            )
-                        )
-                        value
-                    )
-            )
+        ([ Launchdarkly.getProjectsFeed (Encode.object []) (\value -> GotProjects (Result.withDefault [] (Decode.decodeValue (Decode.field "items" (Decode.list (Decode.field "key" Decode.string))) value)))
+         , Jira.getAccessibleAtlassianResourcesFeed (Encode.object [])
+            (\value -> GotSites (Result.withDefault [] (Decode.decodeValue (Decode.list (Decode.field "id" Decode.string)) value)))
          ]
-            ++ (focused model
-                    |> Maybe.map
-                        (\one ->
-                            [ Launchdarkly.getFeatureFlagFeed (Encode.object [ ( "flagKey", Encode.string one.key ) ])
-                                (\value -> GotAbout (feed (Decode.field "description" Decode.string) value))
+            ++ List.map
+                (\cloud ->
+                    Jira.searchJiraIssuesUsingJqlFeed
+                        (Encode.object
+                            [ ( "cloudId", Encode.string cloud )
+                            , ( "jql"
+                              , Encode.string
+("key in (" ++ String.join ", " linked ++ ")")
+                              )
+                            , ( "fields", Encode.list Encode.string [ "summary", "status", "issuetype", "priority", "assignee" ] )
                             ]
                         )
-                    |> Maybe.withDefault []
-               )
+                        (\value ->
+                            GotIssues
+                                (feed
+                                    (Decode.field "issues"
+                                        (Decode.list
+                                            (Decode.map6 Issue
+                                                (Decode.field "key" Decode.string)
+                                                (Decode.at [ "fields", "issuetype", "name" ] Decode.string)
+                                                (Decode.at [ "fields", "summary" ] Decode.string)
+                                                (Decode.at [ "fields", "status", "name" ] Decode.string)
+                                                (Decode.at [ "fields", "assignee" ] (Decode.nullable (Decode.field "displayName" Decode.string)) |> Decode.map (Maybe.withDefault "Unassigned"))
+                                                (Decode.at [ "fields", "priority", "name" ] Decode.string)
+                                            )
+                                        )
+                                    )
+                                    value
+                                )
+                        )
+                )
+                (if List.isEmpty linked then
+                    []
+
+                 else
+                    List.take 1 model.sites
+                )
+            ++ List.map
+                (\project ->
+                    Launchdarkly.getProjectsFeed (Encode.object [ ( "projectKey", Encode.string project ) ])
+                        (\value -> GotEnvironments (Result.withDefault [] (Decode.decodeValue (Decode.field "environments" (Decode.list (Decode.field "key" Decode.string))) value)))
+                )
+                (List.take 1 model.projects)
+            ++ List.concatMap
+                (\scope ->
+                    Launchdarkly.getFlagsFeed (Encode.object scope)
+                        (\value -> GotKeys (Result.withDefault model.keys (Decode.decodeValue (Decode.field "items" (Decode.list (Decode.field "key" Decode.string))) value)))
+                        :: List.map (\key -> Launchdarkly.getFlagsFeed (Encode.object (( "flagKey", Encode.string key ) :: scope)) (\value -> GotFlag (Decode.decodeValue flag value))) model.keys
+                        ++ Maybe.withDefault []
+                            (Maybe.map
+                                (\one ->
+                                    [ Launchdarkly.getFlagsFeed (Encode.object (( "flagKey", Encode.string one.key ) :: ( "includeDescription", Encode.bool True ) :: scope))
+                                        (\value -> GotAbout (feed (Decode.field "description" Decode.string) value))
+                                    ]
+                                )
+                                (focused model)
+                            )
+                )
+                (scoped model)
         )
 
 
@@ -163,6 +236,48 @@ update msg model =
     case msg of
         GotFlags flags ->
             ( { model | flags = flags }, Cmd.none )
+
+        GotSites sites ->
+            ( { model | sites = sites }, Cmd.none )
+
+        GotProjects projects ->
+            ( { model | projects = projects }, Cmd.none )
+
+        GotEnvironments environments ->
+            ( { model | environments = environments }, Cmd.none )
+
+        GotKeys keys ->
+            ( { model | keys = keys }, Cmd.none )
+
+        GotFlag (Ok one) ->
+            let
+                known =
+                    case model.flags of
+                        Ready flags ->
+                            flags
+
+                        _ ->
+                            []
+
+                merged =
+                    if List.any (\other -> other.key == one.key) known then
+                        List.map
+                            (\other ->
+                                if other.key == one.key then
+                                    one
+
+                                else
+                                    other
+                            )
+                            known
+
+                    else
+                        known ++ [ one ]
+            in
+            ( { model | flags = Ready (List.concatMap (\key -> List.filter (\other -> other.key == key) merged) model.keys) }, Cmd.none )
+
+        GotFlag (Err problem) ->
+            ( { model | flags = Broken (Decode.errorToString problem) }, Cmd.none )
 
         GotIssues issues ->
             ( { model | issues = issues }, Cmd.none )
@@ -175,20 +290,32 @@ update msg model =
 
         Run change ->
             ( { model | outcome = Asking change }
-            , Live.attempt (Ran change)
-                (Launchdarkly.patchFeatureFlag
-                    (Encode.object
-                        (case change of
-                            Flip key Widget.On ->
-                                [ ( "flagKey", Encode.string key ), ( "state", Encode.string "on" ) ]
+            , let
+                scope =
+                    Maybe.withDefault [] (List.head (scoped model))
+              in
+              Live.attempt (Ran change)
+                (case change of
+                    Flip key Widget.On ->
+                        Launchdarkly.toggleFlag (Encode.object (scope ++ [ ( "flagKey", Encode.string key ), ( "on", Encode.bool True ) ]))
 
-                            Flip key Widget.Off ->
-                                [ ( "flagKey", Encode.string key ), ( "state", Encode.string "off" ) ]
+                    Flip key Widget.Off ->
+                        Launchdarkly.toggleFlag (Encode.object (scope ++ [ ( "flagKey", Encode.string key ), ( "on", Encode.bool False ) ]))
 
-                            Roll key percent ->
-                                [ ( "flagKey", Encode.string key ), ( "rollout", Encode.int percent ) ]
-                        )
-                    )
+                    Roll key percent ->
+                        Launchdarkly.updateRollout
+                            (Encode.object
+                                (scope
+                                    ++ [ ( "flagKey", Encode.string key )
+                                       , ( "weights"
+                                         , Encode.list identity
+                                            [ Encode.object [ ( "variationIndex", Encode.int 0 ), ( "percent", Encode.int percent ) ]
+                                            , Encode.object [ ( "variationIndex", Encode.int 1 ), ( "percent", Encode.int (100 - percent) ) ]
+                                            ]
+                                         )
+                                       ]
+                                )
+                            )
                 )
             )
 

@@ -169,6 +169,7 @@ let () =
       let kernel = Kernel.create log (Workspace.at project) ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project ~session in
+      ignore (Roster.host log ~session (Agents.create log ~session ~project ~hub) hub);
       let elsewhere =
         {
           Kernel.widget_event = Widgets.Host.event host;

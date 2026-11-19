@@ -14,7 +14,14 @@ type bounds = Anywhere | Whole_word
 type piece = Text of string | Group of int
 
 (** A query read once: the compiled pattern, which paths it covers and what it puts instead. *)
-type t = { pattern : Re.re; bounds : bounds; covered : Re.re option; skipped : Re.re option; replacement : piece list }
+type t = {
+  pattern : Re.re;
+  across : Re.re;  (** The pattern over a whole text without carriage returns: it finds every line [pattern] finds, and maybe more. *)
+  bounds : bounds;
+  covered : Re.re option;
+  skipped : Re.re option;
+  replacement : piece list;
+}
 
 (** One match in a file: its line number from 1, the line without its carriage return, and what matched. *)
 type hit = { number : int; line : string; group : Re.Group.t }
@@ -71,10 +78,11 @@ let parse arguments =
         match (written, syntax, case) with
         | "", _, _ -> Error (`Search Empty_pattern)
         | written, _, _ when String.contains written '\n' -> Error (`Search Multiline_pattern)
-        | written, `Literal, `Sensitive -> Ok (Re.str written)
-        | written, `Literal, `Caseless -> Ok (Re.no_case (Re.str written))
+        | written, `Literal, `Sensitive -> Ok (Re.str written, Re.str written)
+        | written, `Literal, `Caseless -> Ok (Re.no_case (Re.str written), Re.no_case (Re.str written))
         | written, `Regular, case -> (
-            match Re.Perl.re ~opts:(match case with `Caseless -> [ `Caseless ] | `Sensitive -> []) written with
+            let opts = match case with `Caseless -> [ `Caseless ] | `Sensitive -> [] in
+            match (Re.Perl.re ~opts written, Re.Perl.re ~opts:(`Multiline :: opts) written) with
             | exception Re.Perl.Parse_error -> Error (`Search (Bad_regex { pattern = written; report = "parse_error" }))
             | exception Re.Perl.Not_supported -> Error (`Search (Bad_regex { pattern = written; report = "not_supported" }))
             | regex -> Ok regex)
@@ -99,12 +107,13 @@ let parse arguments =
             in
             read 0 []
       in
-      Result.bind compiled (fun pattern ->
+      Result.bind compiled (fun (pattern, across) ->
           Result.bind (globs "include") (fun covered ->
               Result.map
                 (fun skipped ->
                   {
                     pattern = Re.compile pattern;
+                    across = Re.compile across;
                     bounds = flag "wholeWord" ~set:Whole_word ~unset:Anywhere;
                     covered;
                     skipped;
@@ -132,7 +141,7 @@ let in_line t number line =
     (Re.all t.pattern line)
 
 let hits t text =
-  if not (Re.execp t.pattern text) then []
+  if (not (String.contains text '\r')) && not (Re.execp t.across text) then []
   else List.concat (List.mapi (fun index line -> in_line t (index + 1) line) (String.split_on_char '\n' text))
 
 let replaced t hit =

@@ -7,6 +7,8 @@ import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Dict exposing (Dict)
+import Markdown
+import Patch
 
 
 type Direction
@@ -262,13 +264,46 @@ type Widget msg
     | FindInFiles { placeholder : String, onInput : String -> msg }
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
     | Copy { label : String, text : String }
+    | Markdown String
+    | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
+    | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
 
 
 view : Widget msg -> Html msg
 view widget =
     let
         stack direction children =
-            Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-3") ] (List.map view children)
+            let
+                kept =
+                    present children
+            in
+            Html.div
+                [ class
+                    ("cds--stack-"
+                        ++ directionName direction
+                        ++ (case
+                                ( direction
+                                , List.filterMap
+                                    (\child ->
+                                        case child of
+                                            Stack Column ((Label title) :: _) ->
+                                                Just title
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    kept
+                                )
+                            of
+                                ( Column, _ :: _ ) ->
+                                    " cds--stack-scale-6"
+
+                                _ ->
+                                    " cds--stack-scale-3"
+                           )
+                    )
+                ]
+                (List.map view kept)
 
         panelId key index =
             key ++ "-" ++ String.fromInt index
@@ -310,7 +345,10 @@ view widget =
                     quiet "sm" "danger-ghost" "ghost" content
 
                 Stack direction items ->
-                    Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-2") ] (List.map cell items)
+                    Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-2") ] (List.map cell (present items))
+
+                Code code ->
+                    Html.node "cds-code-snippet" [ attribute "type" "inline", attribute "hide-copy-button" "" ] [ Html.text code ]
 
                 _ ->
                     view content
@@ -713,26 +751,28 @@ view widget =
             Html.node "cds-clickable-tile" [ attribute "href" "#", pressing tile.onPress ] [ stack Column tile.body ]
 
         Grid cells ->
-            Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
-                (List.map
-                    (\item ->
-                        Html.div
-                            [ class
-                                ("cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-"
-                                    ++ (if item.span >= 6 then
-                                            "8"
+            Html.div [ class "w-grid-frame" ]
+                [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
+                    (List.map
+                        (\item ->
+                            Html.div
+                                [ class
+                                    ("cds--css-grid-column cds--sm:col-span-4 "
+                                        ++ (if item.span >= 6 then
+                                                "cds--md:col-span-8 w-wide"
 
-                                        else
-                                            "4"
-                                       )
-                                    ++ " cds--lg:col-span-"
-                                    ++ String.fromInt (clamp 1 16 item.span)
-                                )
-                            ]
-                            [ view item.body ]
+                                            else
+                                                "cds--md:col-span-4 w-narrow"
+                                           )
+                                        ++ " cds--lg:col-span-"
+                                        ++ String.fromInt (clamp 1 16 item.span)
+                                    )
+                                ]
+                                [ view item.body ]
+                        )
+                        cells
                     )
-                    cells
-                )
+                ]
 
         Tabs tabs ->
             switching "cds-tabs" "cds-tab" (\panel -> Html.text panel.label :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
@@ -797,9 +837,11 @@ view widget =
             Html.node "cds-user-avatar" [ attribute "name" name, attribute "size" "md" ] []
 
         Steps steps ->
-            Html.node "cds-progress-indicator"
-                [ attribute "space-equally" "" ]
-                (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
+            Html.div [ class "w-table" ]
+                [ Html.node "cds-progress-indicator"
+                    [ attribute "space-equally" "" ]
+                    (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
+                ]
 
         InlineLoading loading ->
             Html.node "cds-inline-loading" [ attribute "status" (loadingName loading.state) ] [ Html.text loading.label ]
@@ -808,7 +850,7 @@ view widget =
             Html.div [] (List.repeat (max 1 lines) (Html.p [ class "cds--skeleton__text" ] []))
 
         StructuredList list ->
-            Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows)
+            Html.div [ class "w-table" ] [ Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows) ]
 
         ContainedList list ->
             Html.node "cds-contained-list"
@@ -959,6 +1001,7 @@ view widget =
         Radio choice ->
             Html.node "cds-radio-button-group"
                 [ attribute "legend-text" choice.label
+                , attribute "name" choice.label
                 , attribute "value" choice.selected
                 , picked "cds-radio-button-group-changed" (Decode.at [ "detail", "value" ] Decode.string) choice.onPick
                 ]
@@ -1345,6 +1388,24 @@ view widget =
         Copy copy ->
             Html.node "cds-copy-button" [ attribute "data-copy" copy.text, attribute "size" "sm", attribute "feedback" "Copied" ] [ Html.text copy.label ]
 
+        Markdown source ->
+            Markdown.view source
+
+        ReviewDiff review ->
+            Patch.view
+                { path = review.path
+                , patch = review.patch
+                , threads = List.map (\thread -> { side = thread.side, line = thread.line, body = view thread.body }) review.threads
+                , onLine = review.onLine
+                }
+
+        TabNav nav ->
+            Html.div [ class "w-tab-nav" ]
+                [ Html.node "cds-tabs"
+                    [ attribute "value" nav.selected ]
+                    (List.map (\label -> Html.node "cds-tab" [ attribute "value" label, Html.Events.onClick (nav.onSelect label) ] [ Html.text label ]) nav.tabs)
+                ]
+
         Preview preview ->
             Html.node "x-preview"
                 [ class "w-preview"
@@ -1482,11 +1543,30 @@ quiet size danger plain content =
             view content
 
 
+present : List (Widget msg) -> List (Widget msg)
+present children =
+    List.concatMap
+        (\child ->
+            case child of
+                Stack direction items ->
+                    case present items of
+                        [] ->
+                            []
+
+                        kept ->
+                            [ Stack direction kept ]
+
+                _ ->
+                    [ child ]
+        )
+        children
+
+
 pageHeader : { title : String, description : String, aside : List (Html msg), actions : List (Html msg) } -> Html msg
 pageHeader header =
     Html.div [ class "cds--page-header" ]
         [ Html.div [ class "cds--page-header__content" ]
-            [ Html.div [ class "cds--css-grid cds--css-grid--full-width" ]
+            [ Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow" ]
                 [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
                     (Html.div [ class "cds--page-header__content__title-wrapper" ]
                         [ Html.div [ class "cds--page-header__content__start" ]
@@ -1532,22 +1612,33 @@ page widget =
                     ( { title = title, subtitle = "", actions = [] }, [ other ] )
 
         flat =
-            List.concatMap
-                (\section ->
-                    case section of
-                        Stack Column items ->
-                            items
+            present
+                (List.concatMap
+                    (\section ->
+                        case section of
+                            Stack Column items ->
+                                items
 
-                        other ->
-                            [ other ]
+                            other ->
+                                [ other ]
+                    )
+                    sections
                 )
-                sections
     in
     Html.div [ class "w-page" ]
         [ pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
-        , case flat of
-            [ Canvas _ ] ->
+        , case ( flat, List.reverse flat ) of
+            ( [ Canvas _ ], _ ) ->
                 Html.div [ class "w-page-canvas" ] (List.map view flat)
+
+            ( _, (Terminal _) :: _ ) ->
+                Html.div [ class "w-page-fill" ] (List.map view flat)
+
+            ( _, (Preview _) :: _ ) ->
+                Html.div [ class "w-page-fill" ] (List.map view flat)
+
+            ( _, (Editor _) :: _ ) ->
+                Html.div [ class "w-page-fill" ] (List.map view flat)
 
             _ ->
                 Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
@@ -2124,6 +2215,29 @@ fromWire wiring path =
 
                     "Copy" ->
                         at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))
+
+                    "Markdown" ->
+                        Decode.map Markdown (at 1 Decode.string)
+
+                    "ReviewDiff" ->
+                        at 1
+                            (Decode.map3 (\file patch threads -> ReviewDiff { path = file, patch = patch, threads = threads, onLine = sent [ int 1, key "onLine" ] })
+                                (text "path")
+                                (text "patch")
+                                (Decode.field "threads"
+                                    (indexed
+                                        (\index ->
+                                            Decode.map3 (\side line body -> { side = side, line = line, body = body })
+                                                (text "side")
+                                                (whole "line")
+                                                (Decode.field "body" (child [ int 1, key "threads", int index, key "body" ]))
+                                        )
+                                    )
+                                )
+                            )
+
+                    "TabNav" ->
+                        at 1 (Decode.map2 (\tabs selected -> TabNav { tabs = tabs, selected = selected, onSelect = sent [ int 1, key "onSelect" ] }) (strings "tabs") (text "selected"))
 
                     "Embed" ->
                         Decode.map (\name -> Embedded { name = name, body = wiring.embed scoped name }) (at 1 Decode.string)

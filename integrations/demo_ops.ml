@@ -16,81 +16,6 @@ let mentions text word =
   let rec at i = i + n <= String.length text && (String.sub text i n = word || at (i + 1)) in
   at 0
 
-let gitlab { World.Gitlab.repository; merge_requests; pipelines } =
-  let pipelines = ref pipelines in
-  let pipeline (id, branch, status, stage, duration, author, created) =
-    `Assoc
-      [
-        ("id", `Int id);
-        ("ref", `String branch);
-        ("status", `String status);
-        ("stage", `String stage);
-        ("duration", `Int duration);
-        ("author", `String author);
-        ("created", `String created);
-      ]
-  in
-  [
-    {
-      Tool.name = "list_merge_requests";
-      about = "Merge requests in the " ^ repository ^ " repository.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "opened, merged or all" ];
-      run =
-        (fun arguments ->
-          let state = Option.value ~default:"all" (Tool.text arguments "state") in
-          Ok
-            (`Assoc
-               [
-                 ( "merge_requests",
-                   `List
-                     (List.map
-                        (fun (iid, title, author, st, branch, issue) ->
-                              `Assoc
-                                [
-                                  ("iid", `Int iid);
-                                  ("title", `String title);
-                                  ("author", `String author);
-                                  ("state", `String st);
-                                  ("source_branch", `String branch);
-                                  ( "pipeline",
-                                    `String
-                                      (Option.fold ~none:"none"
-                                         ~some:(fun (_, _, status, _, _, _, _) -> status)
-                                         (List.find_opt (fun (_, b, _, _, _, _, _) -> b = branch) !pipelines)) );
-                                  ("issue", `String issue);
-                                ])
-                        (List.filter (fun (_, _, _, st, _, _) -> state = "all" || state = st) merge_requests)) );
-               ]));
-    };
-    {
-      name = "list_pipelines";
-      about = repository ^ " pipelines, newest first.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "ref" `String "Branch, e.g. main" ];
-      run =
-        (fun arguments ->
-          let keeps (_, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) (Tool.text arguments "ref") in
-          Ok (`Assoc [ ("pipelines", `List (List.map pipeline (List.filter keeps !pipelines))) ]));
-    };
-    {
-      name = "retry_pipeline";
-      about = "Retry the failed and canceled jobs of a pipeline.";
-      access = Tool.Changes;
-      fields = [ Tool.required "pipeline_id" `Integer "Pipeline id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given_number arguments "pipeline_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "pipeline" (`Int id))
-                (Option.map
-                   (fun (i, branch, _, stage, _, author, _) ->
-                     let retried = (i, branch, "running", stage, 0, author, clock ()) in
-                     pipelines := List.map (fun ((i', _, _, _, _, _, _) as p) -> if i' = id then retried else p) !pipelines;
-                     pipeline retried)
-                   (List.find_opt (fun (i, _, _, _, _, _, _) -> i = id) !pipelines))));
-    };
-  ]
-
 let vercel (world : World.Vercel.t) =
   let open World.Vercel in
   let team = world.team in
@@ -1703,77 +1628,6 @@ let postgres (world : World.Postgres.t) =
     };
   ]
 
-let stripe { World.Stripe.currency; available; pending; intents } =
-  let refunded = Hashtbl.create 8 in
-  let refunds = ref 0 in
-  let intent (id, amount, customer, description, status, error) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("amount", `Int amount);
-        ("amount_refunded", `Int (Option.value ~default:0 (Hashtbl.find_opt refunded id)));
-        ("currency", `String currency);
-        ("status", `String status);
-        ("customer", `String customer);
-        ("description", `String description);
-        ("error", `String error);
-      ]
-  in
-  [
-    {
-      Tool.name = "retrieve_balance";
-      about = "Account balance in the smallest currency unit.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          let back = Hashtbl.fold (fun _ amount sum -> sum + amount) refunded 0 in
-          Ok (`Assoc [ ("available", `Int (available - back)); ("pending", `Int pending); ("currency", `String currency) ]));
-    };
-    {
-      name = "list_payment_intents";
-      about = "Today's payments, amounts in the smallest currency unit.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "status" `String "succeeded, processing, requires_payment_method, canceled" ];
-      run =
-        (fun arguments ->
-          let keeps (_, _, _, _, status, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = status) (Tool.text arguments "status") in
-          Ok (`Assoc [ ("payment_intents", `List (List.map intent (List.filter keeps intents))) ]));
-    };
-    {
-      name = "create_refund";
-      about = "Refund a payment in full or in part.";
-      access = Tool.Changes;
-      fields =
-        [ Tool.required "payment_intent" `String "Payment id"; Tool.optional "amount" `Integer "Amount in the smallest currency unit, the remainder by default" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "payment_intent") (fun id ->
-              Result.bind
-                (Option.to_result ~none:(Tool.unknown "payment" (`String id)) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) intents))
-                (fun (_, total, _, _, status, _) ->
-                  let left = total - Option.value ~default:0 (Hashtbl.find_opt refunded id) in
-                  let amount = Tool.number arguments "amount" ~default:left in
-                  match status with
-                  | "succeeded" when amount > 0 && amount <= left ->
-                      Hashtbl.replace refunded id (total - left + amount);
-                      incr refunds;
-                      Ok
-                        (`Assoc
-                           [
-                             ("id", `String ("re_3QKr" ^ string_of_int !refunds));
-                             ("payment_intent", `String id);
-                             ("amount", `Int amount);
-                             ("currency", `String currency);
-                             ("status", `String "succeeded");
-                             ("created", `String (clock ()));
-                           ])
-                  | "succeeded" when left = 0 -> Error { Tool.code = "already_refunded"; id = `String id; text = "Payment " ^ id ^ " is already fully refunded" }
-                  | "succeeded" -> Error { Tool.code = "out_of_range"; id = `String id; text = Printf.sprintf "You can refund 1 to %d" left }
-                  | other -> Error { Tool.code = "not_refundable"; id = `String id; text = "Payment is " ^ other ^ ", nothing to refund" })));
-    };
-  ]
-
 let aws (world : World.Aws.t) =
   let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, "stopped")) world.stopped)) in
   let state id = Option.value ~default:"running" (Hashtbl.find_opt states id) in
@@ -2188,118 +2042,6 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
     };
   ]
 
-let launchdarkly { World.Launchdarkly.project; flags; states } =
-  let states = Hashtbl.of_seq (List.to_seq states) in
-  let flag (key, name, maintainer, issue, _) =
-    let state, rollout, updated = Option.value ~default:(`Off, 0, "") (Hashtbl.find_opt states key) in
-    [
-      ("key", `String key);
-      ("name", `String name);
-      ("kind", `String "boolean");
-      ("on", `Bool (state = `On));
-      ("rollout", `Int rollout);
-      ("environment", `String "production");
-      ("maintainer", `String maintainer);
-      ("issue", `String issue);
-      ("updated", `String updated);
-    ]
-  in
-  let found arguments =
-    Result.bind (Tool.given arguments "flagKey") (fun key ->
-        Option.to_result ~none:(Tool.unknown "flag" (`String key)) (List.find_opt (fun (k, _, _, _, _) -> k = key) flags))
-  in
-  [
-    {
-      Tool.name = "list-feature-flags";
-      about = "Flags of the " ^ project ^ " project in the production environment.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("flags", `List (List.map (fun found -> `Assoc (flag found)) flags)) ]));
-    };
-    {
-      name = "get-feature-flag";
-      about = "One flag with its description.";
-      access = Tool.Reads;
-      fields = [ Tool.required "flagKey" `String "Flag key" ];
-      run =
-        (fun arguments ->
-          Result.map (fun ((_, _, _, _, description) as found) -> `Assoc (flag found @ [ ("description", `String description) ])) (found arguments));
-    };
-    {
-      name = "patch-feature-flag";
-      about = "Turn a flag on or off and set its rollout percentage. Without state it toggles the flag.";
-      access = Tool.Changes;
-      fields =
-        [
-          Tool.required "flagKey" `String "Flag key";
-          Tool.optional "state" `String "on or off";
-          Tool.optional "rollout" `Integer "Percentage of users, 0–100";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (found arguments) (fun ((key, _, _, _, _) as found) ->
-              let current, rollout, _ = Option.value ~default:(`Off, 0, "") (Hashtbl.find_opt states key) in
-              Result.bind
-                (Option.fold
-                   ~none:
-                     (Ok
-                        (Option.fold
-                           ~none:(match current with `On -> `Off | `Off -> `On)
-                           ~some:(fun _ -> current)
-                           (Yojson.Safe.Util.to_int_option (Yojson.Safe.Util.member "rollout" arguments))))
-                   ~some:(function "on" -> Ok `On | "off" -> Ok `Off | other -> Error { Tool.code = "invalid_state"; id = `String other; text = "state must be on or off, not " ^ other })
-                   (Tool.text arguments "state"))
-                (fun next ->
-                  let percent = Tool.number arguments "rollout" ~default:(match (current, next) with `Off, `On when rollout = 0 -> 100 | _ -> rollout) in
-                  if percent < 0 || percent > 100 then Error { Tool.code = "out_of_range"; id = `Int percent; text = "rollout must be between 0 and 100" }
-                  else (
-                    Hashtbl.replace states key (next, percent, clock ());
-                    Ok (`Assoc (flag found))))));
-    };
-  ]
-
-let posthog { World.Posthog.project; insights } =
-  let funnel steps =
-    let first = Option.fold ~none:1 ~some:(fun (_, count) -> max 1 count) (List.nth_opt steps 0) in
-    `List
-      (List.map
-         (fun (name, count) ->
-           `Assoc [ ("name", `String name); ("count", `Int count); ("conversion", `Float (Float.round (float_of_int count *. 1000. /. float_of_int first) /. 10.)) ])
-         steps)
-  in
-  let summary (id, name, description, updated, shape) =
-    [
-      ("id", `Int id);
-      ("name", `String name);
-      ("kind", `String (match shape with World.Posthog.Funnel _ -> "funnel" | World.Posthog.Trend _ -> "trend"));
-      ("description", `String description);
-      ("updated", `String updated);
-    ]
-  in
-  [
-    {
-      Tool.name = "insights-get-all";
-      about = "Saved insights of the " ^ project ^ " project.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("insights", `List (List.map (fun insight -> `Assoc (summary insight)) insights)) ]));
-    };
-    {
-      name = "insight-get";
-      about = "Insight data: trend points or funnel steps.";
-      access = Tool.Reads;
-      fields = [ Tool.required "insightId" `Integer "Insight id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given_number arguments "insightId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "insight" (`Int id))
-                (Option.map
-                   (fun ((_, _, _, _, shape) as insight) ->
-                     `Assoc (summary insight @ [ (match shape with World.Posthog.Funnel steps -> ("steps", funnel steps) | World.Posthog.Trend { start; step; values } -> ("points", series ~start ~step values)) ]))
-                   (List.find_opt (fun (i, _, _, _, _) -> i = id) insights))));
-    };
-  ]
-
 let docker { World.Docker.containers; states; images; logs; quiet } =
   let states = Hashtbl.of_seq (List.to_seq states) in
   let removed = Hashtbl.create 2 in
@@ -2478,18 +2220,17 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
 
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
-    ("gitlab", fun () -> gitlab world.World.gitlab);
     ("vercel", fun () -> vercel world.World.vercel);
     ("datadog", fun () -> datadog world.World.datadog);
     ("pagerduty", fun () -> pagerduty world.World.pagerduty);
     ("grafana", fun () -> grafana world.World.grafana);
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
     ("postgres", fun () -> postgres world.World.postgres);
-    ("stripe", fun () -> stripe world.World.stripe);
+    ("stripe", fun () -> Demo_stripe.tools world.World.stripe);
     ("aws", fun () -> aws world.World.aws);
     ("cloudflare", fun () -> cloudflare world.World.cloudflare);
     ("actions", fun () -> actions world.World.actions);
-    ("launchdarkly", fun () -> launchdarkly world.World.launchdarkly);
-    ("posthog", fun () -> posthog world.World.posthog);
+    ("launchdarkly", fun () -> Demo_launchdarkly.tools world.World.launchdarkly);
+    ("posthog", fun () -> Demo_posthog.tools world.World.posthog);
     ("docker", fun () -> docker world.World.docker);
   ]
