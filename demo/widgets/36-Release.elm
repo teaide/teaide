@@ -71,6 +71,7 @@ type alias Event =
 
 type alias Model =
     { issues : Feed (List Issue)
+    , sites : List String
     , pulls : Feed (List Pull)
     , runs : Feed (List Run)
     , flags : Feed (List Flag)
@@ -83,7 +84,8 @@ type alias Model =
 
 
 type Msg
-    = GotIssues Json.Decode.Value
+    = GotSites Json.Decode.Value
+    | GotIssues Json.Decode.Value
     | GotPulls Json.Decode.Value
     | GotRuns Json.Decode.Value
     | GotFlags Json.Decode.Value
@@ -100,6 +102,7 @@ main =
     Live.program
         { init =
             ( { issues = Waiting
+              , sites = []
               , pulls = Waiting
               , runs = Waiting
               , flags = Waiting
@@ -116,13 +119,26 @@ main =
         , subscriptions =
             \model ->
                 Sub.batch
-                    ([ Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object []) GotIssues
+                    ([ Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
                      , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
                      , Actions.listWorkflowRunsFeed (Json.Encode.object []) GotRuns
                      , Launchdarkly.listFeatureFlagsFeed (Json.Encode.object []) GotFlags
                      , Notion.searchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release" ) ]) GotPages
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
                      ]
+                        ++ List.map
+                            (\cloud ->
+                                Jira.searchJiraIssuesUsingJqlFeed
+                                    (Json.Encode.object
+                                        [ ( "cloudId", Json.Encode.string cloud )
+                                        , ( "jql", Json.Encode.string "sprint in openSprints() AND sprint not in futureSprints() ORDER BY rank" )
+                                        , ( "fields", Json.Encode.list Json.Encode.string [ "summary", "status", "issuetype", "priority", "assignee", "customfield_10016" ] )
+                                        , ( "maxResults", Json.Encode.int 100 )
+                                        ]
+                                    )
+                                    GotIssues
+                            )
+                            (List.take 1 model.sites)
                         ++ List.map (\page -> Notion.fetchFeed (Json.Encode.object [ ( "id", Json.Encode.string page.id ) ]) GotChecklist)
                             (List.take 1 (checklists model))
                     )
@@ -177,11 +193,14 @@ many name decoder =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        GotSites value ->
+            ( { model | sites = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.list (Json.Decode.field "id" Json.Decode.string)) value) }, Cmd.none )
+
         GotIssues value ->
             ( { model
                 | issues =
                     received
-                        (many "issues" (Json.Decode.map5 Issue (text "key") (text "summary") (text "status") (text "assignee") (text "priority")))
+                        (many "issues" (Json.Decode.map5 Issue (Json.Decode.field "key" Json.Decode.string) (Json.Decode.at [ "fields", "summary" ] Json.Decode.string) (Json.Decode.at [ "fields", "status", "name" ] Json.Decode.string) (Json.Decode.at [ "fields", "assignee" ] (Json.Decode.nullable (Json.Decode.field "displayName" Json.Decode.string)) |> Json.Decode.map (Maybe.withDefault "Unassigned")) (Json.Decode.at [ "fields", "priority", "name" ] Json.Decode.string)))
                         value
               }
             , Cmd.none

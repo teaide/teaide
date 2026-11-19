@@ -50,6 +50,7 @@ type Outcome
 type alias Model =
     { flags : Feed (List Flag)
     , issues : Feed (List Issue)
+    , sites : List String
     , focus : Focus
     , about : Feed String
     , outcome : Outcome
@@ -58,6 +59,7 @@ type alias Model =
 
 type Msg
     = GotFlags (Feed (List Flag))
+    | GotSites (List String)
     | GotIssues (Feed (List Issue))
     | GotAbout (Feed String)
     | Pick String
@@ -67,7 +69,7 @@ type Msg
 
 main =
     Live.program
-        { init = ( { flags = Waiting, issues = Waiting, focus = First, about = Waiting, outcome = Quiet }, Cmd.none )
+        { init = ( { flags = Waiting, issues = Waiting, sites = [], focus = First, about = Waiting, outcome = Quiet }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = subscriptions
@@ -124,28 +126,57 @@ focused model =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
+    let
+        linked =
+            case model.flags of
+                Ready flags ->
+                    List.filter (\key -> key /= "") (List.map .issue flags)
+
+                _ ->
+                    []
+    in
     Sub.batch
         ([ Launchdarkly.listFeatureFlagsFeed (Encode.object []) (\value -> GotFlags (feed (Decode.field "flags" (Decode.list flag)) value))
-         , Jira.searchJiraIssuesUsingJqlFeed (Encode.object [])
-            (\value ->
-                GotIssues
-                    (feed
-                        (Decode.field "issues"
-                            (Decode.list
-                                (Decode.map6 Issue
-                                    (Decode.field "key" Decode.string)
-                                    (Decode.field "type" Decode.string)
-                                    (Decode.field "summary" Decode.string)
-                                    (Decode.field "status" Decode.string)
-                                    (Decode.field "assignee" Decode.string)
-                                    (Decode.field "priority" Decode.string)
-                                )
-                            )
-                        )
-                        value
-                    )
-            )
+         , Jira.getAccessibleAtlassianResourcesFeed (Encode.object [])
+            (\value -> GotSites (Result.withDefault [] (Decode.decodeValue (Decode.list (Decode.field "id" Decode.string)) value)))
          ]
+            ++ List.map
+                (\cloud ->
+                    Jira.searchJiraIssuesUsingJqlFeed
+                        (Encode.object
+                            [ ( "cloudId", Encode.string cloud )
+                            , ( "jql"
+                              , Encode.string
+("key in (" ++ String.join ", " linked ++ ")")
+                              )
+                            , ( "fields", Encode.list Encode.string [ "summary", "status", "issuetype", "priority", "assignee" ] )
+                            ]
+                        )
+                        (\value ->
+                            GotIssues
+                                (feed
+                                    (Decode.field "issues"
+                                        (Decode.list
+                                            (Decode.map6 Issue
+                                                (Decode.field "key" Decode.string)
+                                                (Decode.at [ "fields", "issuetype", "name" ] Decode.string)
+                                                (Decode.at [ "fields", "summary" ] Decode.string)
+                                                (Decode.at [ "fields", "status", "name" ] Decode.string)
+                                                (Decode.at [ "fields", "assignee" ] (Decode.nullable (Decode.field "displayName" Decode.string)) |> Decode.map (Maybe.withDefault "Unassigned"))
+                                                (Decode.at [ "fields", "priority", "name" ] Decode.string)
+                                            )
+                                        )
+                                    )
+                                    value
+                                )
+                        )
+                )
+                (if List.isEmpty linked then
+                    []
+
+                 else
+                    List.take 1 model.sites
+                )
             ++ (focused model
                     |> Maybe.map
                         (\one ->
@@ -163,6 +194,9 @@ update msg model =
     case msg of
         GotFlags flags ->
             ( { model | flags = flags }, Cmd.none )
+
+        GotSites sites ->
+            ( { model | sites = sites }, Cmd.none )
 
         GotIssues issues ->
             ( { model | issues = issues }, Cmd.none )

@@ -5,8 +5,47 @@ module Slack = struct
   }
 end
 
+(** The Atlassian Cloud site that Jira and Confluence both live on. *)
+module Atlassian = struct
+  type t = { cloud : string;  (** The site's cloudId. *) url : string; name : string }
+end
+
 module Jira = struct
-  type t = { issues : (string * string * string * string * string * string * int * string) list  (** Key, type, summary, status, assignee, priority, points, description. *) }
+  (** Jira's status categories, which order a board's columns. *)
+  type category = To_do | In_progress | Done
+
+  (** A workflow status; any status can move to any other, by the transition that bears its id. *)
+  type status = { id : string; name : string; category : category }
+
+  type sprint_state = Active | Future | Closed
+  type sprint = { id : int; name : string; state : sprint_state; goal : string; starts : string; ends : string }
+  type comment = { author : string; created : string; body : string }
+
+  type issue = {
+    key : string;
+    kind : string;
+    summary : string;
+    status : string;
+    assignee : string option;
+    reporter : string;
+    priority : string;
+    points : int option;
+    sprint : int option;
+    labels : string list;
+    created : string;  (** Like 2026-11-18T09:35, UTC. *)
+    updated : string;
+    description : string;
+    comments : comment list;
+  }
+
+  type t = {
+    project : string * string;  (** Key, name. *)
+    me : string;  (** Who currentUser() is. *)
+    people : string list;  (** Everyone with an account on the site. *)
+    statuses : status list;  (** In board order. *)
+    sprints : sprint list;
+    issues : issue list;
+  }
 end
 
 module Miro = struct
@@ -281,6 +320,7 @@ end
 (** One story told by all demo servers at once. *)
 type t = {
   slack : Slack.t;
+  atlassian : Atlassian.t;
   jira : Jira.t;
   miro : Miro.t;
   github : Github.t;

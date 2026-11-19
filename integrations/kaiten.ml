@@ -32,19 +32,188 @@ let world =
               ] );
           ];
       };
+    atlassian = { World.Atlassian.cloud = "2b9e7d40-1c5a-4f8e-8d36-5e1f0a9b7c22"; url = "https://kaiten.atlassian.net"; name = "kaiten" };
     jira =
       {
-        World.Jira.issues =
+        World.Jira.project = ("KAI", "Kaiten");
+        me = "Anya";
+        people = [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ];
+        statuses =
           [
-            ("KAI-101", "Story", "Restaurant catalog: cuisine filter", "Done", "Igor", "Medium", 5, "Filter the catalog by cuisine on the restaurants screen. Merged in PR #209.");
-            ("KAI-104", "Story", "SBP payments", "In Review", "Igor", "High", 8, "Pay with SBP via a deeplink to the bank, refunds through the bank API. PR #212.");
-            ("KAI-105", "Story", "Onboarding: new screens", "In Progress", "Lena", "High", 5, "Welcome → Address → Catalog → First order, from the Figma file \"Kaiten — Onboarding 2.4\".");
-            ("KAI-107", "Task", "Onboarding funnel analytics", "To Do", "Anya", "Medium", 3, "PostHog events for every onboarding step, to see where people drop off.");
-            ("KAI-108", "Bug", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "High", 3, "APNs tokens don't register since iOS 18. Sentry S-860.");
-            ("KAI-109", "Story", "One-tap reorder", "To Do", "Misha", "Low", 5, "A Reorder button in the order history. Candidate to move to 2.5.");
-            ("KAI-111", "Bug", "Cart crashes when the address is empty", "To Do", "Igor", "Critical", 2, "checkout.ts:88 reads address.street when the address is null after the profile migration. Sentry S-881.");
-            ("KAI-112", "Task", "Address auto-detection", "To Do", "Lena", "Medium", 3, "Fill in the address from geolocation at the address step; design the location-denied screen.");
-            ("KAI-113", "Bug", "Double charge on payment retry", "Testing", "Oleg", "Critical", 3, "Retrying a failed payment captures the order twice. Stripe shows the duplicate for order #1049.");
+            { World.Jira.id = "11"; name = "To Do"; category = World.Jira.To_do };
+            { id = "21"; name = "In Progress"; category = World.Jira.In_progress };
+            { id = "31"; name = "In Review"; category = World.Jira.In_progress };
+            { id = "41"; name = "Testing"; category = World.Jira.In_progress };
+            { id = "51"; name = "Done"; category = World.Jira.Done };
+          ];
+        sprints =
+          [
+            { World.Jira.id = 12; name = "KAI Sprint 13"; state = World.Jira.Closed; goal = "Catalog filters"; starts = "2026-10-26T09:00"; ends = "2026-11-06T18:00" };
+            { World.Jira.id = 13; name = "KAI Sprint 14"; state = World.Jira.Active; goal = "Release 2.4: SBP payments and the new onboarding"; starts = "2026-11-09T09:00"; ends = "2026-11-20T18:00" };
+            { World.Jira.id = 14; name = "KAI Sprint 15"; state = World.Jira.Future; goal = "Release 2.5: reorder and address auto-detection"; starts = "2026-11-23T09:00"; ends = "2026-12-04T18:00" };
+          ];
+        issues =
+          [
+            {
+              World.Jira.key = "KAI-101";
+              kind = "Story";
+              summary = "Restaurant catalog: cuisine filter";
+              status = "Done";
+              assignee = Some "Igor";
+              reporter = "Anya";
+              priority = "Medium";
+              points = Some 5;
+              sprint = Some 13;
+              labels = [ "catalog" ];
+              created = "2026-11-02T10:00";
+              updated = "2026-11-12T16:00";
+              description = "Filter the catalog by cuisine on the restaurants screen. Merged in PR #209.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "KAI-104";
+              kind = "Story";
+              summary = "SBP payments";
+              status = "In Review";
+              assignee = Some "Igor";
+              reporter = "Anya";
+              priority = "High";
+              points = Some 8;
+              sprint = Some 13;
+              labels = [ "payments" ];
+              created = "2026-11-03T11:00";
+              updated = "2026-11-18T15:00";
+              description = "Pay with SBP via a deeplink to the bank, refunds through the bank API. PR #212.";
+              comments = [ { World.Jira.author = "Igor"; created = "2026-11-18T15:00"; body = "PR #212 is ready, refunds tested against the bank sandbox." } ];
+            };
+            {
+              World.Jira.key = "KAI-105";
+              kind = "Story";
+              summary = "Onboarding: new screens";
+              status = "In Progress";
+              assignee = Some "Lena";
+              reporter = "Anya";
+              priority = "High";
+              points = Some 5;
+              sprint = Some 13;
+              labels = [ "onboarding" ];
+              created = "2026-11-04T09:00";
+              updated = "2026-11-18T12:00";
+              description = "Welcome → Address → Catalog → First order, from the Figma file \"Kaiten — Onboarding 2.4\".";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "KAI-107";
+              kind = "Task";
+              summary = "Onboarding funnel analytics";
+              status = "To Do";
+              assignee = Some "Anya";
+              reporter = "Anya";
+              priority = "Medium";
+              points = Some 3;
+              sprint = Some 13;
+              labels = [ "onboarding" ];
+              created = "2026-11-05T10:00";
+              updated = "2026-11-05T10:00";
+              description = "PostHog events for every onboarding step, to see where people drop off.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "KAI-108";
+              kind = "Bug";
+              summary = "Push notifications not arriving on iOS 18";
+              status = "In Progress";
+              assignee = Some "Misha";
+              reporter = "Oleg";
+              priority = "High";
+              points = Some 3;
+              sprint = Some 13;
+              labels = [ "ios" ];
+              created = "2026-11-10T09:00";
+              updated = "2026-11-18T17:00";
+              description = "APNs tokens don't register since iOS 18. Sentry S-860.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "KAI-109";
+              kind = "Story";
+              summary = "One-tap reorder";
+              status = "To Do";
+              assignee = Some "Misha";
+              reporter = "Anya";
+              priority = "Low";
+              points = Some 5;
+              sprint = Some 14;
+              labels = [ "orders" ];
+              created = "2026-11-06T10:00";
+              updated = "2026-11-17T10:00";
+              description = "A Reorder button in the order history. Candidate to move to 2.5.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "KAI-111";
+              kind = "Bug";
+              summary = "Cart crashes when the address is empty";
+              status = "To Do";
+              assignee = Some "Igor";
+              reporter = "Oleg";
+              priority = "Critical";
+              points = Some 2;
+              sprint = Some 13;
+              labels = [ "checkout" ];
+              created = "2026-11-19T08:55";
+              updated = "2026-11-19T09:03";
+              description = "checkout.ts:88 reads address.street when the address is null after the profile migration. Sentry S-881.";
+              comments = [ { World.Jira.author = "Igor"; created = "2026-11-19T09:03"; body = "Looking. Seems like an empty address after the profile migration." } ];
+            };
+            {
+              World.Jira.key = "KAI-112";
+              kind = "Task";
+              summary = "Address auto-detection";
+              status = "To Do";
+              assignee = Some "Lena";
+              reporter = "Anya";
+              priority = "Medium";
+              points = Some 3;
+              sprint = Some 14;
+              labels = [ "onboarding" ];
+              created = "2026-11-07T10:00";
+              updated = "2026-11-07T10:00";
+              description = "Fill in the address from geolocation at the address step; design the location-denied screen.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "KAI-113";
+              kind = "Bug";
+              summary = "Double charge on payment retry";
+              status = "Testing";
+              assignee = Some "Oleg";
+              reporter = "Oleg";
+              priority = "Critical";
+              points = Some 3;
+              sprint = Some 13;
+              labels = [ "payments" ];
+              created = "2026-11-17T14:00";
+              updated = "2026-11-18T16:00";
+              description = "Retrying a failed payment captures the order twice. Stripe shows the duplicate for order #1049.";
+              comments = [  ];
+            };
+            {
+              World.Jira.key = "KAI-114";
+              kind = "Task";
+              summary = "Courier tracking map: clustering";
+              status = "To Do";
+              assignee = None;
+              reporter = "Misha";
+              priority = "Low";
+              points = None;
+              sprint = None;
+              labels = [ "map" ];
+              created = "2026-11-15T10:00";
+              updated = "2026-11-15T10:00";
+              description = "Cluster couriers on the tracking map when more than 20 are visible.";
+              comments = [  ];
+            };
           ];
       };
     miro =
