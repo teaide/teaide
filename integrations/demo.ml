@@ -228,41 +228,6 @@ let miro { World.Miro.boards; items } =
     };
   ]
 
-let github { World.Github.repository; pulls } =
-  [
-    {
-      Tool.name = "list_pull_requests";
-      about = "Pull requests in the " ^ repository ^ " repository.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "open, merged or all" ];
-      run =
-        (fun arguments ->
-          let state = Option.value ~default:"all" (Tool.text arguments "state") in
-          Ok
-            (`Assoc
-               [
-                 ( "pulls",
-                   `List
-                     (List.filter_map
-                        (fun (number, title, author, st, checks, review, issue) ->
-                          if state = "all" || state = st || (state = "open" && st = "draft") then
-                            Some
-                              (`Assoc
-                                 [
-                                   ("number", `Int number);
-                                   ("title", `String title);
-                                   ("author", `String author);
-                                   ("state", `String st);
-                                   ("checks", `String checks);
-                                   ("review", `String review);
-                                   ("issue", `String issue);
-                                 ])
-                          else None)
-                        pulls) );
-               ]));
-    };
-  ]
-
 let calendar { World.Calendar.events } =
   [
     {
@@ -369,7 +334,6 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("slack", fun () -> slack world.World.slack);
     ("jira", fun () -> jira world.World.jira);
     ("miro", fun () -> miro world.World.miro);
-    ("github", fun () -> github world.World.github);
     ("calendar", fun () -> calendar world.World.calendar);
     ("sentry", fun () -> sentry world.World.sentry);
     ("notion", fun () -> notion world.World.notion);

@@ -134,6 +134,13 @@ module Widget exposing
     , toolbar
     , tooltip
     , tree
+    , Post(..)
+    , Side(..)
+    , conversation
+    , labelTag
+    , markdown
+    , reviewDiff
+    , tabNav
     )
 
 {-| Carbon catalog: compose from patterns (page, dashboard, card, form, feed, kanban…) first, components only when none fits.
@@ -477,6 +484,12 @@ type Widget msg
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
       -- Carbon's copy button: puts the text on the clipboard.
     | Copy { label : String, text : String }
+      -- Markdown as GitHub writes it; raw HTML stays text and images show their alt text.
+    | Markdown String
+      -- A unified diff with review threads under their lines; a line number reports "LEFT:n" or "RIGHT:n".
+    | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
+      -- Carbon tabs used as navigation: the widget owns the selected tab and draws its page below.
+    | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
 
 
 panel : String -> List (Widget msg) -> Widget msg
@@ -1132,3 +1145,172 @@ live source view =
         , view = \model -> Maybe.withDefault (Skeleton 3) (Maybe.map view model)
         , subscriptions = \_ -> Bus.on source identity
         }
+
+
+
+-- Views for code review and conversations (GitHub, GitLab and the like): Markdown, a diff with review threads, tab navigation, conversations and label chips.
+
+
+{-| Which file of a diff a line belongs to: the old one (Before, GitHub's LEFT) or the new one (After, RIGHT).
+-}
+type Side
+    = Before
+    | After
+
+
+{-| One entry of a conversation: something a person wrote, or an event on the item.
+-}
+type Post msg
+    = Said { author : String, at : String, body : Widget msg, aside : List (Widget msg) }
+    | Happened { icon : Icon, text : String, at : String }
+
+
+markdown : String -> Widget msg
+markdown source =
+    Markdown source
+
+
+reviewDiff : { path : String, patch : String, threads : List { side : Side, line : Int, body : Widget msg }, onLine : Side -> Int -> msg } -> Widget msg
+reviewDiff spec =
+    ReviewDiff
+        { path = spec.path
+        , patch = spec.patch
+        , threads =
+            List.map
+                (\thread ->
+                    { side =
+                        case thread.side of
+                            Before ->
+                                "LEFT"
+
+                            After ->
+                                "RIGHT"
+                    , line = thread.line
+                    , body = thread.body
+                    }
+                )
+                spec.threads
+        , onLine =
+            \place ->
+                case String.split ":" place of
+                    [ "LEFT", number ] ->
+                        spec.onLine Before (Maybe.withDefault 0 (String.toInt number))
+
+                    [ _, number ] ->
+                        spec.onLine After (Maybe.withDefault 0 (String.toInt number))
+
+                    _ ->
+                        spec.onLine After 0
+        }
+
+
+tabNav : List String -> String -> (String -> msg) -> Widget msg
+tabNav tabs selected onSelect =
+    TabNav { tabs = tabs, selected = selected, onSelect = onSelect }
+
+
+conversation : List (Post msg) -> Widget msg
+conversation posts =
+    Stack Column
+        (List.map
+            (\post ->
+                case post of
+                    Said said ->
+                        Tile [ Stack Row ([ Avatar said.author, Label said.author, Text Muted said.at ] ++ said.aside), said.body ]
+
+                    Happened event ->
+                        Stack Row [ Glyph event.icon, Text Muted event.text, Text Muted event.at ]
+            )
+            posts
+        )
+
+
+labelTag : String -> String -> Widget msg
+labelTag name hex =
+    let
+        digit char =
+            let
+                code =
+                    Char.toCode (Char.toLower char)
+            in
+            if code >= 48 && code <= 57 then
+                code - 48
+
+            else if code >= 97 && code <= 102 then
+                code - 87
+
+            else
+                0
+
+        channel at =
+            case String.toList (String.slice at (at + 2) hex) of
+                [ high, low ] ->
+                    toFloat (digit high * 16 + digit low) / 255
+
+                _ ->
+                    0
+
+        red =
+            channel 0
+
+        green =
+            channel 2
+
+        blue =
+            channel 4
+
+        top =
+            max red (max green blue)
+
+        spread =
+            top - min red (min green blue)
+
+        sector =
+            if spread == 0 then
+                0
+
+            else if top == red then
+                (green - blue) / spread
+
+            else if top == green then
+                ((blue - red) / spread) + 2
+
+            else
+                ((red - green) / spread) + 4
+
+        degrees =
+            if sector < 0 then
+                60 * (sector + 6)
+
+            else
+                60 * sector
+
+        color =
+            if top == 0 || spread / top < 0.2 then
+                Gray
+
+            else if degrees < 20 || degrees >= 345 then
+                Red
+
+            else if degrees < 65 then
+                WarmGray
+
+            else if degrees < 165 then
+                Green
+
+            else if degrees < 190 then
+                Teal
+
+            else if degrees < 210 then
+                Cyan
+
+            else if degrees < 255 then
+                Blue
+
+            else if degrees < 290 then
+                Purple
+
+            else
+                Magenta
+    in
+    Tag { color = color, label = name }

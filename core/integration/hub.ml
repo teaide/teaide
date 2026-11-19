@@ -129,7 +129,7 @@ let near executable =
 
 let reserved =
   [
-    "Bus"; "Widget"; "Feed"; "Auto"; "Live"; "Main"; "Agent"; "Basics"; "List"; "Maybe"; "Result"; "String"; "Char"; "Tuple"; "Dict";
+    "Bus"; "Widget"; "Feed"; "Auto"; "GitHubKit"; "Live"; "Main"; "Agent"; "Basics"; "List"; "Maybe"; "Result"; "String"; "Char"; "Tuple"; "Dict";
     "Set"; "Array"; "Platform"; "Task"; "Json"; "Debug"; "Time"; "Random"; "Http"; "Html"; "Svg"; "Browser"; "Url"; "Parser"; "Bitwise";
   ]
 

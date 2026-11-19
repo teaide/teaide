@@ -136,3 +136,29 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .w-removed { background: var(--cds-support-error); color: var(--cds-text-inverse); text-decoration: line-through; }
 .w-inserted { background: var(--cds-support-success); color: var(--cds-text-inverse); text-decoration: none; }
 .code-commit { overflow: auto; }
+
+/* Code review views: Markdown, a diff with review threads, tab navigation (tokens only; the patch owns its sideways scroll) */
+.w-markdown { display: flex; flex-direction: column; gap: var(--cds-spacing-05); overflow-wrap: anywhere; }
+.w-markdown > * { margin: 0; }
+.w-markdown ul, .w-markdown ol { padding-inline-start: var(--cds-spacing-06); }
+.w-md-code { font-family: 'IBM Plex Mono', monospace; font-size: 0.875em; background: var(--cds-layer-02); padding: 0 var(--cds-spacing-02); }
+.w-md-pre { margin: 0; padding: var(--cds-spacing-04); background: var(--cds-layer-02); font-family: 'IBM Plex Mono', monospace; white-space: pre; overflow-x: auto; }
+.w-md-quote { margin: 0; padding-inline-start: var(--cds-spacing-05); border-inline-start: var(--cds-spacing-02) solid var(--cds-border-subtle-01); color: var(--cds-text-secondary); display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
+.w-md-table { overflow-x: auto; }
+.w-md-rule { border: 0; border-block-start: 1px solid var(--cds-border-subtle-01); }
+.w-md-box { vertical-align: middle; margin-inline-end: var(--cds-spacing-02); }
+.w-md-image, .w-md-link { color: var(--cds-text-secondary); }
+.w-md-suggestion { border: 1px solid var(--cds-border-subtle-01); }
+.w-md-suggestion-title { padding: var(--cds-spacing-02) var(--cds-spacing-04); color: var(--cds-text-secondary); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.w-md-added, .w-patch-added { background: color-mix(in srgb, var(--cds-support-success) 22%, transparent); }
+.w-patch-removed { background: color-mix(in srgb, var(--cds-support-error) 22%, transparent); }
+.w-patch { overflow-x: auto; border: 1px solid var(--cds-border-subtle-01); }
+.w-patch-table { border-collapse: collapse; inline-size: 100%; font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem; }
+.w-patch-hunk td { padding: var(--cds-spacing-02) var(--cds-spacing-04); color: var(--cds-text-secondary); background: var(--cds-layer-02); }
+.w-patch-number { inline-size: var(--cds-spacing-09); text-align: end; color: var(--cds-text-secondary); padding: 0 var(--cds-spacing-03); user-select: none; vertical-align: top; }
+.w-patch-comment { all: unset; cursor: pointer; display: block; inline-size: 100%; text-align: end; }
+.w-patch-comment:hover, .w-patch-comment:focus-visible { color: var(--cds-link-primary); outline: 1px solid var(--cds-focus); }
+.w-patch-code { white-space: pre; padding-inline-end: var(--cds-spacing-05); }
+.w-patch-sign { display: inline-block; inline-size: var(--cds-spacing-05); color: var(--cds-text-secondary); user-select: none; }
+.w-patch-thread td { padding: var(--cds-spacing-03) var(--cds-spacing-05); background: var(--cds-layer-01); white-space: normal; font-family: 'IBM Plex Sans', sans-serif; }
+.w-tab-nav { overflow-x: auto; }

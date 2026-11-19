@@ -7,6 +7,8 @@ import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Dict exposing (Dict)
+import Markdown
+import Patch
 
 
 type Direction
@@ -262,6 +264,9 @@ type Widget msg
     | FindInFiles { placeholder : String, onInput : String -> msg }
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
     | Copy { label : String, text : String }
+    | Markdown String
+    | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
+    | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
 
 
 view : Widget msg -> Html msg
@@ -959,6 +964,7 @@ view widget =
         Radio choice ->
             Html.node "cds-radio-button-group"
                 [ attribute "legend-text" choice.label
+                , attribute "name" choice.label
                 , attribute "value" choice.selected
                 , picked "cds-radio-button-group-changed" (Decode.at [ "detail", "value" ] Decode.string) choice.onPick
                 ]
@@ -1344,6 +1350,24 @@ view widget =
 
         Copy copy ->
             Html.node "cds-copy-button" [ attribute "data-copy" copy.text, attribute "size" "sm", attribute "feedback" "Copied" ] [ Html.text copy.label ]
+
+        Markdown source ->
+            Markdown.view source
+
+        ReviewDiff review ->
+            Patch.view
+                { path = review.path
+                , patch = review.patch
+                , threads = List.map (\thread -> { side = thread.side, line = thread.line, body = view thread.body }) review.threads
+                , onLine = review.onLine
+                }
+
+        TabNav nav ->
+            Html.div [ class "w-tab-nav" ]
+                [ Html.node "cds-tabs"
+                    [ attribute "value" nav.selected ]
+                    (List.map (\label -> Html.node "cds-tab" [ attribute "value" label, Html.Events.onClick (nav.onSelect label) ] [ Html.text label ]) nav.tabs)
+                ]
 
         Preview preview ->
             Html.node "x-preview"
@@ -2124,6 +2148,29 @@ fromWire wiring path =
 
                     "Copy" ->
                         at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))
+
+                    "Markdown" ->
+                        Decode.map Markdown (at 1 Decode.string)
+
+                    "ReviewDiff" ->
+                        at 1
+                            (Decode.map3 (\file patch threads -> ReviewDiff { path = file, patch = patch, threads = threads, onLine = sent [ int 1, key "onLine" ] })
+                                (text "path")
+                                (text "patch")
+                                (Decode.field "threads"
+                                    (indexed
+                                        (\index ->
+                                            Decode.map3 (\side line body -> { side = side, line = line, body = body })
+                                                (text "side")
+                                                (whole "line")
+                                                (Decode.field "body" (child [ int 1, key "threads", int index, key "body" ]))
+                                        )
+                                    )
+                                )
+                            )
+
+                    "TabNav" ->
+                        at 1 (Decode.map2 (\tabs selected -> TabNav { tabs = tabs, selected = selected, onSelect = sent [ int 1, key "onSelect" ] }) (strings "tabs") (text "selected"))
 
                     "Embed" ->
                         Decode.map (\name -> Embedded { name = name, body = wiring.embed scoped name }) (at 1 Decode.string)

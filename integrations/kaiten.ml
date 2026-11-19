@@ -69,16 +69,85 @@ let world =
           ];
       };
     github =
-      {
-        World.Github.repository = "kaiten/app";
-        pulls =
-          [
-            (212, "SBP: payments and refunds", "Igor", "open", "passing", "1 approval, waiting for a second", "KAI-104");
-            (215, "Onboarding: screens 1–3", "Lena", "open", "failing", "no reviews", "KAI-105");
-            (216, "Fix push notifications on iOS 18", "Misha", "draft", "pending", "draft", "KAI-108");
-            (209, "Cuisine filter", "Igor", "merged", "passing", "merged", "KAI-101");
-          ];
-      };
+      (let pull number title author state head labels requested reviews created body =
+         {
+           World.Github.number;
+           title;
+           author;
+           state;
+           head;
+           base = "main";
+           labels;
+           assignees = [ author ];
+           requested;
+           milestone = Some "2.4";
+           created;
+           body;
+           commits = [ { World.Github.sha = World.Github.sha title; message = title; author; date = created; files = [] } ];
+           files = [];
+           reviews;
+           threads = [];
+           comments = [];
+         }
+       in
+       let run id number branch pull progress =
+         {
+           World.Github.id;
+           workflow = 1;
+           number;
+           title = branch;
+           branch;
+           sha = World.Github.sha branch;
+           event = (match pull with Some _ -> "pull_request" | None -> "push");
+           actor = "igor";
+           started = "2026-11-18T09:00:00Z";
+           progress;
+           pull;
+         }
+       in
+       {
+         World.Github.repository = "kaiten/app";
+         me = "anya";
+         description = "Kaiten: order sushi from the restaurants nearby";
+         homepage = "https://kaiten.app";
+         topics = [ "ocaml"; "mobile"; "payments" ];
+         stars = 48;
+         forks = 3;
+         watchers = 6;
+         default_branch = "main";
+         branches = [ ("main", World.Github.sha "main", `Protected) ];
+         tags = [];
+         commits = [];
+         labels = [ ("bug", "d73a4a", "Something isn't working"); ("enhancement", "a2eeef", "New feature or request") ];
+         collaborators = [ ("anya", "admin"); ("igor", "write"); ("lena", "write"); ("misha", "write"); ("oleg", "write") ];
+         issues = [];
+         pulls =
+           [
+             pull 212 "SBP: payments and refunds" "igor" World.Github.Ready "fix/sbp-payments" [ "enhancement" ] [ "misha" ]
+               [ { World.Github.reviewer = "lena"; verdict = World.Github.Approved; at = "2026-11-18T09:20:00Z"; body = "" } ]
+               "2026-11-17T15:00:00Z" "SBP payments and refunds, KAI-104.";
+             pull 215 "Onboarding: screens 1–3" "lena" World.Github.Ready "feat/onboarding-screens" [ "enhancement" ] [] [] "2026-11-18T09:20:00Z"
+               "Onboarding screens 1 to 3, KAI-105.";
+             pull 216 "Fix push notifications on iOS 18" "misha" World.Github.Draft "fix/ios-push" [ "bug" ] [] [] "2026-11-18T09:40:00Z"
+               "Push notifications on iOS 18, KAI-108.";
+             pull 209 "Cuisine filter" "igor" (World.Github.Merged { by = "anya"; at = "2026-11-16T12:00:00Z" }) "feat/cuisine-filter" [ "enhancement" ] [] []
+               "2026-11-15T10:00:00Z" "Cuisine filter, KAI-101.";
+           ];
+         workflows = [ { World.Github.id = 1; name = "CI"; path = ".github/workflows/ci.yml" } ];
+         runs =
+           [
+             run 7101 101 "feat/onboarding-screens" (Some 215) (World.Github.Completed World.Github.Failure);
+             run 7100 100 "fix/sbp-payments" (Some 212) (World.Github.Completed World.Github.Success);
+             run 7099 99 "fix/ios-push" (Some 216) World.Github.In_progress;
+           ];
+         jobs = [];
+         artifacts = [];
+         releases = [];
+         notifications = [];
+         categories = [];
+         discussions = [];
+         project = { World.Github.number = 1; title = "Kaiten 2.4"; about = ""; statuses = [ "Todo"; "In progress"; "Done" ]; priorities = []; cards = [] };
+       });
     calendar =
       {
         World.Calendar.events =

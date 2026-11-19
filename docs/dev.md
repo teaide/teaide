@@ -38,6 +38,8 @@ The command palette (commands, tools with their forms and Auto results, files, `
 
 Find in files, replace, the Explorer's file operations, the Timeline and the palette's workspace commands on a taxonomy clone (needs the taxonomy submodule, no npm packages): `cd test/e2e && node workspace.mjs`.
 
+GitHub (every screen and action of the GitHub workspace on the demo server, then a live GitHub entry whose writes ask the consent card; needs the taxonomy submodule, no npm packages): `cd test/e2e && node github.mjs`.
+
 Debugging (needs `node`; the first run downloads js-debug into the cache, see below): `cd test/e2e && node debug.mjs`.
 A Next.js route under the debugger (heavy: the first run clones taxonomy with its mocks and installs about 700 MB of npm packages into `$TMPDIR/teaide-taxonomy-debug`): `cd test/e2e && node debug-next.mjs`.
 
@@ -103,3 +105,9 @@ Running `npm run kit` before the first `dune build` bundles stale or missing ele
   database is created and seeded; the DevServer and Preview widgets start its `npm: dev` task. See that folder's README.
 - The sandbox's scripted agents write a few OCaml files (`src/report.ml`, `src/auth/`, `src/http/`); for taxonomy they
   are excluded from git via `.git/info/exclude`, so the Changes widget shows only real edits.
+
+## GitHub
+- `demo/widgets/80-GitHubWorkspace.elm` is all of GitHub for the project's repository (the first github.com remote); `81-PullRequestReview.elm` and `82-ActionsRuns.elm` are single screens of it, `85-PullRequestTriage.elm` joins a pull request with Sentry and the tests. All screens live in `core/widgets/lib/GitHubKit.elm`; a new standalone screen is a widget that calls `GitHubKit.program { start = GitHubKit.IssueList, scope = GitHubKit.Alone "Issues", calls = … }` and maps the tool names it needs.
+- Demo: `demo/run.sh --project taxonomy`. The repository is the project's first github.com remote; without one it is the first repository of the signed-in user, which in the demo world is `taxonomy-team/taxonomy`.
+- Real GitHub: in the Integrations widget switch GitHub to Live and give it `GITHUB_PERSONAL_ACCESS_TOKEN` (scopes `repo`, `read:org`, `notifications`, `project`); it is kept in the Keychain. The entry uses the official remote server's `all` toolset. Every changing call then shows the consent card.
+- The demo server's tools and shapes follow github/github-mcp-server; when that server renames a tool, change `integrations/demo_github.ml` and the name in `GitHubKit.elm` together.

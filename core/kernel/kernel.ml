@@ -78,7 +78,9 @@ let handle t elsewhere ~reply (command : Protocol.command) =
   in
   match command with
   | Log_since _ | Source_watch _ -> Lwt.return_unit
-  | Widget_event { widget; path; text } -> elsewhere.widget_event ~widget ~path ~text ~reply
+  | Widget_event { widget; path; text } ->
+      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
+      Lwt.return_unit
   | Tool_call { call; integration; tool; arguments } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
