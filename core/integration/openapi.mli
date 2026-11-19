@@ -10,7 +10,6 @@ type error =
   | Rejected of string  (** teagent refused the description, with its reason. *)
 
 val load :
-  integration:string ->
   name:string ->
   spec:string ->
   base:string option ->
@@ -19,6 +18,5 @@ val load :
 
 val api : t -> Api.t
 val device : t -> Device.t
-val class_of : t -> name:string -> Value.class_ option
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
 val json_of_error : error -> Yojson.Safe.t

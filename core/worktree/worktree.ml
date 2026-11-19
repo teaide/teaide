@@ -1,0 +1,81 @@
+type t = { directory : string; branch : string }
+type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string }
+type merged = Merged of string | Conflicted of string list
+
+let git ~cwd arguments =
+  let arguments = [ "-c"; "user.name=TeaIDE agent"; "-c"; "user.email=agents@teaide.invalid" ] @ arguments in
+  Lwt_process.with_process_full ~cwd ("git", Array.of_list ("git" :: arguments)) (fun process ->
+      Lwt.bind (Lwt_io.close process#stdin) (fun () ->
+          Lwt.bind (Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr)) (fun (out, err) ->
+              Lwt.map
+                (function
+                  | Unix.WEXITED code -> (code, String.trim out, String.trim (out ^ err))
+                  | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> (128 + signal, "", err))
+                process#status)))
+
+let succeeded ~cwd arguments =
+  Lwt.map
+    (function 0, out, _ -> Ok out | code, _, output -> Error (`Worktree (Git_failed { arguments; code; output })))
+    (git ~cwd arguments)
+
+let opened ~project ~name =
+  let open Lwt_result.Syntax in
+  let* top =
+    Lwt.map
+      (function 0, out, _ -> Ok out | _ -> Error (`Worktree (Not_a_repository project)))
+      (git ~cwd:project [ "rev-parse"; "--show-toplevel" ])
+  in
+  let* common = succeeded ~cwd:top [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ] in
+  let exclude = List.fold_left Filename.concat common [ "info"; "exclude" ] in
+  let listed = match In_channel.with_open_bin exclude In_channel.input_all with text -> text | exception Sys_error _ -> "" in
+  Option.fold
+    ~none:
+      (match
+         Out_channel.with_open_gen [ Open_wronly; Open_append; Open_creat ] 0o644 exclude (fun channel ->
+             output_string channel ((match listed with "" -> "" | _ when String.ends_with ~suffix:"\n" listed -> "" | _ -> "\n") ^ ".teaide/\n"))
+       with
+      | () -> ()
+      | exception Sys_error _ -> ())
+    ~some:ignore
+    (List.find_opt (String.equal ".teaide/") (String.split_on_char '\n' listed));
+  let directory = List.fold_left Filename.concat top [ ".teaide"; "worktrees"; name ] and branch = "teaide/" ^ name in
+  let+ _ = succeeded ~cwd:top [ "worktree"; "add"; "-b"; branch; directory; "HEAD" ] in
+  { directory; branch }
+
+let branched t ~name =
+  let directory = Filename.concat (Filename.dirname t.directory) name and branch = "teaide/" ^ name in
+  Lwt_result.map (fun _ -> { directory; branch }) (succeeded ~cwd:t.directory [ "worktree"; "add"; "-b"; branch; directory; t.branch ])
+
+let directory t = t.directory
+let branch t = t.branch
+
+let committed t ~message =
+  let open Lwt_result.Syntax in
+  let* _ = succeeded ~cwd:t.directory [ "add"; "-A" ] in
+  Lwt.bind (git ~cwd:t.directory [ "diff"; "--cached"; "--quiet" ]) (function
+    | 0, _, _ -> Lwt.return_ok ()
+    | _ -> Lwt_result.map ignore (succeeded ~cwd:t.directory [ "commit"; "-q"; "-m"; message ]))
+
+let merged ~into t =
+  let open Lwt_result.Syntax in
+  Lwt.bind (git ~cwd:into.directory [ "merge"; "--no-ff"; "--no-edit"; t.branch ]) (function
+    | 0, _, _ -> Lwt_result.map (fun commit -> Merged commit) (succeeded ~cwd:into.directory [ "rev-parse"; "HEAD" ])
+    | code, _, output -> (
+        let* unmerged = succeeded ~cwd:into.directory [ "diff"; "--name-only"; "--diff-filter=U" ] in
+        match List.filter (fun line -> line <> "") (String.split_on_char '\n' unmerged) with
+        | [] -> Lwt.return_error (`Worktree (Git_failed { arguments = [ "merge"; t.branch ]; code; output }))
+        | files ->
+            let+ _ = succeeded ~cwd:into.directory [ "merge"; "--abort" ] in
+            Conflicted files))
+
+let resolved ~into t (side : Protocol.side) =
+  let open Lwt_result.Syntax in
+  let* _ =
+    succeeded ~cwd:into.directory
+      [ "merge"; "--no-ff"; "--no-edit"; "-X"; (match side with Theirs -> "theirs" | Ours -> "ours"); t.branch ]
+  in
+  succeeded ~cwd:into.directory [ "rev-parse"; "HEAD" ]
+
+let report = function
+  | Not_a_repository path -> "not a git repository: " ^ path
+  | Git_failed { arguments; code; output } -> Printf.sprintf "git %s exited %d: %s" (String.concat " " arguments) code output

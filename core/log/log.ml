@@ -70,3 +70,10 @@ let since t seq =
 let rec after t seq =
   if last t > seq then Lwt.return (since t seq)
   else Lwt.bind (Lwt_condition.wait t.grown) (fun () -> after t seq)
+
+let rec awaited t ~from pick =
+  Lwt.bind (after t from) (fun events ->
+      Option.fold
+        ~none:(awaited t ~from:(from + List.length events) pick)
+        ~some:Lwt.return
+        (List.find_map (fun (event : Protocol.event) -> pick event.body) events))

@@ -51,6 +51,16 @@ The `debug` integration (`teaide-mcp debug`) starts an adapter per session, foun
 
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
+Live agents run in the core. A goal typed in the command line needs `.teaide/model.json` in the project:
+
+```
+{"provider": "replay", "script": "/path/to/teaide/demo/agents/taxonomy.json"}   # recorded turns, no tokens (demo and tests)
+{"provider": "command", "command": "claude", "args": ["-p"]}                       # a program that reads the prompt on stdin
+{"provider": "anthropic", "model": "claude-opus-5-5"}                               # Messages API, needs ANTHROPIC_API_KEY
+```
+
+The project must be a git repository with a commit: each goal gets a branch `teaide/<goal>` and each agent `teaide/<goal>-<agent>`, in worktrees under `.teaide/worktrees/`. `.teaide/agents.json` is optional: `{"budget": 400000, "allow": ["npm test", …], "skip": ["workspace", "files", "debug", "telemetry"]}` (the token budget per goal, terminal commands that run without a consent card, integrations agents do not get). The live agents test: `cd test/e2e && node agents.mjs` (replay, no tokens).
+
 A sandbox to play with screens without teagent:
 
 ```
@@ -65,8 +75,10 @@ Widgets: put `WidgetName.elm` into `PROJECT/widgets/`. The core builds it and sh
 ```
 git submodule update --init --recursive   # vendor/teagent and its vendor/dartea
 dune build @default
-demo/run.sh            # all demo widgets at once
-demo/run.sh --drip     # widgets appear one by one
+demo/run.sh                        # the core with all demo widgets; agents answer from demo/agents/taxonomy.json
+demo/run.sh --project taxonomy     # then type: Fix the posts API crash after the Prisma migration
+demo/run.sh --simulate             # the simulator's scripted goals instead of the core
+demo/run.sh --drip                 # the simulator, widgets appear one by one
 demo/check.sh demo/widgets/*.elm   # whether each widget builds
 ```
 Run the core with the opam environment (`eval $(opam env --switch=test54 --set-switch)`), otherwise the OCaml LSP will be `missing`.

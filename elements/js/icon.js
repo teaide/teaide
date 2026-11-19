@@ -30,6 +30,9 @@ import editOff from "@carbon/icons/es/edit--off/16.js";
 import locked from "@carbon/icons/es/locked/16.js";
 import documentView from "@carbon/icons/es/document--view/16.js";
 import renew from "@carbon/icons/es/renew/16.js";
+import stopFilled from "@carbon/icons/es/stop--filled/16.js";
+import branch from "@carbon/icons/es/branch/16.js";
+import plug from "@carbon/icons/es/plug/16.js";
 import notification20 from "@carbon/icons/es/notification/20.js";
 import bot20 from "@carbon/icons/es/bot/20.js";
 import meter20 from "@carbon/icons/es/meter/20.js";
@@ -74,6 +77,9 @@ const icons = {
   "locked": locked,
   "document--view": documentView,
   "renew": renew,
+  "stop--filled": stopFilled,
+  "branch": branch,
+  "plug": plug,
   "notification/20": notification20,
   "bot/20": bot20,
   "meter/20": meter20,

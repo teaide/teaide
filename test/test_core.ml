@@ -27,6 +27,25 @@ let bodies =
     Budget_tick { agent; input_tokens = 1200; output_tokens = 340 };
   ]
 
+let live_bodies : Protocol.body list =
+  [
+    Goal_launched { goal; budget = 400_000; branch = "teaide/g1"; model = "replay taxonomy.json" };
+    Goal_ended { goal; ending = Over_budget { spent = 5_200; budget = 5_000 } };
+    Agent_touched { agent; read = [ "app/api/posts/route.ts" ]; changed = [] };
+    Agent_stopped { agent; cause = Person_stopped };
+    Agent_faulted { agent; fault = Model_unreachable { fault = Replay_exhausted { cue = "planner: x"; turn = 3 } } };
+    Consent_asked
+      {
+        consent = Consent_id "c9";
+        asker = For_agent agent;
+        call = Integration_call { integration = "slack"; tool = "slack_post_message"; arguments = `Assoc [ ("channel_id", `String "C01") ] };
+      };
+    Consent_answered { consent = Consent_id "c9"; grant = Always };
+    Diff_merged { diff = Diff_id "d4"; goal; commit = "a2e7454" };
+    Merge_conflicted { diff = Diff_id "d4"; goal; files = [ "app/api/posts/route.ts" ] };
+    Merge_resolved { diff = Diff_id "d4"; side = Theirs };
+  ]
+
 let opened dir =
   Result.map_error
     (function
@@ -43,7 +62,7 @@ let () =
         (Printf.sprintf "event %d survives JSON" (at + 1))
         (Ok event)
         (Protocol.event_of_json (Yojson.Safe.from_string json)))
-    bodies;
+    (bodies @ live_bodies);
   let failed =
     {
       Protocol.seq = 1;
@@ -157,6 +176,8 @@ let () =
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);
           auto_view = (fun ~call:_ ~value:_ -> unrouted);
+          goal_stop = (fun ~goal:_ -> unrouted);
+          agent_stop = (fun ~agent:_ -> unrouted);
           editor_focused = (fun ~path:_ -> Lwt.return_unit);
         }
       in

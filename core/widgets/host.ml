@@ -37,7 +37,7 @@ type t = {
 type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
 
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
-type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience }
+type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id }
 
 let create log ~hub ~project ~session =
   {
@@ -142,7 +142,7 @@ let taken t =
 
 let made t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
 let make t order ~reply = reply (Blueprint.replied (made t order))
-let bus (t : t) = { rows = Rows.sources (Log.since t.log 0); host = t; audience = Nobody }
+let bus (t : t) name = { rows = Rows.sources (Log.since t.log 0); host = t; audience = Nobody; widget = Protocol.Widget_id name }
 
 let data bus source =
   match List.assoc_opt source bus.rows with
@@ -153,11 +153,14 @@ let data bus source =
 let ran bus program task =
   let handler =
     Handler.booted Handler.Boot.standard
-      ~class_of:(fun tool -> Option.value ~default:(Handler.class_of (devices bus.host) tool) (Integration.Hub.class_of bus.host.hub tool))
+      ~class_of:(fun tool ->
+        match tool with
+        | Call { name; argument } when Option.is_some (Integration.Hub.bound bus.host.hub ~name argument) -> Value.Pure
+        | _ -> Handler.class_of (devices bus.host) tool)
       ~rules:(fun _ _ -> Handler.Allow)
       ~person:(fun question ->
-        Lwt.return
-          (if String.starts_with ~prefix:"teaide:" question then Device.Agrees else Integration.Hub.consent bus.host.hub question))
+        if String.starts_with ~prefix:"teaide:" question then Lwt.return Device.Agrees
+        else Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget) (Teagent_question { question }))
       ~journal:(fun handler -> handler)
       (Handler.answering (fun ~name argument ->
            let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
@@ -204,7 +207,15 @@ let ran bus program task =
                           (fun tool ->
                             Blueprint.tool ~name:(to_string_option (member "name" json)) ~integration ~tool (member "arguments" json))
                           (to_string_option (member "tool" json)))))
-           else Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
+           else
+             match Integration.Hub.bound bus.host.hub ~name argument with
+             | Some { access = Changes; side = `Live; integration; tool; arguments; run } ->
+                 Lwt.bind
+                   (Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget)
+                      (Integration_call { integration; tool; arguments }))
+                   (function Device.Agrees -> run () | Declines -> Lwt.return_error (Device.refused ~name "declined"))
+             | Some { access = Changes; side = `Demo; run; _ } | Some { access = Reads; run; _ } -> run ()
+             | None -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
   in
   Lwt.map
     (fun (outcome, ()) ->
@@ -287,7 +298,7 @@ let broken t name failure =
 
 let moved t name running =
   let open Lwt_result.Syntax in
-  let bus = bus t in
+  let bus = bus t name in
   let rec listened fuel (running : running) =
     let* listens = Lwt.return (Result.map_error failure (Live.listening running.live)) in
     let running =
@@ -360,7 +371,7 @@ let build (t : t) name file =
         | Error error -> Lwt.return (broken t name (failure error))
         | Ok (live, tasks) ->
             let running = { program; live; fed = []; view = None; drawn = None } in
-            Lwt.bind (settled (bus t) program live tasks) (function
+            Lwt.bind (settled (bus t name) program live tasks) (function
               | Error failure -> Lwt.return (broken t name failure)
               | Ok live ->
                   let sources =
@@ -509,7 +520,7 @@ let event t ~widget ~path ~text ~reply =
           match Result.bind (Live.message running.live ~view steps arguments) (Live.updated running.live) with
           | Error error -> problem (Widget_rejected_event { widget; failure = failure error })
           | Ok (live, tasks) ->
-              Lwt.bind (settled { (bus t) with audience = Person reply } running.program live tasks) (function
+              Lwt.bind (settled { (bus t name) with audience = Person reply } running.program live tasks) (function
                 | Error failure ->
                     Hashtbl.replace t.entries name { entry with built = broken t name failure };
                     Lwt.return_unit
@@ -554,7 +565,7 @@ let watch t ~sources ~reply =
 
 let view t ~call ~value ~reply =
   let open Lwt_result.Syntax in
-  let bus = { rows = [ ("teaide.view", value) ]; host = t; audience = Nobody } in
+  let bus = { rows = [ ("teaide.view", value) ]; host = t; audience = Nobody; widget = Protocol.Widget_id "TeaideView" } in
   Lwt.bind
     (let* program = Lwt.return (Lazy.force t.viewer) in
      let* live, tasks = Lwt.return (Result.map_error failure (Live.started program { Value.module_name = "TeaideView"; name = "main" })) in

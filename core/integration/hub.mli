@@ -35,6 +35,16 @@ type missing = No_integration of string | Not_connected of string | No_tool of {
 (** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
 type reach = { title : string; module_name : string; call : string; tool : Client.tool }
 
+(** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)
+type bound = {
+  integration : string;
+  tool : string;
+  arguments : Yojson.Safe.t;
+  access : Client.access;
+  side : [ `Demo | `Live ];  (** A demo integration answers from made-up data. *)
+  run : unit -> (Value.t, Value.t) result Lwt.t;
+}
+
 (** Module names a call module never takes: Dartea's core modules and TeaIDE's widget library. *)
 val reserved : string list
 
@@ -51,8 +61,8 @@ val read : t -> string list -> (string * Yojson.Safe.t) list
 val keep : t -> string list -> unit
 val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing ]) result
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
-val class_of : t -> Value.tool -> Value.class_ option
-val consent : t -> string -> Device.consent
+val apis : t -> Api.t list
+val bound : t -> name:string -> Value.t -> bound option
 val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
 val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t

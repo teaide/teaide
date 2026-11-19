@@ -1,11 +1,16 @@
 #!/bin/sh
-# Starts the demo in the sandbox, on a scratch copy of a demo project with every demo widget.
-# Usage: demo/run.sh [--project kaiten|taxonomy] [--drip] [--install]
+# Starts the demo on a scratch copy of a demo project with every demo widget. Agents are real teagent agents in the
+# core, answered by the recorded model turns of demo/agents/taxonomy.json (the replay provider: no tokens are spent).
+# Usage: demo/run.sh [--project kaiten|taxonomy] [--simulate] [--drip] [--install]
 #   --project  kaiten (default): the fictional Kaiten app and the Kaiten demo world;
 #              taxonomy: shadcn-ui/taxonomy, a real open-source Next.js full-stack app (submodule),
 #              with the demo world that tells its story (TEAIDE_DEMO_WORLD=taxonomy unless set)
 #              and the local mocks of demo/projects/taxonomy-mocks applied and committed.
-#   --drip     adds the widgets one by one instead of all at once.
+#   --simulate runs the simulator (test/sandbox) instead of the core: its scripted goals play by themselves.
+#   --drip     adds the widgets one by one instead of all at once (in the simulator).
+# The recorded goal is "Fix the posts API crash after the Prisma migration" on --project taxonomy.
+# Another model: write .teaide/model.json in the scratch copy ({"provider":"command","command":"claude","args":["-p"]}
+# or {"provider":"anthropic"} with ANTHROPIC_API_KEY) and restart.
 #   --install  installs the project's npm dependencies, so TypeScript LSP resolves imports;
 #              for taxonomy also creates and seeds its SQLite database.
 # The taxonomy app is not started here: the DevServer and Preview widgets start its `npm: dev` task.
@@ -14,13 +19,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 project=kaiten
 drip=no
+simulate=no
 install=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) project=$2; shift 2 ;;
-    --drip) drip=yes; shift ;;
+    --drip) drip=yes; simulate=yes; shift ;;
+    --simulate) simulate=yes; shift ;;
     --install) install=yes; shift ;;
-    *) echo "usage: demo/run.sh [--project kaiten|taxonomy] [--drip] [--install]" >&2; exit 2 ;;
+    *) echo "usage: demo/run.sh [--project kaiten|taxonomy] [--simulate] [--drip] [--install]" >&2; exit 2 ;;
   esac
 done
 work=$(mktemp -d)
@@ -53,9 +60,13 @@ if [ "$install" = yes ]; then
     (cd "$work" && node_modules/.bin/prisma db push && node_modules/.bin/prisma db seed) >/dev/null 2>&1 || echo "prisma db push or seed failed; the taxonomy app will have no demo data" >&2
   fi
 fi
-mkdir -p "$work/widgets"
+mkdir -p "$work/widgets" "$work/.teaide"
+printf '{"provider":"replay","script":"%s"}\n' "$here/agents/taxonomy.json" > "$work/.teaide/model.json"
 if [ "$drip" = yes ]; then
   exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www" --drip "$here/widgets"
 fi
 for file in "$here"/widgets/*.elm; do cp "$file" "$work/widgets/$(basename "$file" .elm | sed -E 's/^[0-9]+-//').elm"; done
-exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www"
+if [ "$simulate" = yes ]; then
+  exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www"
+fi
+exec "$root/_build/default/core/bin/main.exe" "$work" --shell "$root/_build/default/shell/www"

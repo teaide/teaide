@@ -18,7 +18,7 @@ import Json.Encode as Encode
 import Palette
 import Pin
 import Portal exposing (Edits(..), File(..), Portal)
-import Protocol exposing (Command(..), DecisionId, DiffId, Inbound(..), Reply(..), WidgetId, widgetIdToString)
+import Protocol exposing (Command(..), ConsentId, DecisionId, DiffId, Grant(..), Inbound(..), Reply(..), Side(..), WidgetId, widgetIdToString)
 import Queue
 import Task
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
@@ -162,6 +162,7 @@ type alias Model =
     , catalog : Decode.Value
     , tools : List Palette.Tool
     , recent : List String
+    , arguments : Dict String Decode.Value
     , closed : List String
     , focusing : Maybe { id : String, frames : Int }
     }
@@ -177,6 +178,8 @@ type Msg
     | Accept DiffId
     | Return DiffId
     | Answer DecisionId String
+    | Consent ConsentId Grant
+    | Resolve DiffId Side
     | Noted String
     | Pressing Hotkey
     | Focused
@@ -246,6 +249,7 @@ main =
                   , catalog = Encode.list identity []
                   , tools = []
                   , recent = []
+                  , arguments = Dict.empty
                   , closed = []
                   , focusing = Nothing
                   }
@@ -298,7 +302,11 @@ update msg model =
                 ( model, Cmd.none )
 
         FromSocket (Received (Replied (AutoViewed viewed))) ->
-            ( { model | pins = Pin.drawn viewed.call viewed.tree model.pins }, Cmd.none )
+            if String.startsWith "consent:" viewed.call then
+                ( { model | arguments = Dict.insert viewed.call viewed.tree model.arguments }, Cmd.none )
+
+            else
+                ( { model | pins = Pin.drawn viewed.call viewed.tree model.pins }, Cmd.none )
 
         FromSocket Dropped ->
             ( { model | connection = Lost }, reconnect () )
@@ -318,7 +326,17 @@ update msg model =
                         _ ->
                             model.embedding
               }
-            , Cmd.none
+            , case event.body of
+                Protocol.ConsentAsked asked ->
+                    case asked.call of
+                        Protocol.IntegrationCall call ->
+                            send (AutoView { call = "consent:" ++ Protocol.consentIdToString asked.consent, value = call.arguments })
+
+                        Protocol.TeagentQuestion _ ->
+                            Cmd.none
+
+                _ ->
+                    Cmd.none
             )
 
         FromSocket (Received (Replied (Problem reply))) ->
@@ -541,6 +559,41 @@ update msg model =
         Answer decision choice ->
             ( model, send (DecisionAnswer { decision = decision, choice = choice }) )
 
+        Consent consent grant ->
+            ( model
+            , send
+                (ConsentAnswer
+                    { consent = consent
+                    , grant =
+                        case grant of
+                            Once ->
+                                "once"
+
+                            Always ->
+                                "always"
+
+                            Deny ->
+                                "deny"
+                    }
+                )
+            )
+
+        Resolve diff side ->
+            ( model
+            , send
+                (MergeResolve
+                    { diff = diff
+                    , side =
+                        case side of
+                            Theirs ->
+                                "theirs"
+
+                            Ours ->
+                                "ours"
+                    }
+                )
+            )
+
         Noted text ->
             ( { model | note = text }, Cmd.none )
 
@@ -712,6 +765,15 @@ update msg model =
 
         FromBoard (Agents.Accepted diff) ->
             update (Accept diff) model
+
+        FromBoard (Agents.Consented consent grant) ->
+            update (Consent consent grant) model
+
+        FromBoard (Agents.StoppedGoal goal) ->
+            ( model, send (GoalStop { goal = goal }) )
+
+        FromBoard (Agents.StoppedAgent agent) ->
+            ( model, send (AgentStop { agent = agent }) )
 
         Dismissed number ->
             ( { model | toasts = List.filter (\toast -> toast.number /= number) model.toasts }, Cmd.none )
@@ -1022,6 +1084,12 @@ here model current =
                         Just (Board.Review diff) ->
                             Encode.string ("diff:" ++ Protocol.diffIdToString diff.id)
 
+                        Just (Board.Permission consent) ->
+                            Encode.string ("consent:" ++ Protocol.consentIdToString consent.id)
+
+                        Just (Board.Clash conflict) ->
+                            Encode.string ("conflict:" ++ Protocol.diffIdToString conflict.diff)
+
                         Nothing ->
                             Encode.null
 
@@ -1182,7 +1250,7 @@ problemText problem =
             p.integration ++ "." ++ p.tool ++ ": " ++ p.report
 
         Protocol.ModelNotConfigured _ ->
-            "No model is set up to write widgets: see .teaide/model.json."
+            "No model is set up for agents and widgets: see .teaide/model.json."
 
         Protocol.ModelFailed _ ->
             "The model did not answer."
@@ -1252,6 +1320,24 @@ problemText problem =
 
         Protocol.ViewFailed p ->
             "Auto could not draw the result, it shows as JSON: " ++ failureText p.failure
+
+        Protocol.ConsentNotFound _ ->
+            "There is no such consent request in the log."
+
+        Protocol.ConsentSettled _ ->
+            "This call is already allowed or denied."
+
+        Protocol.ConflictNotFound _ ->
+            "There is no such merge conflict in the log."
+
+        Protocol.ConflictSettled _ ->
+            "This merge conflict is already resolved."
+
+        Protocol.GoalNotRunning _ ->
+            "This goal is not running."
+
+        Protocol.AgentNotRunning _ ->
+            "This agent is not running."
 
 
 infoText : Protocol.Info -> String
@@ -1742,7 +1828,7 @@ view model =
             ]
          , Html.div [ class "place", id "board" ]
             [ Html.map FromBoard (Agents.header model.board)
-            , Html.map FromBoard (Html.Lazy.lazy5 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.order)
+            , Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
             ]
          , Html.div
             (class "place code"
@@ -1879,9 +1965,13 @@ view model =
                             , accept = Accept
                             , return = Return
                             , answer = Answer
+                            , consent = Consent
+                            , resolve = Resolve
+                            , ignored = Focused
                             , noted = Noted
                             }
                             { position = position, note = model.note }
+                            model.arguments
                             model.board
                         ]
 

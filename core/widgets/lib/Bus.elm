@@ -27,6 +27,7 @@ type State
     | Done
     | NeedsYou
     | Failed
+    | Stopped
 
 
 type alias Agent =
@@ -152,6 +153,9 @@ state =
 
                     "failed" ->
                         Decode.succeed Failed
+
+                    "stopped" ->
+                        Decode.succeed Stopped
 
                     _ ->
                         Decode.fail tag

@@ -61,6 +61,13 @@ commentIdToString : CommentId -> String
 commentIdToString (CommentId value) =
     value
 
+type ConsentId
+    = ConsentId String
+
+consentIdToString : ConsentId -> String
+consentIdToString (ConsentId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -329,6 +336,9 @@ type ModelFault
     | RequestFailed { report : String }
     | AnswerGarbled { report : String }
     | ApiRefused { code : String, message : String }
+    | ReplayUnmatched { cue : String }
+    | ReplayExhausted { cue : String, turn : Int }
+    | ReplayForAgentsOnly
 
 modelFaultDecoder : Decode.Decoder ModelFault
 modelFaultDecoder =
@@ -364,8 +374,229 @@ modelFaultDecoder =
                             (Decode.field "code" Decode.string)
                             (Decode.field "message" Decode.string)
 
+                    "replay_unmatched" ->
+                        Decode.map
+                            (\cue -> ReplayUnmatched { cue = cue })
+                            (Decode.field "cue" Decode.string)
+
+                    "replay_exhausted" ->
+                        Decode.map2
+                            (\cue turn -> ReplayExhausted { cue = cue, turn = turn })
+                            (Decode.field "cue" Decode.string)
+                            (Decode.field "turn" Decode.int)
+
+                    "replay_for_agents_only" ->
+                        Decode.succeed ReplayForAgentsOnly
+
                     _ ->
                         Decode.fail ("unknown model_fault " ++ tag)
+            )
+
+type Asker
+    = ForAgent AgentId
+    | ForWidget WidgetId
+
+askerDecoder : Decode.Decoder Asker
+askerDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "agent" ->
+                        Decode.map ForAgent (Decode.field "value" (Decode.map AgentId Decode.string))
+
+                    "widget" ->
+                        Decode.map ForWidget (Decode.field "value" (Decode.map WidgetId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown asker " ++ tag)
+            )
+
+type ConsentCall
+    = IntegrationCall { integration : String, tool : String, arguments : Decode.Value }
+    | TeagentQuestion { question : String }
+
+consentCallDecoder : Decode.Decoder ConsentCall
+consentCallDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "integration_call" ->
+                        Decode.map3
+                            (\integration tool arguments -> IntegrationCall { integration = integration, tool = tool, arguments = arguments })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "tool" Decode.string)
+                            (Decode.field "arguments" Decode.value)
+
+                    "teagent_question" ->
+                        Decode.map
+                            (\question -> TeagentQuestion { question = question })
+                            (Decode.field "question" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown consent_call " ++ tag)
+            )
+
+type Grant
+    = Once
+    | Always
+    | Deny
+
+grantDecoder : Decode.Decoder Grant
+grantDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "once" ->
+                        Decode.succeed Once
+
+                    "always" ->
+                        Decode.succeed Always
+
+                    "deny" ->
+                        Decode.succeed Deny
+
+                    _ ->
+                        Decode.fail ("unknown grant " ++ tag)
+            )
+
+type Side
+    = Theirs
+    | Ours
+
+sideDecoder : Decode.Decoder Side
+sideDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "theirs" ->
+                        Decode.succeed Theirs
+
+                    "ours" ->
+                        Decode.succeed Ours
+
+                    _ ->
+                        Decode.fail ("unknown side " ++ tag)
+            )
+
+type StopCause
+    = PersonStopped
+    | BudgetSpent
+    | CoreRestarted
+
+stopCauseDecoder : Decode.Decoder StopCause
+stopCauseDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "person_stopped" ->
+                        Decode.succeed PersonStopped
+
+                    "budget_spent" ->
+                        Decode.succeed BudgetSpent
+
+                    "core_restarted" ->
+                        Decode.succeed CoreRestarted
+
+                    _ ->
+                        Decode.fail ("unknown stop_cause " ++ tag)
+            )
+
+type AgentFault
+    = ProgramNeverCompiled { report : String }
+    | ModelUnreachable { fault : ModelFault }
+    | ProgramsExhausted
+    | ReplyMissing
+    | HoleOpen { question : String }
+    | MergeFailed { report : String }
+    | ReturnedTooOften { times : Int }
+
+agentFaultDecoder : Decode.Decoder AgentFault
+agentFaultDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "program_never_compiled" ->
+                        Decode.map
+                            (\report -> ProgramNeverCompiled { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "model_unreachable" ->
+                        Decode.map
+                            (\fault -> ModelUnreachable { fault = fault })
+                            (Decode.field "fault" modelFaultDecoder)
+
+                    "programs_exhausted" ->
+                        Decode.succeed ProgramsExhausted
+
+                    "reply_missing" ->
+                        Decode.succeed ReplyMissing
+
+                    "hole_open" ->
+                        Decode.map
+                            (\question -> HoleOpen { question = question })
+                            (Decode.field "question" Decode.string)
+
+                    "merge_failed" ->
+                        Decode.map
+                            (\report -> MergeFailed { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "returned_too_often" ->
+                        Decode.map
+                            (\times -> ReturnedTooOften { times = times })
+                            (Decode.field "times" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown agent_fault " ++ tag)
+            )
+
+type GoalEnding
+    = Completed { merged : Int }
+    | Stopped
+    | OverBudget { spent : Int, budget : Int }
+    | PlanFailed
+    | PlanEmpty
+    | IsolationFailed { report : String }
+
+goalEndingDecoder : Decode.Decoder GoalEnding
+goalEndingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "completed" ->
+                        Decode.map
+                            (\merged -> Completed { merged = merged })
+                            (Decode.field "merged" Decode.int)
+
+                    "stopped" ->
+                        Decode.succeed Stopped
+
+                    "over_budget" ->
+                        Decode.map2
+                            (\spent budget -> OverBudget { spent = spent, budget = budget })
+                            (Decode.field "spent" Decode.int)
+                            (Decode.field "budget" Decode.int)
+
+                    "plan_failed" ->
+                        Decode.succeed PlanFailed
+
+                    "plan_empty" ->
+                        Decode.succeed PlanEmpty
+
+                    "isolation_failed" ->
+                        Decode.map
+                            (\report -> IsolationFailed { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown goal_ending " ++ tag)
             )
 
 type Problem
@@ -415,6 +646,12 @@ type Problem
     | OwnerOnly
     | VersionConflict { path : String, version : String }
     | ViewFailed { call : String, failure : WidgetFailure }
+    | ConsentNotFound { consent : ConsentId }
+    | ConsentSettled { consent : ConsentId }
+    | ConflictNotFound { diff : DiffId }
+    | ConflictSettled { diff : DiffId }
+    | GoalNotRunning { goal : GoalId }
+    | AgentNotRunning { agent : AgentId }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -657,6 +894,36 @@ problemDecoder =
                             (Decode.field "call" Decode.string)
                             (Decode.field "failure" widgetFailureDecoder)
 
+                    "consent_not_found" ->
+                        Decode.map
+                            (\consent -> ConsentNotFound { consent = consent })
+                            (Decode.field "consent" (Decode.map ConsentId Decode.string))
+
+                    "consent_settled" ->
+                        Decode.map
+                            (\consent -> ConsentSettled { consent = consent })
+                            (Decode.field "consent" (Decode.map ConsentId Decode.string))
+
+                    "conflict_not_found" ->
+                        Decode.map
+                            (\diff -> ConflictNotFound { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    "conflict_settled" ->
+                        Decode.map
+                            (\diff -> ConflictSettled { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    "goal_not_running" ->
+                        Decode.map
+                            (\goal -> GoalNotRunning { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "agent_not_running" ->
+                        Decode.map
+                            (\agent -> AgentNotRunning { agent = agent })
+                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -740,6 +1007,16 @@ type Body
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
     | CommentAdded { comment : CommentId, thread : Maybe CommentId, target : Target, author : PersonId, text : String }
     | ThreadResolved { thread : CommentId, by : PersonId }
+    | GoalLaunched { goal : GoalId, budget : Int, branch : String, model : String }
+    | GoalEnded { goal : GoalId, ending : GoalEnding }
+    | AgentTouched { agent : AgentId, read : List String, changed : List String }
+    | AgentStopped { agent : AgentId, cause : StopCause }
+    | AgentFaulted { agent : AgentId, fault : AgentFault }
+    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall }
+    | ConsentAnswered { consent : ConsentId, grant : Grant }
+    | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
+    | MergeConflicted { diff : DiffId, goal : GoalId, files : List String }
+    | MergeResolved { diff : DiffId, side : Side }
     | Unknown String
 
 type Command
@@ -764,6 +1041,10 @@ type Command
     | PersonInvite { name : String }
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
+    | GoalStop { goal : GoalId }
+    | AgentStop { agent : AgentId }
+    | ConsentAnswer { consent : ConsentId, grant : String }
+    | MergeResolve { diff : DiffId, side : String }
     | EditorFocused { path : Maybe String }
 
 type Reply
@@ -905,6 +1186,62 @@ bodyDecoder kind =
                 (\thread by -> ThreadResolved { thread = thread, by = by })
                 (Decode.field "thread" (Decode.map CommentId Decode.string))
                 (Decode.field "by" (Decode.map PersonId Decode.string))
+        "goal.launched" ->
+            Decode.map4
+                (\goal budget branch model -> GoalLaunched { goal = goal, budget = budget, branch = branch, model = model })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "budget" Decode.int)
+                (Decode.field "branch" Decode.string)
+                (Decode.field "model" Decode.string)
+        "goal.ended" ->
+            Decode.map2
+                (\goal ending -> GoalEnded { goal = goal, ending = ending })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "ending" goalEndingDecoder)
+        "agent.touched" ->
+            Decode.map3
+                (\agent read changed -> AgentTouched { agent = agent, read = read, changed = changed })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "read" (Decode.list Decode.string))
+                (Decode.field "changed" (Decode.list Decode.string))
+        "agent.stopped" ->
+            Decode.map2
+                (\agent cause -> AgentStopped { agent = agent, cause = cause })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "cause" stopCauseDecoder)
+        "agent.faulted" ->
+            Decode.map2
+                (\agent fault -> AgentFaulted { agent = agent, fault = fault })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "fault" agentFaultDecoder)
+        "consent.asked" ->
+            Decode.map3
+                (\consent asker call -> ConsentAsked { consent = consent, asker = asker, call = call })
+                (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                (Decode.field "asker" askerDecoder)
+                (Decode.field "call" consentCallDecoder)
+        "consent.answered" ->
+            Decode.map2
+                (\consent grant -> ConsentAnswered { consent = consent, grant = grant })
+                (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                (Decode.field "grant" grantDecoder)
+        "diff.merged" ->
+            Decode.map3
+                (\diff goal commit -> DiffMerged { diff = diff, goal = goal, commit = commit })
+                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "commit" Decode.string)
+        "merge.conflicted" ->
+            Decode.map3
+                (\diff goal files -> MergeConflicted { diff = diff, goal = goal, files = files })
+                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "files" (Decode.list Decode.string))
+        "merge.resolved" ->
+            Decode.map2
+                (\diff side -> MergeResolved { diff = diff, side = side })
+                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                (Decode.field "side" sideDecoder)
         _ ->
             Decode.succeed (Unknown kind)
 
@@ -1080,6 +1417,26 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "auto.view" )
                 , ( "payload", Encode.object [ ( "call", Encode.string payload.call ), ( "value", payload.value ) ] )
+                ]
+        GoalStop payload ->
+            Encode.object
+                [ ( "kind", Encode.string "goal.stop" )
+                , ( "payload", Encode.object [ ( "goal", Encode.string (goalIdToString payload.goal) ) ] )
+                ]
+        AgentStop payload ->
+            Encode.object
+                [ ( "kind", Encode.string "agent.stop" )
+                , ( "payload", Encode.object [ ( "agent", Encode.string (agentIdToString payload.agent) ) ] )
+                ]
+        ConsentAnswer payload ->
+            Encode.object
+                [ ( "kind", Encode.string "consent.answer" )
+                , ( "payload", Encode.object [ ( "consent", Encode.string (consentIdToString payload.consent) ), ( "grant", Encode.string payload.grant ) ] )
+                ]
+        MergeResolve payload ->
+            Encode.object
+                [ ( "kind", Encode.string "merge.resolve" )
+                , ( "payload", Encode.object [ ( "diff", Encode.string (diffIdToString payload.diff) ), ( "side", Encode.string payload.side ) ] )
                 ]
         EditorFocused payload ->
             Encode.object

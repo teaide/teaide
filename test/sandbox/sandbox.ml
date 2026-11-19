@@ -195,6 +195,8 @@ let () =
               Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
           auto_view = Widgets.Host.view host;
+          goal_stop = (fun ~goal ~reply -> reply (Protocol.Problem { problem = Goal_not_running { goal } }));
+          agent_stop = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
           editor_focused = Widgets.Host.focus host;
         }
       in

@@ -133,6 +133,8 @@ Guidance: [modal](https://carbondesignsystem.com/components/modal/usage/), [list
 - [x] **Keyboard shortcuts are listed in helper text** at the end of the body, not inside button labels.
 - [x] **Palette results** use Carbon's list-box menu markup: the highlighted item follows ↑/↓, and each option is `role="option"`. A tool carries an outline tag for its integration and a green `reads` or magenta `changes` tag; its form is Carbon inputs (`cds-text-input`, `cds-select`, `cds-toggle`, `cds-textarea`) with the schema's description as helper text and `invalid-text` for a missing or malformed argument; the footer pairs Back with Run.
 - [x] **A tool's result** is drawn by Auto with the shell's widget renderer inside a large modal, a skeleton while it draws and `cds-inline-loading` while the tool runs.
+- [x] **The consent card** is the queue's medium modal: label "Review queue · n of m", heading "Allow integration.tool?", who asks (muted text), a low-contrast warning inline notification ("It cannot be taken back."), the integration and tool as label-01 / body pairs, then the arguments drawn by Auto on `layer-02` (a skeleton until the core answers, a multi-line code snippet if Auto cannot draw them). The footer has three buttons, as Carbon allows: danger Deny, secondary "Always for this goal" (or "for this widget"), primary Allow once.
+- [x] **The merge-conflict card** names the agent, lists the files as a Carbon unordered list, and pairs secondary "Keep the goal branch" with primary "Take the agent's change".
 - [x] **The portal's mode** is a tag: "Read only" with the view icon, or "Editing" with the edit icon. Unsent edits raise a warning inline notification.
 
 ### Code screen
@@ -171,7 +173,12 @@ Guidance: Carbon has no canvas component; X6 renders the canvas, and everything 
 
 - [x] **Nodes are Carbon tiles.** Agent and goal nodes are a fixed 20 rem wide, so dagre's columns line up; heights are measured.
 - [x] **A goal node** has a flag icon, a "Goal" label, the goal text and an agent count.
+  - A goal that live agents run shows its tokens against its budget as a small determinate progress bar ("12,340 of 400,000 tokens"), its branch with the `branch` icon and the number of merges, and "Stop goal" as a `danger-tertiary` `sm` button with `stop--filled`.
+  - An ended goal replaces Stop with a status tag: green "Done, N diffs merged", warm-gray "Stopped" or "Stopped at the budget", red for a plan that failed.
 - [x] **An agent node** has its status tag, the task, a detail line and its token count.
+  - The token line also counts the files it touched; a running live agent has a ghost `sm` Stop at its end.
+  - A stopped agent has a warm-gray "Stopped" tag with `stop--filled` and the cause as its detail; a fault is a red "Failed" with the typed reason.
+  - When it waits for consent: "Wants to call integration.tool", Allow once (tertiary) and Review (ghost). A merge conflict: "Merge conflict in …" and Review.
   - When it needs you, it also shows the question with its options as tertiary buttons.
   - For a diff, it shows Accept (tertiary) and Review (ghost).
   - The board has no primary buttons; the primary action is the page header's "Review N".

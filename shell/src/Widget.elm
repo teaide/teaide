@@ -34,6 +34,7 @@ type State
     | Done
     | NeedsYou
     | Failed
+    | Stopped
 
 
 {-| A Carbon support role: notification kind and sticky colour.
@@ -454,6 +455,9 @@ view widget =
 
                 Failed ->
                     "failed"
+
+                Stopped ->
+                    "incomplete"
 
         colorName color =
             case color of
@@ -1608,7 +1612,7 @@ fromWire wiring path =
             nullary [ ( "Normal", Normal ), ( "Muted", Muted ), ( "Accent", Accent ), ( "Good", Good ), ( "Attention", Attention ), ( "Danger", Danger ) ]
 
         stateOf =
-            nullary [ ( "Running", Running ), ( "Queued", Queued ), ( "Done", Done ), ( "NeedsYou", NeedsYou ), ( "Failed", Failed ) ]
+            nullary [ ( "Running", Running ), ( "Queued", Queued ), ( "Done", Done ), ( "NeedsYou", NeedsYou ), ( "Failed", Failed ), ( "Stopped", Stopped ) ]
 
         directionOf =
             nullary [ ( "Row", Row ), ( "Column", Column ) ]
@@ -2318,6 +2322,9 @@ stateWord state =
         Failed ->
             "Failed"
 
+        Stopped ->
+            "Stopped"
+
 
 statusTag : State -> String -> Html msg
 statusTag state label =
@@ -2339,6 +2346,9 @@ statusTag state label =
 
                         Failed ->
                             "red"
+
+                        Stopped ->
+                            "warm-gray"
                    )
             )
         ]
@@ -2359,6 +2369,9 @@ statusTag state label =
 
                     Failed ->
                         "error--filled"
+
+                    Stopped ->
+                        "stop--filled"
                 )
                 []
             ]

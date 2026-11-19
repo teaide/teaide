@@ -40,6 +40,16 @@ type link =
 (** One integration: its configuration, its link, and the attempt that may still change the link. *)
 type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int }
 
+(** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)
+type bound = {
+  integration : string;
+  tool : string;
+  arguments : Yojson.Safe.t;
+  access : Client.access;
+  side : [ `Demo | `Live ];  (** A demo integration answers from made-up data. *)
+  run : unit -> (Value.t, Value.t) result Lwt.t;
+}
+
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
 
@@ -360,7 +370,7 @@ let connect t entry =
     | Openapi { spec; base; token } ->
         Lwt_result.map
           (fun api -> Ready { service = Rest api; device = Openapi.device api })
-          (Openapi.load ~integration:config.name ~name:(module_name config.name) ~spec ~base ~token)
+          (Openapi.load ~name:(module_name config.name) ~spec ~base ~token)
   in
   Lwt.catch
     (fun () ->
@@ -713,21 +723,92 @@ let answer t ~name argument =
                 (call t ~integration:entry.config.name ~tool arguments))
             (List.find_opt (fun entry -> String.lowercase_ascii (module_name entry.config.name) = lower) t.entries))
 
-let class_of t (tool : Value.tool) =
-  match tool with
-  | Call { name; _ } ->
-      List.find_map
-        (fun entry -> match entry.link with Ready { service = Rest api; _ } -> Openapi.class_of api ~name | _ -> None)
-        t.entries
-  | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> None
+let apis t =
+  List.filter_map
+    (fun entry ->
+      match entry.link with
+      | Ready { service = Mcp { tools; _ }; _ } ->
+          Result.to_option (Bridge.api ~module_name:(module_name entry.config.name) ~integration:entry.config.name tools)
+      | Ready { service = Rest api; _ } -> Some (Openapi.api api)
+      | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> None)
+    t.entries
 
-let consent t question =
-  Option.fold ~none:Device.Declines
-    ~some:(fun colon ->
-      match List.find_opt (fun entry -> entry.config.name = String.sub question 0 colon) t.entries with
-      | Some { config = { use = Demo _; _ }; _ } -> Device.Agrees
-      | Some _ | None -> Device.Declines)
-    (String.index_opt question ':')
+let bound t ~name argument =
+  let side entry = match entry.config.use with Demo _ -> `Demo | Live _ | Off -> `Live in
+  let refused (error : error) = Value.V_string (Yojson.Safe.to_string (json_of_error error)) in
+  match String.split_on_char '.' name with
+  | [ "api"; module_called; key ] ->
+      List.find_map
+        (fun entry ->
+          match (module_name entry.config.name = module_called, entry.link) with
+          | true, Ready { service = Mcp { tools; _ }; _ } ->
+              Option.bind (Result.to_option (Bridge.api ~module_name:module_called ~integration:entry.config.name tools)) (fun api ->
+                  Option.bind (Api.operation api key) (fun operation ->
+                      let tool = String.sub operation.path 1 (String.length operation.path - 1) in
+                      Option.map
+                        (fun (found : Client.tool) ->
+                          let arguments = Bridge.arguments api operation argument in
+                          let failed constructor arguments =
+                            Value.V_constr { constructor = { module_name = module_called; name = constructor }; arguments }
+                          in
+                          ({
+                            integration = entry.config.name;
+                            tool;
+                            arguments;
+                            access = found.access;
+                            side = side entry;
+                            run =
+                              (fun () ->
+                                Lwt.map
+                                  (function
+                                    | Ok json -> Ok (Value.V_string (Yojson.Safe.to_string json))
+                                    | Error (`Client (Client.Tool_failed { text; _ })) -> Error (failed "Failed" [ V_number 422.; V_string text ])
+                                    | Error error -> Error (failed "Unreachable" [ refused error ]))
+                                  (call t ~integration:entry.config.name ~tool arguments));
+                          } : bound))
+                        (List.find_opt (fun (known : Client.tool) -> known.name = tool) tools)))
+          | true, Ready { service = Rest api; _ } ->
+              Option.map
+                (fun (operation : Api.operation) : bound ->
+                  {
+                    integration = entry.config.name;
+                    tool = operation.key;
+                    arguments = Bridge.arguments (Openapi.api api) operation argument;
+                    access = (match operation.meth with Get | Head -> Client.Reads | Post | Put | Patch | Delete -> Client.Changes);
+                    side = side entry;
+                    run =
+                      (fun () ->
+                        Option.value
+                          ~default:(Lwt.return_error (Device.refused ~name "unknown_operation"))
+                          (Openapi.answer api ~name argument));
+                  })
+                (Api.operation (Openapi.api api) key)
+          | _, _ -> None)
+        t.entries
+  | [ lower; tool ] ->
+      List.find_map
+        (fun entry ->
+          match (String.lowercase_ascii (module_name entry.config.name) = lower, entry.link) with
+          | true, Ready { service = Mcp { tools; _ }; _ } ->
+              Option.map
+                (fun (found : Client.tool) : bound ->
+                  let arguments = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Assoc [] in
+                  {
+                    integration = entry.config.name;
+                    tool;
+                    arguments;
+                    access = found.access;
+                    side = side entry;
+                    run =
+                      (fun () ->
+                        Lwt.map
+                          (Result.fold ~ok:(fun json -> Ok (Value.V_json json)) ~error:(fun error -> Error (refused error)))
+                          (call t ~integration:entry.config.name ~tool arguments));
+                  })
+                (List.find_opt (fun (known : Client.tool) -> known.name = tool) tools)
+          | _, _ -> None)
+        t.entries
+  | _ -> None
 
 let changed t = Lwt_condition.wait t.signal
 
