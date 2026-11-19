@@ -438,10 +438,10 @@ view source =
                                         []
 
                                     Unticked ->
-                                        [ Html.node "x-icon" [ attribute "name" "checkbox", class "w-md-box" ] [] ]
+                                        [ Html.node "x-icon" [ attribute "name" "checkbox/16", class "w-md-box" ] [] ]
 
                                     Ticked ->
-                                        [ Html.node "x-icon" [ attribute "name" "checkbox--checked", class "w-md-box" ] [] ]
+                                        [ Html.node "x-icon" [ attribute "name" "checkbox--checked/16", class "w-md-box" ] [] ]
                                  )
                                     ++ inline item.text
                                     ++ List.map render item.nested
