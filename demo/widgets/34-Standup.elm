@@ -184,7 +184,19 @@ update msg model =
             ( { model
                 | events =
                     received "events"
-                        (Json.Decode.map5 Event (text "start") (text "end") (text "title") (text "attendees") (text "place"))
+                        (Json.Decode.map5 Event
+                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "start", "dateTime" ] Json.Decode.string))
+                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "end", "dateTime" ] Json.Decode.string))
+                            (text "summary")
+                            (Json.Decode.map (String.join ", ")
+                                        (Json.Decode.field "attendees"
+                                            (Json.Decode.list
+                                                (Json.Decode.map (\name -> Maybe.withDefault name (List.head (String.words name))) (Json.Decode.field "displayName" Json.Decode.string))
+                                            )
+                                        )
+                                    )
+                            (text "location")
+                        )
                         value
               }
             , Cmd.none

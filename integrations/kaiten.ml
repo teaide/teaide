@@ -123,15 +123,35 @@ let world =
           ];
       };
     calendar =
-      {
-        World.Calendar.events =
-          [
-            ("10:00", "10:15", "Kaiten standup", "Anya, Igor, Lena, Misha, Oleg", "Zoom");
-            ("12:00", "13:00", "Onboarding review", "Lena, Anya", "Wasabi meeting room");
-            ("15:00", "15:30", "2.5 grooming", "Anya, Igor, Misha", "Zoom");
-            ("17:30", "18:00", "Release 2.4 go/no-go", "Everyone", "Zoom");
-          ];
-      };
+      (let guest name = { World.Calendar.email = String.lowercase_ascii name ^ "@kaiten.example"; name; response = World.Calendar.Accepted } in
+       let team = List.map guest [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ] in
+       let event id day start finish summary location attendees description =
+         {
+           World.Calendar.id;
+           calendar = "anya@kaiten.example";
+           summary;
+           description;
+           location;
+           start = Printf.sprintf "2026-11-%sT%s:00" day start;
+           finish = Printf.sprintf "2026-11-%sT%s:00" day finish;
+           organizer = "anya@kaiten.example";
+           attendees;
+           conference = (if location = "Zoom" then "https://zoom.us/j/8641" ^ id else "");
+         }
+       in
+       {
+         World.Calendar.me = "anya@kaiten.example";
+         time_zone = "Europe/Moscow";
+         calendars = ({ id = "anya@kaiten.example"; summary = "Anya Volkova"; description = "Primary calendar" }, []);
+         events =
+           [
+             event "0021" "18" "10:00" "10:15" "Kaiten standup" "Zoom" team "Who is doing what, release 2.4 blockers.";
+             event "0031" "18" "12:00" "13:00" "Onboarding review" "Wasabi meeting room" [ guest "Lena"; guest "Anya" ] "New onboarding screens.";
+             event "0022" "18" "15:00" "15:30" "2.5 grooming" "Zoom" [ guest "Anya"; guest "Igor"; guest "Misha" ] "KAI-112, KAI-109, KAI-107.";
+             event "0023" "18" "17:30" "18:00" "Release 2.4 go/no-go" "Zoom" team "KAI-111 and KAI-113.";
+             event "0024" "19" "11:00" "11:45" "SBP pilot with Voskhod bank" "Zoom" [ guest "Igor"; guest "Anya" ] "Production merchant ID and fees.";
+           ];
+       });
     sentry =
       {
         World.Sentry.project = "kaiten";
@@ -257,33 +277,71 @@ let world =
           ];
       };
     gdrive =
-      {
-        World.Gdrive.files =
-          [
-            ("d1", "Kaiten — onboarding metrics (November)", "application/vnd.google-apps.spreadsheet", "Anya", "2026-11-17T18:20", "Step,Users,Conversion\nWelcome,12400,100%\nAddress,9100,73%\nCatalog,7300,59%\nFirst order,3900,31%");
-            ("d2", "Release 2.4 rollout plan", "application/vnd.google-apps.document", "Anya", "2026-11-17T12:00", "Thu 18:00: freeze. Fri 10:00: 10% Android, 12:00: 50%, 16:00: 100% if Sentry shows no new errors. iOS after App Store review.");
-            ("d3", "SBP: Voskhod bank fees", "application/vnd.google-apps.spreadsheet", "Igor", "2026-11-10T15:45", "Type,Fee\nPayment,0.4%\nRefund,0 ₽\nPer-transaction limit,1 000 000 ₽");
-            ("d4", "Research: why users drop off at the address step", "application/vnd.google-apps.document", "Lena", "2026-11-14T11:30", "12 interviews. 8 people quit at the address: it takes long to type and they mix up the entrance. Recommendation: auto-detect from geolocation (KAI-112).");
-            ("d5", "KAI-111: cart crash logs", "text/plain", "Oleg", "2026-11-18T09:10", "TypeError: Cannot read properties of undefined (reading 'street')\n  at checkout.ts:88\nuser_id=48211 address=null after the profile migration");
-            ("d6", "Sprint 13 retro: summary", "application/vnd.google-apps.document", "Anya", "2026-11-14T17:00", "Went well: shipped the catalog fast. Slowed us down: staging went down 3 times, SBP requirements kept changing. Action items: staging monitoring, freeze one day before release.");
-            ("d7", "Kaiten — 2.5 roadmap", "application/vnd.google-apps.document", "Anya", "2026-11-16T10:00", "Address auto-detection (KAI-112), one-tap reorder (KAI-109), onboarding funnel analytics (KAI-107).");
-          ];
-      };
+      (let doc = "application/vnd.google-apps.document" and sheet = "application/vnd.google-apps.spreadsheet" in
+       let file ?(parent = "root") id title mime owner modified content =
+         {
+           World.Gdrive.id;
+           title;
+           parent;
+           mime;
+           owner = String.lowercase_ascii owner ^ "@kaiten.example";
+           created = "2026-11-03T09:00:00Z";
+           modified = modified ^ ":00Z";
+           description = "";
+           content;
+           shared =
+             [
+               { role = "owner"; kind = "user"; name = owner; email = String.lowercase_ascii owner ^ "@kaiten.example" };
+               { role = "reader"; kind = "domain"; name = "Kaiten"; email = "" };
+             ];
+         }
+       in
+       {
+         World.Gdrive.me = "anya@kaiten.example";
+         files =
+           [
+             file "f1" "Release 2.4" "application/vnd.google-apps.folder" "Anya" "2026-11-17T12:00" "";
+             file "d1" "Kaiten — onboarding metrics (November)" sheet "Anya" "2026-11-17T18:20" "Step,Users,Conversion\nWelcome,12400,100%\nAddress,9100,73%\nCatalog,7300,59%\nFirst order,3900,31%";
+             file "d2" "Release 2.4 rollout plan" doc "Anya" "2026-11-17T12:00" ~parent:"f1"
+               "Thu 18:00: freeze. Fri 10:00: 10% Android, 12:00: 50%, 16:00: 100% if Sentry shows no new errors. iOS after App Store review.";
+             file "d3" "SBP: Voskhod bank fees" sheet "Igor" "2026-11-10T15:45" "Type,Fee\nPayment,0.4%\nRefund,0 ₽\nPer-transaction limit,1 000 000 ₽";
+             file "d4" "Research: why users drop off at the address step" doc "Lena" "2026-11-14T11:30"
+               "12 interviews. 8 people quit at the address: it takes long to type and they mix up the entrance. Recommendation: auto-detect from geolocation (KAI-112).";
+             file "d5" "KAI-111: cart crash logs" "text/plain" "Oleg" "2026-11-18T09:10" ~parent:"f1"
+               "TypeError: Cannot read properties of undefined (reading 'street')\n  at checkout.ts:88\nuser_id=48211 address=null after the profile migration";
+             file "d6" "Sprint 13 retro: summary" doc "Anya" "2026-11-14T17:00"
+               "Went well: shipped the catalog fast. Slowed us down: staging went down 3 times, SBP requirements kept changing. Action items: staging monitoring, freeze one day before release.";
+             file "d7" "Kaiten — 2.5 roadmap" doc "Anya" "2026-11-16T10:00" "Address auto-detection (KAI-112), one-tap reorder (KAI-109), onboarding funnel analytics (KAI-107).";
+           ];
+       });
     gmail =
-      {
-        World.Gmail.address = "you@kaiten.example";
-        emails =
-          [
-            ("m1", "App Store Connect <no-reply@apple.com>", "you@kaiten.example", "Kaiten 2.4 (1187): Waiting for Review", "2026-11-18 08:02", "Build 2.4 (1187) was submitted for review. Review usually takes up to 48 hours.", [ "INBOX"; "UNREAD" ]);
-            ("m2", "Voskhod Bank <sbp@voskhod-bank.example>", "you@kaiten.example", "SBP: production merchant ID issued", "2026-11-14 16:30", "The addendum is signed. Production merchant ID: MRC-KAI-0042. The test environment will be switched off on December 1.", [ "INBOX" ]);
-            ("m3", "Sentry <noreply@sentry.io>", "you@kaiten.example", "kaiten: 3 new errors this week", "2026-11-18 07:00", "TypeError in checkout.ts:88: 312 events; PaymentTimeout SBP 504: 48; Push token is not registered: 1290.", [ "INBOX"; "UNREAD" ]);
-            ("m4", "Anya <anya@kaiten.example>", "team@kaiten.example", "2.4 rollout plan", "2026-11-17 12:05", "Team, the plan is in Google Drive, \"Release 2.4 rollout plan\". Go/no-go today at 17:30, we decide on KAI-111 and KAI-113.", [ "INBOX" ]);
-            ("m5", "Artyom Li <owner@vesla-sushi.example>", "you@kaiten.example", "When will SBP payments be available?", "2026-11-17 19:40", "Our guests ask about SBP. We're ready to join the pilot and have reviewed the contract.", [ "INBOX"; "UNREAD" ]);
-            ("m6", "Figma <comments@figma.com>", "you@kaiten.example", "Oleg commented on \"Kaiten — Onboarding 2.4\"", "2026-11-17 15:02", "\"What do we show if location access is denied?\" on the frame \"Address auto-detection\".", [ "INBOX" ]);
-            ("m7", "Oleg <oleg@kaiten.example>", "team@kaiten.example", "2.4 regression: two blockers", "2026-11-18 09:30", "Failed cases: cart with an empty address (KAI-111) and payment retry (KAI-113). Everything else is green.", [ "INBOX"; "UNREAD" ]);
-            ("m8", "Zoom <no-reply@zoom.us>", "you@kaiten.example", "\"Onboarding review\" recording is ready", "2026-11-17 13:10", "The meeting recording and transcript are available in the Zoom cloud.", [ "INBOX" ]);
-          ];
-      };
+      (let me = "you@kaiten.example" in
+       let single ?(recipients = [ me ]) id sender subject date body labels =
+         { World.Gmail.id = "t" ^ id; messages = [ { World.Gmail.id = "m" ^ id; sender; recipients; cc = []; subject; date; body; labels } ] }
+       in
+       {
+         World.Gmail.address = me;
+         labels = [ { id = "INBOX"; name = "Inbox" }; { id = "UNREAD"; name = "Unread" }; { id = "STARRED"; name = "Starred" }; { id = "SENT"; name = "Sent" }; { id = "DRAFT"; name = "Drafts" } ];
+         threads =
+           [
+             single "1" "App Store Connect <no-reply@apple.com>" "Kaiten 2.4 (1187): Waiting for Review" "2026-11-18 08:02"
+               "Build 2.4 (1187) was submitted for review. Review usually takes up to 48 hours." [ "INBOX"; "UNREAD" ];
+             single "2" "Voskhod Bank <sbp@voskhod-bank.example>" "SBP: production merchant ID issued" "2026-11-14 16:30"
+               "The addendum is signed. Production merchant ID: MRC-KAI-0042. The test environment will be switched off on December 1." [ "INBOX" ];
+             single "3" "Sentry <noreply@sentry.io>" "kaiten: 3 new errors this week" "2026-11-18 07:00"
+               "TypeError in checkout.ts:88: 312 events; PaymentTimeout SBP 504: 48; Push token is not registered: 1290." [ "INBOX"; "UNREAD" ];
+             single "4" "Anya <anya@kaiten.example>" "2.4 rollout plan" "2026-11-17 12:05" ~recipients:[ "team@kaiten.example" ]
+               "Team, the plan is in Google Drive, \"Release 2.4 rollout plan\". Go/no-go today at 17:30, we decide on KAI-111 and KAI-113." [ "INBOX" ];
+             single "5" "Artyom Li <owner@vesla-sushi.example>" "When will SBP payments be available?" "2026-11-17 19:40"
+               "Our guests ask about SBP. We're ready to join the pilot and have reviewed the contract." [ "INBOX"; "UNREAD" ];
+             single "6" "Figma <comments@figma.com>" "Oleg commented on \"Kaiten — Onboarding 2.4\"" "2026-11-17 15:02"
+               "\"What do we show if location access is denied?\" on the frame \"Address auto-detection\"." [ "INBOX" ];
+             single "7" "Oleg <oleg@kaiten.example>" "2.4 regression: two blockers" "2026-11-18 09:30" ~recipients:[ "team@kaiten.example" ]
+               "Failed cases: cart with an empty address (KAI-111) and payment retry (KAI-113). Everything else is green." [ "INBOX"; "UNREAD" ];
+             single "8" "Zoom <no-reply@zoom.us>" "\"Onboarding review\" recording is ready" "2026-11-17 13:10"
+               "The meeting recording and transcript are available in the Zoom cloud." [ "INBOX" ];
+           ];
+       });
     zoom =
       {
         World.Zoom.meetings =

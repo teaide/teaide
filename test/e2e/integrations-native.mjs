@@ -346,6 +346,121 @@ block("slack", async () => {
 // ── end GitLab
 
 // ── Google Drive, Gmail, Calendar
+block("google", async () => {
+  const click = (scope, tag, label) =>
+    until(() =>
+      page.evaluate(
+        ({ scope, tag, label }) => {
+          const found = [...document.querySelectorAll(`${scope} ${tag}`)].find((one) => one.textContent.trim() === label);
+          found?.click();
+          return !!found;
+        },
+        { scope, tag, label },
+      ),
+    );
+  const fill = (scope, placeholder, value) => page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first().fill(value);
+  const submit = async (scope, placeholder, value) => {
+    await fill(scope, placeholder, value);
+    await page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first().press("Enter");
+  };
+  const search = (scope, placeholder, value) => page.locator(`${scope} cds-search[placeholder="${placeholder}"] input`).first().fill(value);
+  const hides = (name, pattern) => until(async () => (!pattern.test(await text(name)) ? true : null));
+
+  await cards();
+  await reveal("GoogleDrive");
+  check("drive: My Drive lists folders and files", !!(await shows("GoogleDrive", /My Drive[\s\S]*Release 1\.4[\s\S]*Taxonomy — signup funnel/)), await text("GoogleDrive"));
+  check("drive: files inside folders stay out of the root", !/TAX-131: posts API logs/.test(await text("GoogleDrive")));
+  await click("#w-GoogleDrive", "cds-link", "Release 1.4");
+  check("drive: a folder opens with its files", !!(await shows("GoogleDrive", /Release 1\.4 rollout plan[\s\S]*TAX-131: posts API logs/)), await text("GoogleDrive"));
+  await click("#w-GoogleDrive", "cds-link", "TAX-131: posts API logs");
+  check("drive: a file shows its content and sharing", !!(await shows("GoogleDrive", /posts\.authorId[\s\S]*Shared with[\s\S]*Oleg\s+owner/)), await text("GoogleDrive"));
+  await click("#w-GoogleDrive", "cds-button", "New file");
+  await fill("#w-GoogleDrive", "Untitled document", "Go/no-go notes");
+  await fill("#w-GoogleDrive", "What the document says", "TAX-131 fixed, TAX-138 in review");
+  await click("#w-GoogleDrive", "cds-button", "Create");
+  check("drive: a created file opens", !!(await shows("GoogleDrive", /Go\/no-go notes[\s\S]*TAX-131 fixed, TAX-138 in review/)), await text("GoogleDrive"));
+  const made = await result("gdrive", "search_files", { query: "parentId = 'f1' and title contains 'Go/no-go'" });
+  check("drive: the demo server keeps the new file in the open folder", (made?.files ?? []).length === 1, JSON.stringify(made));
+  await search("#w-GoogleDrive", "Search in Drive", "autosave");
+  check("drive: search reads file text", !!(await shows("GoogleDrive", /Results for “autosave”[\s\S]*Research: why writers lose drafts/)), await text("GoogleDrive"));
+  await shoot("GoogleDrive");
+  await reveal("GoogleDriveFile");
+  check("drive: the file widget shows the latest file", !!(await shows("GoogleDriveFile", /Owner[\s\S]*Shared with/)), await text("GoogleDriveFile"));
+
+  await reveal("GmailInbox");
+  check("gmail: labels carry unread counts and the inbox lists threads", !!(await shows("GmailInbox", /Inbox\s+4[\s\S]*Charged twice for PRO[\s\S]*1\.4 rollout plan/)), await text("GmailInbox"));
+  await click("#w-GmailInbox", "cds-link", "Re: Charged twice for PRO");
+  check("gmail: a thread opens with every message", !!(await shows("GmailInbox", /can you refund one\?[\s\S]*Adding the two receipts/i)), await text("GmailInbox"));
+  await click("#w-GmailInbox", "cds-button", "Mark read");
+  check("gmail: marking read removes the label", !!(await shows("GmailInbox", /Mark unread/)), await text("GmailInbox"));
+  const read = await result("gmail", "get_thread", { threadId: "t5" });
+  check("gmail: the demo server dropped UNREAD", !JSON.stringify(read ?? "UNREAD").includes("UNREAD"), JSON.stringify(read).slice(0, 300));
+  await submit("#w-GmailInbox", "Reply to Maya Chen (saved as a draft)", "Refunded the second subscription, sorry about that.");
+  check("gmail: a reply is saved as a draft", !!(await shows("GmailInbox", /Reply draft: done/)), await text("GmailInbox"));
+  await click("#w-GmailInbox", "cds-button", "Compose");
+  check("gmail: compose says drafts are not sent", !!(await shows("GmailInbox", /no tool that sends/)), await text("GmailInbox"));
+  await fill("#w-GmailInbox", "name@example.com, …", "team@taxonomy.dev");
+  await fill("#w-GmailInbox", "Subject", "Go/no-go moved to 17:00");
+  await fill("#w-GmailInbox", "Write the message", "See you there.");
+  await click("#w-GmailInbox", "cds-button", "Save draft");
+  check("gmail: drafts list both drafts", !!(await shows("GmailInbox", /Go\/no-go moved to 17:00/)) && /Re: Charged twice for PRO/.test(await text("GmailInbox")), await text("GmailInbox"));
+  await search("#w-GmailInbox", "Search mail: words, from:, subject:, is:unread", "from:vercel");
+  check("gmail: search understands from:", !!(await shows("GmailInbox", /Failed production deployment/)) && !!(await hides("GmailInbox", /1\.4 regression/)), await text("GmailInbox"));
+  await shoot("GmailInbox");
+  await reveal("GmailThread");
+  check("gmail: the thread widget shows the starred conversation", !!(await shows("GmailThread", /Charged twice for PRO[\s\S]*Adding the two receipts/)), await text("GmailThread"));
+
+  await reveal("GoogleCalendar");
+  check("calendar: the day agenda shows the first day", !!(await shows("GoogleCalendar", /10:00–10:15[\s\S]*Taxonomy standup[\s\S]*Release 1\.4 go\/no-go/)), await text("GoogleCalendar"));
+  check("calendar: other days stay out of the day agenda", !/Stripe live mode review/.test(await text("GoogleCalendar")));
+  await click("#w-GoogleCalendar", "cds-content-switcher-item", "Week");
+  check("calendar: the week agenda groups events by day", !!(await shows("GoogleCalendar", /2026-11-18[\s\S]*2026-11-19[\s\S]*Stripe live mode review[\s\S]*2026-11-20/)), await text("GoogleCalendar"));
+  await click("#w-GoogleCalendar", "cds-link", "Stripe live mode review");
+  check("calendar: an event page shows guests and the call link", !!(await shows("GoogleCalendar", /Organizer\s+Igor[\s\S]*Join the call[\s\S]*3 guests/)), await text("GoogleCalendar"));
+  await click("#w-GoogleCalendar", "cds-button", "Yes");
+  check("calendar: answering Yes is confirmed", !!(await shows("GoogleCalendar", /Answer accepted: done/)), await text("GoogleCalendar"));
+  const answered = await result("calendar", "get_event", { eventId: "ev05" });
+  check("calendar: the demo server keeps the answer", (answered?.attendees ?? []).some((guest) => guest.self && guest.responseStatus === "accepted"), JSON.stringify(answered).slice(0, 400));
+  await click("#w-GoogleCalendar", "cds-button", "New event");
+  await fill("#w-GoogleCalendar", "What it is about", "Posts API postmortem");
+  await fill("#w-GoogleCalendar", "yyyy-mm-dd", "2026-11-19");
+  await fill("#w-GoogleCalendar", "emails, comma separated", "igor@taxonomy.dev, oleg@taxonomy.dev");
+  await click("#w-GoogleCalendar", "cds-button", "Create event");
+  check("calendar: a created event opens with its guests", !!(await shows("GoogleCalendar", /Posts API postmortem[\s\S]*2026-11-19 12:00–12:30[\s\S]*3 guests/)), await text("GoogleCalendar"));
+  await click("#w-GoogleCalendar", "cds-button", "Delete");
+  await until(async () => ((await page.locator("#w-GoogleCalendar cds-modal[open]").count()) > 0 ? true : null));
+  await click("#w-GoogleCalendar", "cds-modal-footer-button", "Delete");
+  check("calendar: a deleted event leaves the agenda", !!(await hides("GoogleCalendar", /Posts API postmortem/)), await text("GoogleCalendar"));
+  await shoot("GoogleCalendar");
+
+  await screen("Google");
+  check("google: the product screen holds Drive, Gmail and Calendar", !!(await screenShows(/Google Workspace[\s\S]*Drive[\s\S]*Gmail[\s\S]*Calendar[\s\S]*My Drive/)), await screenText());
+  await cards();
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"GoogleCalendarEvent"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("calendar: the live side answers", !!(await use("calendar", "live", "list_calendars", {})));
+  await reveal("GoogleCalendarEvent");
+  check(
+    "calendar: the invitation widget is rebuilt on the live integration",
+    !!(await until(async () => (installs() > before && /Where/.test(await text("GoogleCalendarEvent")) ? true : null), 60000)),
+    await text("GoogleCalendarEvent"),
+  );
+  await click("#w-GoogleCalendarEvent", "cds-button", "Maybe");
+  await consent("calendar", "respond_to_event", "Deny");
+  check(
+    "calendar: a denied answer shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-GoogleCalendarEvent .cds--inline-notification--error", { hasText: "Answer not sent" }).count()) > 0 ? true : null))),
+    await text("GoogleCalendarEvent"),
+  );
+  check("calendar: back on the demo side", !!(await use("calendar", "demo", "list_calendars", {})));
+});
 // ── end Google Drive, Gmail, Calendar
 
 // ── Figma

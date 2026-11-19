@@ -415,101 +415,6 @@ let figma { World.Figma.files; comments } =
     };
   ]
 
-let gdrive { World.Gdrive.files } =
-  [
-    {
-      Tool.name = "gdrive_search";
-      about = "Google Drive files whose name or text contains the query.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Text to search for" ];
-      run =
-        (fun arguments ->
-          Ok
-            (`Assoc
-               [
-                 ( "files",
-                   `List
-                     (List.filter_map
-                        (fun (id, name, mime, owner, modified, content) ->
-                          if searched arguments "query" [ name; content ] then
-                            Some
-                              (`Assoc
-                                 [
-                                   ("id", `String id);
-                                   ("name", `String name);
-                                   ("mime_type", `String mime);
-                                   ("owner", `String owner);
-                                   ("modified_time", `String modified);
-                                 ])
-                          else None)
-                        files) );
-               ]));
-    };
-    {
-      name = "gdrive_read_file";
-      about = "File contents as text (spreadsheets as CSV).";
-      access = Tool.Reads;
-      fields = [ Tool.required "file_id" `String "File id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "file_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "file" (`String id))
-                (Option.map
-                   (fun (id, name, mime, _, _, content) ->
-                     `Assoc [ ("id", `String id); ("name", `String name); ("mime_type", `String mime); ("content", `String content) ])
-                   (List.find_opt (fun (i, _, _, _, _, _) -> i = id) files))));
-    };
-  ]
-
-let gmail { World.Gmail.address; emails } =
-  let emails = ref emails in
-  let header (id, from, _, subject, date, body, labels) =
-    [ ("id", `String id); ("from", `String from); ("subject", `String subject); ("date", `String date); ("snippet", `String body); ("labels", strings labels) ]
-  in
-  let full ((_, _, to_, _, _, body, _) as email) = `Assoc (header email @ [ ("to", `String to_); ("body", `String body) ]) in
-  [
-    {
-      Tool.name = "search_emails";
-      about = "Emails whose sender, subject or text contains the query; newest first.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Text to search for"; Tool.optional "maxResults" `Integer "How many emails" ];
-      run =
-        (fun arguments ->
-          let found =
-            List.filter (fun (_, from, _, subject, _, body, _) -> searched arguments "query" [ from; subject; body ]) !emails
-            |> List.sort (fun (_, _, _, _, a, _, _) (_, _, _, _, b, _, _) -> compare b a)
-          in
-          let limit = Tool.number arguments "maxResults" ~default:20 in
-          Ok (`Assoc [ ("messages", `List (List.filteri (fun i _ -> i < limit) found |> List.map (fun e -> `Assoc (header e)))) ]));
-    };
-    {
-      name = "read_email";
-      about = "A whole email.";
-      access = Tool.Reads;
-      fields = [ Tool.required "messageId" `String "Email id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "messageId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "email" (`String id)) (Option.map full (List.find_opt (fun (i, _, _, _, _, _, _) -> i = id) !emails))));
-    };
-    {
-      name = "send_email";
-      about = "Send an email.";
-      access = Tool.Changes;
-      fields = [ Tool.required "to" `String "Address"; Tool.required "subject" `String "Subject"; Tool.required "body" `String "Text" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "to") (fun to_ ->
-              Result.bind (Tool.given arguments "subject") (fun subject ->
-                  Result.map
-                    (fun body ->
-                      let sent = ("m" ^ string_of_int (List.length !emails + 1), address, to_, subject, "2026-11-18 " ^ clock (), body, [ "SENT" ]) in
-                      emails := !emails @ [ sent ];
-                      full sent)
-                    (Tool.given arguments "body"))));
-    };
-  ]
-
 let zoom { World.Zoom.meetings; recordings } =
   let meetings = ref meetings in
   let fields (id, topic, start, duration, host, _) =
@@ -1049,8 +954,6 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("trello", fun () -> trello world.World.trello);
     ("confluence", fun () -> confluence world.World.confluence);
     ("figma", fun () -> figma world.World.figma);
-    ("gdrive", fun () -> gdrive world.World.gdrive);
-    ("gmail", fun () -> gmail world.World.gmail);
     ("zoom", fun () -> zoom world.World.zoom);
     ("discord", fun () -> discord world.World.discord);
     ("telegram", fun () -> telegram world.World.telegram);

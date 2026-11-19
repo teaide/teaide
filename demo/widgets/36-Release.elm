@@ -255,7 +255,7 @@ update msg model =
             ( { model | checklist = received (text "text") value }, Cmd.none )
 
         GotEvents value ->
-            ( { model | events = received (many "events" (Json.Decode.map3 Event (text "start") (text "title") (text "place"))) value }
+            ( { model | events = received (many "events" (Json.Decode.map3 Event (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "start", "dateTime" ] Json.Decode.string)) (text "summary") (text "location"))) value }
             , Cmd.none
             )
 

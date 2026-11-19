@@ -369,4 +369,645 @@ let slack { World.Slack.me; users; channels } =
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list = [ ("slack", fun () -> slack world.World.slack) ]
+let listed arguments key =
+  match Yojson.Safe.Util.member key arguments with
+  | `List values -> List.filter_map Yojson.Safe.Util.to_string_option values
+  | `String value -> List.filter (fun part -> part <> "") (List.map String.trim (String.split_on_char ',' value))
+  | _ -> []
+
+let paged arguments ~default values = List.filteri (fun i _ -> i < Tool.number arguments "pageSize" ~default) values
+
+let gdrive { World.Gdrive.me; files } =
+  let files = ref files in
+  let file (file : World.Gdrive.file) =
+    `Assoc
+      [
+        ("id", `String file.id);
+        ("title", `String file.title);
+        ("parentId", `String file.parent);
+        ("mimeType", `String file.mime);
+        ("fileSize", `String (string_of_int (String.length file.content)));
+        ("description", `String file.description);
+        ("contentSnippet", `String (if String.length file.content > 120 then String.sub file.content 0 120 else file.content));
+        ("viewUrl", `String ("https://drive.google.com/file/d/" ^ file.id ^ "/view"));
+        ("createdTime", `String file.created);
+        ("modifiedTime", `String file.modified);
+        ("owner", `String file.owner);
+        ("canAddChildren", `Bool (file.mime = "application/vnd.google-apps.folder"));
+      ]
+  in
+  let found arguments =
+    Result.bind (Tool.given arguments "fileId") (fun id ->
+        Option.to_result ~none:(Tool.unknown "file" (`String id)) (List.find_opt (fun (file : World.Gdrive.file) -> file.id = id) !files))
+  in
+  let clause = Str.regexp "^ *\\([A-Za-z]+\\) +\\(contains\\|!=\\|=\\) +'\\(.*\\)' *$" in
+  [
+    {
+      Tool.name = "search_files";
+      about =
+        "Drive files that match a query of clauses joined by and: title contains 'x', fullText contains 'x', mimeType = 'x', parentId = 'folder id' ('root' for My Drive), owner = 'email' ('me' for the person).";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.required "query" `String "For example: parentId = 'root' and title contains 'plan'";
+          Tool.optional "pageSize" `Integer "How many files";
+          Tool.optional "pageToken" `String "Pagination token";
+          Tool.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out";
+        ];
+      run =
+        (fun arguments ->
+          Result.bind (Tool.given arguments "query") (fun query ->
+              let keeps =
+                List.fold_left
+                  (fun keeps part ->
+                    Result.bind keeps (fun keeps ->
+                        if Str.string_match clause part 0 then
+                          let term = Str.matched_group 1 part and operator = Str.matched_group 2 part and value = Str.matched_group 3 part in
+                          let test (file : World.Gdrive.file) =
+                            let compared actual = match operator with "contains" -> contains ~within:actual value | "=" -> actual = value | _ -> actual <> value in
+                            match term with
+                            | "title" -> compared file.title
+                            | "fullText" -> compared (file.title ^ " " ^ file.content)
+                            | "mimeType" -> compared file.mime
+                            | "parentId" -> compared file.parent
+                            | "owner" -> compared (if value = "me" && file.owner = me then "me" else file.owner)
+                            | _ -> true
+                          in
+                          Ok (fun file -> keeps file && test file)
+                        else Error { Tool.code = "invalid_query"; id = `String part; text = "Cannot read the clause " ^ part })
+                    )
+                  (Ok (fun _ -> true))
+                  (Str.split (Str.regexp_case_fold " +and +") query)
+              in
+              Result.map (fun keeps -> `Assoc [ ("files", `List (List.map file (paged arguments ~default:50 (List.filter keeps !files)))) ]) keeps));
+    };
+    {
+      name = "list_recent_files";
+      about = "The person's files, most recently changed first.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "orderBy" (`Choice [ "recency"; "lastModified"; "lastModifiedByMe" ]) "Sort order";
+          Tool.optional "pageSize" `Integer "How many files, 10 by default";
+          Tool.optional "pageToken" `String "Pagination token";
+          Tool.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out";
+        ];
+      run =
+        (fun arguments ->
+          Ok
+            (`Assoc
+               [
+                 ( "files",
+                   `List
+                     (List.map file
+                        (paged arguments ~default:10
+                           (List.sort
+                              (fun (a : World.Gdrive.file) (b : World.Gdrive.file) -> compare b.modified a.modified)
+                              (List.filter (fun (file : World.Gdrive.file) -> file.mime <> "application/vnd.google-apps.folder") !files)))) );
+               ]));
+    };
+    {
+      name = "get_file_metadata";
+      about = "One file's metadata.";
+      access = Tool.Reads;
+      fields = [ Tool.required "fileId" `String "File id"; Tool.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out" ];
+      run = (fun arguments -> Result.map file (found arguments));
+    };
+    {
+      name = "read_file_content";
+      about = "A file's content as text (spreadsheets as CSV).";
+      access = Tool.Reads;
+      fields = [ Tool.required "fileId" `String "File id"; Tool.optional "includeComments" `Boolean "Inline the comments" ];
+      run =
+        (fun arguments ->
+          Result.map
+            (fun (file : World.Gdrive.file) ->
+              `Assoc [ ("fileContent", `String file.content); ("contentAnchoredComments", `List []); ("unanchoredComments", `List []) ])
+            (found arguments));
+    };
+    {
+      name = "get_file_permissions";
+      about = "Who a file is shared with.";
+      access = Tool.Reads;
+      fields = [ Tool.required "fileId" `String "File id" ];
+      run =
+        (fun arguments ->
+          Result.map
+            (fun (file : World.Gdrive.file) ->
+              `Assoc
+                [
+                  ( "permissions",
+                    `List
+                      (List.map
+                         (fun (permission : World.Gdrive.permission) ->
+                           `Assoc
+                             [
+                               ("role", `String permission.role);
+                               ("type", `String permission.kind);
+                               ("displayName", `String permission.name);
+                               ("emailAddress", `String permission.email);
+                             ])
+                         file.shared) );
+                ])
+            (found arguments));
+    };
+    {
+      name = "create_file";
+      about = "Create a file in Drive from text content.";
+      access = Tool.Changes;
+      fields =
+        [
+          Tool.required "title" `String "File title";
+          Tool.optional "textContent" `String "UTF-8 text content";
+          Tool.optional "contentMimeType" `String "MIME type of the content, e.g. text/plain";
+          Tool.optional "parentId" `String "Folder id; My Drive by default";
+          Tool.optional "disableConversionToGoogleType" `Boolean "Keep the content's MIME type";
+        ];
+      run =
+        (fun arguments ->
+          Result.map
+            (fun title ->
+              let created =
+                {
+                  World.Gdrive.id = Printf.sprintf "n%d" (List.length !files + 1);
+                  title;
+                  parent = Option.value ~default:"root" (Tool.text arguments "parentId");
+                  mime =
+                    Tool.flag arguments "disableConversionToGoogleType"
+                      ~set:(Option.value ~default:"text/plain" (Tool.text arguments "contentMimeType"))
+                      ~unset:"application/vnd.google-apps.document";
+                  owner = me;
+                  created = "2026-11-18T12:00:00Z";
+                  modified = "2026-11-18T12:00:00Z";
+                  description = "";
+                  content = Option.value ~default:"" (Tool.text arguments "textContent");
+                  shared = [ { role = "owner"; kind = "user"; name = "Me"; email = me } ];
+                }
+              in
+              files := !files @ [ created ];
+              file created)
+            (Tool.given arguments "title"));
+    };
+  ]
+
+let gmail { World.Gmail.labels; threads; _ } =
+  let threads = ref threads and drafts = ref [] in
+  let message (message : World.Gmail.message) =
+    `Assoc
+      [
+        ("id", `String message.id);
+        ("snippet", `String message.body);
+        ("subject", `String message.subject);
+        ("sender", `String message.sender);
+        ("toRecipients", strings message.recipients);
+        ("ccRecipients", strings message.cc);
+        ("date", `String (String.map (fun c -> if c = ' ' then 'T' else c) message.date));
+        ("plaintextBody", `String message.body);
+        ("labelIds", strings message.labels);
+      ]
+  in
+  let thread (thread : World.Gmail.thread) = `Assoc [ ("id", `String thread.id); ("messages", `List (List.map message thread.messages)) ] in
+  let latest (thread : World.Gmail.thread) = List.fold_left (fun top (message : World.Gmail.message) -> max top message.date) "" thread.messages in
+  let draft (id, thread, recipients, cc, subject, body) =
+    `Assoc
+      [
+        ("id", `String id);
+        ("threadId", `String thread);
+        ("subject", `String subject);
+        ("toRecipients", strings recipients);
+        ("ccRecipients", strings cc);
+        ("bccRecipients", `List []);
+        ("date", `String "2026-11-18");
+        ("plaintextBody", `String body);
+      ]
+  in
+  let relabelled name ~about change =
+    {
+      Tool.name;
+      about;
+      access = Tool.Changes;
+      fields = [ Tool.required "threadId" `String "Thread id"; Tool.required "labelIds" `Strings "Label ids, e.g. INBOX, UNREAD, STARRED or a user label's id" ];
+      run =
+        (fun arguments ->
+          Result.bind (Tool.given arguments "threadId") (fun id ->
+              Option.to_result ~none:(Tool.unknown "thread" (`String id))
+                (Option.map
+                   (fun (found : World.Gmail.thread) ->
+                     let changed =
+                       { found with messages = List.map (fun (message : World.Gmail.message) -> { message with labels = change (listed arguments "labelIds") message.labels }) found.messages }
+                     in
+                     threads := List.map (fun (other : World.Gmail.thread) -> if other.id = id then changed else other) !threads;
+                     `Assoc [])
+                   (List.find_opt (fun (thread : World.Gmail.thread) -> thread.id = id) !threads))));
+    }
+  in
+  [
+    {
+      Tool.name = "search_threads";
+      about = "Threads that match a Gmail query (label:, in:, is:unread, is:starred, from:, subject:, words), newest first.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "query" `String "Gmail search syntax; every thread but spam and trash without it";
+          Tool.optional "pageSize" `Integer "How many threads, 20 by default";
+          Tool.optional "pageToken" `String "Pagination token";
+          Tool.optional "includeTrash" `Boolean "Trash too";
+          Tool.optional "view" (`Choice [ "THREAD_VIEW_MINIMAL"; "THREAD_VIEW_METADATA_ONLY" ]) "Which fields come back";
+        ];
+      run =
+        (fun arguments ->
+          let words = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"" (Tool.text arguments "query"))) in
+          let labelled wanted (message : World.Gmail.message) =
+            List.exists
+              (fun id ->
+                String.lowercase_ascii id = String.lowercase_ascii wanted
+                || List.exists (fun (label : World.Gmail.label) -> label.id = id && String.lowercase_ascii label.name = String.lowercase_ascii wanted) labels)
+              message.labels
+          in
+          let matches (message : World.Gmail.message) word =
+            match String.index_opt word ':' with
+            | Some at -> (
+                let value = Str.string_after word (at + 1) in
+                match String.sub word 0 at with
+                | "label" -> labelled value message
+                | "in" -> labelled (match value with "drafts" -> "DRAFT" | other -> other) message
+                | "is" -> labelled value message
+                | "from" -> contains ~within:message.sender value
+                | "subject" -> contains ~within:message.subject value
+                | _ -> true)
+            | None -> contains ~within:(String.concat " " [ message.sender; message.subject; message.body ]) word
+          in
+          let found =
+            List.filter (fun (thread : World.Gmail.thread) -> List.for_all (fun word -> List.exists (fun message -> matches message word) thread.messages) words) !threads
+            |> List.sort (fun a b -> compare (latest b) (latest a))
+          in
+          Ok (`Assoc [ ("threads", `List (List.map thread (paged arguments ~default:20 found))); ("resultCountEstimate", `String (string_of_int (List.length found))) ]));
+    };
+    {
+      name = "get_thread";
+      about = "One thread with its messages, oldest first.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.required "threadId" `String "Thread id";
+          Tool.optional "messageFormat" (`Choice [ "MINIMAL"; "FULL_CONTENT"; "METADATA_ONLY" ]) "How much of each message";
+        ];
+      run =
+        (fun arguments ->
+          Result.bind (Tool.given arguments "threadId") (fun id ->
+              Option.to_result ~none:(Tool.unknown "thread" (`String id)) (Option.map thread (List.find_opt (fun (thread : World.Gmail.thread) -> thread.id = id) !threads))));
+    };
+    {
+      name = "list_labels";
+      about = "The mailbox's labels with their thread counts.";
+      access = Tool.Reads;
+      fields = [ Tool.optional "pageSize" `Integer "How many labels"; Tool.optional "pageToken" `String "Pagination token" ];
+      run =
+        (fun _ ->
+          let count wanted =
+            List.length
+              (List.filter (fun (thread : World.Gmail.thread) -> List.exists (fun (message : World.Gmail.message) -> List.for_all (fun id -> List.mem id message.labels) wanted) thread.messages) !threads)
+          in
+          Ok
+            (`Assoc
+               [
+                 ( "labels",
+                   `List
+                     (List.map
+                        (fun (label : World.Gmail.label) ->
+                          `Assoc
+                            [
+                              ("labelId", `String label.id);
+                              ("name", `String label.name);
+                              ("threadsTotal", `Int (if label.id = "DRAFT" then List.length !drafts else count [ label.id ]));
+                              ("threadsUnread", `Int (count [ label.id; "UNREAD" ]));
+                            ])
+                        labels) );
+               ]));
+    };
+    {
+      name = "list_drafts";
+      about = "Drafts, newest first.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "pageSize" `Integer "How many drafts";
+          Tool.optional "pageToken" `String "Pagination token";
+          Tool.optional "query" `String "Gmail search syntax";
+          Tool.optional "view" (`Choice [ "DRAFT_VIEW_METADATA_ONLY"; "DRAFT_VIEW_FULL" ]) "Which fields come back";
+        ];
+      run = (fun arguments -> Ok (`Assoc [ ("drafts", `List (List.map draft (paged arguments ~default:20 (List.rev !drafts)))) ]));
+    };
+    {
+      name = "create_draft";
+      about = "Save a draft: a new message, or a reply with replyToMessageId. The person sends it from Gmail.";
+      access = Tool.Changes;
+      fields =
+        [
+          Tool.optional "to" `Strings "Recipient addresses";
+          Tool.optional "cc" `Strings "Cc addresses";
+          Tool.optional "bcc" `Strings "Bcc addresses";
+          Tool.optional "subject" `String "Subject";
+          Tool.optional "body" `String "Plain text";
+          Tool.optional "htmlBody" `String "HTML";
+          Tool.optional "replyToMessageId" `String "The message this draft replies to";
+        ];
+      run =
+        (fun arguments ->
+          let replied =
+            Option.fold ~none:(Ok None)
+              ~some:(fun id ->
+                Option.to_result ~none:(Tool.unknown "message" (`String id))
+                  (List.find_map
+                     (fun (thread : World.Gmail.thread) ->
+                       Option.map (fun message -> Some (thread, message)) (List.find_opt (fun (message : World.Gmail.message) -> message.id = id) thread.messages))
+                     !threads))
+              (Tool.text arguments "replyToMessageId")
+          in
+          Result.map
+            (fun replied ->
+              let subject =
+                Option.value
+                  ~default:(Option.fold ~none:"" ~some:(fun (_, (message : World.Gmail.message)) -> if String.starts_with ~prefix:"Re: " message.subject then message.subject else "Re: " ^ message.subject) replied)
+                  (Tool.text arguments "subject")
+              in
+              let recipients =
+                match (listed arguments "to", replied) with [], Some (_, (message : World.Gmail.message)) -> [ message.sender ] | given, _ -> given
+              in
+              let saved =
+                ( Printf.sprintf "r%d" (List.length !drafts + 1),
+                  Option.fold ~none:"" ~some:(fun ((thread : World.Gmail.thread), _) -> thread.id) replied,
+                  recipients,
+                  listed arguments "cc",
+                  subject,
+                  Option.value ~default:"" (Tool.text arguments "body") )
+              in
+              drafts := !drafts @ [ saved ];
+              draft saved)
+            replied);
+    };
+    relabelled "label_thread" ~about:"Add labels to every message of a thread (STARRED to star it, UNREAD to mark it unread)." (fun added current ->
+        current @ List.filter (fun id -> not (List.mem id current)) added);
+    relabelled "unlabel_thread" ~about:"Remove labels from a thread (INBOX to archive it, UNREAD to mark it read)." (fun removed current ->
+        List.filter (fun id -> not (List.mem id removed)) current);
+  ]
+
+let calendar { World.Calendar.me; time_zone; calendars = primary, others; events } =
+  let events = ref events in
+  let response = function
+    | World.Calendar.Needs_action -> "needsAction"
+    | Accepted -> "accepted"
+    | Tentative -> "tentative"
+    | Declined -> "declined"
+  in
+  let event (event : World.Calendar.event) =
+    let moment at = `Assoc [ ("dateTime", `String at); ("timeZone", `String time_zone) ] in
+    let named email =
+      Option.fold ~none:email ~some:(fun (attendee : World.Calendar.attendee) -> attendee.name) (List.find_opt (fun (attendee : World.Calendar.attendee) -> attendee.email = email) event.attendees)
+    in
+    `Assoc
+      [
+        ("id", `String event.id);
+        ("status", `String "confirmed");
+        ("htmlLink", `String ("https://calendar.google.com/calendar/event?eid=" ^ event.id));
+        ("summary", `String event.summary);
+        ("description", `String event.description);
+        ("location", `String event.location);
+        ("organizer", `Assoc [ ("email", `String event.organizer); ("displayName", `String (named event.organizer)); ("self", `Bool (event.organizer = me)) ]);
+        ("start", moment event.start);
+        ("end", moment event.finish);
+        ( "attendees",
+          `List
+            (List.map
+               (fun (attendee : World.Calendar.attendee) ->
+                 `Assoc
+                   [
+                     ("email", `String attendee.email);
+                     ("displayName", `String attendee.name);
+                     ("organizer", `Bool (attendee.email = event.organizer));
+                     ("self", `Bool (attendee.email = me));
+                     ("responseStatus", `String (response attendee.response));
+                   ])
+               event.attendees) );
+        ("conferenceUrl", `String event.conference);
+        ("eventType", `String "DEFAULT");
+      ]
+  in
+  let found arguments =
+    Result.bind (Tool.given arguments "eventId") (fun id ->
+        Option.to_result ~none:(Tool.unknown "event" (`String id)) (List.find_opt (fun (event : World.Calendar.event) -> event.id = id) !events))
+  in
+  let replaced (changed : World.Calendar.event) =
+    events := List.map (fun (other : World.Calendar.event) -> if other.id = changed.id then changed else other) !events;
+    event changed
+  in
+  let local time = if String.length time >= 19 then String.sub time 0 19 else if String.length time = 16 then time ^ ":00" else time in
+  let which = Tool.optional "calendarId" `String "Calendar id (an email address); the primary calendar by default" in
+  let notify = Tool.optional "notificationLevel" (`Choice [ "NONE"; "EXTERNAL_ONLY"; "ALL" ]) "Who gets an email about it" in
+  [
+    {
+      Tool.name = "list_calendars";
+      about = "The calendars the person sees.";
+      access = Tool.Reads;
+      fields = [ Tool.optional "pageSize" `Integer "How many calendars"; Tool.optional "pageToken" `String "Pagination token" ];
+      run =
+        (fun _ ->
+          Ok
+            (`Assoc
+               [
+                 ( "calendars",
+                   `List
+                     (List.map
+                        (fun (calendar : World.Calendar.calendar) ->
+                          `Assoc
+                            [ ("id", `String calendar.id); ("summary", `String calendar.summary); ("description", `String calendar.description); ("timeZone", `String time_zone) ])
+                        (primary :: others)) );
+               ]));
+    };
+    {
+      name = "list_events";
+      about = "Events of a calendar between startTime and endTime, by start time.";
+      access = Tool.Reads;
+      fields =
+        [
+          which;
+          Tool.optional "startTime" `String "Lower bound, ISO 8601";
+          Tool.optional "endTime" `String "Upper bound, ISO 8601";
+          Tool.optional "timeZone" `String "IANA zone of times given without one";
+          Tool.optional "orderBy" (`Choice [ "default"; "startTime"; "startTimeDesc"; "lastModified" ]) "Sort order";
+          Tool.optional "fullText" `String "Words in the title, description, location or attendees";
+          Tool.optional "pageSize" `Integer "How many events, 100 by default";
+          Tool.optional "pageToken" `String "Pagination token";
+        ];
+      run =
+        (fun arguments ->
+          let calendar = Option.value ~default:primary.id (Tool.text arguments "calendarId") in
+          let within (event : World.Calendar.event) =
+            (event.calendar = calendar || (calendar = "primary" && event.calendar = primary.id))
+            && Option.fold ~none:true ~some:(fun from -> event.finish > local from) (Tool.text arguments "startTime")
+            && Option.fold ~none:true ~some:(fun until -> event.start < local until) (Tool.text arguments "endTime")
+            && Option.fold ~none:true
+                 ~some:(fun words ->
+                   contains
+                     ~within:(String.concat " " ([ event.summary; event.description; event.location ] @ List.map (fun (attendee : World.Calendar.attendee) -> attendee.name) event.attendees))
+                     words)
+                 (Tool.text arguments "fullText")
+          in
+          let ordered = List.sort (fun (a : World.Calendar.event) (b : World.Calendar.event) -> compare a.start b.start) (List.filter within !events) in
+          Ok
+            (`Assoc
+               [
+                 ("summary", `String (Option.fold ~none:calendar ~some:(fun (found : World.Calendar.calendar) -> found.summary) (List.find_opt (fun (one : World.Calendar.calendar) -> one.id = calendar) (primary :: others))));
+                 ("timeZone", `String time_zone);
+                 ("accessRole", `String "owner");
+                 ("events", `List (List.map event (paged arguments ~default:100 (match Tool.text arguments "orderBy" with Some "startTimeDesc" -> List.rev ordered | _ -> ordered))));
+               ]));
+    };
+    {
+      name = "get_event";
+      about = "One event with its attendees.";
+      access = Tool.Reads;
+      fields = [ Tool.required "eventId" `String "Event id"; which ];
+      run = (fun arguments -> Result.map event (found arguments));
+    };
+    {
+      name = "create_event";
+      about = "Create an event and invite its attendees.";
+      access = Tool.Changes;
+      fields =
+        [
+          Tool.required "summary" `String "Title";
+          Tool.required "startTime" `String "Start, ISO 8601, e.g. 2026-11-19T12:00:00";
+          Tool.required "endTime" `String "End, ISO 8601";
+          Tool.optional "attendees" `Objects "Attendees, each {email}";
+          Tool.optional "description" `String "Description";
+          Tool.optional "location" `String "Location";
+          Tool.optional "addGoogleMeetUrl" `Boolean "Add a Google Meet link";
+          Tool.optional "timeZone" `String "IANA zone";
+          which;
+          notify;
+        ];
+      run =
+        (fun arguments ->
+          Result.bind (Tool.given arguments "summary") (fun summary ->
+              Result.bind (Tool.given arguments "startTime") (fun start ->
+                  Result.map
+                    (fun finish ->
+                      let id = Printf.sprintf "ev%02d" (List.length !events + 1) in
+                      let invited =
+                        match Yojson.Safe.Util.member "attendees" arguments with
+                        | `List guests ->
+                            List.filter_map
+                              (fun guest ->
+                                Option.map
+                                  (fun email ->
+                                    {
+                                      World.Calendar.email;
+                                      name = String.capitalize_ascii (List.hd (String.split_on_char '@' email));
+                                      response = World.Calendar.Needs_action;
+                                    })
+                                  (Tool.text guest "email"))
+                              guests
+                        | _ -> []
+                      in
+                      let created =
+                        {
+                          World.Calendar.id;
+                          calendar = (match Tool.text arguments "calendarId" with None | Some "primary" -> primary.id | Some other -> other);
+                          summary;
+                          description = Option.value ~default:"" (Tool.text arguments "description");
+                          location = Option.value ~default:"" (Tool.text arguments "location");
+                          start = local start;
+                          finish = local finish;
+                          organizer = me;
+                          attendees = { email = me; name = primary.summary; response = World.Calendar.Accepted } :: invited;
+                          conference = Tool.flag arguments "addGoogleMeetUrl" ~set:("https://meet.google.com/tea-" ^ id) ~unset:"";
+                        }
+                      in
+                      events := !events @ [ created ];
+                      event created)
+                    (Tool.given arguments "endTime"))));
+    };
+    {
+      name = "update_event";
+      about = "Change an event's title, time, place or description.";
+      access = Tool.Changes;
+      fields =
+        [
+          Tool.required "eventId" `String "Event id";
+          Tool.optional "summary" `String "Title";
+          Tool.optional "startTime" `String "Start, ISO 8601";
+          Tool.optional "endTime" `String "End, ISO 8601";
+          Tool.optional "description" `String "Description";
+          Tool.optional "location" `String "Location";
+          which;
+          notify;
+        ];
+      run =
+        (fun arguments ->
+          Result.map
+            (fun (found : World.Calendar.event) ->
+              let text key current = Option.value ~default:current (Tool.text arguments key) in
+              replaced
+                {
+                  found with
+                  summary = text "summary" found.summary;
+                  description = text "description" found.description;
+                  location = text "location" found.location;
+                  start = local (text "startTime" found.start);
+                  finish = local (text "endTime" found.finish);
+                })
+            (found arguments));
+    };
+    {
+      name = "delete_event";
+      about = "Delete an event.";
+      access = Tool.Changes;
+      fields = [ Tool.required "eventId" `String "Event id"; which; notify ];
+      run =
+        (fun arguments ->
+          Result.map
+            (fun (found : World.Calendar.event) ->
+              events := List.filter (fun (other : World.Calendar.event) -> other.id <> found.id) !events;
+              match event found with `Assoc fields -> `Assoc (("status", `String "cancelled") :: List.remove_assoc "status" fields) | other -> other)
+            (found arguments));
+    };
+    {
+      name = "respond_to_event";
+      about = "Answer an invitation: accepted, tentative or declined.";
+      access = Tool.Changes;
+      fields =
+        [
+          Tool.required "eventId" `String "Event id";
+          Tool.required "responseStatus" (`Choice [ "accepted"; "tentative"; "declined" ]) "The answer";
+          Tool.optional "responseComment" `String "A comment for the organizer";
+          which;
+          notify;
+        ];
+      run =
+        (fun arguments ->
+          Result.bind (found arguments) (fun (found : World.Calendar.event) ->
+              Result.bind (Tool.given arguments "responseStatus") (fun status ->
+                  Result.map
+                    (fun answer ->
+                      replaced
+                        {
+                          found with
+                          attendees =
+                            List.map (fun (attendee : World.Calendar.attendee) -> if attendee.email = me then { attendee with response = answer } else attendee) found.attendees;
+                        })
+                    (match status with
+                    | "accepted" -> Ok World.Calendar.Accepted
+                    | "tentative" -> Ok World.Calendar.Tentative
+                    | "declined" -> Ok World.Calendar.Declined
+                    | other -> Error { Tool.code = "invalid_response"; id = `String other; text = "No response status " ^ other }))));
+    };
+  ]
+
+let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
+  [
+    ("slack", fun () -> slack world.World.slack);
+    ("gdrive", fun () -> gdrive world.World.gdrive);
+    ("gmail", fun () -> gmail world.World.gmail);
+    ("calendar", fun () -> calendar world.World.calendar);
+  ]

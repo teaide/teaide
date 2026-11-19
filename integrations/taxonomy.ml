@@ -264,15 +264,51 @@ let world =
           ];
       };
     calendar =
-      {
-        World.Calendar.events =
-          [
-            ("10:00", "10:15", "Taxonomy standup", "Anya, Igor, Lena, Misha, Oleg", "Zoom");
-            ("12:00", "13:00", "Editor UX review", "Lena, Anya, Misha", "Design room");
-            ("15:00", "15:30", "1.5 grooming", "Anya, Igor, Misha", "Zoom");
-            ("17:30", "18:00", "Release 1.4 go/no-go", "Everyone", "Zoom");
-          ];
-      };
+      (let guest name response = { World.Calendar.email = String.lowercase_ascii name ^ "@taxonomy.dev"; name; response } in
+       let team = List.map (fun name -> guest name World.Calendar.Accepted) [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ] in
+       let event ?(calendar = "anya@taxonomy.dev") ?(conference = "") ?(organizer = "anya@taxonomy.dev") id day start finish summary location attendees description =
+         {
+           World.Calendar.id;
+           calendar;
+           summary;
+           description;
+           location;
+           start = Printf.sprintf "2026-11-%sT%s:00" day start;
+           finish = Printf.sprintf "2026-11-%sT%s:00" day finish;
+           organizer;
+           attendees;
+           conference;
+         }
+       in
+       {
+         World.Calendar.me = "anya@taxonomy.dev";
+         time_zone = "Europe/Berlin";
+         calendars =
+           ( { id = "anya@taxonomy.dev"; summary = "Anya Petrova"; description = "Primary calendar" },
+             [ { id = "releases@taxonomy.dev"; summary = "Taxonomy releases"; description = "Freezes, go/no-go and release days" } ] );
+         events =
+           [
+             event "ev01" "18" "10:00" "10:15" "Taxonomy standup" "Zoom" team "Who is doing what, release 1.4 blockers." ~conference:"https://zoom.us/j/86410021";
+             event "ev02" "18" "12:00" "13:00" "Editor UX review" "Design room"
+               [ guest "Lena" World.Calendar.Accepted; guest "Anya" World.Calendar.Accepted; guest "Misha" World.Calendar.Tentative ]
+               "Autosave toast and the dark editor toolbar, Figma \"Taxonomy — Dashboard 1.4\"." ~organizer:"lena@taxonomy.dev";
+             event "ev03" "18" "15:00" "15:30" "1.5 grooming" "Zoom"
+               [ guest "Anya" World.Calendar.Accepted; guest "Igor" World.Calendar.Needs_action; guest "Misha" World.Calendar.Accepted ]
+               "Dark OG images (TAX-137), the empty dashboard call to action (TAX-140)." ~conference:"https://zoom.us/j/86410022";
+             event "ev04" "18" "17:30" "18:00" "Release 1.4 go/no-go" "Zoom" team
+               "Status of TAX-131 and TAX-138, the failed production build dpl_9Kx2mT, the rollout plan." ~conference:"https://zoom.us/j/86410023";
+             event "ev05" "19" "11:00" "11:45" "Stripe live mode review" "Zoom"
+               [ guest "Igor" World.Calendar.Accepted; guest "Anya" World.Calendar.Needs_action; guest "Oleg" World.Calendar.Accepted ]
+               "Test and live keys, webhook secret rotation, STRIPE_PRO_PRICE_ID." ~organizer:"igor@taxonomy.dev" ~conference:"https://zoom.us/j/86410024";
+             event "ev06" "19" "18:00" "18:15" "Code freeze 1.4" "" team "No merges to main after 18:00 except release blockers." ~calendar:"releases@taxonomy.dev";
+             event "ev07" "20" "10:00" "10:15" "Taxonomy standup" "Zoom" team "Who is doing what, release 1.4 blockers." ~conference:"https://zoom.us/j/86410021";
+             event "ev08" "20" "12:00" "12:30" "Release 1.4: editor-autosave to 100%" "" team
+               "If Sentry shows no new errors after the 10:00 rollout to 50%." ~calendar:"releases@taxonomy.dev";
+             event "ev09" "20" "14:00" "15:00" "Editor demo for PRO customers" "Zoom"
+               [ guest "Lena" World.Calendar.Accepted; guest "Anya" World.Calendar.Needs_action ]
+               "Show autosave and dark mode to Northwind Notes and Lumen Docs." ~organizer:"lena@taxonomy.dev" ~conference:"https://zoom.us/j/86410025";
+           ];
+       });
     sentry =
       {
         World.Sentry.project = "taxonomy";
@@ -434,38 +470,119 @@ let world =
           ];
       };
     gdrive =
-      {
-        World.Gdrive.files =
-          [
-            ( "d1",
-              "Taxonomy — signup funnel (November)",
-              "application/vnd.google-apps.spreadsheet",
-              "Anya",
-              "2026-11-17T18:20",
-              "Step,Users,Conversion\nVisited /,18400,100%\nOpened /register,4200,23%\nSigned in,3100,17%\nCreated first post,1240,7%\nUpgraded to PRO,96,0.5%" );
-            ("d2", "Release 1.4 rollout plan", "application/vnd.google-apps.document", "Anya", "2026-11-17T12:00", "Thu 18:00: freeze. Fri 10:00: editor-autosave to 50%, 12:00: 100% if Sentry shows no new errors. Migrations run only after a green Vercel build.");
-            ("d3", "Stripe: PRO plan pricing", "application/vnd.google-apps.spreadsheet", "Igor", "2026-11-10T15:45", "Plan,Price,Stripe price\nFree,$0 (3 posts),—\nPRO monthly,$10,price_1OPro14Monthly\nPRO yearly,$96,price_1OPro14Yearly");
-            ("d4", "Research: why writers lose drafts", "application/vnd.google-apps.document", "Lena", "2026-11-14T11:30", "10 interviews. 7 lost a draft: they closed the tab before pressing Save. Recommendation: autosave every 10 seconds (TAX-128).");
-            ("d5", "TAX-131: posts API logs", "text/plain", "Oleg", "2026-11-18T09:10", "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database.\n  at GET (app/api/posts/route.ts:23:33)\n1240 failed requests since 08:45");
-            ("d6", "Sprint 21 retro: summary", "application/vnd.google-apps.document", "Anya", "2026-11-14T17:00", "Went well: the billing page shipped early, docs build fast. Slowed us down: Prisma migrations surprised prod twice, Stripe test and live keys mixed up. Action items: migrations only after a green build, editor e2e on every PR.");
-            ("d7", "Taxonomy — 1.5 roadmap", "application/vnd.google-apps.document", "Anya", "2026-11-16T10:00", "Dark OG images (TAX-137), the empty dashboard call to action (TAX-140), team workspaces.");
-          ];
-      };
+      (let folder = "application/vnd.google-apps.folder"
+       and doc = "application/vnd.google-apps.document"
+       and sheet = "application/vnd.google-apps.spreadsheet" in
+       let team role = [ { World.Gdrive.role; kind = "domain"; name = "Taxonomy"; email = "" } ] in
+       let owned name = { World.Gdrive.role = "owner"; kind = "user"; name; email = String.lowercase_ascii name ^ "@taxonomy.dev" } in
+       let file ?(parent = "root") ?(description = "") id title mime owner modified shared content =
+         {
+           World.Gdrive.id;
+           title;
+           parent;
+           mime;
+           owner = String.lowercase_ascii owner ^ "@taxonomy.dev";
+           created = "2026-11-03T09:00:00Z";
+           modified = modified ^ ":00Z";
+           description;
+           content;
+           shared = owned owner :: shared;
+         }
+       in
+       {
+         World.Gdrive.me = "anya@taxonomy.dev";
+         files =
+           [
+             file "f1" "Release 1.4" folder "Anya" "2026-11-17T12:00" (team "writer") "" ~description:"Plans and logs of the 1.4 release";
+             file "f2" "Research" folder "Lena" "2026-11-14T11:30" (team "reader") "";
+             file "f3" "Billing" folder "Igor" "2026-11-10T15:45" [] "";
+             file "d1" "Taxonomy — signup funnel (November)" sheet "Anya" "2026-11-17T18:20" (team "reader")
+               "Step,Users,Conversion\nVisited /,18400,100%\nOpened /register,4200,23%\nSigned in,3100,17%\nCreated first post,1240,7%\nUpgraded to PRO,96,0.5%";
+             file "d2" "Release 1.4 rollout plan" doc "Anya" "2026-11-17T12:00" (team "commenter") ~parent:"f1"
+               "Thu 18:00: freeze. Fri 10:00: editor-autosave to 50%, 12:00: 100% if Sentry shows no new errors. Migrations run only after a green Vercel build.";
+             file "d3" "Stripe: PRO plan pricing" sheet "Igor" "2026-11-10T15:45" [] ~parent:"f3"
+               "Plan,Price,Stripe price\nFree,$0 (3 posts),—\nPRO monthly,$10,price_1OPro14Monthly\nPRO yearly,$96,price_1OPro14Yearly";
+             file "d4" "Research: why writers lose drafts" doc "Lena" "2026-11-14T11:30" (team "reader") ~parent:"f2"
+               "10 interviews. 7 lost a draft: they closed the tab before pressing Save. Recommendation: autosave every 10 seconds (TAX-128).";
+             file "d5" "TAX-131: posts API logs" "text/plain" "Oleg" "2026-11-18T09:10" (team "reader") ~parent:"f1"
+               "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database.\n  at GET (app/api/posts/route.ts:23:33)\n1240 failed requests since 08:45";
+             file "d6" "Sprint 21 retro: summary" doc "Anya" "2026-11-14T17:00" (team "reader")
+               "Went well: the billing page shipped early, docs build fast. Slowed us down: Prisma migrations surprised prod twice, Stripe test and live keys mixed up. Action items: migrations only after a green build, editor e2e on every PR.";
+             file "d7" "Taxonomy — 1.5 roadmap" doc "Anya" "2026-11-16T10:00" (team "commenter")
+               "Dark OG images (TAX-137), the empty dashboard call to action (TAX-140), team workspaces.";
+           ];
+       });
     gmail =
-      {
-        World.Gmail.address = "you@taxonomy.dev";
-        emails =
-          [
-            ("m1", "Vercel <notifications@vercel.com>", "you@taxonomy.dev", "Failed production deployment on taxonomy", "2026-11-18 08:44", "dpl_9Kx2mT failed: Invalid environment variables: STRIPE_PRO_PRICE_ID Required.", [ "INBOX"; "UNREAD" ]);
-            ("m2", "Stripe <support@stripe.com>", "you@taxonomy.dev", "Your live mode PRO price is active", "2026-11-14 16:30", "price_1OPro14Monthly is active in live mode. Test mode subscriptions do not exist in live mode.", [ "INBOX" ]);
-            ("m3", "Sentry <noreply@sentry.io>", "you@taxonomy.dev", "taxonomy: 3 new issues this week", "2026-11-18 07:00", "StripeInvalidRequestError in BillingPage: 58 events; Editor.js holder missing: 214; Missing template id: 31.", [ "INBOX"; "UNREAD" ]);
-            ("m4", "Anya <anya@taxonomy.dev>", "team@taxonomy.dev", "1.4 rollout plan", "2026-11-17 12:05", "Team, the plan is in Google Drive, \"Release 1.4 rollout plan\". Go/no-go today at 17:30, we decide on TAX-131 and TAX-138.", [ "INBOX" ]);
-            ("m5", "Maya Chen <maya@northwindnotes.io>", "you@taxonomy.dev", "Charged twice for PRO", "2026-11-17 19:40", "We clicked Upgrade twice and now have two PRO subscriptions on our card. Can you refund one?", [ "INBOX"; "UNREAD" ]);
-            ("m6", "Figma <comments@figma.com>", "you@taxonomy.dev", "Oleg commented on \"Taxonomy — Dashboard 1.4\"", "2026-11-17 15:02", "\"What does the dashboard show before the first post? TAX-140\" on the frame \"Empty state\".", [ "INBOX" ]);
-            ("m7", "Oleg <oleg@taxonomy.dev>", "team@taxonomy.dev", "1.4 regression: two blockers", "2026-11-18 09:30", "Failed cases: the posts list on the dashboard (TAX-131) and Upgrade clicked twice (TAX-138). Everything else is green.", [ "INBOX"; "UNREAD" ]);
-            ("m8", "Zoom <no-reply@zoom.us>", "you@taxonomy.dev", "\"Editor UX review\" recording is ready", "2026-11-17 13:10", "The meeting recording and transcript are available in the Zoom cloud.", [ "INBOX" ]);
-          ];
-      };
+      (let me = "you@taxonomy.dev" in
+       let message ?(cc = []) ?(recipients = [ me ]) id sender subject date body labels = { World.Gmail.id; sender; recipients; cc; subject; date; body; labels } in
+       let single id sender subject date body labels = { World.Gmail.id = "t" ^ id; messages = [ message ("m" ^ id) sender subject date body labels ] } in
+       {
+         World.Gmail.address = me;
+         labels =
+           [
+             { id = "INBOX"; name = "Inbox" };
+             { id = "UNREAD"; name = "Unread" };
+             { id = "STARRED"; name = "Starred" };
+             { id = "SENT"; name = "Sent" };
+             { id = "DRAFT"; name = "Drafts" };
+             { id = "Label_1"; name = "Alerts" };
+             { id = "Label_2"; name = "Customers" };
+             { id = "Label_3"; name = "Release 1.4" };
+           ];
+         threads =
+           [
+             single "1" "Vercel <notifications@vercel.com>" "Failed production deployment on taxonomy" "2026-11-18 08:44"
+               "dpl_9Kx2mT failed: Invalid environment variables: STRIPE_PRO_PRICE_ID Required." [ "INBOX"; "UNREAD"; "Label_1" ];
+             single "2" "Stripe <support@stripe.com>" "Your live mode PRO price is active" "2026-11-14 16:30"
+               "price_1OPro14Monthly is active in live mode. Test mode subscriptions do not exist in live mode." [ "INBOX" ];
+             single "3" "Sentry <noreply@sentry.io>" "taxonomy: 3 new issues this week" "2026-11-18 07:00"
+               "StripeInvalidRequestError in BillingPage: 58 events; Editor.js holder missing: 214; Missing template id: 31." [ "INBOX"; "UNREAD"; "Label_1" ];
+             {
+               id = "t4";
+               messages =
+                 [
+                   message "m4" "Anya <anya@taxonomy.dev>" "1.4 rollout plan" "2026-11-17 12:05" ~recipients:[ "team@taxonomy.dev" ]
+                     "Team, the plan is in Google Drive, \"Release 1.4 rollout plan\". Go/no-go today at 17:30, we decide on TAX-131 and TAX-138."
+                     [ "INBOX"; "Label_3" ];
+                   message "m4b" "Igor <igor@taxonomy.dev>" "Re: 1.4 rollout plan" "2026-11-17 12:40" ~recipients:[ "team@taxonomy.dev" ]
+                     "One change: migrations only after a green Vercel build. I added it to the plan." [ "INBOX"; "Label_3" ];
+                   message "m4c" "Oleg <oleg@taxonomy.dev>" "Re: 1.4 rollout plan" "2026-11-17 14:15" ~recipients:[ "team@taxonomy.dev" ] ~cc:[ me ]
+                     "Regression run is booked for Thursday morning on the preview." [ "INBOX"; "Label_3" ];
+                 ];
+             };
+             {
+               id = "t5";
+               messages =
+                 [
+                   message "m5" "Maya Chen <maya@northwindnotes.io>" "Charged twice for PRO" "2026-11-17 19:40"
+                     "We clicked Upgrade twice and now have two PRO subscriptions on our card. Can you refund one?" [ "INBOX"; "UNREAD"; "STARRED"; "Label_2" ];
+                   message "m5b" "Maya Chen <maya@northwindnotes.io>" "Re: Charged twice for PRO" "2026-11-18 09:15"
+                     "Adding the two receipts from Stripe. Both are dated November 17." [ "INBOX"; "UNREAD"; "Label_2" ];
+                 ];
+             };
+             single "6" "Figma <comments@figma.com>" "Oleg commented on \"Taxonomy — Dashboard 1.4\"" "2026-11-17 15:02"
+               "\"What does the dashboard show before the first post? TAX-140\" on the frame \"Empty state\"." [ "INBOX" ];
+             {
+               id = "t7";
+               messages =
+                 [
+                   message "m7" "Oleg <oleg@taxonomy.dev>" "1.4 regression: two blockers" "2026-11-18 09:30" ~recipients:[ "team@taxonomy.dev" ]
+                     "Failed cases: the posts list on the dashboard (TAX-131) and Upgrade clicked twice (TAX-138). Everything else is green."
+                     [ "INBOX"; "UNREAD"; "Label_3" ];
+                 ];
+             };
+             single "8" "Zoom <no-reply@zoom.us>" "\"Editor UX review\" recording is ready" "2026-11-17 13:10"
+               "The meeting recording and transcript are available in the Zoom cloud." [ "INBOX" ];
+             {
+               id = "t9";
+               messages =
+                 [
+                   message "m9" ("You <" ^ me ^ ">") "Status page: posts API" "2026-11-18 09:25" ~recipients:[ "status@taxonomy.dev" ]
+                     "Investigating: the posts list on the dashboard fails to load. A fix is rolling out." [ "SENT" ];
+                 ];
+             };
+           ];
+       });
     zoom =
       {
         World.Zoom.meetings =

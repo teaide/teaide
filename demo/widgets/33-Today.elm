@@ -96,14 +96,29 @@ update msg model =
             ( { model
                 | events =
                     received
-                        (Json.Decode.field "events"
-                            (Json.Decode.list
-                                (Json.Decode.map5 Event
-                                    (Json.Decode.field "start" Json.Decode.string)
-                                    (Json.Decode.field "end" Json.Decode.string)
-                                    (Json.Decode.field "title" Json.Decode.string)
-                                    (Json.Decode.field "attendees" Json.Decode.string)
-                                    (Json.Decode.field "place" Json.Decode.string)
+                        (Json.Decode.map
+                            (\dated ->
+                                List.map Tuple.second
+                                    (List.filter (\( day, _ ) -> Just day == Maybe.map Tuple.first (List.head dated)) dated)
+                            )
+                            (Json.Decode.field "events"
+                                (Json.Decode.list
+                                    (Json.Decode.map2 Tuple.pair
+                                        (Json.Decode.map (String.left 10) (Json.Decode.at [ "start", "dateTime" ] Json.Decode.string))
+                                        (Json.Decode.map5 Event
+                                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "start", "dateTime" ] Json.Decode.string))
+                                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "end", "dateTime" ] Json.Decode.string))
+                                            (Json.Decode.field "summary" Json.Decode.string)
+                                            (Json.Decode.map (String.join ", ")
+                                        (Json.Decode.field "attendees"
+                                            (Json.Decode.list
+                                                (Json.Decode.map (\name -> Maybe.withDefault name (List.head (String.words name))) (Json.Decode.field "displayName" Json.Decode.string))
+                                            )
+                                        )
+                                    )
+                                            (Json.Decode.field "location" Json.Decode.string)
+                                        )
+                                    )
                                 )
                             )
                         )

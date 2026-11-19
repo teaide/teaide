@@ -48,7 +48,28 @@ module Github = struct
 end
 
 module Calendar = struct
-  type t = { events : (string * string * string * string * string) list  (** Start, end, title, attendees, place. *) }
+  type response = Needs_action | Accepted | Tentative | Declined
+
+  type attendee = { email : string; name : string; response : response }
+
+  (** An event of one calendar; [start] and [finish] are local ISO 8601 times, [conference] a meeting link or "". *)
+  type event = {
+    id : string;
+    calendar : string;
+    summary : string;
+    description : string;
+    location : string;
+    start : string;
+    finish : string;
+    organizer : string;
+    attendees : attendee list;
+    conference : string;
+  }
+
+  (** A calendar the person sees; its id is an email address, the primary one their own. *)
+  type calendar = { id : string; summary : string; description : string }
+
+  type t = { me : string; time_zone : string; calendars : calendar * calendar list; events : event list }  (** The primary calendar first. *)
 end
 
 module Sentry = struct
@@ -97,14 +118,34 @@ module Figma = struct
 end
 
 module Gdrive = struct
-  type t = { files : (string * string * string * string * string * string) list  (** Id, name, MIME type, owner, modified, content. *) }
+  type permission = { role : string; kind : string; name : string; email : string }
+
+  (** A file or a folder (MIME type application/vnd.google-apps.folder); [parent] is a folder id or "root", times are RFC 3339. *)
+  type file = {
+    id : string;
+    title : string;
+    parent : string;
+    mime : string;
+    owner : string;
+    created : string;
+    modified : string;
+    description : string;
+    content : string;
+    shared : permission list;
+  }
+
+  type t = { me : string; files : file list }  (** [me]: the email of the person whose Drive it is. *)
 end
 
 module Gmail = struct
-  type t = {
-    address : string;  (** The mailbox owner's address, the sender of sent mail. *)
-    emails : (string * string * string * string * string * string * string list) list;  (** Id, from, to, subject, date, body, labels. *)
-  }
+  (** One message; [date] is "YYYY-MM-DD HH:MM", [labels] are label ids. *)
+  type message = { id : string; sender : string; recipients : string list; cc : string list; subject : string; date : string; body : string; labels : string list }
+
+  type thread = { id : string; messages : message list }  (** Oldest message first. *)
+
+  type label = { id : string; name : string }
+
+  type t = { address : string; labels : label list; threads : thread list }  (** [address]: the mailbox owner's, the sender of drafts. *)
 end
 
 module Zoom = struct

@@ -193,28 +193,6 @@ let github { World.Github.repository; pulls } =
     };
   ]
 
-let calendar { World.Calendar.events } =
-  [
-    {
-      Tool.name = "list_events";
-      about = "Today's calendar events.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`Assoc
-               [
-                 ( "events",
-                   `List
-                     (List.map
-                        (fun (start, finish, title, people, place) ->
-                          `Assoc [ ("start", `String start); ("end", `String finish); ("title", `String title); ("attendees", `String people); ("place", `String place) ])
-                        events) );
-               ]));
-    };
-  ]
-
 let sentry { World.Sentry.project; issues; frames } =
   let summary (id, title, culprit, count, users, level, seen) =
     [
@@ -299,7 +277,6 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("jira", fun () -> jira world.World.jira);
     ("miro", fun () -> miro world.World.miro);
     ("github", fun () -> github world.World.github);
-    ("calendar", fun () -> calendar world.World.calendar);
     ("sentry", fun () -> sentry world.World.sentry);
     ("notion", fun () -> notion world.World.notion);
   ]
