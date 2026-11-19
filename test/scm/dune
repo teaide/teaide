@@ -3,4 +3,4 @@
 (tests
  (names test_hunks test_search test_text)
  (modules :standard)
- (libraries yojson unix re))
+ (libraries pbt qcheck-core yojson unix re))

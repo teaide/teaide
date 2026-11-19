@@ -1,0 +1,5 @@
+(copy_files# ../../../protocol/schema/schema.ml)
+
+(test
+ (name pbt_protocol)
+ (libraries pbt protocol yojson qcheck-core))
