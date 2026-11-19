@@ -814,48 +814,6 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
     };
   ]
 
-let posthog { World.Posthog.project; insights } =
-  let funnel steps =
-    let first = Option.fold ~none:1 ~some:(fun (_, count) -> max 1 count) (List.nth_opt steps 0) in
-    `List
-      (List.map
-         (fun (name, count) ->
-           `Assoc [ ("name", `String name); ("count", `Int count); ("conversion", `Float (Float.round (float_of_int count *. 1000. /. float_of_int first) /. 10.)) ])
-         steps)
-  in
-  let summary (id, name, description, updated, shape) =
-    [
-      ("id", `Int id);
-      ("name", `String name);
-      ("kind", `String (match shape with World.Posthog.Funnel _ -> "funnel" | World.Posthog.Trend _ -> "trend"));
-      ("description", `String description);
-      ("updated", `String updated);
-    ]
-  in
-  [
-    {
-      Tool.name = "insights-get-all";
-      about = "Saved insights of the " ^ project ^ " project.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("insights", `List (List.map (fun insight -> `Assoc (summary insight)) insights)) ]));
-    };
-    {
-      name = "insight-get";
-      about = "Insight data: trend points or funnel steps.";
-      access = Tool.Reads;
-      fields = [ Tool.required "insightId" `Integer "Insight id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given_number arguments "insightId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "insight" (`Int id))
-                (Option.map
-                   (fun ((_, _, _, _, shape) as insight) ->
-                     `Assoc (summary insight @ [ (match shape with World.Posthog.Funnel steps -> ("steps", funnel steps) | World.Posthog.Trend { start; step; values } -> ("points", series ~start ~step values)) ]))
-                   (List.find_opt (fun (i, _, _, _, _) -> i = id) insights))));
-    };
-  ]
-
 let docker { World.Docker.containers; states; images; logs; quiet } =
   let states = Hashtbl.of_seq (List.to_seq states) in
   let container (id, name, image, ports) =
@@ -938,6 +896,6 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("cloudflare", fun () -> cloudflare world.World.cloudflare);
     ("actions", fun () -> actions world.World.actions);
     ("launchdarkly", fun () -> Demo_launchdarkly.tools world.World.launchdarkly);
-    ("posthog", fun () -> posthog world.World.posthog);
+    ("posthog", fun () -> Demo_posthog.tools world.World.posthog);
     ("docker", fun () -> docker world.World.docker);
   ]

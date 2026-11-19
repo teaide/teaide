@@ -404,9 +404,12 @@ module Posthog = struct
   (** An insight's data: funnel steps with user counts, or a trend from a start time in steps of minutes. *)
   type shape = Funnel of (string * int) list | Trend of { start : int * int; step : int; values : float list }
 
+  type flag = { id : int; key : string; name : string; active : [ `Active | `Inactive ]; rollout : int;  (** Percent of users. *) tags : string list }
+
   type t = {
     project : string;
     insights : (int * string * string * string * shape) list;  (** Id, name, description, updated, data. *)
+    flags : flag list;
   }
 end
 

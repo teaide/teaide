@@ -1013,6 +1013,12 @@ let world =
     posthog =
       {
         World.Posthog.project = "Kaiten";
+        flags =
+          [
+            { World.Posthog.id = 21; key = "new-onboarding"; name = "New onboarding screens"; active = `Active; rollout = 20; tags = [ "KAI-105" ] };
+            { World.Posthog.id = 22; key = "sbp-payments"; name = "SBP payments"; active = `Active; rollout = 50; tags = [ "KAI-104" ] };
+            { World.Posthog.id = 23; key = "address-autodetect"; name = "Address auto-detection"; active = `Inactive; rollout = 0; tags = [ "KAI-112" ] };
+          ];
         insights =
           [
             ( 301,

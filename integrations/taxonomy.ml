@@ -1331,6 +1331,13 @@ let world =
     posthog =
       {
         World.Posthog.project = "Taxonomy";
+        flags =
+          [
+            { World.Posthog.id = 31; key = "editor-autosave"; name = "Editor autosave experiment"; active = `Active; rollout = 20; tags = [ "TAX-128" ] };
+            { World.Posthog.id = 32; key = "pricing-yearly-first"; name = "Pricing: yearly plan first"; active = `Active; rollout = 50; tags = [ "growth" ] };
+            { World.Posthog.id = 33; key = "empty-dashboard-cta"; name = "Empty dashboard call to action"; active = `Inactive; rollout = 0; tags = [ "TAX-140" ] };
+            { World.Posthog.id = 34; key = "upgrade-button-loading"; name = "Upgrade button stays disabled"; active = `Active; rollout = 100; tags = [ "TAX-138" ] };
+          ];
         insights =
           [
             ( 401,

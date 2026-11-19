@@ -466,12 +466,15 @@ block("stripe", async () => {
     ["StripePayments", /Failure reason/],
     ["StripeCustomers", /Rita Patel/],
     ["StripeSubscriptions", /Grace Wu/],
-    ["Payments", /Stripe: payments[\s\S]*Sam Lee/],
   ]) {
     await reveal(name);
     check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
     await shoot(name);
   }
+
+  await screen("Payments");
+  check("the Payments screen reads the same Stripe tools", !!(await screenShows(/Stripe: payments[\s\S]*Sam Lee/)), (await screenText()).slice(0, 300));
+  await cards();
 
   check("stripe switches to live", !!(await use("stripe", "live", "list_available_accounts_or_orgs", {})));
   await reveal("StripeSubscriptions");
@@ -537,12 +540,15 @@ block("launchdarkly", async () => {
   for (const [name, pattern] of [
     ["LaunchdarklyFlags", /Editor: autosave drafts/],
     ["LaunchdarklyFlag", /Default rule/],
-    ["Flags", /editor-autosave/],
   ]) {
     await reveal(name);
     check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
     await shoot(name);
   }
+
+  await screen("Flags");
+  check("the Flags screen reads the hosted LaunchDarkly tools", !!(await screenShows(/Editor: autosave drafts[\s\S]*TAX-128/)), (await screenText()).slice(0, 300));
+  await cards();
 
   check("launchdarkly switches to live", !!(await use("launchdarkly", "live", "get-projects", {})));
   await reveal("LaunchdarklyFlag");
@@ -556,6 +562,57 @@ block("launchdarkly", async () => {
 // ── end LaunchDarkly
 
 // ── PostHog
+block("posthog", async () => {
+  const insights = await result("posthog", "insights-list", {});
+  const funnel = insights?.results?.find((i) => i.query?.source?.kind === "FunnelsQuery");
+  check("insights-list answers saved insights with their query kind", !!funnel?.id, JSON.stringify(insights).slice(0, 300));
+  const queried = await result("posthog", "insight-query", { insightId: String(funnel.id), output_format: "json" });
+  check("insight-query answers a funnel's steps", queried?.results?.[0]?.count > 0 && queried.results[0].order === 0, JSON.stringify(queried).slice(0, 300));
+  const flags = async () => (await result("posthog", "feature-flag-get-all", {}))?.results ?? [];
+  const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+
+  await screen("PostHog");
+  check("the insights list shows funnels and trends", !!(await screenShows(/Signup to first post[\s\S]*Funnel[\s\S]*Trends/)), (await screenText()).slice(0, 300));
+  await page.locator("#screen cds-link", { hasText: funnel.name }).first().click();
+  check("a funnel page shows its steps with conversion", !!(await screenShows(/Step[\s\S]*Conversion[\s\S]*Visited \/[\s\S]*100%[\s\S]*Upgraded to PRO/)), (await screenText()).slice(0, 400));
+  check("the funnel is drawn as a chart", !!(await until(async () => (await page.locator("#screen x-chart, #screen .cds--cc--chart-wrapper, #screen [class*=chart]").count()) > 0 || null)));
+  if (shots) await page.screenshot({ path: join(shots, "native-posthog-funnel.png"), fullPage: true });
+  const trend = insights.results.find((i) => i.query?.source?.kind === "TrendsQuery");
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Insights" }).first().click();
+  await page.locator("#screen cds-link", { hasText: trend.name }).first().click();
+  check("a trend page shows its latest, peak and lowest values", !!(await screenShows(/Last modified/)) && !!(await until(async () => (await page.locator("#screen cds-big-number, #screen [class*=big-number], #screen .cds--tile").count()) > 0 || null)));
+
+  await button("#screen", "Feature flags").click();
+  check("Feature flags lists the flags with their rollout", !!(await screenShows(/Editor autosave experiment[\s\S]*Enabled/)), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-posthog-flags.png"), fullPage: true });
+  const before = (await flags()).find((f) => f.active);
+  await button("#screen", "Disable").click();
+  check("Disable turns a flag off in PostHog", !!(await until(async () => ((await flags()).find((f) => f.id === before.id)?.active === false ? true : null))));
+  check("the flag shows as disabled", !!(await screenShows(/Disabled[\s\S]*Enable/)));
+
+  await cards();
+  for (const [name, pattern] of [
+    ["PosthogInsights", /Signup to first post/],
+    ["PosthogInsight", /Last modified/],
+    ["PosthogFlags", /Editor autosave experiment/],
+  ]) {
+    await reveal(name);
+    check(`the ${name} widget draws on the demo world`, !!(await shows(name, pattern)), (await text(name)).slice(0, 300));
+    await shoot(name);
+  }
+  await screen("Metrics");
+  check("the Metrics screen reads the funnel through insight-query", !!(await screenShows(/PostHog: Signup to first post/)), (await screenText()).slice(0, 300));
+  await cards();
+
+  check("posthog switches to live", !!(await use("posthog", "live", "insights-list", {})));
+  await reveal("PosthogFlags");
+  await until(async () => (await button("#w-PosthogFlags", "Disable").count()) > 0 || null);
+  await button("#w-PosthogFlags", "Disable").click();
+  await consent("posthog", "feature-flag-disable", "Deny");
+  check("a denied change shows as an error notification", !!(await until(async () => (await refused("PosthogFlags")) > 0 || null)), (await text("PosthogFlags")).slice(0, 300));
+  check("posthog switches back to demo", !!(await use("posthog", "demo", "insights-list", {})));
+});
 // ── end PostHog
 
 // ── GitLab

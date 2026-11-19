@@ -118,8 +118,30 @@ subscriptions model =
          , datadog ApiRps "rps"
          , Grafana.queryPrometheusFeed (Encode.object [])
             (\value -> GotSeries Business (feed (series "expr") value))
-         , Posthog.insightsGetAllFeed (Encode.object [])
-            (\value -> GotInsights (feed (Decode.field "insights" (Decode.list (Decode.map2 Insight (Decode.field "id" Decode.int) (Decode.field "kind" Decode.string)))) value))
+         , Posthog.insightsListFeed (Encode.object [])
+            (\value ->
+                GotInsights
+                    (feed
+                        (Decode.field "results"
+                            (Decode.list
+                                (Decode.map2 Insight
+                                    (Decode.field "id" Decode.int)
+                                    (Decode.at [ "query", "source", "kind" ] Decode.string
+                                        |> Decode.map
+                                            (\kind ->
+                                                if kind == "FunnelsQuery" then
+                                                    "funnel"
+
+                                                else
+                                                    "trend"
+                                            )
+                                    )
+                                )
+                            )
+                        )
+                        value
+                    )
+            )
          , Cloudflare.getZoneAnalyticsFeed (Encode.object [])
             (\value ->
                 GotTraffic
@@ -135,24 +157,23 @@ subscriptions model =
          ]
             ++ List.map
                 (\insight ->
-                    Posthog.insightGetFeed (Encode.object [ ( "insightId", Encode.int insight.id ) ])
+                    Posthog.insightQueryFeed (Encode.object [ ( "insightId", Encode.string (String.fromInt insight.id) ), ( "output_format", Encode.string "json" ) ])
                         (\value ->
-                GotFunnel
-                    (feed
-                        (Decode.map2 Funnel
-                            (Decode.field "name" Decode.string)
-                            (Decode.field "steps"
-                                (Decode.list
-                                    (Decode.map3 Step
-                                        (Decode.field "name" Decode.string)
-                                        (Decode.field "count" Decode.int)
-                                        (Decode.field "conversion" Decode.float)
+                            GotFunnel
+                                (feed
+                                    (Decode.map2
+                                        (\name counted ->
+                                            let
+                                                first =
+                                                    Maybe.withDefault 1 (Maybe.map Tuple.second (List.head counted))
+                                            in
+                                            Funnel name (List.map (\( step, count ) -> Step step count (toFloat (round (toFloat count * 1000 / toFloat (max 1 first))) / 10)) counted)
+                                        )
+                                        (Decode.at [ "insight", "name" ] Decode.string)
+                                        (Decode.field "results" (Decode.list (Decode.map2 Tuple.pair (Decode.field "name" Decode.string) (Decode.field "count" Decode.int))))
                                     )
+                                    value
                                 )
-                            )
-                        )
-                        value
-                    )
                         )
                 )
                 funnels
