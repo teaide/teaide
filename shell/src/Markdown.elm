@@ -4,7 +4,8 @@ module Markdown exposing (view)
 -}
 
 import Html exposing (Html)
-import Html.Attributes exposing (attribute, class)
+import Html.Attributes exposing (attribute, class, property)
+import Json.Encode
 
 
 {-| A block of a document, parsed from its lines.
@@ -438,10 +439,10 @@ view source =
                                         []
 
                                     Unticked ->
-                                        [ Html.node "x-icon" [ attribute "name" "checkbox/16", class "w-md-box" ] [] ]
+                                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "checkbox"), class "w-md-box" ] [] ]
 
                                     Ticked ->
-                                        [ Html.node "x-icon" [ attribute "name" "checkbox--checked/16", class "w-md-box" ] [] ]
+                                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "checkbox--checked"), class "w-md-box" ] [] ]
                                  )
                                     ++ inline item.text
                                     ++ List.map render item.nested
