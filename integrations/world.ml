@@ -235,10 +235,56 @@ module Datadog = struct
 end
 
 module Pagerduty = struct
+  type user = { id : string; name : string; email : string; role : string; title : string; team : string  (** A team's id. *) }
+  type team = { id : string; name : string; about : string }
+
+  (** Who a rule of an escalation policy pages. *)
+  type target = Person of string  (** A user's id. *) | Rota of string  (** A schedule's id. *)
+
+  (** One level of an escalation policy: who is paged and how long until the next level. *)
+  type rule = { minutes : int; targets : target list }
+
+  type policy = { id : string; name : string; about : string; rules : rule list  (** Level 1 first. *) }
+
+  type schedule = {
+    id : string;
+    name : string;
+    about : string;
+    zone : string;  (** IANA time zone. *)
+    turn : int;  (** Days one person stays on call. *)
+    since : string;  (** When the rotation started, ISO 8601 in UTC like every time here. *)
+    rota : string list;  (** User ids in rotation order; the first is on call now. *)
+    handoff : string;  (** When the shift of the one on call ends. *)
+  }
+
+  type service = { id : string; name : string; about : string; policy : string  (** An escalation policy's id. *); team : string }
+
+  (** Where an incident stands when the story starts. *)
+  type status = Triggered | Acknowledged of string  (** When. *) | Resolved of string  (** When. *)
+
+  type urgency = High | Low
+
+  type incident = {
+    id : string;
+    number : int;
+    title : string;
+    service : string;  (** A service's id. *)
+    urgency : urgency;
+    status : status;
+    created : string;
+    assignee : string;  (** A user's id. *)
+    priority : string option;  (** P1 to P5. *)
+    notes : (string * string * string) list;  (** Author's user id, when, text; oldest first. *)
+  }
+
   type t = {
-    incidents : (string * string * string * string * string * string) list;  (** Id, title, service, urgency, created, assignee. *)
-    statuses : (string * string) list;  (** Incident id, status. *)
-    oncalls : (string * int * string * string * string) list;  (** Schedule, level, user, start, end. *)
+    you : string;  (** The signed-in user's id. *)
+    users : user list;
+    teams : team list;
+    policies : policy list;
+    schedules : schedule list;
+    services : service list;
+    incidents : incident list;  (** Newest first. *)
   }
 end
 

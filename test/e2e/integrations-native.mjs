@@ -303,6 +303,82 @@ block("sentry", async () => {
 // ── end Datadog
 
 // ── PagerDuty
+block("pagerduty", async () => {
+  const button = (scope, label) => scope.locator("cds-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const tab = (scope, label) => scope.locator("cds-tab", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const incident = async (id) => await result("pagerduty", "get_incident", { incident_id: id });
+  // The timeline is a Carbon progress indicator: its text lives in attributes, not in innerText.
+  const timeline = (scope) => scope.evaluate((root) => [...root.querySelectorAll("cds-progress-step")].map((step) => `${step.getAttribute("label")} ${step.getAttribute("secondary-label")}`).join("\n"));
+  const timelineShows = (scope, pattern) => until(async () => (pattern.test(await timeline(scope)) ? true : null));
+  const pick = async (scope, label) => {
+    await scope.locator("cds-dropdown").first().click();
+    await scope.locator("cds-dropdown-item", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().evaluate((item) => item.click());
+  };
+  await cards();
+
+  await reveal("PagerdutyIncidents");
+  check("PagerdutyIncidents lists the open incidents", !!(await shows("PagerdutyIncidents", /Q3TAX8P1[\s\S]*Q3TAX4V9/)), await text("PagerdutyIncidents"));
+  check("PagerdutyIncidents leaves the resolved ones out", !/Q3TAX3W1/.test(await text("PagerdutyIncidents")));
+  check("PagerdutyIncidents marks the urgency", /Triggered\s*High[\s\S]*api: 5xx/.test(await text("PagerdutyIncidents")), await text("PagerdutyIncidents"));
+  await shoot("PagerdutyIncidents");
+
+  await reveal("PagerdutyIncident");
+  check("PagerdutyIncident shows the newest open high-urgency incident", !!(await shows("PagerdutyIncident", /#416[\s\S]*api: 5xx on \/api\/posts[\s\S]*Q3TAX8P1/)), await text("PagerdutyIncident"));
+  check("PagerdutyIncident shows the timeline", !!(await timelineShows(widget("PagerdutyIncident"), /Triggered through the integration[\s\S]*Notified Igor/)), await timeline(widget("PagerdutyIncident")));
+  check("PagerdutyIncident shows the notes", !!(await shows("PagerdutyIncident", /Migration 20261118083500/)));
+  await button(widget("PagerdutyIncident"), "Acknowledge").click();
+  check("Acknowledge acknowledges the incident", !!(await until(async () => ((await incident("Q3TAX8P1"))?.status === "acknowledged" ? true : null))));
+  check("the page redraws as acknowledged with a timeline entry", !!(await shows("PagerdutyIncident", /Acknowledged/)) && !!(await timelineShows(widget("PagerdutyIncident"), /Acknowledged by You/)), await timeline(widget("PagerdutyIncident")));
+  const area = widget("PagerdutyIncident").locator("cds-textarea").first();
+  await area.click();
+  await page.keyboard.type("Redeploy is running with STRIPE_PRO_PRICE_ID set.");
+  await page.keyboard.press("Meta+Enter");
+  check("a note lands in the notes and the timeline", !!(await shows("PagerdutyIncident", /You[\s\S]*Redeploy is running/)) && !!(await timelineShows(widget("PagerdutyIncident"), /annotate Redeploy is running/)), await timeline(widget("PagerdutyIncident")));
+  await pick(widget("PagerdutyIncident"), "Misha");
+  check("Reassign hands the incident over", !!(await until(async () => ((await incident("Q3TAX8P1"))?.assignments?.[0]?.assignee?.summary === "Misha" ? true : null))));
+  check("the timeline shows the reassignment", !!(await timelineShows(widget("PagerdutyIncident"), /Reassigned to Misha by You/)));
+  await shoot("PagerdutyIncident");
+
+  await reveal("PagerdutyOncall");
+  check("PagerdutyOncall shows who is on call by policy and level", !!(await shows("PagerdutyOncall", /Taxonomy: backend[\s\S]*Level 1[\s\S]*Igor[\s\S]*Level 2[\s\S]*Misha/)), await text("PagerdutyOncall"));
+  check("PagerdutyOncall shows the rotation of the first schedule", !!(await shows("PagerdutyOncall", /Rotation[\s\S]*7 days a turn[\s\S]*Igor[\s\S]*Misha[\s\S]*You/)), await text("PagerdutyOncall"));
+  await widget("PagerdutyOncall").locator("cds-link", { hasText: "Taxonomy: release QA" }).first().click();
+  check("picking a schedule shows its rotation", !!(await shows("PagerdutyOncall", /3 days a turn[\s\S]*Oleg/)));
+  await shoot("PagerdutyOncall");
+
+  await reveal("PagerdutyServices");
+  check("PagerdutyServices lists the services with status and open incidents", !!(await shows("PagerdutyServices", /api[\s\S]*Critical[\s\S]*TAXONOMY-4F[\s\S]*Taxonomy: backend/)), await text("PagerdutyServices"));
+  check("a service without open incidents is active", /webhooks[\s\S]*Active[\s\S]*No open incidents/.test(await text("PagerdutyServices")));
+  await shoot("PagerdutyServices");
+
+  await screen("PagerDuty");
+  check("the PagerDuty screen lists the incidents", !!(await screenShows(/#417[\s\S]*pgbouncer[\s\S]*#414/)), await screenText());
+  await page.locator("#screen cds-link", { hasText: /^\s*#414\s*$/ }).first().click();
+  check("an incident opens from the list with a breadcrumb", !!(await screenShows(/Incidents[\s\S]*Q3TAX4V9[\s\S]*Production deployment failed[\s\S]*Timeline/)) && !!(await timelineShows(page.locator("#screen"), /Acknowledged by Igor/)), await screenText());
+  await button(page.locator("#screen"), "Resolve").click();
+  check("Resolve resolves it", !!(await until(async () => ((await incident("Q3TAX4V9"))?.status === "resolved" ? true : null))));
+  check("the page redraws as resolved", !!(await screenShows(/Resolved/)) && !!(await timelineShows(page.locator("#screen"), /Resolved by You/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-PagerdutyApp.png") });
+  await page.locator("#screen cds-breadcrumb-link", { hasText: /^\s*Incidents\s*$/ }).first().click();
+  check("the breadcrumb leads back to the list without the resolved incident", !!(await until(async () => (/#417/.test(await screenText()) && !/#414/.test(await screenText()) ? true : null))));
+  await tab(page.locator("#screen"), "On-call").click();
+  check("the On-call tab embeds the schedules", !!(await screenShows(/Escalation policies[\s\S]*Schedules/)));
+  await tab(page.locator("#screen"), "Services").click();
+  check("the Services tab embeds the services", !!(await screenShows(/Stripe checkout and the billing page/)));
+
+  await cards();
+  await reveal("PagerdutyIncidents");
+  await pick(widget("PagerdutyIncidents"), "Resolved");
+  await shows("PagerdutyIncidents", /Q3TAX3W1/);
+  check("the live PagerDuty answers", !!(await use("pagerduty", "live", "get_user_data", {})));
+  await reveal("PagerdutyIncidents");
+  check("PagerdutyIncidents is rebuilt on the live PagerDuty", !!(await shows("PagerdutyIncidents", /Q3TAX6S2/, 120000)));
+  await button(widget("PagerdutyIncidents"), "Acknowledge").click();
+  await consent("pagerduty", "manage_incidents", "Deny");
+  check("a refused live change shows as an error", !!(await shows("PagerdutyIncidents", /was refused/)), await text("PagerdutyIncidents"));
+  check("the refused change did not acknowledge anything", (await incident("Q3TAX5B3"))?.status === "triggered");
+  check("PagerDuty back on the demo", !!(await use("pagerduty", "demo", "get_user_data", {})));
+});
 // ── end PagerDuty
 
 // ── Grafana

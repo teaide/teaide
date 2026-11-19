@@ -236,76 +236,6 @@ let datadog { World.Datadog.monitors; statuses; metrics; logs } =
     };
   ]
 
-let pagerduty { World.Pagerduty.incidents; statuses; oncalls } =
-  let statuses = Hashtbl.of_seq (List.to_seq statuses) in
-  let status id = Option.value ~default:"triggered" (Hashtbl.find_opt statuses id) in
-  let incident (id, title, service, urgency, created, assignee) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("title", `String title);
-        ("status", `String (status id));
-        ("service", `String service);
-        ("urgency", `String urgency);
-        ("created", `String created);
-        ("assignee", `String assignee);
-      ]
-  in
-  let move target arguments =
-    Result.bind (Tool.given arguments "incident_id") (fun id ->
-        Result.bind
-          (Option.to_result ~none:(Tool.unknown "incident" (`String id)) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) incidents))
-          (fun found ->
-            match status id with
-            | "resolved" -> Error { Tool.code = "already_resolved"; id = `String id; text = "Incident " ^ id ^ " is already resolved" }
-            | _ ->
-                Hashtbl.replace statuses id target;
-                Ok (incident found)))
-  in
-  [
-    {
-      Tool.name = "list_incidents";
-      about = "Incidents in the team's services, newest first.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "status" `String "triggered, acknowledged or resolved" ];
-      run =
-        (fun arguments ->
-          let keeps (id, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = status id) (Tool.text arguments "status") in
-          Ok (`Assoc [ ("incidents", `List (List.map incident (List.filter keeps incidents))) ]));
-    };
-    {
-      name = "list_oncalls";
-      about = "Who is on call now, by schedule and escalation level.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`Assoc
-               [
-                 ( "oncalls",
-                   `List
-                     (List.map
-                        (fun (schedule, level, user, start, finish) ->
-                          `Assoc [ ("schedule", `String schedule); ("level", `Int level); ("user", `String user); ("start", `String start); ("end", `String finish) ])
-                        oncalls) );
-               ]));
-    };
-    {
-      name = "acknowledge_incident";
-      about = "Acknowledge an incident.";
-      access = Tool.Changes;
-      fields = [ Tool.required "incident_id" `String "Incident id" ];
-      run = (fun arguments -> move "acknowledged" arguments);
-    };
-    {
-      name = "resolve_incident";
-      about = "Resolve an incident.";
-      access = Tool.Changes;
-      fields = [ Tool.required "incident_id" `String "Incident id" ];
-      run = (fun arguments -> move "resolved" arguments);
-    };
-  ]
 
 let grafana { World.Grafana.dashboards; queries; rules } =
   [
@@ -1070,7 +1000,7 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("gitlab", fun () -> gitlab world.World.gitlab);
     ("vercel", fun () -> vercel world.World.vercel);
     ("datadog", fun () -> datadog world.World.datadog);
-    ("pagerduty", fun () -> pagerduty world.World.pagerduty);
+    ("pagerduty", fun () -> Demo_pagerduty.tools world.World.pagerduty);
     ("grafana", fun () -> grafana world.World.grafana);
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
     ("postgres", fun () -> postgres world.World.postgres);

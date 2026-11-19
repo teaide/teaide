@@ -588,34 +588,71 @@ let world =
       };
     pagerduty =
       {
-        World.Pagerduty.incidents =
+        World.Pagerduty.you = "PKAI000";
+        users =
           [
-            ("Q1KAI8C3", "[Datadog] Checkout: error rate > 5%", "checkout", "high", "08:57", "Igor");
-            ("Q1KAI6F9", "[Sentry] S-881 TypeError in checkout.ts:88", "checkout", "high", "09:00", "Igor");
-            ("Q1KAI7P2", "[Datadog] Payments: SBP p95 > 3s", "payments", "high", "09:05", "Igor");
-            ("Q1KAI4B1", "[CloudWatch] RDS CPU > 80%", "api", "low", "09:16", "Igor");
-            ("Q1KAI5D4", "[Datadog] Push: APNs delivery < 90%", "push", "low", "07:41", "Misha");
-            ("Q1KAI3Z7", "Web: 5xx on /menu", "web", "high", "yesterday 21:15", "Igor");
-            ("Q1KAI2X5", "Postgres: replica lag > 30s", "api", "low", "yesterday 03:10", "Misha");
+            { id = "PKAI000"; name = "You"; email = "you@kaiten.example"; role = "admin"; title = "Engineer"; team = "PKTEAM1" };
+            { id = "PKAI001"; name = "Anya"; email = "anya@kaiten.example"; role = "owner"; title = "Product manager"; team = "PKTEAM3" };
+            { id = "PKAI002"; name = "Igor"; email = "igor@kaiten.example"; role = "admin"; title = "Backend engineer"; team = "PKTEAM1" };
+            { id = "PKAI004"; name = "Misha"; email = "misha@kaiten.example"; role = "user"; title = "Mobile engineer"; team = "PKTEAM2" };
+            { id = "PKAI005"; name = "Oleg"; email = "oleg@kaiten.example"; role = "user"; title = "QA engineer"; team = "PKTEAM3" };
           ];
-        statuses =
+        teams =
           [
-            ("Q1KAI8C3", "triggered");
-            ("Q1KAI6F9", "triggered");
-            ("Q1KAI7P2", "acknowledged");
-            ("Q1KAI4B1", "triggered");
-            ("Q1KAI5D4", "acknowledged");
-            ("Q1KAI3Z7", "resolved");
-            ("Q1KAI2X5", "resolved");
+            { id = "PKTEAM1"; name = "Backend"; about = "Checkout, payments and the API" };
+            { id = "PKTEAM2"; name = "Mobile"; about = "iOS and Android apps, push" };
+            { id = "PKTEAM3"; name = "Release"; about = "Release 2.4 and QA" };
           ];
-        oncalls =
+        policies =
           [
-            ("Kaiten: backend", 1, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: backend", 2, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: mobile", 1, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: mobile", 2, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: release QA", 1, "Oleg", "18.11 09:00", "21.11 09:00");
-            ("Kaiten: escalation", 3, "Anya", "01.11 00:00", "01.12 00:00");
+            { id = "PKPOL01"; name = "Kaiten: backend"; about = "Backend on-call, then mobile, then Anya"; rules = [ { minutes = 15; targets = [ Rota "PKSCH01" ] }; { minutes = 15; targets = [ Rota "PKSCH02" ] }; { minutes = 30; targets = [ Person "PKAI001" ] } ] };
+            { id = "PKPOL02"; name = "Kaiten: mobile"; about = "Mobile on-call, then backend"; rules = [ { minutes = 15; targets = [ Rota "PKSCH02" ] }; { minutes = 15; targets = [ Rota "PKSCH01" ] } ] };
+          ];
+        schedules =
+          [
+            { id = "PKSCH01"; name = "Kaiten: backend"; about = "Weekly"; zone = "Europe/Moscow"; turn = 7; since = "2026-11-16T07:00:00Z"; rota = [ "PKAI002"; "PKAI004"; "PKAI000" ]; handoff = "2026-11-23T07:00:00Z" };
+            { id = "PKSCH02"; name = "Kaiten: mobile"; about = "Weekly"; zone = "Europe/Moscow"; turn = 7; since = "2026-11-16T07:00:00Z"; rota = [ "PKAI004"; "PKAI002" ]; handoff = "2026-11-23T07:00:00Z" };
+            { id = "PKSCH03"; name = "Kaiten: release QA"; about = "For the 2.4 freeze"; zone = "Europe/Moscow"; turn = 3; since = "2026-11-18T06:00:00Z"; rota = [ "PKAI005"; "PKAI001" ]; handoff = "2026-11-21T06:00:00Z" };
+          ];
+        services =
+          [
+            { id = "PKSVC01"; name = "checkout"; about = "Cart and order placement"; policy = "PKPOL01"; team = "PKTEAM1" };
+            { id = "PKSVC02"; name = "payments"; about = "SBP and cards"; policy = "PKPOL01"; team = "PKTEAM1" };
+            { id = "PKSVC03"; name = "api"; about = "Public API and Postgres"; policy = "PKPOL01"; team = "PKTEAM1" };
+            { id = "PKSVC04"; name = "push"; about = "APNs and FCM delivery"; policy = "PKPOL02"; team = "PKTEAM2" };
+            { id = "PKSVC05"; name = "web"; about = "The web menu"; policy = "PKPOL01"; team = "PKTEAM1" };
+          ];
+        incidents =
+          [
+            { id = "Q1KAI4B1"; number = 231; title = "[CloudWatch] RDS CPU > 80%"; service = "PKSVC03"; urgency = Low; status = Triggered; created = "2026-11-18T09:16:00Z"; assignee = "PKAI002"; priority = Some "P3"; notes = [] };
+            {
+              id = "Q1KAI7P2";
+              number = 230;
+              title = "[Datadog] Payments: SBP p95 > 3s";
+              service = "PKSVC02";
+              urgency = High;
+              status = Acknowledged "2026-11-18T09:08:00Z";
+              created = "2026-11-18T09:05:00Z";
+              assignee = "PKAI002";
+              priority = Some "P2";
+              notes = [ ("PKAI002", "2026-11-18T09:09:00Z", "The bank gateway answers 504; asked their support.") ];
+            };
+            { id = "Q1KAI6F9"; number = 229; title = "[Sentry] S-881 TypeError in checkout.ts:88"; service = "PKSVC01"; urgency = High; status = Triggered; created = "2026-11-18T09:00:00Z"; assignee = "PKAI002"; priority = Some "P1"; notes = [] };
+            {
+              id = "Q1KAI8C3";
+              number = 228;
+              title = "[Datadog] Checkout: error rate > 5%";
+              service = "PKSVC01";
+              urgency = High;
+              status = Triggered;
+              created = "2026-11-18T08:57:00Z";
+              assignee = "PKAI002";
+              priority = Some "P1";
+              notes = [ ("PKAI002", "2026-11-18T09:01:00Z", "Orders without an address crash buildDelivery, KAI-111.") ];
+            };
+            { id = "Q1KAI5D4"; number = 227; title = "[Datadog] Push: APNs delivery < 90%"; service = "PKSVC04"; urgency = Low; status = Acknowledged "2026-11-18T07:45:00Z"; created = "2026-11-18T07:41:00Z"; assignee = "PKAI004"; priority = Some "P3"; notes = [] };
+            { id = "Q1KAI3Z7"; number = 221; title = "Web: 5xx on /menu"; service = "PKSVC05"; urgency = High; status = Resolved "2026-11-17T21:40:00Z"; created = "2026-11-17T21:15:00Z"; assignee = "PKAI002"; priority = Some "P2"; notes = [] };
+            { id = "Q1KAI2X5"; number = 214; title = "Postgres: replica lag > 30s"; service = "PKSVC03"; urgency = Low; status = Resolved "2026-11-17T03:50:00Z"; created = "2026-11-17T03:10:00Z"; assignee = "PKAI004"; priority = None; notes = [] };
           ];
       };
     grafana =

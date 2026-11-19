@@ -29,7 +29,7 @@ type Status
 
 
 type alias Incident =
-    { id : String, title : String, status : Status, service : String, urgency : String, created : String, assignee : String }
+    { id : String, title : String, status : Status, service : String, created : String, assignee : String }
 
 
 type alias Oncall =
@@ -87,6 +87,7 @@ type Outcome
 
 type alias Model =
     { incidents : Feed (List Incident)
+    , urgent : Feed (List Incident)
     , oncalls : Feed (List Oncall)
     , errors : Feed (List Widget.Point)
     , sentryOrg : Feed String
@@ -111,6 +112,7 @@ type Jump
 
 type Msg
     = GotIncidents (Feed (List Incident))
+    | GotUrgent (Feed (List Incident))
     | GotOncalls (Feed (List Oncall))
     | GotErrors (Feed (List Widget.Point))
     | GotSentryOrg (Feed String)
@@ -131,6 +133,7 @@ main =
     Live.program
         { init =
             ( { incidents = Waiting
+              , urgent = Waiting
               , oncalls = Waiting
               , errors = Waiting
               , sentryOrg = Waiting
@@ -164,7 +167,7 @@ feed decoder value =
 
 incident : Decode.Decoder Incident
 incident =
-    Decode.map7 Incident
+    Decode.map6 Incident
         (Decode.field "id" Decode.string)
         (Decode.field "title" Decode.string)
         (Decode.field "status"
@@ -186,17 +189,16 @@ incident =
                     )
             )
         )
-        (Decode.field "service" Decode.string)
-        (Decode.field "urgency" Decode.string)
-        (Decode.field "created" Decode.string)
-        (Decode.field "assignee" Decode.string)
+        (Decode.at [ "service", "summary" ] Decode.string)
+        (Decode.field "created_at" (Decode.map (String.slice 11 16) Decode.string))
+        (Decode.oneOf [ Decode.field "assignments" (Decode.index 0 (Decode.at [ "assignee", "summary" ] Decode.string)), Decode.succeed "nobody" ])
 
 
 headline : Model -> Maybe Incident
 headline model =
-    case model.incidents of
+    case model.urgent of
         Ready incidents ->
-            incidents |> List.filter (\one -> one.urgency == "high" && one.status /= Resolved) |> List.head
+            incidents |> List.filter (\one -> one.status /= Resolved) |> List.head
 
         _ ->
             Nothing
@@ -257,18 +259,21 @@ subscriptions model =
                 (Decode.field "lines" (Decode.list Decode.string))
     in
     Sub.batch
-        ([ Pagerduty.listIncidentsFeed none (\value -> GotIncidents (feed (Decode.field "incidents" (Decode.list incident)) value))
+        ([ Pagerduty.listIncidentsFeed none (\value -> GotIncidents (feed (Decode.field "response" (Decode.list incident)) value))
+         , Pagerduty.listIncidentsFeed
+            (Encode.object [ ( "urgencies", Encode.list Encode.string [ "high" ] ), ( "statuses", Encode.list Encode.string [ "triggered", "acknowledged" ] ) ])
+            (\value -> GotUrgent (feed (Decode.field "response" (Decode.list incident)) value))
          , Pagerduty.listOncallsFeed none
             (\value ->
                 GotOncalls
                     (feed
-                        (Decode.field "oncalls"
+                        (Decode.field "response"
                             (Decode.list
                                 (Decode.map4 Oncall
-                                    (Decode.field "schedule" Decode.string)
-                                    (Decode.field "level" Decode.int)
-                                    (Decode.field "user" Decode.string)
-                                    (Decode.field "end" Decode.string)
+                                    (Decode.oneOf [ Decode.at [ "schedule", "summary" ] Decode.string, Decode.succeed "Always" ])
+                                    (Decode.field "escalation_level" Decode.int)
+                                    (Decode.at [ "user", "summary" ] Decode.string)
+                                    (Decode.oneOf [ Decode.field "end" (Decode.map (String.left 10) Decode.string), Decode.succeed "further notice" ])
                                 )
                             )
                         )
@@ -422,6 +427,9 @@ update msg model =
         GotIncidents incidents ->
             ( { model | incidents = incidents }, Cmd.none )
 
+        GotUrgent urgent ->
+            ( { model | urgent = urgent }, Cmd.none )
+
         GotOncalls oncalls ->
             ( { model | oncalls = oncalls }, Cmd.none )
 
@@ -452,38 +460,25 @@ update msg model =
         Run action ->
             ( { model | outcome = Asking action }
             , Live.attempt (Ran action)
-                (case action of
-                    Acknowledge id ->
-                        Pagerduty.acknowledgeIncident (Encode.object [ ( "incident_id", Encode.string id ) ])
+                (Pagerduty.manageIncidents
+                    (Encode.object
+                        [ ( "manage_request"
+                          , Encode.object
+                                (case action of
+                                    Acknowledge id ->
+                                        [ ( "incident_ids", Encode.list Encode.string [ id ] ), ( "status", Encode.string "acknowledged" ) ]
 
-                    Resolve id ->
-                        Pagerduty.resolveIncident (Encode.object [ ( "incident_id", Encode.string id ) ])
+                                    Resolve id ->
+                                        [ ( "incident_ids", Encode.list Encode.string [ id ] ), ( "status", Encode.string "resolved" ) ]
+                                )
+                          )
+                        ]
+                    )
                 )
             )
 
-        Ran action (Ok value) ->
-            ( { model
-                | outcome = Did action
-                , incidents =
-                    case ( model.incidents, Decode.decodeValue incident value ) of
-                        ( Ready incidents, Ok changed ) ->
-                            Ready
-                                (List.map
-                                    (\one ->
-                                        if one.id == changed.id then
-                                            changed
-
-                                        else
-                                            one
-                                    )
-                                    incidents
-                                )
-
-                        _ ->
-                            model.incidents
-              }
-            , Cmd.none
-            )
+        Ran action (Ok _) ->
+            ( { model | outcome = Did action }, Cmd.none )
 
         Ran action (Err why) ->
             ( { model | outcome = Refused action why }, Cmd.none )

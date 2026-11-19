@@ -964,34 +964,142 @@ let world =
       };
     pagerduty =
       {
-        World.Pagerduty.incidents =
+        World.Pagerduty.you = "PUSER00";
+        users =
           [
-            ("Q3TAX8P1", "[Datadog] api: 5xx on /api/posts > 5%", "api", "high", "08:52", "Igor");
-            ("Q3TAX6S2", "[Sentry] TAXONOMY-4F PrismaClientKnownRequestError in GET /api/posts", "api", "high", "08:55", "Igor");
-            ("Q3TAX7D4", "[Datadog] db: pgbouncer clients waiting > 30", "db", "low", "09:02", "Igor");
-            ("Q3TAX4V9", "[Vercel] Production deployment failed on taxonomy", "web", "high", "08:44", "Igor");
-            ("Q3TAX5B3", "[Sentry] TAXONOMY-3Z StripeInvalidRequestError in BillingPage", "billing", "low", "09:07", "Misha");
-            ("Q3TAX3W1", "webhooks: Stripe signature failures", "webhooks", "high", "yesterday 21:15", "Igor");
-            ("Q3TAX2K8", "web: LCP p75 > 2.5s on /dashboard", "web", "low", "yesterday 03:10", "Misha");
+            { id = "PUSER00"; name = "You"; email = "you@taxonomy.dev"; role = "admin"; title = "Engineer"; team = "PTEAM01" };
+            { id = "PUSER01"; name = "Anya"; email = "anya@taxonomy.dev"; role = "owner"; title = "Product manager"; team = "PTEAM03" };
+            { id = "PUSER02"; name = "Igor"; email = "igor@taxonomy.dev"; role = "admin"; title = "Backend engineer"; team = "PTEAM01" };
+            { id = "PUSER03"; name = "Lena"; email = "lena@taxonomy.dev"; role = "limited_user"; title = "Designer"; team = "PTEAM02" };
+            { id = "PUSER04"; name = "Misha"; email = "misha@taxonomy.dev"; role = "user"; title = "Frontend engineer"; team = "PTEAM02" };
+            { id = "PUSER05"; name = "Oleg"; email = "oleg@taxonomy.dev"; role = "user"; title = "QA engineer"; team = "PTEAM03" };
           ];
-        statuses =
+        teams =
           [
-            ("Q3TAX8P1", "triggered");
-            ("Q3TAX6S2", "triggered");
-            ("Q3TAX7D4", "acknowledged");
-            ("Q3TAX4V9", "acknowledged");
-            ("Q3TAX5B3", "triggered");
-            ("Q3TAX3W1", "resolved");
-            ("Q3TAX2K8", "resolved");
+            { id = "PTEAM01"; name = "Backend"; about = "API routes, Prisma, Postgres and webhooks" };
+            { id = "PTEAM02"; name = "Frontend"; about = "Dashboard, editor and marketing pages" };
+            { id = "PTEAM03"; name = "Release"; about = "Release 1.4 go/no-go and QA" };
           ];
-        oncalls =
+        policies =
           [
-            ("Taxonomy: backend", 1, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: backend", 2, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: frontend", 1, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: frontend", 2, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: release QA", 1, "Oleg", "18.11 09:00", "21.11 09:00");
-            ("Taxonomy: escalation", 3, "Anya", "01.11 00:00", "01.12 00:00");
+            {
+              id = "PPOL001";
+              name = "Taxonomy: backend";
+              about = "Backend on-call, then frontend, then Anya";
+              rules = [ { minutes = 15; targets = [ Rota "PSCHED1" ] }; { minutes = 15; targets = [ Rota "PSCHED2" ] }; { minutes = 30; targets = [ Person "PUSER01" ] } ];
+            };
+            {
+              id = "PPOL002";
+              name = "Taxonomy: frontend";
+              about = "Frontend on-call, then backend, then Anya";
+              rules = [ { minutes = 15; targets = [ Rota "PSCHED2" ] }; { minutes = 15; targets = [ Rota "PSCHED1" ] }; { minutes = 30; targets = [ Person "PUSER01" ] } ];
+            };
+            { id = "PPOL003"; name = "Taxonomy: release QA"; about = "QA during the 1.4 freeze"; rules = [ { minutes = 30; targets = [ Rota "PSCHED3" ] }; { minutes = 30; targets = [ Person "PUSER01" ] } ] };
+          ];
+        schedules =
+          [
+            { id = "PSCHED1"; name = "Taxonomy: backend"; about = "Weekly, hands off Monday 10:00"; zone = "Europe/Berlin"; turn = 7; since = "2026-11-16T09:00:00Z"; rota = [ "PUSER02"; "PUSER04"; "PUSER00" ]; handoff = "2026-11-23T09:00:00Z" };
+            { id = "PSCHED2"; name = "Taxonomy: frontend"; about = "Weekly, hands off Monday 10:00"; zone = "Europe/Berlin"; turn = 7; since = "2026-11-16T09:00:00Z"; rota = [ "PUSER04"; "PUSER02"; "PUSER03" ]; handoff = "2026-11-23T09:00:00Z" };
+            { id = "PSCHED3"; name = "Taxonomy: release QA"; about = "For the 1.4 freeze"; zone = "Europe/Berlin"; turn = 3; since = "2026-11-18T08:00:00Z"; rota = [ "PUSER05"; "PUSER01" ]; handoff = "2026-11-21T08:00:00Z" };
+          ];
+        services =
+          [
+            { id = "PSVCAPI"; name = "api"; about = "Next.js API routes: /api/posts, /api/users, /api/og"; policy = "PPOL001"; team = "PTEAM01" };
+            { id = "PSVCDB0"; name = "db"; about = "Postgres and pgbouncer"; policy = "PPOL001"; team = "PTEAM01" };
+            { id = "PSVCWEB"; name = "web"; about = "Dashboard, editor and marketing pages on Vercel"; policy = "PPOL002"; team = "PTEAM02" };
+            { id = "PSVCBIL"; name = "billing"; about = "Stripe checkout and the billing page"; policy = "PPOL002"; team = "PTEAM02" };
+            { id = "PSVCWHK"; name = "webhooks"; about = "Stripe webhooks"; policy = "PPOL001"; team = "PTEAM01" };
+          ];
+        incidents =
+          [
+            {
+              id = "Q3TAX5B3";
+              number = 418;
+              title = "[Sentry] TAXONOMY-3Z StripeInvalidRequestError in BillingPage";
+              service = "PSVCBIL";
+              urgency = Low;
+              status = Triggered;
+              created = "2026-11-18T09:07:00Z";
+              assignee = "PUSER04";
+              priority = Some "P3";
+              notes = [];
+            };
+            {
+              id = "Q3TAX7D4";
+              number = 417;
+              title = "[Datadog] db: pgbouncer clients waiting > 30";
+              service = "PSVCDB0";
+              urgency = Low;
+              status = Acknowledged "2026-11-18T09:04:00Z";
+              created = "2026-11-18T09:02:00Z";
+              assignee = "PUSER02";
+              priority = Some "P3";
+              notes = [ ("PUSER02", "2026-11-18T09:04:30Z", "Side effect of the failing /api/posts queries retrying; watching it.") ];
+            };
+            {
+              id = "Q3TAX8P1";
+              number = 416;
+              title = "[Datadog] api: 5xx on /api/posts > 5%";
+              service = "PSVCAPI";
+              urgency = High;
+              status = Triggered;
+              created = "2026-11-18T08:52:00Z";
+              assignee = "PUSER02";
+              priority = Some "P1";
+              notes =
+                [
+                  ("PUSER02", "2026-11-18T09:03:00Z", "Migration 20261118083500 renamed posts.authorId to author_id; the production build dpl_9Kx2mT failed on STRIPE_PRO_PRICE_ID, so the 1.3.2 Prisma client is still live.");
+                  ("PUSER02", "2026-11-18T09:20:00Z", "Fix: add STRIPE_PRO_PRICE_ID in Vercel and redeploy. PR #92 keeps posts working whichever client runs. Jira TAX-131, Sentry TAXONOMY-4F.");
+                ];
+            };
+            {
+              id = "Q3TAX6S2";
+              number = 415;
+              title = "[Sentry] TAXONOMY-4F PrismaClientKnownRequestError in GET /api/posts";
+              service = "PSVCAPI";
+              urgency = High;
+              status = Triggered;
+              created = "2026-11-18T08:50:00Z";
+              assignee = "PUSER02";
+              priority = Some "P1";
+              notes = [];
+            };
+            {
+              id = "Q3TAX4V9";
+              number = 414;
+              title = "[Vercel] Production deployment failed on taxonomy";
+              service = "PSVCWEB";
+              urgency = High;
+              status = Acknowledged "2026-11-18T08:47:00Z";
+              created = "2026-11-18T08:44:00Z";
+              assignee = "PUSER02";
+              priority = Some "P2";
+              notes = [ ("PUSER02", "2026-11-18T08:48:00Z", "dpl_9Kx2mT: Invalid environment variables, STRIPE_PRO_PRICE_ID is required.") ];
+            };
+            {
+              id = "Q3TAX3W1";
+              number = 409;
+              title = "webhooks: Stripe signature failures";
+              service = "PSVCWHK";
+              urgency = High;
+              status = Resolved "2026-11-17T20:52:00Z";
+              created = "2026-11-17T20:15:00Z";
+              assignee = "PUSER02";
+              priority = Some "P2";
+              notes = [ ("PUSER02", "2026-11-17T20:50:00Z", "Rotated STRIPE_WEBHOOK_SECRET after the Stripe API upgrade.") ];
+            };
+            {
+              id = "Q3TAX2K8";
+              number = 402;
+              title = "web: LCP p75 > 2.5s on /dashboard";
+              service = "PSVCWEB";
+              urgency = Low;
+              status = Resolved "2026-11-17T04:30:00Z";
+              created = "2026-11-17T02:10:00Z";
+              assignee = "PUSER04";
+              priority = None;
+              notes = [];
+            };
           ];
       };
     grafana =
