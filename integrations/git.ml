@@ -911,6 +911,54 @@ let tools root =
                          Ok (`Assoc [ ("branch", `String name); ("output", `String (String.trim output)) ]))))));
     };
     {
+      name = "git_remotes";
+      about = "The remotes with the URL each fetches from.";
+      access = Tool.Reads;
+      fields = [];
+      run =
+        (fun _ ->
+          Result.map_error failure
+            (Result.map
+               (fun output ->
+                 `Assoc
+                   [
+                     ( "remotes",
+                       `List
+                         (List.filter_map
+                            (fun line ->
+                              match String.split_on_char '\t' line with
+                              | [ name; rest ] when String.ends_with ~suffix:"(fetch)" rest ->
+                                  Some (`Assoc [ ("name", `String name); ("url", `String (String.trim (String.sub rest 0 (String.length rest - 7)))) ])
+                              | _ -> None)
+                            (lines output)) );
+                   ])
+               (run root [ "remote"; "-v" ])));
+    };
+    {
+      name = "git_checkout_pull_request";
+      about = "Fetch a pull request's head (refs/pull/N/head) from a remote into a local branch and switch to it, as gh pr checkout does.";
+      access = Tool.Changes;
+      fields =
+        [
+          Tool.required "number" `Integer "The pull request number";
+          Tool.required "branch" `String "The local branch to create or reset, usually the pull request's head branch";
+          Tool.optional "remote" `String "The remote to fetch from; origin, else the only remote";
+        ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.bind (Result.map_error (fun failure -> `Tool failure) (Tool.given_number arguments "number")) (fun number ->
+                 Result.bind (branch arguments "branch") (fun name ->
+                     Result.bind (remotes ()) (fun (first, names) ->
+                         let remote = Option.value ~default:(if List.mem "origin" names then "origin" else first) (Tool.text arguments "remote") in
+                         let tracking = Printf.sprintf "refs/remotes/%s/pull/%d" remote number in
+                         Result.bind (networked [ "fetch"; remote; Printf.sprintf "+refs/pull/%d/head:%s" number tracking ]) (fun _ ->
+                             Result.bind (overwriting (run root [ "switch"; "-C"; name; tracking ])) (fun _ ->
+                                 Result.map
+                                   (fun commit -> `Assoc [ ("branch", `String name); ("number", `Int number); ("remote", `String remote); ("head", commit) ])
+                                   (head ()))))))));
+    };
+    {
       name = "git_tags";
       about = "The tags, newest first, with the commit each points at.";
       access = Tool.Reads;
@@ -961,7 +1009,7 @@ let tools root =
                      | Ok _ -> Error (`Git (Tag_exists name))
                      | Error _ ->
                          let annotated =
-                           Option.fold ~none:[] ~some:(fun message -> [ "-a"; "-m"; message ])
+                           Option.fold ~none:[] ~some:(fun message -> [ "-a"; "--cleanup=verbatim"; "-m"; message ])
                              (Option.bind (Tool.text arguments "message") (fun message -> if String.trim message = "" then None else Some message))
                          in
                          Result.bind (run root ([ "tag" ] @ annotated @ [ name; target ])) (fun _ ->

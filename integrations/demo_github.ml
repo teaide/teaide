@@ -1,0 +1,2055 @@
+(** GitHub as the official GitHub MCP server describes it: the same tool names, arguments and answer shapes,
+    answered from one demo repository, with the code, history and code search read from the project's own git. *)
+
+let epoch_of iso =
+  try
+    Scanf.sscanf iso "%4d-%2d-%2dT%2d:%2d:%2d" (fun year month day hour minute second ->
+        let y = if month <= 2 then year - 1 else year in
+        let era = (if y >= 0 then y else y - 399) / 400 in
+        let yoe = y - (era * 400) in
+        let doy = ((153 * (month + if month > 2 then -3 else 9)) + 2) / 5 + day - 1 in
+        let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
+        let days = (era * 146097) + doe - 719468 in
+        (days * 86400) + (hour * 3600) + (minute * 60) + second)
+  with Scanf.Scan_failure _ | End_of_file | Failure _ -> 0
+
+let iso_of seconds =
+  let t = Unix.gmtime (float_of_int seconds) in
+  Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
+
+let tools ~root (world : World.Github.t) =
+  let open World.Github in
+  let full_name = world.repository in
+  let owner_name, repo_name =
+    match String.index_opt full_name '/' with
+    | Some slash -> (String.sub full_name 0 slash, String.sub full_name (slash + 1) (String.length full_name - slash - 1))
+    | None -> (full_name, full_name)
+  in
+  let site = "https://github.com/" ^ full_name and api = "https://api.github.com/repos/" ^ full_name in
+  let now () = iso_of (int_of_float (Unix.time ())) in
+  let fresh = ref 5000 in
+  let next () =
+    incr fresh;
+    !fresh
+  in
+  let issues = ref world.issues and pulls = ref world.pulls and runs = ref world.runs and jobs = ref world.jobs in
+  let releases = ref world.releases and notifications = ref world.notifications and discussions = ref world.discussions in
+  let cards = ref world.project.cards and commits = ref world.commits and branches = ref world.branches in
+  let pending : (int, string * (int * string * int * side * string) list) Hashtbl.t = Hashtbl.create 4 in
+  let attempts : (int, int) Hashtbl.t = Hashtbl.create 4 in
+  let failure code id text = { Tool.code; id; text } in
+  let missing what id = failure "not_found" id ("Not Found: " ^ what) in
+  let strings_of arguments key =
+    match Yojson.Safe.Util.member key arguments with `List items -> Some (List.filter_map Yojson.Safe.Util.to_string_option items) | _ -> None
+  in
+  let number_of arguments key =
+    match Yojson.Safe.Util.member key arguments with
+    | `Int n -> Some n
+    | `Float f -> Some (int_of_float f)
+    | `String s -> int_of_string_opt s
+    | _ -> None
+  in
+  let required_number arguments key = Option.to_result ~none:(failure "missing_argument" (`String key) ("Missing argument " ^ key)) (number_of arguments key) in
+  let repository arguments =
+    match (Tool.text arguments "owner", Tool.text arguments "repo") with
+    | Some owner, Some repo when String.lowercase_ascii owner = String.lowercase_ascii owner_name && String.lowercase_ascii repo = String.lowercase_ascii repo_name -> Ok ()
+    | Some owner, Some repo -> Error (missing "repository" (`String (owner ^ "/" ^ repo)))
+    | None, _ -> Error (failure "missing_argument" (`String "owner") "Missing argument owner")
+    | _, None -> Error (failure "missing_argument" (`String "repo") "Missing argument repo")
+  in
+  let ( let* ) = Result.bind in
+  let strings items = `List (List.map (fun item -> `String item) items) in
+  let opt f = Option.fold ~none:`Null ~some:f in
+  let user login =
+    `Assoc
+      [
+        ("login", `String login);
+        ("id", `Int (Hashtbl.hash login mod 9_000_000));
+        ("profile_url", `String ("https://github.com/" ^ login));
+        ("avatar_url", `String ("https://avatars.githubusercontent.com/" ^ login));
+      ]
+  in
+  let repo_ref = `Assoc [ ("id", `Int 41_000_017); ("name", `String repo_name); ("full_name", `String full_name); ("private", `Bool false); ("html_url", `String site) ] in
+  let association login = if List.mem_assoc login world.collaborators then (if login = owner_name then "OWNER" else "MEMBER") else "NONE" in
+  let comment_json kind number (c : comment) =
+    `Assoc
+      [
+        ("id", `Int c.id);
+        ("body", `String c.body);
+        ("html_url", `String (Printf.sprintf "%s/%s/%d#issuecomment-%d" site kind number c.id));
+        ("user", user c.author);
+        ("author_association", `String (association c.author));
+        ("created_at", `String c.at);
+        ("updated_at", `String c.at);
+      ]
+  in
+  let job_progress (job : job) =
+    if List.exists (fun (s : step) -> s.progress = In_progress) job.steps then In_progress
+    else if List.for_all (fun (s : step) -> s.progress = Queued) job.steps then Queued
+    else if List.exists (fun (s : step) -> s.progress = Completed Failure) job.steps then Completed Failure
+    else if List.exists (fun (s : step) -> s.progress = Completed Cancelled) job.steps then Completed Cancelled
+    else if List.exists (fun (s : step) -> s.progress = Queued) job.steps then In_progress
+    else Completed Success
+  in
+  let status_of = function
+    | Queued -> (`String "queued", `Null)
+    | In_progress -> (`String "in_progress", `Null)
+    | Completed conclusion ->
+        ( `String "completed",
+          `String (match conclusion with Success -> "success" | Failure -> "failure" | Cancelled -> "cancelled" | Skipped -> "skipped") )
+  in
+  let latest_run (p : pull) = List.find_opt (fun (r : run) -> r.pull = Some p.number || (r.branch = p.head && r.pull = None)) !runs in
+  let checks (p : pull) = Option.fold ~none:`None ~some:(fun (r : run) -> match r.progress with Completed Success -> `Passed | Completed _ -> `Failed | _ -> `Pending) (latest_run p) in
+  let verdicts (p : pull) =
+    List.fold_left (fun acc (r : review) -> (r.reviewer, r.verdict) :: List.remove_assoc r.reviewer acc) [] p.reviews
+  in
+  let approvals p = List.length (List.filter (fun (_, v) -> v = Approved) (verdicts p)) in
+  let blocked_by_changes p = List.exists (fun (_, v) -> v = Changes_requested) (verdicts p) in
+  let mergeable (p : pull) =
+    match p.state with
+    | Draft -> "draft"
+    | Merged _ | Shut _ -> "unknown"
+    | Ready -> if checks p = `Passed && approvals p >= 2 && not (blocked_by_changes p) then "clean" else "blocked"
+  in
+  let counted patch =
+    List.fold_left
+      (fun (plus, minus) line ->
+        if String.starts_with ~prefix:"@@" line then (plus, minus)
+        else if String.starts_with ~prefix:"+" line then (plus + 1, minus)
+        else if String.starts_with ~prefix:"-" line then (plus, minus + 1)
+        else (plus, minus))
+      (0, 0) (String.split_on_char '\n' patch)
+  in
+  let issue_state_json (i : issue) =
+    match i.state with
+    | Open -> [ ("state", `String "open") ]
+    | Closed { by; at; reason } ->
+        [
+          ("state", `String "closed");
+          ("state_reason", `String (match reason with Completed -> "completed" | Not_planned -> "not_planned"));
+          ("closed_at", `String at);
+          ("closed_by", `String by);
+        ]
+  in
+  let pull_state (p : pull) = match p.state with Draft | Ready -> "open" | Merged _ | Shut _ -> "closed" in
+  let issue_json (i : issue) =
+    `Assoc
+      ([
+         ("number", `Int i.number);
+         ("title", `String i.title);
+         ("body", `String i.body);
+       ]
+      @ issue_state_json i
+      @ [
+          ("html_url", `String (Printf.sprintf "%s/issues/%d" site i.number));
+          ("user", user i.author);
+          ("author_association", `String (association i.author));
+          ("labels", strings i.labels);
+          ("assignees", strings i.assignees);
+          ("milestone", opt (fun m -> `String m) i.milestone);
+          ("comments", `Int (List.length i.comments));
+          ("created_at", `String i.created);
+          ("updated_at", `String (List.fold_left (fun _ (c : comment) -> c.at) i.created i.comments));
+        ])
+  in
+  let pull_json (p : pull) =
+    let plus, minus = List.fold_left (fun (a, d) (f : file) -> let p, m = counted f.patch in (a + p, d + m)) (0, 0) p.files in
+    let branch name sha = `Assoc [ ("ref", `String name); ("sha", `String sha); ("repo", `Assoc [ ("full_name", `String full_name); ("description", `String world.description) ]) ] in
+    let head_sha = Option.fold ~none:(sha p.head) ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0) in
+    `Assoc
+      ([
+         ("number", `Int p.number);
+         ("title", `String p.title);
+         ("body", `String p.body);
+         ("state", `String (pull_state p));
+         ("draft", `Bool (p.state = Draft));
+         ("merged", `Bool (match p.state with Merged _ -> true | _ -> false));
+         ("mergeable_state", `String (mergeable p));
+         ("html_url", `String (Printf.sprintf "%s/pull/%d" site p.number));
+         ("user", user p.author);
+         ("labels", strings p.labels);
+         ("assignees", strings p.assignees);
+         ("requested_reviewers", strings p.requested);
+         ("head", branch p.head head_sha);
+         ("base", branch p.base (sha p.base));
+         ("additions", `Int plus);
+         ("deletions", `Int minus);
+         ("changed_files", `Int (List.length p.files));
+         ("commits", `Int (List.length p.commits));
+         ("comments", `Int (List.length p.comments));
+         ("created_at", `String p.created);
+         ("updated_at", `String (List.fold_left (fun _ (c : comment) -> c.at) p.created p.comments));
+         ("milestone", opt (fun m -> `String m) p.milestone);
+       ]
+      @
+      match p.state with
+      | Merged { by; at } -> [ ("merged_by", `String by); ("merged_at", `String at); ("closed_at", `String at) ]
+      | Shut at -> [ ("closed_at", `String at) ]
+      | Draft | Ready -> [])
+  in
+  let pull_as_issue (p : pull) =
+    match pull_json p with
+    | `Assoc fields ->
+        `Assoc (List.filter (fun (key, _) -> List.mem key [ "number"; "title"; "body"; "state"; "draft"; "html_url"; "user"; "labels"; "assignees"; "milestone"; "comments"; "created_at"; "updated_at"; "closed_at" ]) fields)
+    | other -> other
+  in
+  let find_issue n = List.find_opt (fun (i : issue) -> i.number = n) !issues in
+  let find_pull n = List.find_opt (fun (p : pull) -> p.number = n) !pulls in
+  let pull_of arguments =
+    let* n = required_number arguments "pullNumber" in
+    Option.to_result ~none:(missing "pull request" (`Int n)) (find_pull n)
+  in
+  let replace_issue (i : issue) = issues := List.map (fun (x : issue) -> if x.number = i.number then i else x) !issues in
+  let replace_pull (p : pull) = pulls := List.map (fun (x : pull) -> if x.number = p.number then p else x) !pulls in
+  let git arguments =
+    match Git.run root arguments with Ok text -> Some text | Error _ -> None
+  in
+  let resolved reference =
+    let candidates =
+      match reference with
+      | None -> [ "HEAD" ]
+      | Some given ->
+          let bare =
+            List.fold_left
+              (fun text prefix -> if String.starts_with ~prefix text then String.sub text (String.length prefix) (String.length text - String.length prefix) else text)
+              given [ "refs/heads/"; "refs/tags/" ]
+          in
+          [ bare; "HEAD" ]
+    in
+    Option.value ~default:"HEAD" (List.find_opt (fun candidate -> Option.is_some (git [ "rev-parse"; "--verify"; "--quiet"; candidate ^ "^{commit}" ])) candidates)
+  in
+  let world_branch reference =
+    Option.map
+      (fun given -> List.fold_left (fun text prefix -> if String.starts_with ~prefix text then String.sub text (String.length prefix) (String.length text - String.length prefix) else text) given [ "refs/heads/"; "refs/tags/" ])
+      reference
+  in
+  let entry_json kind path sha size =
+    let name = Filename.basename path in
+    `Assoc
+      [
+        ("type", `String kind);
+        ("name", `String name);
+        ("path", `String path);
+        ("sha", `String sha);
+        ("size", `Int size);
+        ("html_url", `String (Printf.sprintf "%s/%s/%s/%s" site (if kind = "dir" then "tree" else "blob") world.default_branch path));
+      ]
+  in
+  let tree_entries reference path recursive =
+    Option.map
+      (fun output ->
+        List.filter_map
+          (fun line ->
+            match String.index_opt line '\t' with
+            | None -> None
+            | Some tab -> (
+                let meta = String.split_on_char ' ' (String.sub line 0 tab) |> List.filter (fun part -> part <> "") in
+                let file = String.sub line (tab + 1) (String.length line - tab - 1) in
+                match meta with
+                | [ mode; kind; sha; size ] -> Some (mode, kind, sha, int_of_string_opt (String.trim size), file)
+                | _ -> None))
+          (String.split_on_char '\n' output))
+      (git
+         ([ "ls-tree"; "-l" ]
+         @ (if recursive then [ "-r"; "-t" ] else [])
+         @ [ resolved reference ]
+         @ match path with "" -> [] | dir -> [ "--"; (if String.ends_with ~suffix:"/" dir then dir else dir ^ "/") ]))
+  in
+  let commit_json (c : commit) =
+    let who = `Assoc [ ("name", `String c.author); ("email", `String (c.author ^ "@users.noreply.github.com")); ("date", `String c.date) ] in
+    `Assoc
+      [
+        ("sha", `String c.sha);
+        ("html_url", `String (site ^ "/commit/" ^ c.sha));
+        ("commit", `Assoc [ ("message", `String c.message); ("author", who); ("committer", who) ]);
+        ("author", if List.mem_assoc c.author world.collaborators then user c.author else `Null);
+        ("committer", if List.mem_assoc c.author world.collaborators then user c.author else `Null);
+      ]
+  in
+  let local_commits path limit =
+    Option.fold ~none:[]
+      ~some:(fun output ->
+        List.filter_map
+          (fun line ->
+            match String.split_on_char '\x1f' line with
+            | [ sha; author; date; subject ] -> Some { sha; message = subject; author; date; files = Option.to_list path }
+            | _ -> None)
+          (String.split_on_char '\n' output))
+      (git ([ "log"; "-n"; string_of_int limit; "--format=%H%x1f%an%x1f%aI%x1f%s" ] @ Option.fold ~none:[] ~some:(fun p -> [ "--"; p ]) path))
+  in
+  let run_by id = List.find_opt (fun (r : run) -> r.id = id) !runs in
+  let workflow_of (r : run) = List.find_opt (fun (w : workflow) -> w.id = r.workflow) world.workflows in
+  let job_times (job : job) =
+    let start = Option.fold ~none:0 ~some:(fun (r : run) -> epoch_of r.started) (run_by job.run) + 4 in
+    List.rev
+      (snd
+         (List.fold_left
+            (fun (at, acc) (s : step) -> (at + s.seconds, (s, at, at + s.seconds) :: acc))
+            (start, []) job.steps))
+  in
+  let job_json (job : job) =
+    let status, conclusion = status_of (job_progress job) in
+    let timed = job_times job in
+    let r = run_by job.run in
+    let first = Option.fold ~none:0 ~some:(fun (_, at, _) -> at) (List.nth_opt timed 0) in
+    let last = List.fold_left (fun _ (_, _, finish) -> finish) first timed in
+    `Assoc
+      [
+        ("id", `Int job.id);
+        ("run_id", `Int job.run);
+        ("name", `String job.name);
+        ("workflow_name", opt (fun (w : workflow) -> `String w.name) (Option.bind r workflow_of));
+        ("status", status);
+        ("conclusion", conclusion);
+        ("head_branch", opt (fun (r : run) -> `String r.branch) r);
+        ("head_sha", opt (fun (r : run) -> `String r.sha) r);
+        ("html_url", `String (Printf.sprintf "%s/actions/runs/%d/job/%d" site job.run job.id));
+        ("run_attempt", `Int (Option.value ~default:1 (Hashtbl.find_opt attempts job.run)));
+        ("runner_name", `String "GitHub Actions 12");
+        ("labels", strings [ "ubuntu-latest" ]);
+        ( "steps",
+          `List
+            (List.mapi
+               (fun index ((s : step), at, finish) ->
+                 let status, conclusion = status_of s.progress in
+                 `Assoc
+                   ([ ("name", `String s.name); ("status", status); ("conclusion", conclusion); ("number", `Int (index + 1)) ]
+                   @ match s.progress with Queued -> [] | In_progress -> [ ("started_at", `String (iso_of at)) ] | Completed _ -> [ ("started_at", `String (iso_of at)); ("completed_at", `String (iso_of finish)) ]))
+               timed) );
+        ("created_at", opt (fun (r : run) -> `String r.started) r);
+        ("started_at", `String (iso_of first));
+        ("completed_at", match job_progress job with Completed _ -> `String (iso_of last) | _ -> `Null);
+      ]
+  in
+  let run_json (r : run) =
+    let status, conclusion = status_of r.progress in
+    let w = workflow_of r in
+    let duration = List.fold_left (fun total (job : job) -> if job.run = r.id then max total (List.fold_left (fun t (s : step) -> t + s.seconds) 0 job.steps) else total) 0 !jobs in
+    `Assoc
+      [
+        ("id", `Int r.id);
+        ("name", opt (fun (w : workflow) -> `String w.name) w);
+        ("display_title", `String r.title);
+        ("workflow_id", `Int r.workflow);
+        ("run_number", `Int r.number);
+        ("run_attempt", `Int (Option.value ~default:1 (Hashtbl.find_opt attempts r.id)));
+        ("event", `String r.event);
+        ("status", status);
+        ("conclusion", conclusion);
+        ("head_branch", `String r.branch);
+        ("head_sha", `String r.sha);
+        ("head_commit", `Assoc [ ("message", `String r.title) ]);
+        ("path", opt (fun (w : workflow) -> `String w.path) w);
+        ("html_url", `String (Printf.sprintf "%s/actions/runs/%d" site r.id));
+        ("pull_requests", `List (List.map (fun n -> `Int n) (Option.to_list r.pull)));
+        ("actor", user r.actor);
+        ("triggering_actor", user r.actor);
+        ("created_at", `String r.started);
+        ("updated_at", `String (iso_of (epoch_of r.started + duration + 8)));
+        ("run_started_at", `String r.started);
+      ]
+  in
+  let log_of (job : job) =
+    String.concat "\n"
+      (List.concat_map
+         (fun ((s : step), at, finish) ->
+           match s.progress with
+           | Queued -> []
+           | _ ->
+               let stamp offset = iso_of offset |> fun text -> String.sub text 0 19 ^ ".0000000Z " in
+               let body = match s.output with [] -> [ (if s.name = "Set up job" then "Current runner version: '2.320.0'" else s.name) ] | lines -> lines in
+               ((stamp at ^ "##[group]" ^ s.name) :: List.mapi (fun i line -> stamp (min finish (at + i + 1)) ^ line) body) @ [ stamp finish ^ "##[endgroup]" ])
+         (job_times job))
+  in
+  let terms query =
+    let rec go acc current quoted = function
+      | [] -> List.rev (if current = "" then acc else current :: acc)
+      | '"' :: rest -> go acc current (not quoted) rest
+      | ' ' :: rest when not quoted -> go (if current = "" then acc else current :: acc) "" quoted rest
+      | c :: rest -> go acc (current ^ String.make 1 c) quoted rest
+    in
+    go [] "" false (List.init (String.length query) (String.get query))
+  in
+  let qualifier term =
+    match String.index_opt term ':' with
+    | Some colon when colon > 0 -> Some (String.lowercase_ascii (String.sub term 0 colon), String.sub term (colon + 1) (String.length term - colon - 1))
+    | _ -> None
+  in
+  let contains text fragment =
+    let text = String.lowercase_ascii text and fragment = String.lowercase_ascii fragment in
+    let n = String.length fragment in
+    let rec at i = i + n <= String.length text && (String.sub text i n = fragment || at (i + 1)) in
+    n = 0 || at 0
+  in
+  let issue_matches query (i : issue) =
+    List.for_all
+      (fun term ->
+        match qualifier term with
+        | Some ("is", "open") | Some ("state", "open") -> i.state = Open
+        | Some ("is", "closed") | Some ("state", "closed") -> i.state <> Open
+        | Some ("is", ("issue" | "public")) | Some (("repo" | "org" | "user" | "sort" | "in" | "archived"), _) -> true
+        | Some ("is", _) -> false
+        | Some ("label", l) -> List.exists (fun x -> String.lowercase_ascii x = String.lowercase_ascii l) i.labels
+        | Some ("assignee", a) -> List.mem a i.assignees || (a = "@me" && List.mem world.me i.assignees)
+        | Some ("author", a) -> i.author = a || (a = "@me" && i.author = world.me)
+        | Some ("milestone", m) -> i.milestone = Some m
+        | Some ("no", "assignee") -> i.assignees = []
+        | Some ("no", "milestone") -> i.milestone = None
+        | Some ("no", "label") -> i.labels = []
+        | Some (("mentions" | "involves"), who) -> List.exists (fun (c : comment) -> contains c.body ("@" ^ who)) i.comments || i.author = who || List.mem who i.assignees
+        | Some _ -> contains (i.title ^ " " ^ i.body) term
+        | None -> contains (i.title ^ " " ^ i.body ^ " #" ^ string_of_int i.number) term)
+      (terms query)
+  in
+  let pull_matches query (p : pull) =
+    List.for_all
+      (fun term ->
+        match qualifier term with
+        | Some ("is", "open") | Some ("state", "open") -> pull_state p = "open"
+        | Some ("is", "closed") | Some ("state", "closed") -> pull_state p = "closed"
+        | Some ("is", "merged") -> (match p.state with Merged _ -> true | _ -> false)
+        | Some ("is", "unmerged") -> (match p.state with Merged _ -> false | _ -> true)
+        | Some ("is", "draft") -> p.state = Draft
+        | Some ("draft", "true") -> p.state = Draft
+        | Some ("draft", "false") -> p.state <> Draft
+        | Some ("is", ("pr" | "public")) | Some (("type" | "repo" | "org" | "user" | "sort" | "in" | "archived"), _) -> true
+        | Some ("is", _) -> false
+        | Some ("review", "approved") -> approvals p >= 1 && not (blocked_by_changes p)
+        | Some ("review", "changes_requested") -> blocked_by_changes p
+        | Some ("review", "required") -> p.state = Ready && approvals p < 2 && not (blocked_by_changes p)
+        | Some ("review", "none") -> p.reviews = []
+        | Some ("status", "success") -> checks p = `Passed
+        | Some ("status", "failure") -> checks p = `Failed
+        | Some ("status", "pending") -> checks p = `Pending
+        | Some ("review-requested", who) -> List.mem who p.requested || (who = "@me" && List.mem world.me p.requested)
+        | Some ("reviewed-by", who) -> List.exists (fun (r : review) -> r.reviewer = who) p.reviews
+        | Some ("label", l) -> List.exists (fun x -> String.lowercase_ascii x = String.lowercase_ascii l) p.labels
+        | Some ("assignee", a) -> List.mem a p.assignees || (a = "@me" && List.mem world.me p.assignees)
+        | Some ("author", a) -> p.author = a || (a = "@me" && p.author = world.me)
+        | Some ("head", h) -> p.head = h
+        | Some ("base", b) -> p.base = b
+        | Some ("milestone", m) -> p.milestone = Some m
+        | Some ("involves", who) -> p.author = who || List.mem who p.assignees || List.mem who p.requested
+        | Some _ -> contains (p.title ^ " " ^ p.body) term
+        | None -> contains (p.title ^ " " ^ p.body ^ " #" ^ string_of_int p.number) term)
+      (terms query)
+  in
+  let search_result items = `Assoc [ ("total_count", `Int (List.length items)); ("incomplete_results", `Bool false); ("items", `List items) ] in
+  let page arguments items =
+    let size = Option.value ~default:30 (number_of arguments "perPage") and at = Option.value ~default:1 (number_of arguments "page") in
+    List.filteri (fun index _ -> index >= (at - 1) * size && index < at * size) items
+  in
+  let thread_id (t : thread) = Option.fold ~none:"PRRT_kwDO0" ~some:(fun (c : comment) -> "PRRT_kwDO" ^ string_of_int c.id) (List.nth_opt t.replies 0) in
+  let thread_json (p : pull) (t : thread) =
+    `Assoc
+      [
+        ("id", `String (thread_id t));
+        ("is_resolved", `Bool (t.resolution = Resolved));
+        ("is_outdated", `Bool false);
+        ("is_collapsed", `Bool (t.resolution = Resolved));
+        ( "comments",
+          `List
+            (List.map
+               (fun (c : comment) ->
+                 `Assoc
+                   [
+                     ("body", `String c.body);
+                     ("path", `String t.path);
+                     ("line", `Int t.line);
+                     ("original_line", `Int t.line);
+                     ("side", `String (match t.side with Left -> "LEFT" | Right -> "RIGHT"));
+                     ("author", `String c.author);
+                     ("created_at", `String c.at);
+                     ("updated_at", `String c.at);
+                     ("html_url", `String (Printf.sprintf "%s/pull/%d#discussion_r%d" site p.number c.id));
+                   ])
+               t.replies) );
+        ("total_count", `Int (List.length t.replies));
+      ]
+  in
+  let review_json (p : pull) index (r : review) =
+    `Assoc
+      [
+        ("id", `Int ((p.number * 1000) + index + 1));
+        ("state", `String (match r.verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED"));
+        ("body", `String r.body);
+        ("html_url", `String (Printf.sprintf "%s/pull/%d#pullrequestreview-%d" site p.number ((p.number * 1000) + index + 1)));
+        ("user", user r.reviewer);
+        ("commit_id", `String (Option.fold ~none:"" ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0)));
+        ("submitted_at", `String r.at);
+        ("author_association", `String (association r.reviewer));
+      ]
+  in
+  let diff_of (p : pull) =
+    String.concat "\n"
+      (List.concat_map
+         (fun (f : file) ->
+           let source = match f.change with Renamed old -> old | _ -> f.path in
+           [ Printf.sprintf "diff --git a/%s b/%s" source f.path ]
+           @ (match f.change with Added -> [ "new file mode 100644"; "--- /dev/null" ] | Removed -> [ "deleted file mode 100644"; "--- a/" ^ source ] | _ -> [ "--- a/" ^ source ])
+           @ [ (match f.change with Removed -> "+++ /dev/null" | _ -> "+++ b/" ^ f.path); f.patch ])
+         p.files)
+    ^ "\n"
+  in
+  let check_runs (p : pull) =
+    Option.fold ~none:[]
+      ~some:(fun (r : run) ->
+        List.filter_map
+          (fun (job : job) ->
+            if job.run <> r.id then None
+            else
+              match job_json job with
+              | `Assoc fields ->
+                  Some
+                    (`Assoc
+                      (List.filter (fun (key, _) -> List.mem key [ "id"; "name"; "status"; "conclusion"; "html_url"; "started_at"; "completed_at" ]) fields
+                      @ [ ("details_url", `String (Printf.sprintf "%s/actions/runs/%d/job/%d" site r.id job.id)) ]))
+              | _ -> None)
+          !jobs)
+      (latest_run p)
+  in
+  let respond message pairs = `Assoc (("message", `String message) :: pairs) in
+  let rerun ~only_failed (r : run) =
+    Hashtbl.replace attempts r.id (1 + Option.value ~default:1 (Hashtbl.find_opt attempts r.id));
+    runs := List.map (fun (x : run) -> if x.id = r.id then { x with progress = Queued; started = now () } else x) !runs;
+    jobs :=
+      List.map
+        (fun (job : job) ->
+          if job.run = r.id && ((not only_failed) || match job_progress job with Completed (Failure | Cancelled) -> true | _ -> false) then
+            { job with steps = List.map (fun (s : step) -> { s with progress = Queued; seconds = 0; output = [] }) job.steps }
+          else job)
+        !jobs
+  in
+  let notification_json (n : notification) =
+    let kind, url =
+      match n.subject with
+      | Issue number -> ("Issue", `String (Printf.sprintf "%s/issues/%d" api number))
+      | Pull number -> ("PullRequest", `String (Printf.sprintf "%s/pulls/%d" api number))
+      | Run id -> ("CheckSuite", `String (Printf.sprintf "%s/actions/runs/%d" api id))
+      | Tagged tag -> ("Release", `String (Printf.sprintf "%s/releases/tags/%s" api tag))
+      | Discussion number -> ("Discussion", `String (Printf.sprintf "%s/discussions/%d" api number))
+    in
+    `Assoc
+      [
+        ("id", `String n.thread);
+        ("repository", repo_ref);
+        ("subject", `Assoc [ ("title", `String n.title); ("type", `String kind); ("url", url) ]);
+        ("reason", `String n.reason);
+        ("unread", `Bool (n.unread = `Unread));
+        ("updated_at", `String n.updated);
+        ("last_read_at", match n.unread with `Read -> `String n.updated | `Unread -> `Null);
+      ]
+  in
+  let release_json (r : release) =
+    `Assoc
+      ([
+         ("id", `Int r.id);
+         ("tag_name", `String r.tag);
+         ("name", `String r.name);
+         ("body", `String r.body);
+         ("html_url", `String (site ^ "/releases/tag/" ^ r.tag));
+         ("prerelease", `Bool (match r.publication with Prerelease _ -> true | _ -> false));
+         ("draft", `Bool (r.publication = Unpublished));
+         ("author", user r.author);
+       ]
+      @ match r.publication with Unpublished -> [] | Prerelease at | Published at -> [ ("published_at", `String at) ])
+  in
+  let subject_content = function
+    | Issue n ->
+        Option.map
+          (fun (i : issue) ->
+            ( "Issue",
+              [
+                ("number", `Int i.number); ("title", `String i.title); ("state", `String (if i.state = Open then "OPEN" else "CLOSED"));
+                ("html_url", `String (Printf.sprintf "%s/issues/%d" site i.number)); ("repository", `String full_name); ("author", `String i.author);
+                ("assignees", strings i.assignees); ("labels", strings i.labels);
+              ] ))
+          (find_issue n)
+    | Pull n ->
+        Option.map
+          (fun (p : pull) ->
+            ( "PullRequest",
+              [
+                ("number", `Int p.number); ("title", `String p.title);
+                ("state", `String (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN"));
+                ("html_url", `String (Printf.sprintf "%s/pull/%d" site p.number)); ("repository", `String full_name); ("author", `String p.author);
+                ("assignees", strings p.assignees); ("labels", strings p.labels); ("draft", `Bool (p.state = Draft));
+              ] ))
+          (find_pull n)
+    | Run _ | Tagged _ | Discussion _ -> None
+  in
+  let option_json name = `Assoc [ ("id", `String (String.sub (Digest.to_hex (Digest.string name)) 0 8)); ("name", `String name); ("color", `String "GRAY") ] in
+  let card_json (c : card) =
+    Option.map
+      (fun (kind, content) ->
+        `Assoc
+          [
+            ("id", `Int c.item);
+            ("node_id", `String ("PVTI_lADO" ^ string_of_int c.item));
+            ("content_type", `String kind);
+            ("content", `Assoc content);
+            ( "fields",
+              `List
+                [
+                  `Assoc [ ("id", `Int 101); ("name", `String "Title"); ("data_type", `String "title"); ("value", `String (match List.assoc_opt "title" content with Some (`String t) -> t | _ -> "")) ];
+                  `Assoc [ ("id", `Int 102); ("name", `String "Status"); ("data_type", `String "single_select"); ("value", option_json c.status) ];
+                  `Assoc [ ("id", `Int 103); ("name", `String "Priority"); ("data_type", `String "single_select"); ("value", option_json c.priority) ];
+                ] );
+          ])
+      (subject_content c.content)
+  in
+  let new_comment author body = { id = next () * 100; author; at = now (); body } in
+  let open Tool in
+  [
+    {
+      name = "get_me";
+      about = "Get details of the authenticated GitHub user.";
+      access = Reads;
+      fields = [];
+      run = (fun _ -> Ok (match user world.me with `Assoc fields -> `Assoc (fields @ [ ("details", `Assoc [ ("name", `String (String.capitalize_ascii world.me)); ("company", `String owner_name) ]) ]) | other -> other));
+    };
+    {
+      name = "search_repositories";
+      about = "Find GitHub repositories by name, description, readme, topics or other metadata.";
+      access = Reads;
+      fields =
+        [
+          required "query" `String "Repository search query, e.g. 'repo:owner/name' or 'topic:react'";
+          optional "sort" `String "Sort field"; optional "order" `String "Sort order"; optional "page" `Integer "Page number";
+          optional "perPage" `Integer "Results per page"; optional "minimal_output" `Boolean "Return minimal repository information";
+        ];
+      run =
+        (fun arguments ->
+          let* query = given arguments "query" in
+          let matches =
+            List.for_all
+              (fun term ->
+                match qualifier term with
+                | Some ("repo", wanted) ->
+                    let wanted = String.lowercase_ascii wanted in
+                    wanted = String.lowercase_ascii full_name || String.ends_with ~suffix:("/" ^ String.lowercase_ascii repo_name) wanted
+                | Some (("user" | "org"), who) -> String.lowercase_ascii who = String.lowercase_ascii owner_name || List.mem_assoc who world.collaborators
+                | Some ("topic", topic) -> List.mem topic world.topics
+                | Some _ -> true
+                | None -> contains (full_name ^ " " ^ world.description ^ " " ^ String.concat " " world.topics) term)
+              (terms query)
+          in
+          Ok
+            (search_result
+               (if matches then
+                  [
+                    `Assoc
+                      [
+                        ("id", `Int 41_000_017); ("name", `String repo_name); ("full_name", `String full_name); ("description", `String world.description);
+                        ("html_url", `String site); ("homepage", `String world.homepage); ("language", `String "TypeScript"); ("stargazers_count", `Int world.stars);
+                        ("forks_count", `Int world.forks); ("subscribers_count", `Int world.watchers); ("watchers_count", `Int world.stars);
+                        ("open_issues_count", `Int (List.length (List.filter (fun (i : issue) -> i.state = Open) !issues) + List.length (List.filter (fun p -> pull_state p = "open") !pulls)));
+                        ("updated_at", `String (Option.fold ~none:"" ~some:(fun (c : commit) -> c.date) (List.nth_opt !commits 0))); ("created_at", `String "2023-01-18T10:00:00Z");
+                        ("topics", strings world.topics); ("private", `Bool false); ("fork", `Bool true); ("archived", `Bool false); ("default_branch", `String world.default_branch);
+                      ];
+                  ]
+                else [])));
+    };
+    {
+      name = "get_file_contents";
+      about = "Get the contents of a file or directory from a GitHub repository.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "path" `String "Path to file/directory";
+          optional "ref" `String "Accepts optional git refs such as refs/tags/{tag}, refs/heads/{branch} or refs/pull/{pr_number}/head"; optional "sha" `String "Accepts optional commit SHA";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let path = Option.value ~default:"" (text arguments "path") |> fun p -> if String.starts_with ~prefix:"/" p then String.sub p 1 (String.length p - 1) else p in
+          let reference = match text arguments "sha" with Some _ as given -> given | None -> text arguments "ref" in
+          let commit = resolved reference in
+          match (path, git [ "cat-file"; "-t"; commit ^ ":" ^ path ]) with
+          | _, Some kind when String.trim kind = "blob" ->
+              let content = Option.value ~default:"" (git [ "show"; commit ^ ":" ^ path ]) in
+              let blob = String.trim (Option.value ~default:"" (git [ "rev-parse"; commit ^ ":" ^ path ])) in
+              Ok
+                (`Assoc
+                   [
+                     ("text", `String (Printf.sprintf "successfully downloaded text file (SHA: %s)" blob));
+                     ( "resources",
+                       `List
+                         [
+                           `Assoc
+                             [
+                               ("uri", `String (Printf.sprintf "repo://%s/%s/refs/heads/%s/contents/%s" owner_name repo_name (Option.value ~default:world.default_branch (world_branch reference)) path));
+                               ("mimeType", `String "text/plain; charset=utf-8");
+                               ("text", `String content);
+                             ];
+                         ] );
+                   ])
+          | _, (Some _ | None) when path = "" || Option.is_some (git [ "cat-file"; "-t"; commit ^ ":" ^ path ]) ->
+              Ok
+                (`List
+                   (List.map
+                      (fun (_, kind, sha, size, file) -> entry_json (if kind = "tree" then "dir" else "file") file sha (Option.value ~default:0 size))
+                      (Option.value ~default:[] (tree_entries reference path false))))
+          | _ -> Error (missing "file" (`String path)));
+    };
+    {
+      name = "get_repository_tree";
+      about = "Get the tree structure (files and directories) of a GitHub repository at a specific ref or SHA.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name";
+          optional "tree_sha" `String "The SHA1 value or ref (branch or tag) name of the tree"; optional "recursive" `Boolean "Return the objects or subtrees referenced by the tree";
+          optional "path_filter" `String "Optional path prefix to filter the tree results";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let recursive = flag arguments "recursive" ~set:true ~unset:false in
+          let filter = Option.value ~default:"" (text arguments "path_filter") in
+          let reference = text arguments "tree_sha" in
+          let entries = List.filter (fun (_, _, _, _, file) -> String.starts_with ~prefix:filter file) (Option.value ~default:[] (tree_entries reference "" recursive)) in
+          let tree = String.trim (Option.value ~default:"" (git [ "rev-parse"; resolved reference ^ "^{tree}" ])) in
+          Ok
+            (`Assoc
+               [
+                 ("sha", `String tree);
+                 ("truncated", `Bool false);
+                 ( "tree",
+                   `List
+                     (List.map
+                        (fun (mode, kind, sha, size, file) ->
+                          `Assoc
+                            ([ ("path", `String file); ("type", `String kind); ("mode", `String mode); ("sha", `String sha); ("url", `String (api ^ "/git/" ^ kind ^ "s/" ^ sha)) ]
+                            @ Option.fold ~none:[] ~some:(fun s -> [ ("size", `Int s) ]) size))
+                        entries) );
+                 ("tree_sha", `String tree);
+                 ("owner", `String owner_name);
+                 ("repo", `String repo_name);
+                 ("recursive", `Bool recursive);
+                 ("count", `Int (List.length entries));
+               ]));
+    };
+    {
+      name = "list_branches";
+      about = "List branches in a GitHub repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page" ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          Ok (`List (page arguments (List.map (fun (name, sha, protection) -> `Assoc [ ("name", `String name); ("sha", `String sha); ("protected", `Bool (protection = `Protected)) ]) !branches))));
+    };
+    {
+      name = "list_tags";
+      about = "List git tags in a GitHub repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page" ];
+      run = (fun arguments -> let* () = repository arguments in Ok (`List (List.map (fun (name, sha) -> `Assoc [ ("name", `String name); ("sha", `String sha) ]) world.tags)));
+    };
+    {
+      name = "list_commits";
+      about = "Get list of commits of a branch in a GitHub repository.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "sha" `String "Commit SHA, branch or tag name";
+          optional "path" `String "Only commits containing this file path"; optional "author" `String "Author username"; optional "page" `Integer "Page number";
+          optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let path = text arguments "path" in
+          let branch = Option.value ~default:world.default_branch (text arguments "sha") in
+          let story =
+            match List.find_opt (fun (p : pull) -> p.head = branch) !pulls with
+            | Some p -> List.rev p.commits @ !commits
+            | None -> !commits
+          in
+          let story = List.filter (fun (c : commit) -> Option.fold ~none:true ~some:(fun p -> List.mem p c.files) path) story in
+          let story = List.filter (fun (c : commit) -> Option.fold ~none:true ~some:(fun a -> c.author = a) (text arguments "author")) story in
+          let older = match text arguments "author" with Some _ -> [] | None -> local_commits path 30 in
+          Ok (`List (page arguments (List.map commit_json (story @ older)))));
+    };
+    {
+      name = "get_commit";
+      about = "Get details for a commit from a GitHub repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "sha" `String "Commit SHA, branch name, or tag name"; optional "detail" `String "none, stats or patch" ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* wanted = given arguments "sha" in
+          let all = !commits @ List.concat_map (fun (p : pull) -> p.commits) !pulls in
+          match List.find_opt (fun (c : commit) -> c.sha = wanted || String.starts_with ~prefix:wanted c.sha) all with
+          | Some c -> (
+              match commit_json c with
+              | `Assoc fields -> Ok (`Assoc (fields @ [ ("files", `List (List.map (fun f -> `Assoc [ ("filename", `String f); ("status", `String "modified") ]) c.files)) ]))
+              | other -> Ok other)
+          | None ->
+              Option.to_result ~none:(missing "commit" (`String wanted))
+                (Option.map
+                   (fun c ->
+                     match commit_json c with
+                     | `Assoc fields -> `Assoc (fields @ [ ("files", `List []) ])
+                     | other -> other)
+                   (List.find_opt (fun (c : commit) -> String.starts_with ~prefix:wanted c.sha) (local_commits None 200))));
+    };
+    {
+      name = "list_releases";
+      about = "List releases in a GitHub repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page" ];
+      run = (fun arguments -> let* () = repository arguments in Ok (`List (List.map release_json !releases)));
+    };
+    {
+      name = "get_latest_release";
+      about = "Get the latest release in a GitHub repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name" ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          Option.to_result ~none:(missing "release" (`String "latest"))
+            (Option.map release_json (List.find_opt (fun (r : release) -> match r.publication with Published _ -> true | _ -> false) !releases)));
+    };
+    {
+      name = "get_release_by_tag";
+      about = "Get a specific release by its tag name in a GitHub repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "tag" `String "Tag name (e.g., 'v1.0.0')" ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* tag = given arguments "tag" in
+          Option.to_result ~none:(missing "release" (`String tag)) (Option.map release_json (List.find_opt (fun (r : release) -> r.tag = tag) !releases)));
+    };
+    {
+      name = "list_issues";
+      about = "List issues in a GitHub repository. For pagination, use the 'endCursor' from the previous response's 'pageInfo' in the 'after' parameter.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "state" `String "Filter by state: OPEN or CLOSED";
+          optional "labels" `Strings "Filter by labels"; optional "orderBy" `String "Order issues by field"; optional "direction" `String "Order direction";
+          optional "since" `String "Filter by date (ISO 8601 timestamp)"; optional "perPage" `Integer "Results per page"; optional "after" `String "Cursor for pagination";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let state = Option.map String.lowercase_ascii (text arguments "state") in
+          let labels = Option.value ~default:[] (strings_of arguments "labels") in
+          let kept =
+            List.filter
+              (fun (i : issue) ->
+                (match state with Some "open" -> i.state = Open | Some "closed" -> i.state <> Open | _ -> true)
+                && List.for_all (fun l -> List.mem l i.labels) labels)
+              !issues
+          in
+          Ok
+            (`Assoc
+               [
+                 ("issues", `List (List.map issue_json kept));
+                 ("totalCount", `Int (List.length kept));
+                 ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
+               ]));
+    };
+    {
+      name = "issue_read";
+      about = "Get information about a specific issue in a GitHub repository: get, get_comments, get_sub_issues, get_parent or get_labels.";
+      access = Reads;
+      fields =
+        [
+          required "method" (`Choice [ "get"; "get_comments"; "get_sub_issues"; "get_parent"; "get_labels" ]) "The read operation to perform on a single issue";
+          required "owner" `String "The owner of the repository"; required "repo" `String "The name of the repository"; required "issue_number" `Integer "The number of the issue";
+          optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* meth = given arguments "method" in
+          let* n = required_number arguments "issue_number" in
+          let as_issue = Option.map (fun i -> `Issue i) (find_issue n) and as_pull = Option.map (fun p -> `Pull p) (find_pull n) in
+          let* found = Option.to_result ~none:(missing "issue" (`Int n)) (match as_issue with Some _ -> as_issue | None -> as_pull) in
+          match (meth, found) with
+          | "get", `Issue i -> (
+              match issue_json i with
+              | `Assoc fields ->
+                  let references = List.filter_map find_pull i.closing in
+                  Ok
+                    (`Assoc
+                      (fields
+                      @ [
+                          ("has_parent", `Bool false);
+                          ("has_children", `Bool false);
+                          ( "closed_by_pull_requests",
+                            `Assoc
+                              [
+                                ("total_count", `Int (List.length references));
+                                ( "references",
+                                  `List
+                                    (List.map
+                                       (fun (p : pull) ->
+                                         `Assoc
+                                           [
+                                             ("number", `Int p.number); ("title", `String p.title);
+                                             ("state", `String (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN"));
+                                             ("url", `String (Printf.sprintf "%s/pull/%d" site p.number)); ("repository", `String full_name);
+                                           ])
+                                       references) );
+                              ] );
+                        ]))
+              | other -> Ok other)
+          | "get", `Pull p -> Ok (pull_as_issue p)
+          | "get_comments", `Issue i -> Ok (`List (List.map (comment_json "issues" i.number) i.comments))
+          | "get_comments", `Pull p -> Ok (`List (List.map (comment_json "pull" p.number) p.comments))
+          | "get_labels", (`Issue { labels; _ } | `Pull { labels; _ }) ->
+              Ok
+                (`Assoc
+                   [
+                     ( "labels",
+                       `List
+                         (List.filter_map
+                            (fun name ->
+                              Option.map
+                                (fun (_, color, about) -> `Assoc [ ("name", `String name); ("color", `String color); ("description", `String about) ])
+                                (List.find_opt (fun (l, _, _) -> l = name) world.labels))
+                            labels) );
+                     ("totalCount", `Int (List.length labels));
+                   ])
+          | ("get_sub_issues" | "get_parent"), _ -> Ok (`List [])
+          | other, _ -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "issue_write";
+      about = "Create a new or update an existing issue in a GitHub repository.";
+      access = Changes;
+      fields =
+        [
+          required "method" (`Choice [ "create"; "update" ]) "Write operation to perform on a single issue"; required "owner" `String "Repository owner";
+          required "repo" `String "Repository name"; optional "issue_number" `Integer "Issue number to update"; optional "title" `String "Issue title";
+          optional "body" `String "Issue body content"; optional "labels" `Strings "Labels to apply to this issue"; optional "assignees" `Strings "Usernames to assign to this issue";
+          optional "milestone" `Integer "Milestone number"; optional "state" (`Choice [ "open"; "closed" ]) "New state";
+          optional "state_reason" (`Choice [ "completed"; "not_planned"; "duplicate" ]) "Reason for the state change";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* meth = given arguments "method" in
+          let answer number = Ok (`Assoc [ ("id", `String (string_of_int (number * 7919))); ("url", `String (Printf.sprintf "%s/issues/%d" site number)); ("number", `Int number) ]) in
+          match meth with
+          | "create" ->
+              let* title = given arguments "title" in
+              let number = 1 + List.fold_left (fun top (i : issue) -> max top i.number) (List.fold_left (fun top (p : pull) -> max top p.number) 0 !pulls) !issues in
+              issues :=
+                {
+                  number;
+                  title;
+                  author = world.me;
+                  state = Open;
+                  labels = Option.value ~default:[] (strings_of arguments "labels");
+                  assignees = Option.value ~default:[] (strings_of arguments "assignees");
+                  milestone = None;
+                  created = now ();
+                  body = Option.value ~default:"" (text arguments "body");
+                  comments = [];
+                  closing = [];
+                }
+                :: !issues;
+              answer number
+          | "update" -> (
+              let* n = required_number arguments "issue_number" in
+              let state_of (current : issue_state) =
+                match (text arguments "state", current) with
+                | Some "closed", Open ->
+                    Closed { by = world.me; at = now (); reason = (match text arguments "state_reason" with Some "not_planned" -> Not_planned | _ -> Completed) }
+                | Some "open", Closed _ -> Open
+                | _, state -> state
+              in
+              match (find_issue n, find_pull n) with
+              | Some i, _ ->
+                  replace_issue
+                    {
+                      i with
+                      title = Option.value ~default:i.title (text arguments "title");
+                      body = Option.value ~default:i.body (text arguments "body");
+                      labels = Option.value ~default:i.labels (strings_of arguments "labels");
+                      assignees = Option.value ~default:i.assignees (strings_of arguments "assignees");
+                      state = state_of i.state;
+                    };
+                  answer n
+              | None, Some p ->
+                  replace_pull
+                    {
+                      p with
+                      title = Option.value ~default:p.title (text arguments "title");
+                      body = Option.value ~default:p.body (text arguments "body");
+                      labels = Option.value ~default:p.labels (strings_of arguments "labels");
+                      assignees = Option.value ~default:p.assignees (strings_of arguments "assignees");
+                    };
+                  answer n
+              | None, None -> Error (missing "issue" (`Int n)))
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "add_issue_comment";
+      about = "Add a comment to a specific issue in a GitHub repository. Use this tool to add comments to pull requests as well.";
+      access = Changes;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "issue_number" `Integer "Issue or pull request number to comment on";
+          optional "body" `String "Comment content";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* n = required_number arguments "issue_number" in
+          let* body = given arguments "body" in
+          let c = new_comment world.me body in
+          match (find_issue n, find_pull n) with
+          | Some i, _ ->
+              replace_issue { i with comments = i.comments @ [ c ] };
+              Ok (`Assoc [ ("id", `String (string_of_int c.id)); ("url", `String (Printf.sprintf "%s/issues/%d#issuecomment-%d" site n c.id)) ])
+          | None, Some p ->
+              replace_pull { p with comments = p.comments @ [ c ] };
+              Ok (`Assoc [ ("id", `String (string_of_int c.id)); ("url", `String (Printf.sprintf "%s/pull/%d#issuecomment-%d" site n c.id)) ])
+          | None, None -> Error (missing "issue" (`Int n)));
+    };
+    {
+      name = "search_issues";
+      about = "Search for issues in GitHub repositories using issues search syntax already scoped to is:issue.";
+      access = Reads;
+      fields =
+        [
+          required "query" `String "Search query using GitHub issues search syntax"; optional "owner" `String "Optional repository owner"; optional "repo" `String "Optional repository name";
+          optional "sort" `String "Sort field"; optional "order" `String "Sort order"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let* query = given arguments "query" in
+          Ok (search_result (page arguments (List.map issue_json (List.filter (issue_matches query) !issues)))));
+    };
+    {
+      name = "list_label";
+      about = "List labels from a repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "perPage" `Integer "Results per page"; optional "after" `String "Cursor" ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          Ok
+            (`Assoc
+               [
+                 ( "labels",
+                   `List
+                     (List.map
+                        (fun (name, color, about) -> `Assoc [ ("id", `String ("LA_" ^ String.sub (Digest.to_hex (Digest.string name)) 0 10)); ("name", `String name); ("color", `String color); ("description", `String about) ])
+                        world.labels) );
+                 ("totalCount", `Int (List.length world.labels));
+               ]));
+    };
+    {
+      name = "list_repository_collaborators";
+      about = "List collaborators of a repository.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "affiliation" `String "outside, direct or all" ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          Ok (`List (List.map (fun (login, role) -> `Assoc [ ("login", `String login); ("id", `Int (Hashtbl.hash login mod 9_000_000)); ("role_name", `String role) ]) world.collaborators)));
+    };
+    {
+      name = "list_pull_requests";
+      about = "List pull requests in a GitHub repository. If the user specifies an author, then DO NOT use this tool and use the search_pull_requests tool instead.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "state" (`Choice [ "open"; "closed"; "all" ]) "Filter by state";
+          optional "head" `String "Filter by head user/org and branch"; optional "base" `String "Filter by base branch"; optional "sort" `String "Sort by";
+          optional "direction" `String "Sort direction"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let state = Option.value ~default:"open" (text arguments "state") in
+          let kept =
+            List.filter
+              (fun (p : pull) ->
+                (state = "all" || pull_state p = state)
+                && Option.fold ~none:true ~some:(fun h -> p.head = h || String.ends_with ~suffix:(":" ^ p.head) h) (text arguments "head")
+                && Option.fold ~none:true ~some:(fun b -> p.base = b) (text arguments "base"))
+              !pulls
+          in
+          Ok (`List (page arguments (List.map pull_json kept))));
+    };
+    {
+      name = "pull_request_read";
+      about = "Get information on a specific pull request in a GitHub repository.";
+      access = Reads;
+      fields =
+        [
+          required "method"
+            (`Choice [ "get"; "get_diff"; "get_status"; "get_files"; "get_commits"; "get_review_comments"; "get_reviews"; "get_comments"; "get_check_runs" ])
+            "Action to specify what pull request data needs to be retrieved from GitHub";
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "pullNumber" `Integer "Pull request number";
+          optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page"; optional "after" `String "Cursor for get_review_comments";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* meth = given arguments "method" in
+          let* p = pull_of arguments in
+          match meth with
+          | "get" -> Ok (pull_json p)
+          | "get_diff" -> Ok (`String (diff_of p))
+          | "get_status" ->
+              let head = Option.fold ~none:"" ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0) in
+              let preview = match p.state with Draft -> [] | _ -> [ ("success", "Vercel", "Deployment has completed", Printf.sprintf "https://vercel.com/taxonomy-team/taxonomy/pr-%d" p.number) ] in
+              Ok
+                (`Assoc
+                   [
+                     ("state", `String (match preview with [] -> "pending" | _ -> "success"));
+                     ("sha", `String head);
+                     ("total_count", `Int (List.length preview));
+                     ( "statuses",
+                       `List
+                         (List.map
+                            (fun (state, context, description, target) ->
+                              `Assoc [ ("state", `String state); ("context", `String context); ("description", `String description); ("target_url", `String target); ("created_at", `String p.created); ("updated_at", `String p.created) ])
+                            preview) );
+                   ])
+          | "get_files" ->
+              Ok
+                (`List
+                   (List.map
+                      (fun (f : file) ->
+                        let plus, minus = counted f.patch in
+                        `Assoc
+                          ([
+                             ("filename", `String f.path);
+                             ("status", `String (match f.change with Added -> "added" | Modified -> "modified" | Removed -> "removed" | Renamed _ -> "renamed"));
+                             ("additions", `Int plus);
+                             ("deletions", `Int minus);
+                             ("changes", `Int (plus + minus));
+                             ("patch", `String f.patch);
+                           ]
+                          @ match f.change with Renamed old -> [ ("previous_filename", `String old) ] | _ -> []))
+                      p.files))
+          | "get_commits" ->
+              Ok
+                (`List
+                   (List.map
+                      (fun (c : commit) ->
+                        `Assoc
+                          [
+                            ("sha", `String c.sha); ("html_url", `String (Printf.sprintf "%s/pull/%d/commits/%s" site p.number c.sha)); ("message", `String c.message);
+                            ("author", `Assoc [ ("name", `String c.author); ("email", `String (c.author ^ "@users.noreply.github.com")); ("date", `String c.date) ]);
+                          ])
+                      p.commits))
+          | "get_review_comments" ->
+              Ok
+                (`Assoc
+                   [
+                     ("review_threads", `List (List.map (thread_json p) p.threads));
+                     ("totalCount", `Int (List.length p.threads));
+                     ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
+                   ])
+          | "get_reviews" -> Ok (`List (List.mapi (review_json p) p.reviews))
+          | "get_comments" -> Ok (`List (List.map (comment_json "pull" p.number) p.comments))
+          | "get_check_runs" -> let found = check_runs p in Ok (`Assoc [ ("total_count", `Int (List.length found)); ("check_runs", `List found) ])
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "pull_request_review_write";
+      about = "Create and/or submit, delete review of a pull request, or resolve and unresolve a review thread.";
+      access = Changes;
+      fields =
+        [
+          required "method" (`Choice [ "create"; "submit_pending"; "delete_pending"; "resolve_thread"; "unresolve_thread" ]) "The write operation to perform on pull request review";
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "pullNumber" `Integer "Pull request number";
+          optional "body" `String "Review comment text"; optional "event" (`Choice [ "APPROVE"; "REQUEST_CHANGES"; "COMMENT" ]) "Review action to perform";
+          optional "commitID" `String "SHA of commit to review"; optional "threadId" `String "The node ID of the review thread";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* meth = given arguments "method" in
+          let* p = pull_of arguments in
+          let verdict_of = function
+            | Some "APPROVE" -> Ok Approved
+            | Some "REQUEST_CHANGES" -> Ok Changes_requested
+            | Some "COMMENT" -> Ok Commented
+            | Some other -> Error (failure "invalid_event" (`String other) ("Unknown review event " ^ other))
+            | None -> Error (failure "missing_argument" (`String "event") "Missing argument event")
+          in
+          let submit verdict body comments =
+            let at = now () in
+            let threads = List.map (fun (id, path, line, side, said) -> { path; line; side; resolution = Unresolved; replies = [ { id; author = world.me; at; body = said } ] }) comments in
+            replace_pull
+              {
+                p with
+                reviews = p.reviews @ [ { reviewer = world.me; verdict; at; body } ];
+                requested = List.filter (fun r -> r <> world.me) p.requested;
+                threads = p.threads @ threads;
+              };
+            Hashtbl.remove pending p.number;
+            Ok (respond "pull request review submitted successfully" [ ("state", `String (match verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED")) ])
+          in
+          let toggled resolution =
+            let* wanted = given arguments "threadId" in
+            if List.exists (fun t -> thread_id t = wanted) p.threads then begin
+              replace_pull { p with threads = List.map (fun t -> if thread_id t = wanted then { t with resolution } else t) p.threads };
+              Ok (respond (match resolution with Resolved -> "review thread resolved successfully" | Unresolved -> "review thread unresolved successfully") [ ("threadId", `String wanted) ])
+            end
+            else Error (missing "review thread" (`String wanted))
+          in
+          match meth with
+          | "create" -> (
+              match text arguments "event" with
+              | None ->
+                  if Hashtbl.mem pending p.number then Error (failure "pending_review_exists" (`Int p.number) "You already have a pending review on this pull request")
+                  else begin
+                    Hashtbl.replace pending p.number (Option.value ~default:"" (text arguments "body"), []);
+                    Ok (respond "pending pull request review created successfully" [])
+                  end
+              | given ->
+                  let* verdict = verdict_of given in
+                  let _, comments = Option.value ~default:("", []) (Hashtbl.find_opt pending p.number) in
+                  submit verdict (Option.value ~default:"" (text arguments "body")) comments)
+          | "submit_pending" -> (
+              match Hashtbl.find_opt pending p.number with
+              | None -> Error (failure "no_pending_review" (`Int p.number) "No pending review to submit")
+              | Some (started, comments) ->
+                  let* verdict = verdict_of (text arguments "event") in
+                  submit verdict (Option.value ~default:started (text arguments "body")) (List.rev comments))
+          | "delete_pending" ->
+              if Hashtbl.mem pending p.number then begin
+                Hashtbl.remove pending p.number;
+                Ok (respond "pending pull request review deleted successfully" [])
+              end
+              else Error (failure "no_pending_review" (`Int p.number) "No pending review to delete")
+          | "resolve_thread" -> toggled Resolved
+          | "unresolve_thread" -> toggled Unresolved
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "add_comment_to_pending_review";
+      about = "Add review comment to the requester's latest pending pull request review.";
+      access = Changes;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "pullNumber" `Integer "Pull request number";
+          required "path" `String "The relative path to the file that necessitates a comment"; required "body" `String "The text of the review comment";
+          required "subjectType" (`Choice [ "FILE"; "LINE" ]) "The level at which the comment is targeted"; optional "line" `Integer "The line of the blob in the pull request diff";
+          optional "side" (`Choice [ "LEFT"; "RIGHT" ]) "The side of the diff to comment on"; optional "startLine" `Integer "For multi-line comments, the first line";
+          optional "startSide" (`Choice [ "LEFT"; "RIGHT" ]) "For multi-line comments, the starting side";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* p = pull_of arguments in
+          let* path = given arguments "path" in
+          let* body = given arguments "body" in
+          match Hashtbl.find_opt pending p.number with
+          | None -> Error (failure "no_pending_review" (`Int p.number) "No pending review: create one with pull_request_review_write first")
+          | Some (started, comments) ->
+              let side = match text arguments "side" with Some "LEFT" -> Left | _ -> Right in
+              Hashtbl.replace pending p.number (started, (next () * 100, path, Option.value ~default:1 (number_of arguments "line"), side, body) :: comments);
+              Ok (respond "pull request review comment successfully added to pending review" []));
+    };
+    {
+      name = "add_reply_to_pull_request_comment";
+      about = "Add a reply to an existing pull request comment.";
+      access = Changes;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "pullNumber" `Integer "Pull request number";
+          required "commentId" `Integer "The numeric ID of the pull request review comment to reply to"; optional "body" `String "The text of the reply";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* id = required_number arguments "commentId" in
+          let* body = given arguments "body" in
+          match List.find_opt (fun (p : pull) -> List.exists (fun (t : thread) -> List.exists (fun (c : comment) -> c.id = id) t.replies) p.threads) !pulls with
+          | None -> Error (missing "comment" (`Int id))
+          | Some p ->
+              let c = new_comment world.me body in
+              replace_pull { p with threads = List.map (fun (t : thread) -> if List.exists (fun (r : comment) -> r.id = id) t.replies then { t with replies = t.replies @ [ c ] } else t) p.threads };
+              Ok (`Assoc [ ("id", `Int c.id); ("url", `String (Printf.sprintf "%s/pull/%d#discussion_r%d" site p.number c.id)) ]));
+    };
+    {
+      name = "merge_pull_request";
+      about = "Merge a pull request in a GitHub repository.";
+      access = Changes;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "pullNumber" `Integer "Pull request number";
+          optional "merge_method" (`Choice [ "merge"; "squash"; "rebase" ]) "Merge method"; optional "commit_title" `String "Title for merge commit";
+          optional "commit_message" `String "Extra detail for merge commit"; optional "expectedHeadSha" `String "The expected SHA of the pull request's HEAD ref";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* p = pull_of arguments in
+          match mergeable p with
+          | "clean" ->
+              let at = now () in
+              let method_ = Option.value ~default:"merge" (text arguments "merge_method") in
+              let title =
+                Option.value
+                  ~default:(match method_ with "squash" -> Printf.sprintf "%s (#%d)" p.title p.number | _ -> Printf.sprintf "Merge pull request #%d from %s/%s" p.number owner_name p.head)
+                  (text arguments "commit_title")
+              in
+              let merged = { sha = sha (title ^ at); message = title; author = world.me; date = at; files = List.map (fun (f : file) -> f.path) p.files } in
+              commits := merged :: !commits;
+              branches := List.map (fun (name, head, protection) -> if name = p.base then (name, merged.sha, protection) else (name, head, protection)) !branches;
+              replace_pull { p with state = Merged { by = world.me; at } };
+              List.iter
+                (fun (i : issue) -> if List.mem p.number i.closing && i.state = Open then replace_issue { i with state = Closed { by = world.me; at; reason = Completed } })
+                !issues;
+              Ok (`Assoc [ ("sha", `String merged.sha); ("merged", `Bool true); ("message", `String "Pull Request successfully merged") ])
+          | state -> Error (failure "not_mergeable" (`Assoc [ ("pullNumber", `Int p.number); ("mergeable_state", `String state) ]) "Pull Request is not mergeable"));
+    };
+    {
+      name = "create_pull_request";
+      about = "Create a new pull request in a GitHub repository.";
+      access = Changes;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "title" `String "PR title"; optional "body" `String "PR description";
+          required "head" `String "Branch containing changes"; required "base" `String "Branch to merge into"; optional "draft" `Boolean "Create as draft PR";
+          optional "maintainer_can_modify" `Boolean "Allow maintainer edits"; optional "reviewers" `Strings "GitHub usernames to request reviews from";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* title = given arguments "title" in
+          let* head = given arguments "head" in
+          let* base = given arguments "base" in
+          if List.exists (fun (p : pull) -> p.head = head && pull_state p = "open") !pulls then
+            Error (failure "already_exists" (`String head) ("A pull request already exists for " ^ owner_name ^ ":" ^ head))
+          else if head = base then Error (failure "validation_failed" (`String head) "The head and base branches are the same")
+          else
+            let number = 1 + List.fold_left (fun top (i : issue) -> max top i.number) (List.fold_left (fun top (p : pull) -> max top p.number) 0 !pulls) !issues in
+            let local_files =
+              Option.fold ~none:[]
+                ~some:(fun names ->
+                  List.filter_map
+                    (fun line ->
+                      match String.split_on_char '\t' line with
+                      | [ status; path ] ->
+                          let whole = Option.value ~default:"" (git [ "diff"; "--unified=3"; base ^ "..." ^ head; "--"; path ]) in
+                          let hunks = match String.index_opt whole '@' with Some at -> String.sub whole at (String.length whole - at) | None -> "" in
+                          Some { path; change = (match status with "A" -> Added | "D" -> Removed | _ -> Modified); patch = String.trim hunks }
+                      | _ -> None)
+                    (String.split_on_char '\n' names))
+                (git [ "diff"; "--name-status"; "--no-renames"; base ^ "..." ^ head ])
+            in
+            let local_commits =
+              Option.fold ~none:[]
+                ~some:(fun output ->
+                  List.filter_map
+                    (fun line ->
+                      match String.split_on_char '\x1f' line with
+                      | [ sha; author; date; subject ] -> Some { sha; message = subject; author; date; files = [] }
+                      | _ -> None)
+                    (String.split_on_char '\n' output))
+                (git [ "log"; "--reverse"; "--format=%H%x1f%an%x1f%aI%x1f%s"; base ^ ".." ^ head ])
+            in
+            pulls :=
+              {
+                number;
+                title;
+                author = world.me;
+                state = (if flag arguments "draft" ~set:true ~unset:false then Draft else Ready);
+                head;
+                base;
+                labels = [];
+                assignees = [ world.me ];
+                requested = Option.value ~default:[] (strings_of arguments "reviewers");
+                milestone = None;
+                created = now ();
+                body = Option.value ~default:"" (text arguments "body");
+                commits = local_commits;
+                files = local_files;
+                reviews = [];
+                threads = [];
+                comments = [];
+              }
+              :: !pulls;
+            if not (List.exists (fun (name, _, _) -> name = head) !branches) then branches := !branches @ [ (head, sha head, `Open) ];
+            Ok (`Assoc [ ("id", `String (string_of_int (number * 7919))); ("url", `String (Printf.sprintf "%s/pull/%d" site number)); ("number", `Int number) ]));
+    };
+    {
+      name = "update_pull_request";
+      about = "Update an existing pull request in a GitHub repository.";
+      access = Changes;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "pullNumber" `Integer "Pull request number to update";
+          optional "title" `String "New title"; optional "body" `String "New description"; optional "state" (`Choice [ "open"; "closed" ]) "New state";
+          optional "draft" `Boolean "Mark pull request as draft (true) or ready for review (false)"; optional "base" `String "New base branch name";
+          optional "reviewers" `Strings "GitHub usernames to request reviews from";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* p = pull_of arguments in
+          let state =
+            match (text arguments "state", Yojson.Safe.Util.member "draft" arguments, p.state) with
+            | Some "closed", _, (Draft | Ready) -> Shut (now ())
+            | Some "open", _, Shut _ -> Ready
+            | _, `Bool false, Draft -> Ready
+            | _, `Bool true, Ready -> Draft
+            | _, _, state -> state
+          in
+          let updated =
+            {
+              p with
+              title = Option.value ~default:p.title (text arguments "title");
+              body = Option.value ~default:p.body (text arguments "body");
+              base = Option.value ~default:p.base (text arguments "base");
+              requested = List.sort_uniq compare (p.requested @ Option.value ~default:[] (strings_of arguments "reviewers"));
+              state;
+            }
+          in
+          replace_pull updated;
+          Ok (pull_json updated));
+    };
+    {
+      name = "search_pull_requests";
+      about = "Search for pull requests in GitHub repositories using issues search syntax already scoped to is:pr.";
+      access = Reads;
+      fields =
+        [
+          required "query" `String "Search query using GitHub pull request search syntax"; optional "owner" `String "Optional repository owner";
+          optional "repo" `String "Optional repository name"; optional "sort" `String "Sort field"; optional "order" `String "Sort order";
+          optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let* query = given arguments "query" in
+          Ok (search_result (page arguments (List.map pull_as_issue (List.filter (pull_matches query) !pulls)))));
+    };
+    {
+      name = "search_code";
+      about = "Fast and precise code search across ALL GitHub repositories using GitHub's native search engine.";
+      access = Reads;
+      fields =
+        [
+          required "query" `String "Search query: terms plus qualifiers such as repo:owner/repo, path:dir, language:typescript";
+          optional "sort" `String "Sort field ('indexed' only)"; optional "order" `String "Sort order"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let* query = given arguments "query" in
+          let parts = terms query in
+          let words = List.filter (fun term -> Option.is_none (qualifier term)) parts in
+          let paths = List.filter_map (fun term -> match qualifier term with Some ("path", p) -> Some p | _ -> None) parts in
+          let languages = List.filter_map (fun term -> match qualifier term with Some ("language", l) -> Some (String.lowercase_ascii l) | _ -> None) parts in
+          let extensions = function
+            | "typescript" -> [ ".ts"; ".tsx" ]
+            | "javascript" -> [ ".js"; ".jsx"; ".mjs" ]
+            | "css" -> [ ".css" ]
+            | "markdown" -> [ ".md"; ".mdx" ]
+            | "json" -> [ ".json" ]
+            | other -> [ "." ^ other ]
+          in
+          match words with
+          | [] -> Ok (search_result [])
+          | first :: rest ->
+              let hits =
+                Option.fold ~none:[]
+                  ~some:(fun output ->
+                    List.filter_map
+                      (fun line ->
+                        match String.index_opt line ':' with
+                        | None -> None
+                        | Some colon -> (
+                            let path = String.sub line 0 colon and after = String.sub line (colon + 1) (String.length line - colon - 1) in
+                            match String.index_opt after ':' with
+                            | None -> None
+                            | Some second -> Some (path, String.sub after (second + 1) (String.length after - second - 1))))
+                      (String.split_on_char '\n' output))
+                  (git ([ "grep"; "-n"; "-I"; "-i"; "-F"; "-e"; first ] @ match paths with [] -> [] | _ -> "--" :: paths))
+              in
+              let hits =
+                List.filter
+                  (fun (path, line) ->
+                    List.for_all (fun word -> contains line word || contains path word) rest
+                    && (languages = [] || List.exists (fun l -> List.exists (fun ext -> String.ends_with ~suffix:ext path) (extensions l)) languages))
+                  hits
+              in
+              let files = List.sort_uniq compare (List.map fst hits) in
+              Ok
+                (search_result
+                   (page arguments
+                      (List.map
+                         (fun path ->
+                           let lines = List.filter_map (fun (p, line) -> if p = path then Some line else None) hits in
+                           let fragment = String.concat "\n" (List.filteri (fun i _ -> i < 3) lines) in
+                           `Assoc
+                             [
+                               ("name", `String (Filename.basename path));
+                               ("path", `String path);
+                               ("sha", `String (String.trim (Option.value ~default:"" (git [ "rev-parse"; "HEAD:" ^ path ]))));
+                               ("repository", `String full_name);
+                               ( "text_matches",
+                                 `List
+                                   [
+                                     `Assoc
+                                       [
+                                         ("fragment", `String fragment);
+                                         ("matches", `List (List.map (fun word -> `Assoc [ ("text", `String word) ]) words));
+                                       ];
+                                   ] );
+                             ])
+                         files))));
+    };
+    {
+      name = "actions_list";
+      about = "List GitHub Actions workflows, workflow runs, jobs of a run, or artifacts of a run.";
+      access = Reads;
+      fields =
+        [
+          required "method" (`Choice [ "list_workflows"; "list_workflow_runs"; "list_workflow_jobs"; "list_workflow_run_artifacts" ]) "The action to perform";
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name";
+          optional "resource_id" `String "A workflow id or file name for list_workflow_runs, a run id for list_workflow_jobs and list_workflow_run_artifacts";
+          optional "workflow_runs_filter" `Object "Filters for workflow runs: actor, branch, event, status"; optional "workflow_jobs_filter" `Object "Filters for workflow jobs: filter (latest or all)";
+          optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* meth = given arguments "method" in
+          let resource = match Yojson.Safe.Util.member "resource_id" arguments with `String s -> Some s | `Int n -> Some (string_of_int n) | _ -> None in
+          let run_of_resource () =
+            let* id = Option.to_result ~none:(failure "missing_argument" (`String "resource_id") "Missing argument resource_id") (Option.bind resource int_of_string_opt) in
+            Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id)
+          in
+          match meth with
+          | "list_workflows" ->
+              Ok
+                (`Assoc
+                   [
+                     ("total_count", `Int (List.length world.workflows));
+                     ( "workflows",
+                       `List
+                         (List.map
+                            (fun (w : workflow) ->
+                              `Assoc [ ("id", `Int w.id); ("name", `String w.name); ("path", `String w.path); ("state", `String "active"); ("html_url", `String (site ^ "/actions/workflows/" ^ Filename.basename w.path)); ("created_at", `String "2023-02-01T10:00:00Z"); ("updated_at", `String "2026-11-01T10:00:00Z") ])
+                            world.workflows) );
+                   ])
+          | "list_workflow_runs" ->
+              let filter key = match Yojson.Safe.Util.member "workflow_runs_filter" arguments with `Assoc _ as f -> text f key | _ -> None in
+              let workflow =
+                Option.bind resource (fun given ->
+                    List.find_map (fun (w : workflow) -> if string_of_int w.id = given || Filename.basename w.path = given || w.name = given then Some w.id else None) world.workflows)
+              in
+              let kept =
+                List.filter
+                  (fun (r : run) ->
+                    Option.fold ~none:true ~some:(fun id -> r.workflow = id) workflow
+                    && Option.fold ~none:true ~some:(fun b -> r.branch = b) (filter "branch")
+                    && Option.fold ~none:true ~some:(fun a -> r.actor = a) (filter "actor")
+                    && Option.fold ~none:true ~some:(fun e -> r.event = e) (filter "event")
+                    && Option.fold ~none:true
+                         ~some:(fun s ->
+                           match (s, r.progress) with
+                           | "queued", Queued | "in_progress", In_progress | "completed", Completed _ -> true
+                           | "success", Completed Success | "failure", Completed Failure | "cancelled", Completed Cancelled -> true
+                           | _ -> false)
+                         (filter "status"))
+                  !runs
+              in
+              Ok (`Assoc [ ("total_count", `Int (List.length kept)); ("workflow_runs", `List (page arguments (List.map run_json kept))) ])
+          | "list_workflow_jobs" ->
+              let* r = run_of_resource () in
+              let kept = List.filter (fun (job : job) -> job.run = r.id) !jobs in
+              Ok (`Assoc [ ("total_count", `Int (List.length kept)); ("jobs", `List (List.map job_json kept)) ])
+          | "list_workflow_run_artifacts" ->
+              let* r = run_of_resource () in
+              let kept = List.filter (fun (a : artifact) -> a.run = r.id) world.artifacts in
+              Ok
+                (`Assoc
+                   [
+                     ("total_count", `Int (List.length kept));
+                     ( "artifacts",
+                       `List
+                         (List.map
+                            (fun (a : artifact) ->
+                              `Assoc
+                                [
+                                  ("id", `Int a.id); ("name", `String a.name); ("size_in_bytes", `Int a.bytes); ("expired", `Bool false);
+                                  ("created_at", `String r.started); ("expires_at", `String (iso_of (epoch_of r.started + (90 * 86400))));
+                                  ("archive_download_url", `String (Printf.sprintf "%s/actions/artifacts/%d/zip" api a.id));
+                                  ("workflow_run", `Assoc [ ("id", `Int r.id); ("head_branch", `String r.branch); ("head_sha", `String r.sha) ]);
+                                ])
+                            kept) );
+                   ])
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "actions_get";
+      about = "Get details about specific GitHub Actions resources: a workflow, a run, a job, a run's usage, an artifact's download URL, or a run's logs URL.";
+      access = Reads;
+      fields =
+        [
+          required "method"
+            (`Choice [ "get_workflow"; "get_workflow_run"; "get_workflow_job"; "download_workflow_run_artifact"; "get_workflow_run_usage"; "get_workflow_run_logs_url" ])
+            "The method to execute";
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "resource_id" `String "The unique identifier of the resource";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* meth = given arguments "method" in
+          let* resource = match Yojson.Safe.Util.member "resource_id" arguments with `String s -> Ok s | `Int n -> Ok (string_of_int n) | _ -> Error (failure "missing_argument" (`String "resource_id") "Missing argument resource_id") in
+          let id = Option.value ~default:0 (int_of_string_opt resource) in
+          match meth with
+          | "get_workflow" ->
+              Option.to_result ~none:(missing "workflow" (`String resource))
+                (Option.map
+                   (fun (w : workflow) -> `Assoc [ ("id", `Int w.id); ("name", `String w.name); ("path", `String w.path); ("state", `String "active") ])
+                   (List.find_opt (fun (w : workflow) -> w.id = id || Filename.basename w.path = resource) world.workflows))
+          | "get_workflow_run" -> Option.to_result ~none:(missing "workflow run" (`Int id)) (Option.map run_json (run_by id))
+          | "get_workflow_job" -> Option.to_result ~none:(missing "job" (`Int id)) (Option.map job_json (List.find_opt (fun (j : job) -> j.id = id) !jobs))
+          | "get_workflow_run_usage" ->
+              let* r = Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id) in
+              let total = List.fold_left (fun t (j : job) -> if j.run = r.id then t + List.fold_left (fun s (st : step) -> s + st.seconds) 0 j.steps else t) 0 !jobs in
+              Ok (`Assoc [ ("billable", `Assoc [ ("UBUNTU", `Assoc [ ("total_ms", `Int (total * 1000)); ("jobs", `Int (List.length (List.filter (fun (j : job) -> j.run = r.id) !jobs))) ]) ]); ("run_duration_ms", `Int (total * 1000)) ])
+          | "download_workflow_run_artifact" ->
+              Option.to_result ~none:(missing "artifact" (`Int id))
+                (Option.map
+                   (fun (a : artifact) ->
+                     `Assoc
+                       [
+                         ("artifact_id", `Int a.id);
+                         ("download_url", `String (Printf.sprintf "https://pipelines.actions.githubusercontent.com/%s/artifacts/%d.zip" repo_name a.id));
+                         ("message", `String "Artifact is available for download");
+                         ("note", `String "The URL expires after a short time");
+                       ])
+                   (List.find_opt (fun (a : artifact) -> a.id = id) world.artifacts))
+          | "get_workflow_run_logs_url" ->
+              let* r = Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id) in
+              Ok (`Assoc [ ("logs_url", `String (Printf.sprintf "%s/actions/runs/%d/logs" api r.id)); ("message", `String "Workflow run logs are available for download") ])
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "actions_run_trigger";
+      about = "Trigger GitHub Actions workflow operations: run a workflow, re-run a run or its failed jobs, cancel a run, delete a run's logs.";
+      access = Changes;
+      fields =
+        [
+          required "method" (`Choice [ "run_workflow"; "rerun_workflow_run"; "rerun_failed_jobs"; "cancel_workflow_run"; "delete_workflow_run_logs" ]) "The method to execute";
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "run_id" `Integer "The ID of the workflow run";
+          optional "workflow_id" `String "The workflow ID or file name, for run_workflow"; optional "ref" `String "The git reference, for run_workflow";
+          optional "inputs" `Object "Inputs the workflow accepts, for run_workflow";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* meth = given arguments "method" in
+          let operated r message = Ok (`Assoc [ ("message", `String message); ("run_id", `Int r); ("status", `String "accepted"); ("status_code", `Int 201) ]) in
+          let run_given () =
+            let* id = required_number arguments "run_id" in
+            Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id)
+          in
+          match meth with
+          | "run_workflow" ->
+              let* wanted = given arguments "workflow_id" in
+              let* reference = given arguments "ref" in
+              let* w =
+                Option.to_result ~none:(missing "workflow" (`String wanted))
+                  (List.find_opt (fun (w : workflow) -> string_of_int w.id = wanted || Filename.basename w.path = wanted || w.name = wanted) world.workflows)
+              in
+              let id = 4200 + next () in
+              let number = 1 + List.fold_left (fun top (r : run) -> if r.workflow = w.id then max top r.number else top) 0 !runs in
+              runs := { id; workflow = w.id; number; title = w.name; branch = reference; sha = sha (reference ^ string_of_int id); event = "workflow_dispatch"; actor = world.me; started = now (); progress = Queued; pull = None } :: !runs;
+              Ok (`Assoc [ ("message", `String "Workflow run has been queued"); ("workflow_id", `String wanted); ("ref", `String reference); ("status", `String "queued"); ("status_code", `Int 204) ])
+          | "rerun_workflow_run" ->
+              let* r = run_given () in
+              (match r.progress with
+              | Completed _ ->
+                  rerun ~only_failed:false r;
+                  operated r.id "Workflow run has been queued for re-run"
+              | Queued | In_progress -> Error (failure "not_rerunnable" (`Int r.id) "This workflow run cannot be re-run while it is running"))
+          | "rerun_failed_jobs" ->
+              let* r = run_given () in
+              (match r.progress with
+              | Completed (Failure | Cancelled) ->
+                  rerun ~only_failed:true r;
+                  operated r.id "Failed jobs have been queued for re-run"
+              | _ -> Error (failure "no_failed_jobs" (`Int r.id) "This workflow run has no failed jobs"))
+          | "cancel_workflow_run" ->
+              let* r = run_given () in
+              (match r.progress with
+              | Queued | In_progress ->
+                  runs := List.map (fun (x : run) -> if x.id = r.id then { x with progress = Completed Cancelled } else x) !runs;
+                  jobs :=
+                    List.map
+                      (fun (job : job) ->
+                        if job.run = r.id then
+                          { job with steps = List.map (fun (s : step) -> match s.progress with Completed _ -> s | Queued | In_progress -> { s with progress = Completed Cancelled }) job.steps }
+                        else job)
+                      !jobs;
+                  operated r.id "Workflow run has been cancelled"
+              | Completed _ -> Error (failure "not_cancellable" (`Int r.id) "Cannot cancel a workflow run that is completed"))
+          | "delete_workflow_run_logs" ->
+              let* r = run_given () in
+              operated r.id "Workflow run logs have been deleted"
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "get_job_logs";
+      about = "Download logs for a specific workflow job or efficiently get all failed job logs for a workflow run.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "job_id" `Integer "The unique identifier of the workflow job";
+          optional "run_id" `Integer "Workflow run id (required when using failed_only)"; optional "failed_only" `Boolean "When true, gets logs for all failed jobs in run_id";
+          optional "return_content" `Boolean "Returns actual log content instead of URLs"; optional "tail_lines" `Integer "Number of lines to return from the end of the log";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let content = flag arguments "return_content" ~set:true ~unset:false in
+          let tail text =
+            match number_of arguments "tail_lines" with
+            | None -> text
+            | Some n ->
+                let all = String.split_on_char '\n' text in
+                String.concat "\n" (List.filteri (fun i _ -> i >= List.length all - n) all)
+          in
+          let one (job : job) =
+            let full = log_of job in
+            if content then
+              `Assoc [ ("job_id", `Int job.id); ("job_name", `String job.name); ("logs_content", `String (tail full)); ("message", `String "Job logs content retrieved successfully"); ("original_length", `Int (List.length (String.split_on_char '\n' full))) ]
+            else `Assoc [ ("job_id", `Int job.id); ("job_name", `String job.name); ("logs_url", `String (Printf.sprintf "%s/actions/jobs/%d/logs" api job.id)); ("message", `String "Job logs are available for download"); ("note", `String "The URL expires after a short time") ]
+          in
+          match (number_of arguments "job_id", flag arguments "failed_only" ~set:true ~unset:false, number_of arguments "run_id") with
+          | Some id, _, _ -> Option.to_result ~none:(missing "job" (`Int id)) (Option.map one (List.find_opt (fun (j : job) -> j.id = id) !jobs))
+          | None, true, Some r ->
+              let all = List.filter (fun (j : job) -> j.run = r) !jobs in
+              let failed = List.filter (fun j -> match job_progress j with Completed Failure -> true | _ -> false) all in
+              Ok
+                (`Assoc
+                   [
+                     ("failed_jobs", `Int (List.length failed)); ("logs", `List (List.map one failed)); ("message", `String (Printf.sprintf "Retrieved logs for %d failed jobs" (List.length failed)));
+                     ("run_id", `Int r); ("total_jobs", `Int (List.length all)); ("return_format", `Assoc [ ("content", `Bool content); ("urls", `Bool (not content)) ]);
+                   ])
+          | None, true, None -> Error (failure "missing_argument" (`String "run_id") "run_id is required when failed_only is true")
+          | None, false, _ -> Error (failure "missing_argument" (`String "job_id") "job_id is required when failed_only is false"));
+    };
+    {
+      name = "list_notifications";
+      about = "Lists all GitHub notifications for the authenticated user, including unread notifications, mentions, review requests, assignments, and updates on issues or pull requests.";
+      access = Reads;
+      fields =
+        [
+          optional "filter" (`Choice [ "default"; "include_read_notifications"; "only_participating" ]) "Filter notifications";
+          optional "since" `String "Only show notifications updated after the given time"; optional "before" `String "Only show notifications updated before the given time";
+          optional "owner" `String "Optional repository owner"; optional "repo" `String "Optional repository name"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page";
+        ];
+      run =
+        (fun arguments ->
+          let kept =
+            match text arguments "filter" with
+            | Some "include_read_notifications" -> !notifications
+            | Some "only_participating" -> List.filter (fun (n : notification) -> n.unread = `Unread && List.mem n.reason [ "mention"; "review_requested"; "author"; "assign"; "comment" ]) !notifications
+            | _ -> List.filter (fun (n : notification) -> n.unread = `Unread) !notifications
+          in
+          Ok (`List (page arguments (List.map notification_json kept))));
+    };
+    {
+      name = "get_notification_details";
+      about = "Get detailed information for a specific GitHub notification.";
+      access = Reads;
+      fields = [ required "notificationID" `String "The ID of the notification" ];
+      run =
+        (fun arguments ->
+          let* id = given arguments "notificationID" in
+          Option.to_result ~none:(missing "notification" (`String id)) (Option.map notification_json (List.find_opt (fun (n : notification) -> n.thread = id) !notifications)));
+    };
+    {
+      name = "dismiss_notification";
+      about = "Dismiss a notification by marking it as read or done.";
+      access = Changes;
+      fields = [ required "threadID" `String "The ID of the notification thread"; required "state" (`Choice [ "read"; "done" ]) "The new state of the notification" ];
+      run =
+        (fun arguments ->
+          let* id = given arguments "threadID" in
+          let* state = given arguments "state" in
+          if not (List.exists (fun (n : notification) -> n.thread = id) !notifications) then Error (missing "notification" (`String id))
+          else begin
+            (match state with
+            | "done" -> notifications := List.filter (fun (n : notification) -> n.thread <> id) !notifications
+            | _ -> notifications := List.map (fun (n : notification) -> if n.thread = id then { n with unread = `Read } else n) !notifications);
+            Ok (respond (Printf.sprintf "Notification marked as %s" state) [])
+          end);
+    };
+    {
+      name = "mark_all_notifications_read";
+      about = "Mark all notifications as read.";
+      access = Changes;
+      fields = [ optional "lastReadAt" `String "Describes the last point that notifications were checked"; optional "owner" `String "Optional repository owner"; optional "repo" `String "Optional repository name" ];
+      run =
+        (fun _ ->
+          notifications := List.map (fun (n : notification) -> { n with unread = `Read }) !notifications;
+          Ok (respond "All notifications marked as read" []));
+    };
+    {
+      name = "list_discussion_categories";
+      about = "List discussion categories with their id and name, for a repository or organisation.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; optional "repo" `String "Repository name" ];
+      run =
+        (fun _ ->
+          Ok
+            (`Assoc
+               [
+                 ("categories", `List (List.map (fun name -> `Assoc [ ("id", `String ("DIC_" ^ String.sub (Digest.to_hex (Digest.string name)) 0 8)); ("name", `String name) ]) world.categories));
+                 ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
+                 ("totalCount", `Int (List.length world.categories));
+               ]));
+    };
+    {
+      name = "list_discussions";
+      about = "List discussions for a repository or organisation.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; optional "repo" `String "Repository name"; optional "category" `String "Filter by discussion category ID";
+          optional "orderBy" `String "Order discussions by field"; optional "direction" `String "Order direction"; optional "perPage" `Integer "Results per page"; optional "after" `String "Cursor";
+        ];
+      run =
+        (fun arguments ->
+          let category = text arguments "category" in
+          let kept =
+            List.filter
+              (fun (d : discussion) -> Option.fold ~none:true ~some:(fun c -> c = d.category || c = "DIC_" ^ String.sub (Digest.to_hex (Digest.string d.category)) 0 8) category)
+              !discussions
+          in
+          Ok
+            (`Assoc
+               [
+                 ( "discussions",
+                   `List
+                     (List.map
+                        (fun (d : discussion) ->
+                          let updated = List.fold_left (fun at (a : answer) -> List.fold_left (fun at (c : comment) -> max at c.at) (max at a.said.at) a.replies) d.created d.answers in
+                          `Assoc
+                            [
+                              ("number", `Int d.number); ("title", `String d.title); ("html_url", `String (Printf.sprintf "%s/discussions/%d" site d.number));
+                              ("created_at", `String d.created); ("updated_at", `String updated); ("author", `String d.author); ("category", `String d.category);
+                            ])
+                        kept) );
+                 ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
+                 ("totalCount", `Int (List.length kept));
+               ]));
+    };
+    {
+      name = "get_discussion";
+      about = "Get a specific discussion by ID.";
+      access = Reads;
+      fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "discussionNumber" `Integer "Discussion number" ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* n = required_number arguments "discussionNumber" in
+          Option.to_result ~none:(missing "discussion" (`Int n))
+            (Option.map
+               (fun (d : discussion) ->
+                 `Assoc
+                   [
+                     ("number", `Int d.number); ("title", `String d.title); ("body", `String d.body); ("html_url", `String (Printf.sprintf "%s/discussions/%d" site d.number));
+                     ("closed", `Bool false); ("isAnswered", `Bool (List.exists (fun (a : answer) -> a.chosen = `Answer) d.answers)); ("createdAt", `String d.created);
+                     ("category", `Assoc [ ("name", `String d.category) ]); ("author", `String d.author);
+                   ])
+               (List.find_opt (fun (d : discussion) -> d.number = n) !discussions)));
+    };
+    {
+      name = "get_discussion_comments";
+      about = "Get comments from a discussion.";
+      access = Reads;
+      fields =
+        [
+          required "owner" `String "Repository owner"; required "repo" `String "Repository name"; required "discussionNumber" `Integer "Discussion number";
+          optional "includeReplies" `Boolean "Include each top-level comment's replies"; optional "perPage" `Integer "Results per page"; optional "after" `String "Cursor";
+        ];
+      run =
+        (fun arguments ->
+          let* () = repository arguments in
+          let* n = required_number arguments "discussionNumber" in
+          let replies = flag arguments "includeReplies" ~set:true ~unset:false in
+          let node (c : comment) = "DC_kwDO" ^ string_of_int c.id in
+          Option.to_result ~none:(missing "discussion" (`Int n))
+            (Option.map
+               (fun (d : discussion) ->
+                 `Assoc
+                   [
+                     ( "comments",
+                       `List
+                         (List.map
+                            (fun (a : answer) ->
+                              `Assoc
+                                ([
+                                   ("id", `String (node a.said)); ("body", `String a.said.body); ("isAnswer", `Bool (a.chosen = `Answer));
+                                   ("author", `String a.said.author); ("created_at", `String a.said.at); ("replyTotalCount", `Int (List.length a.replies));
+                                 ]
+                                @
+                                if replies then
+                                  [ ("replies", `List (List.map (fun (c : comment) -> `Assoc [ ("id", `String (node c)); ("body", `String c.body); ("author", `String c.author); ("created_at", `String c.at) ]) a.replies)) ]
+                                else []))
+                            d.answers) );
+                     ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
+                     ("totalCount", `Int (List.length d.answers));
+                   ])
+               (List.find_opt (fun (d : discussion) -> d.number = n) !discussions)));
+    };
+    {
+      name = "discussion_comment_write";
+      about = "Add, reply to, update or delete a discussion comment, or mark one as the answer.";
+      access = Changes;
+      fields =
+        [
+          required "method" (`Choice [ "add"; "reply"; "update"; "delete"; "mark_answer"; "unmark_answer" ]) "Write operation to perform on a discussion comment";
+          optional "owner" `String "Repository owner"; optional "repo" `String "Repository name"; optional "discussionNumber" `Integer "Discussion number";
+          optional "body" `String "Comment content"; optional "commentNodeID" `String "The Node ID of the discussion comment";
+        ];
+      run =
+        (fun arguments ->
+          let* meth = given arguments "method" in
+          let node (c : comment) = "DC_kwDO" ^ string_of_int c.id in
+          match meth with
+          | "add" ->
+              let* () = repository arguments in
+              let* n = required_number arguments "discussionNumber" in
+              let* body = given arguments "body" in
+              let* d = Option.to_result ~none:(missing "discussion" (`Int n)) (List.find_opt (fun (d : discussion) -> d.number = n) !discussions) in
+              let c = new_comment world.me body in
+              discussions := List.map (fun (x : discussion) -> if x.number = d.number then { x with answers = x.answers @ [ { said = c; chosen = `Reply; replies = [] } ] } else x) !discussions;
+              Ok (`Assoc [ ("id", `String (node c)); ("url", `String (Printf.sprintf "%s/discussions/%d#discussioncomment-%d" site n c.id)) ])
+          | "reply" ->
+              let* parent = given arguments "commentNodeID" in
+              let* body = given arguments "body" in
+              let c = new_comment world.me body in
+              if List.exists (fun (d : discussion) -> List.exists (fun (a : answer) -> node a.said = parent) d.answers) !discussions then begin
+                discussions :=
+                  List.map (fun (d : discussion) -> { d with answers = List.map (fun (a : answer) -> if node a.said = parent then { a with replies = a.replies @ [ c ] } else a) d.answers }) !discussions;
+                Ok (`Assoc [ ("id", `String (node c)) ])
+              end
+              else Error (missing "discussion comment" (`String parent))
+          | ("mark_answer" | "unmark_answer") as chosen ->
+              let* target = given arguments "commentNodeID" in
+              discussions :=
+                List.map
+                  (fun (d : discussion) ->
+                    { d with answers = List.map (fun (a : answer) -> if node a.said = target then { a with chosen = (if chosen = "mark_answer" then `Answer else `Reply) } else a) d.answers })
+                  !discussions;
+              Ok (respond "discussion answer updated" [])
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "projects_list";
+      about = "List GitHub Projects resources: projects, a project's fields, items, views or status updates.";
+      access = Reads;
+      fields =
+        [
+          required "method" (`Choice [ "list_projects"; "list_project_fields"; "list_project_items"; "list_project_views"; "list_project_status_updates" ]) "The action to perform";
+          required "owner" `String "The owner (user or organization login)"; optional "owner_type" `String "user or org"; optional "project_number" `Integer "The project's number";
+          optional "query" `String "Filter/query string"; optional "fields" `Strings "Field IDs to include"; optional "field_names" `Strings "Field names to include";
+          optional "perPage" `Integer "Results per page"; optional "after" `String "Forward pagination cursor";
+        ];
+      run =
+        (fun arguments ->
+          let* meth = given arguments "method" in
+          let* owner = given arguments "owner" in
+          let project = world.project in
+          let page_info = `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("nextCursor", `String ""); ("prevCursor", `String "") ] in
+          if String.lowercase_ascii owner <> String.lowercase_ascii owner_name then Error (missing "owner" (`String owner))
+          else
+            match meth with
+            | "list_projects" ->
+                Ok
+                  (`Assoc
+                     [
+                       ("method", `String meth);
+                       ( "projects",
+                         `List
+                           [
+                             `Assoc
+                               [
+                                 ("id", `Int 7701); ("node_id", `String "PVT_kwDO7701"); ("title", `String project.title); ("short_description", `String project.about);
+                                 ("number", `Int project.number); ("public", `Bool true); ("owner_type", `String "org"); ("owner", user owner_name);
+                                 ("created_at", `String "2026-10-25T09:00:00Z"); ("updated_at", `String "2026-11-18T09:52:00Z");
+                               ];
+                           ] );
+                       ("pageInfo", page_info);
+                     ])
+            | "list_project_fields" ->
+                let select id name options = `Assoc [ ("id", `Int id); ("name", `String name); ("data_type", `String "single_select"); ("options", `List (List.map option_json options)) ] in
+                Ok (`Assoc [ ("method", `String meth); ("fields", `List [ `Assoc [ ("id", `Int 101); ("name", `String "Title"); ("data_type", `String "title") ]; select 102 "Status" project.statuses; select 103 "Priority" project.priorities ]); ("pageInfo", page_info) ])
+            | "list_project_items" ->
+                let* n = required_number arguments "project_number" in
+                if n <> project.number then Error (missing "project" (`Int n))
+                else Ok (`Assoc [ ("method", `String meth); ("items", `List (List.filter_map card_json !cards)); ("pageInfo", page_info) ])
+            | "list_project_views" ->
+                Ok (`Assoc [ ("method", `String meth); ("views", `List [ `Assoc [ ("id", `String "PVTV_board"); ("number", `Int 1); ("name", `String "Board"); ("layout", `String "BOARD_LAYOUT"); ("filter", `String ""); ("visible_fields", `List [ `Int 101; `Int 102; `Int 103 ]) ] ]); ("pageInfo", page_info) ])
+            | "list_project_status_updates" -> Ok (`Assoc [ ("method", `String meth); ("status_updates", `List []); ("pageInfo", page_info) ])
+            | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+    {
+      name = "projects_write";
+      about = "Manage GitHub Projects: update a project item's field, add or delete items.";
+      access = Changes;
+      fields =
+        [
+          required "method" (`Choice [ "update_project_item"; "add_project_item"; "delete_project_item" ]) "The method to execute";
+          required "owner" `String "The project owner"; optional "owner_type" `String "user or org"; optional "project_number" `Integer "The project's number";
+          optional "item_id" `Integer "The project item ID"; optional "updated_field" `Object "The field/value to apply, {\"name\": \"Status\", \"value\": ...}";
+          optional "item_type" `String "issue or pull_request"; optional "issue_number" `Integer "The issue number"; optional "pull_request_number" `Integer "The pull request number";
+          optional "item_owner" `String "The owner of the item's repository"; optional "item_repo" `String "The item's repository";
+        ];
+      run =
+        (fun arguments ->
+          let* meth = given arguments "method" in
+          match meth with
+          | "update_project_item" ->
+              let* item = required_number arguments "item_id" in
+              let field = Yojson.Safe.Util.member "updated_field" arguments in
+              let name = Option.value ~default:"" (text field "name") in
+              let value = match Yojson.Safe.Util.member "value" field with `String v -> Some v | `Assoc _ as o -> text o "name" | _ -> None in
+              let* value = Option.to_result ~none:(failure "missing_argument" (`String "updated_field") "updated_field needs a value") value in
+              let* card = Option.to_result ~none:(missing "project item" (`Int item)) (List.find_opt (fun (c : card) -> c.item = item) !cards) in
+              let updated =
+                match String.lowercase_ascii name with
+                | "status" when List.mem value world.project.statuses -> Ok { card with status = value }
+                | "priority" when List.mem value world.project.priorities -> Ok { card with priority = value }
+                | _ -> Error (failure "invalid_field_value" (`Assoc [ ("field", `String name); ("value", `String value) ]) "No such field option")
+              in
+              let* updated = updated in
+              cards := List.map (fun (c : card) -> if c.item = item then updated else c) !cards;
+              Option.to_result ~none:(missing "project item" (`Int item)) (card_json updated)
+          | "add_project_item" ->
+              let content =
+                match (number_of arguments "issue_number", number_of arguments "pull_request_number") with
+                | Some n, _ -> Ok (Issue n)
+                | None, Some n -> Ok (Pull n)
+                | None, None -> Error (failure "missing_argument" (`String "issue_number") "Missing issue_number or pull_request_number")
+              in
+              let* content = content in
+              let card = { item = 30000 + next (); content; status = List.hd world.project.statuses; priority = List.nth world.project.priorities (List.length world.project.priorities - 1) } in
+              cards := !cards @ [ card ];
+              Option.to_result ~none:(missing "item" `Null) (card_json card)
+          | "delete_project_item" ->
+              let* item = required_number arguments "item_id" in
+              cards := List.filter (fun (c : card) -> c.item <> item) !cards;
+              Ok (respond "project item deleted" [])
+          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+    };
+  ]
+
+let servers ~root (world : World.t) = [ ("github", fun () -> tools ~root world.World.github) ]
