@@ -83,7 +83,7 @@ await page2.fill("#command-line input", "add a JSON export");
 await page2.press("#command-line input", "Enter");
 await page2.waitForSelector(".notice", { timeout: 3000 });
 const notice = await page2.getAttribute(".notice", "subtitle");
-check("input.submit reaches the core and gets an honest answer", notice.includes("router"), notice);
+check("input.submit reaches the core and gets an honest answer: a goal needs a model", notice.includes(".teaide/model.json"), notice);
 check("command line clears after submit", (await page2.inputValue("#command-line input")) === "");
 
 const bad = await page2.evaluate(async (port) => {
