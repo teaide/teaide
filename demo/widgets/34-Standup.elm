@@ -45,7 +45,7 @@ type alias Event =
 
 
 type alias Pull =
-    { number : Int, title : String, author : String, state : String, checks : String, review : String, issue : String }
+    { number : Int, title : String, author : String, state : String }
 
 
 type alias Model =
@@ -57,6 +57,7 @@ type alias Model =
     , stickies : Feed (List Sticky)
     , events : Feed (List Event)
     , pulls : Feed (List Pull)
+    , failing : List Int
     , outbox : Outbox
     }
 
@@ -70,6 +71,7 @@ type Msg
     | GotStickies Json.Decode.Value
     | GotEvents Json.Decode.Value
     | GotPulls Json.Decode.Value
+    | GotFailing Json.Decode.Value
     | Share String
     | Shared (Result String Json.Decode.Value)
 
@@ -78,7 +80,7 @@ main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
         { init =
-            ( { channels = Waiting, boards = Waiting, messages = Waiting, issues = Waiting, sites = [], stickies = Waiting, events = Waiting, pulls = Waiting, outbox = Quiet }
+            ( { channels = Waiting, boards = Waiting, messages = Waiting, issues = Waiting, sites = [], stickies = Waiting, events = Waiting, pulls = Waiting, failing = [], outbox = Quiet }
             , Cmd.none
             )
         , update = update
@@ -90,7 +92,8 @@ main =
                      , Miro.boardListFeed (Json.Encode.object []) GotBoards
                      , Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
-                     , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
+                     , Github.searchPullRequestsFeed (Json.Encode.object [ ( "query", Json.Encode.string "is:pr is:open" ) ]) GotPulls
+                     , Github.searchPullRequestsFeed (Json.Encode.object [ ( "query", Json.Encode.string "is:pr is:open status:failure" ) ]) GotFailing
                      ]
                         ++ List.map (\channel -> Slack.slackGetChannelHistoryFeed (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ) ]) GotMessages)
                             (List.filterMap identity [ development model ])
@@ -191,20 +194,20 @@ update msg model =
         GotPulls value ->
             ( { model
                 | pulls =
-                    received "pulls"
-                        (Json.Decode.map7 Pull
+                    received "items"
+                        (Json.Decode.map4 Pull
                             (Json.Decode.field "number" Json.Decode.int)
                             (text "title")
-                            (text "author")
-                            (text "state")
-                            (text "checks")
-                            (text "review")
-                            (text "issue")
+                            (Json.Decode.map (\name -> String.toUpper (String.left 1 name) ++ String.dropLeft 1 name) (Json.Decode.at [ "user", "login" ] Json.Decode.string))
+                            (Json.Decode.map (\draft -> if draft then "draft" else "open") (Json.Decode.oneOf [ Json.Decode.field "draft" Json.Decode.bool, Json.Decode.succeed False ]))
                         )
                         value
               }
             , Cmd.none
             )
+
+        GotFailing value ->
+            ( { model | failing = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.field "items" (Json.Decode.list (Json.Decode.field "number" Json.Decode.int))) value) }, Cmd.none )
 
         Share summary ->
             Maybe.withDefault ( model, Cmd.none )
@@ -302,7 +305,7 @@ view model =
             List.filter (\pull -> pull.state == "open") pulls
 
         failing =
-            List.filter (\pull -> pull.checks == "failing") pulls
+            List.filter (\pull -> List.member pull.number model.failing) pulls
 
         owned name =
             List.filter (\sticky -> String.contains name sticky.text) actions
@@ -320,7 +323,7 @@ view model =
             row Widget.Red "Jira" (issue.key ++ " " ++ issue.summary) (issue.status ++ " · " ++ issue.assignee)
 
         pullRow pull =
-            row Widget.Purple "GitHub" ("#" ++ String.fromInt pull.number ++ " " ++ pull.title) (pull.review ++ " · " ++ pull.issue)
+            row Widget.Purple "GitHub" ("#" ++ String.fromInt pull.number ++ " " ++ pull.title) (pull.author ++ " · " ++ pull.state)
 
         checkRow pull =
             row Widget.Red "CI" ("#" ++ String.fromInt pull.number ++ " checks failed") pull.title

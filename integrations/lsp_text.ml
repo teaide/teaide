@@ -5,13 +5,25 @@ type place = { line : int; column : int }
 type t = { text : string; starts : int array }
 
 let of_string text =
-  {
-    text;
-    starts = Array.of_list (List.rev (Seq.fold_left (fun starts (i, c) -> if c = '\n' then (i + 1) :: starts else starts) [ 0 ] (String.to_seqi text)));
-  }
+  let starts =
+    Seq.fold_left
+      (fun starts (i, c) ->
+        match c with
+        | '\r' when i + 1 < String.length text && text.[i + 1] = '\n' -> starts
+        | '\r' | '\n' -> (i + 1) :: starts
+        | _ -> starts)
+      [ 0 ] (String.to_seqi text)
+  in
+  { text; starts = Array.of_list (List.rev starts) }
+
+let finish t row =
+  if row + 1 < Array.length t.starts then
+    let next = t.starts.(row + 1) in
+    if next >= 2 && String.sub t.text (next - 2) 2 = "\r\n" then next - 2 else next - 1
+  else String.length t.text
 
 let walk t row target =
-  let finish = if row + 1 < Array.length t.starts then t.starts.(row + 1) - 1 else String.length t.text in
+  let finish = finish t row in
   let rec go byte chars units =
     let reached = match target with `Characters n -> chars >= n | `Units n -> units >= n in
     if reached || byte >= finish then (byte, chars, units)
@@ -48,9 +60,7 @@ let place t position =
 let line t number =
   if number >= 1 && number <= Array.length t.starts then
     let start = t.starts.(number - 1) in
-    let finish = if number < Array.length t.starts then t.starts.(number) - 1 else String.length t.text in
-    let finish = if finish > start && t.text.[finish - 1] = '\r' then finish - 1 else finish in
-    String.sub t.text start (finish - start)
+    String.sub t.text start (finish t (number - 1) - start)
   else ""
 
 let before t { line; column } =
@@ -96,3 +106,38 @@ let apply t edits =
 let replaced t edits =
   let offset { line; column } = byte t (line - 1) (`Characters (column - 1)) in
   spliced t (List.map (fun (start, finish, text) -> (offset start, offset finish, text)) edits)
+
+let changed t text =
+  let old_length = String.length t.text and new_length = String.length text in
+  let boundary text at = at <= 0 || at >= String.length text || Char.code text.[at] land 0xC0 <> 0x80 in
+  let rec back text at = if boundary text at then at else back text (at - 1) in
+  let rec common_prefix at = if at < old_length && at < new_length && t.text.[at] = text.[at] then common_prefix (at + 1) else at in
+  let crlf at = at > 0 && at < old_length && t.text.[at - 1] = '\r' && t.text.[at] = '\n' in
+  let prefix = back t.text (common_prefix 0) in
+  let prefix = if crlf prefix then prefix - 1 else prefix in
+  let limit = min old_length new_length - prefix in
+  let rec common_suffix at =
+    if at < limit && t.text.[old_length - 1 - at] = text.[new_length - 1 - at] then common_suffix (at + 1) else at
+  in
+  let rec settled suffix =
+    if suffix > 0 && not (boundary t.text (old_length - suffix) && boundary text (new_length - suffix)) then settled (suffix - 1)
+    else suffix
+  in
+  let suffix = settled (common_suffix 0) in
+  let suffix = if crlf (old_length - suffix) then suffix - 1 else suffix in
+  let at byte =
+    let rec row low high = if low >= high then low else
+        let middle = (low + high + 1) / 2 in
+        if t.starts.(middle) <= byte then row middle high else row low (middle - 1)
+    in
+    let found = row 0 (Array.length t.starts - 1) in
+    let _, _, units =
+      walk t found (`Characters (List.length (List.of_seq (Seq.filter (fun c -> Char.code c land 0xC0 <> 0x80) (String.to_seq (String.sub t.text t.starts.(found) (byte - t.starts.(found))))))))
+    in
+    `Assoc [ ("line", `Int found); ("character", `Int units) ]
+  in
+  `Assoc
+    [
+      ("range", `Assoc [ ("start", at prefix); ("end", at (old_length - suffix)) ]);
+      ("text", `String (String.sub text prefix (new_length - suffix - prefix)));
+    ]

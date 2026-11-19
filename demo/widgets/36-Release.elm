@@ -50,7 +50,7 @@ type alias Issue =
 
 
 type alias Pull =
-    { number : Int, title : String, author : String, state : String, checks : String, review : String }
+    { number : Int, title : String, author : String, state : String, review : String }
 
 
 type alias Run =
@@ -73,6 +73,8 @@ type alias Model =
     { issues : Feed (List Issue)
     , sites : List String
     , pulls : Feed (List Pull)
+    , failing : List Int
+    , passing : List Int
     , runs : Feed (List Run)
     , flags : Feed (List Flag)
     , pages : Feed (List Page)
@@ -87,6 +89,8 @@ type Msg
     = GotSites Json.Decode.Value
     | GotIssues Json.Decode.Value
     | GotPulls Json.Decode.Value
+    | GotFailing Json.Decode.Value
+    | GotPassing Json.Decode.Value
     | GotRuns Json.Decode.Value
     | GotFlags Json.Decode.Value
     | GotPages Json.Decode.Value
@@ -104,6 +108,8 @@ main =
             ( { issues = Waiting
               , sites = []
               , pulls = Waiting
+              , failing = []
+              , passing = []
               , runs = Waiting
               , flags = Waiting
               , pages = Waiting
@@ -120,7 +126,9 @@ main =
             \model ->
                 Sub.batch
                     ([ Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
-                     , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
+                     , Github.searchPullRequestsFeed (Json.Encode.object [ ( "query", Json.Encode.string "is:pr is:open" ) ]) GotPulls
+                     , Github.searchPullRequestsFeed (Json.Encode.object [ ( "query", Json.Encode.string "is:pr is:open status:failure" ) ]) GotFailing
+                     , Github.searchPullRequestsFeed (Json.Encode.object [ ( "query", Json.Encode.string "is:pr is:open status:success" ) ]) GotPassing
                      , Actions.listWorkflowRunsFeed (Json.Encode.object []) GotRuns
                      , Launchdarkly.listFeatureFlagsFeed (Json.Encode.object []) GotFlags
                      , Notion.searchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release" ) ]) GotPages
@@ -210,11 +218,17 @@ update msg model =
             ( { model
                 | pulls =
                     received
-                        (many "pulls" (Json.Decode.map6 Pull (number "number") (text "title") (text "author") (text "state") (text "checks") (text "review")))
+                        (many "items" (Json.Decode.map5 Pull (number "number") (text "title") (Json.Decode.map (\name -> String.toUpper (String.left 1 name) ++ String.dropLeft 1 name) (Json.Decode.at [ "user", "login" ] Json.Decode.string)) (Json.Decode.map (\draft -> if draft then "draft" else "open") (Json.Decode.oneOf [ Json.Decode.field "draft" Json.Decode.bool, Json.Decode.succeed False ])) (Json.Decode.map (\draft -> if draft then "draft" else "in review") (Json.Decode.oneOf [ Json.Decode.field "draft" Json.Decode.bool, Json.Decode.succeed False ]))))
                         value
               }
             , Cmd.none
             )
+
+        GotFailing value ->
+            ( { model | failing = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.field "items" (Json.Decode.list (Json.Decode.field "number" Json.Decode.int))) value) }, Cmd.none )
+
+        GotPassing value ->
+            ( { model | passing = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.field "items" (Json.Decode.list (Json.Decode.field "number" Json.Decode.int))) value) }, Cmd.none )
 
         GotRuns value ->
             let
@@ -326,7 +340,7 @@ view model =
             List.filter (\pull -> pull.state == "open") (listed model.pulls)
 
         red =
-            List.filter (\pull -> pull.checks == "failing") pulls
+            List.filter (\pull -> List.member pull.number model.failing) pulls
 
         mainline =
             List.foldl
@@ -622,10 +636,10 @@ view model =
                                 (\pull ->
                                     [ Widget.text ("#" ++ String.fromInt pull.number ++ " " ++ pull.title)
                                     , Widget.muted pull.author
-                                    , if pull.checks == "failing" then
+                                    , if List.member pull.number model.failing then
                                         Widget.tag Widget.Red "failed"
 
-                                      else if pull.checks == "passing" then
+                                      else if List.member pull.number model.passing then
                                         Widget.tag Widget.Green "passed"
 
                                       else

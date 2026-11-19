@@ -56,13 +56,18 @@ let committed t ~message =
     | 0, _, _ -> Lwt.return_ok ()
     | _ -> Lwt_result.map ignore (succeeded ~cwd:t.directory [ "commit"; "-q"; "-m"; message ]))
 
+let unmerged directory =
+  Lwt_result.map
+    (fun listed -> List.filter (fun path -> path <> "") (String.split_on_char '\000' listed))
+    (succeeded ~cwd:directory [ "diff"; "--name-only"; "-z"; "--diff-filter=U" ])
+
 let merged ~into t =
   let open Lwt_result.Syntax in
   Lwt.bind (git ~cwd:into.directory [ "merge"; "--no-ff"; "--no-edit"; t.branch ]) (function
     | 0, _, _ -> Lwt_result.map (fun commit -> Merged commit) (succeeded ~cwd:into.directory [ "rev-parse"; "HEAD" ])
     | code, _, output -> (
-        let* unmerged = succeeded ~cwd:into.directory [ "diff"; "--name-only"; "--diff-filter=U" ] in
-        match List.filter (fun line -> line <> "") (String.split_on_char '\n' unmerged) with
+        let* files = unmerged into.directory in
+        match files with
         | [] -> Lwt.return_error (`Worktree (Git_failed { arguments = [ "merge"; t.branch ]; code; output }))
         | files ->
             let+ _ = succeeded ~cwd:into.directory [ "merge"; "--abort" ] in
@@ -70,9 +75,22 @@ let merged ~into t =
 
 let resolved ~into t (side : Protocol.side) =
   let open Lwt_result.Syntax in
-  let* _ =
-    succeeded ~cwd:into.directory
-      [ "merge"; "--no-ff"; "--no-edit"; "-X"; (match side with Theirs -> "theirs" | Ours -> "ours"); t.branch ]
+  let favoured, kept = match side with Theirs -> ("theirs", t.branch) | Ours -> ("ours", "HEAD") in
+  let* () =
+    Lwt.bind (git ~cwd:into.directory [ "merge"; "--no-ff"; "--no-edit"; "-X"; favoured; t.branch ]) (function
+      | 0, _, _ -> Lwt.return_ok ()
+      | _ ->
+          let* files = unmerged into.directory in
+          let* () =
+            List.fold_left
+              (fun settled path ->
+                let* () = settled in
+                Lwt.bind (git ~cwd:into.directory [ "cat-file"; "-e"; kept ^ ":" ^ path ]) (function
+                  | 0, _, _ -> Lwt_result.map ignore (succeeded ~cwd:into.directory [ "checkout"; kept; "--"; path ])
+                  | _ -> Lwt_result.map ignore (succeeded ~cwd:into.directory [ "rm"; "-q"; "--"; path ])))
+              (Lwt.return_ok ()) files
+          in
+          Lwt_result.map ignore (succeeded ~cwd:into.directory [ "commit"; "-q"; "--no-edit" ]))
   in
   succeeded ~cwd:into.directory [ "rev-parse"; "HEAD" ]
 

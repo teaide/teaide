@@ -375,20 +375,7 @@ let world =
             ("B2", "o8", "sticky", "Toggle dark mode from the header (TAX-136)", "yellow", 540, 130, 140, 90, "");
           ];
       };
-    github =
-      {
-        World.Github.repository = "taxonomy-team/taxonomy";
-        pulls =
-          [
-            (91, "Editor: autosave drafts every 10 seconds", "Misha", "open", "passing", "1 approval, waiting for a second", "TAX-128");
-            (90, "Dark mode toggle in the dashboard header", "Lena", "open", "failing", "no reviews", "TAX-136");
-            (93, "Billing: keep Upgrade disabled while redirecting", "Misha", "draft", "pending", "draft", "TAX-138");
-            (92, "Posts API: read author_id with a fallback", "Igor", "open", "pending", "review requested from Misha", "TAX-131");
-            (87, "Stripe API 2023-10-16 and STRIPE_PRO_PRICE_ID", "Igor", "merged", "passing", "merged", "TAX-124");
-            (85, "Prisma: map Post.authorId to author_id", "Igor", "merged", "passing", "merged", "TAX-125");
-            (84, "Middleware: keep ?from= on the login redirect", "Misha", "merged", "passing", "merged", "TAX-134");
-          ];
-      };
+    github = Taxonomy_github.github;
     calendar =
       {
         World.Calendar.events =

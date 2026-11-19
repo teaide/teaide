@@ -55,4 +55,11 @@ app.ports.reconnect.subscribe(() => setTimeout(open, 500));
 document.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "p") event.preventDefault();
 });
+const wide = matchMedia("(min-width: 66rem)");
+const fold = () => {
+  const nav = document.querySelector("cds-side-nav");
+  if (nav !== null && !wide.matches) nav.expanded = false;
+};
+wide.addEventListener("change", fold);
+document.addEventListener("click", (event) => event.target.closest?.("cds-side-nav-link") && fold());
 open();

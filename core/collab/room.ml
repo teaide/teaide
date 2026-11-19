@@ -17,8 +17,20 @@ let open_ ~dir doc =
         | Doc.File { path; version }, [] -> (
             match Workspace.read path with
             | Workspace.Text { text; version = current } when current = version -> (
+                let lines =
+                  match String.split_on_char '\r' text with
+                  | first :: rest ->
+                      String.concat "\n"
+                        (first
+                        :: List.map
+                             (fun part ->
+                               if String.starts_with ~prefix:"\n" part then String.sub part 1 (String.length part - 1)
+                               else part)
+                             rest)
+                  | [] -> text
+                in
                 match
-                  Update.seed ~client:(int_of_string ("0x" ^ String.sub (Doc.key doc) 0 7)) ~root:"text" text
+                  Update.seed ~client:(int_of_string ("0x" ^ String.sub (Doc.key doc) 0 7)) ~root:"text" lines
                 with
                 | Update.Nothing -> Ok ()
                 | Update.Changes update -> Store.append store update)

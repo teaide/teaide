@@ -40,6 +40,8 @@ import connect20 from "@carbon/icons/es/connect/20.js";
 import errorOutline20 from "@carbon/icons/es/error--outline/20.js";
 import warningAlt20 from "@carbon/icons/es/warning--alt/20.js";
 import search20 from "@carbon/icons/es/search/20.js";
+import checkbox16 from "@carbon/icons/es/checkbox/16.js";
+import checkboxChecked16 from "@carbon/icons/es/checkbox--checked/16.js";
 import errorFilled20 from "@carbon/icons/es/error--filled/20.js";
 import checkmarkFilled20 from "@carbon/icons/es/checkmark--filled/20.js";
 import warningFilled20 from "@carbon/icons/es/warning--filled/20.js";
@@ -87,6 +89,8 @@ const icons = {
   "error--outline/20": errorOutline20,
   "warning--alt/20": warningAlt20,
   "search/20": search20,
+  "checkbox/16": checkbox16,
+  "checkbox--checked/16": checkboxChecked16,
   "error--filled/20": errorFilled20,
   "checkmark--filled/20": checkmarkFilled20,
   "warning--filled/20": warningFilled20,

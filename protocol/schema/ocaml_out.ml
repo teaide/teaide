@@ -16,7 +16,7 @@ let rec encoder : Schema.ty -> string = function
   | List inner -> Printf.sprintf "(fun values -> `List (List.map %s values))" (encoder inner)
   | Id id -> Printf.sprintf "(fun (%s value) -> `String value)" (Names.ocaml_id_constructor id)
   | Record name | Variant name -> name ^ "_to_json"
-  | Json -> "(fun value -> value)"
+  | Json -> "standard"
 
 let rec decoder : Schema.ty -> string = function
   | String -> "string"
@@ -195,6 +195,12 @@ let float = function
   | `Float value -> Ok value
   | `Int value -> Ok (Float.of_int value)
   | json -> mismatch "float" json
+
+let rec standard : Yojson.Safe.t -> Yojson.Safe.t = function
+  | `Float number when not (Float.is_finite number) -> `Null
+  | `List items -> `List (List.map standard items)
+  | `Assoc members -> `Assoc (List.map (fun (key, value) -> (key, standard value)) members)
+  | (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _) as json -> json
 
 let option decode = function `Null -> Ok None | json -> Result.map Option.some (decode json)
 

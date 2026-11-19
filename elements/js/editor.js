@@ -161,7 +161,7 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
   const undo = new Compartment();
   const assistant = new Compartment();
   const differ = new Compartment();
-  const editor = { view: null, merge: null, parent, editable, language, undo, assistant, differ, path: "", baseline: null, pending: null, dirty: "clean", commands: {} };
+  const editor = { view: null, merge: null, parent, editable, language, undo, assistant, differ, path: "", lineBreak: "\n", baseline: null, pending: null, dirty: "clean", commands: {} };
   editor.settle = (doc) => {
     const dirty = editor.baseline !== null && !doc.eq(editor.baseline) ? "dirty" : "clean";
     if (dirty === editor.dirty) return;
@@ -233,7 +233,7 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
   editor.view = new EditorView({ parent, root: parent.getRootNode(), state: EditorState.create({ doc: "", extensions: editor.extensions(null) }) });
   editor.commands.save = () => {
     editor.pending = editor.view.state.doc;
-    onSave(editor.view.state.doc.toString());
+    onSave(textOf(editor.view.state.doc, editor.lineBreak));
     return true;
   };
   editor.commands.nextOccurrence = () => selectNextOccurrence(editor.view);
@@ -259,8 +259,13 @@ export const rebuild = (editor, build) => {
 
 export const run = (editor, name) => editor.commands[name]?.();
 
+export const lineBreakOf = (text) => (text.includes("\r\n") ? "\r\n" : "\n");
+
+export const textOf = (doc, lineBreak) => doc.sliceString(0, doc.length, lineBreak);
+
 export const open = (editor, path, text, language) => {
   editor.path = path;
+  editor.lineBreak = lineBreakOf(text);
   editor.view.dispatch({
     changes: { from: 0, to: editor.view.state.doc.length, insert: text },
     effects: [editor.language.reconfigure(languageOf(path, language)), stored.of(null)],
