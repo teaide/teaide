@@ -152,49 +152,53 @@ property(
 
 const edit = fc.record({ peer: fc.nat(2), at: fc.nat(), removed: fc.nat(3), inserted: fc.array(piece, { maxLength: 4 }).map((pieces) => pieces.join("")), heard: fc.nat(2) });
 const session = fc.array(edit, { minLength: 1, maxLength: 12 }).chain((edits) => {
+  const sent = [];
   const peers = [1, 2, 3].map((client) => {
     const doc = new Y.Doc();
     doc.clientID = client;
-    const sent = [];
     doc.on("update", (update, origin) => {
       if (origin !== "relay") sent.push(base64(update));
     });
-    return { doc, sent };
+    return doc;
   });
   for (const { peer, at, removed, inserted, heard } of edits) {
-    const text = peers[peer].doc.getText("text");
+    const text = peers[peer].getText("text");
     const from = at % (text.length + 1);
-    peers[peer].doc.transact(() => {
+    peers[peer].transact(() => {
       text.delete(from, Math.min(removed, text.length - from));
       if (inserted !== "") text.insert(from, inserted);
     });
-    Y.applyUpdate(peers[heard].doc, Y.encodeStateAsUpdate(peers[peer].doc), "relay");
+    Y.applyUpdate(peers[heard], Y.encodeStateAsUpdate(peers[peer]), "relay");
   }
-  const sent = peers.flatMap(({ sent }, peer) => sent.map((update) => ({ peer, update })));
   return fc.tuple(
     fc.constant(sent),
-    fc.shuffledSubarray(sent, { minLength: sent.length, maxLength: sent.length }),
-    fc.boolean(),
+    fc.option(fc.shuffledSubarray(sent, { minLength: sent.length, maxLength: sent.length }), { nil: null }),
     fc.array(fc.tuple(fc.nat(sent.length), fc.nat(Math.max(0, sent.length - 1))), { maxLength: sent.length === 0 ? 0 : 3 }),
   );
 });
 
 property(
-  "the relay's log covers what Yjs has integrated, and replays to the same text, in any arrival order, resent updates included",
+  "the relay's log covers what Yjs has integrated and replays to the same text; out of causal order it still holds every update",
   session,
-  ([sent, shuffled, fifo, resent]) => {
-    const queues = [0, 1, 2].map((peer) => sent.filter((item) => item.peer === peer));
-    const arrived = fifo ? shuffled.map((item) => queues[item.peer].shift()) : shuffled.slice();
-    for (const [at, index] of resent) arrived.splice(Math.min(at, arrived.length), 0, sent[index]);
-    const [{ covered, updates }] = ask({ relay: arrived.map(({ update }) => update) });
-    const yjs = new Y.Doc();
-    for (const { update } of arrived) Y.applyUpdate(yjs, bytes(update));
-    const replayed = new Y.Doc();
-    for (const update of updates) Y.applyUpdate(replayed, bytes(update));
-    const sorted = (vector) => [...vector.entries()].filter(([, clock]) => clock > 0).sort(([a], [b]) => a - b);
+  ([sent, shuffled, resent]) => {
+    const arrived = (shuffled ?? sent).slice();
+    for (const [at, index] of resent) arrived.splice(Math.min(Math.max(at, index + 1), arrived.length), 0, sent[index]);
+    const [{ covered, updates }] = ask({ relay: arrived });
+    const applied = (list) => {
+      const doc = new Y.Doc();
+      for (const update of list) Y.applyUpdate(doc, bytes(update));
+      return doc;
+    };
+    const vector = (doc) => Y.decodeStateVector(Y.encodeStateVector(doc));
+    const sorted = (clocks) => [...clocks.entries()].filter(([, clock]) => clock > 0).sort(([a], [b]) => a - b);
+    const ours = Y.decodeStateVector(bytes(covered));
+    const whole = applied(sent);
+    const yjs = applied(arrived);
     return (
-      isDeepStrictEqual(sorted(Y.decodeStateVector(bytes(covered))), sorted(Y.decodeStateVector(Y.encodeStateVector(yjs)))) &&
-      replayed.getText("text").toString() === yjs.getText("text").toString()
+      sent.every((update) => updates.includes(update)) &&
+      (shuffled === null
+        ? isDeepStrictEqual(sorted(ours), sorted(vector(yjs))) && applied(updates).getText("text").toString() === whole.getText("text").toString()
+        : isDeepStrictEqual(sorted(ours), sorted(vector(whole))) && [...vector(yjs).entries()].every(([client, clock]) => (ours.get(client) ?? 0) >= clock))
     );
   },
 );

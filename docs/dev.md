@@ -61,6 +61,12 @@ Live agents run in the core. A goal typed in the command line needs `.teaide/mod
 
 The project must be a git repository with a commit: each goal gets a branch `teaide/<goal>` and each agent `teaide/<goal>-<agent>`, in worktrees under `.teaide/worktrees/`. `.teaide/agents.json` is optional: `{"budget": 400000, "allow": ["npm test", …], "skip": ["workspace", "files", "debug", "telemetry"]}` (the token budget per goal, terminal commands that run without a consent card, integrations agents do not get). The live agents test: `cd test/e2e && node agents.mjs` (replay, no tokens).
 
+Property tests run with `dune test` (qcheck-core): `test/pbt/` (protocol, log, consent, restarts, widget patches, feeds, parsers, worktree merges) and `test/scm/` (LSP text, find in files, hunks). `PBT_COUNT=n` multiplies every count, `PBT_SEED=n` repeats a run (each test prints its seed). The JavaScript side (fast-check) checks `connect.js`, the editor's positions and line breaks, and rooms against the core through `test/pbt/oracle`: `cd test/e2e && npm install && node pbt.mjs` after `dune build` and `npm install` in `shell`. A long soak:
+
+```
+PBT_COUNT=50 dune test --force && (cd test/e2e && PBT_COUNT=20 node pbt.mjs)
+```
+
 A sandbox to play with screens without teagent:
 
 ```
