@@ -32,18 +32,18 @@ let schedules events =
       | _ -> known)
     [] events
 
-let ended events (Protocol.Goal_id goal) =
-  List.exists (fun (event : Protocol.event) -> match event.body with Goal_ended { goal = Goal_id g; _ } -> g = goal | _ -> false) events
-
 let standing events (s : schedule) =
+  let running goal =
+    List.find_map (fun (event : Protocol.event) -> match event.body with Goal_ended { goal = ended; _ } when ended = goal -> Some () | _ -> None) events
+    |> Option.fold ~none:(Some goal) ~some:(fun () -> None)
+  in
   let last = Option.fold ~none:s.created ~some:fst (List.nth_opt s.firings 0) in
   let due = last +. (60. *. float_of_int s.every_minutes) in
   match (s.runs, List.nth_opt s.firings 0) with
   | Some runs, _ when List.length s.firings >= runs -> Spent
-  | _, Some (_, Started { goal }) when not (ended events goal) ->
-      let (Goal_id key) = goal in
-      Held { goal = key; due }
-  | _, (Some _ | None) -> Due due
+  | _, Some (_, Started { goal }) ->
+      Option.fold ~none:(Due due) ~some:(fun (Protocol.Goal_id key) -> Held { goal = key; due }) (running goal)
+  | _, (Some (_, Refused _) | None) -> Due due
 
 let time seconds =
   let t = Unix.gmtime seconds in
