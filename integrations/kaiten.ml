@@ -298,16 +298,143 @@ let world =
       };
     linear =
       {
-        World.Linear.issues =
+        World.Linear.team = ("MOB", "Mobile");
+        me = "Misha";
+        people = [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ];
+        statuses =
           [
-            ("MOB-31", "Push notifications not arriving on iOS 18", "In Progress", "Misha", "Urgent", "Release 2.4", "KAI-108", "Since the move to iOS 18, APNs tokens don't register. Sentry S-860, 1290 events.");
-            ("MOB-32", "Renew the APNs certificate", "Done", "Misha", "High", "Release 2.4", "KAI-108", "The old certificate expires December 1. Reissued, the key is in the vault.");
-            ("MOB-34", "Onboarding screens in the app", "In Progress", "Misha", "High", "Release 2.4", "KAI-105", "Build from Lena's mockups in Figma \"Kaiten — Onboarding 2.4\", screens 1–4.");
-            ("MOB-35", "Address step: block Next while the field is empty", "To Do", "Misha", "Urgent", "Release 2.4", "KAI-111", "Client-side guard against an empty address while Igor fixes checkout.ts:88.");
-            ("MOB-36", "SBP button on the payment screen", "In Review", "Misha", "High", "Release 2.4", "KAI-104", "Hand off to the bank via deeplink and return to kaiten://pay/result.");
-            ("MOB-37", "Geolocation for address auto-detection", "Backlog", "Lena", "Medium", "Release 2.5", "KAI-112", "Ask for location permission at the address step. Needs a denied-permission screen.");
-            ("MOB-38", "Reorder from history", "Backlog", "Misha", "Low", "Release 2.5", "KAI-109", "Moved out of 2.4 as decided at standup.");
-            ("MOB-39", "Smoke test of the 2.4 build in TestFlight", "To Do", "Oleg", "High", "Release 2.4", "KAI-113", "Run the Airtable checklist, especially the payment retry.");
+            { World.Linear.name = "Backlog"; kind = World.Linear.Backlog };
+            { name = "To Do"; kind = World.Linear.Unstarted };
+            { name = "In Progress"; kind = World.Linear.Started };
+            { name = "In Review"; kind = World.Linear.Started };
+            { name = "Done"; kind = World.Linear.Completed };
+            { name = "Canceled"; kind = World.Linear.Canceled };
+          ];
+        cycles =
+          [
+            { World.Linear.number = 11; name = "Cycle 11"; phase = World.Linear.Previous; starts = "2026-10-26"; ends = "2026-11-08" };
+            { World.Linear.number = 12; name = "Cycle 12"; phase = World.Linear.Current; starts = "2026-11-09"; ends = "2026-11-22" };
+            { World.Linear.number = 13; name = "Cycle 13"; phase = World.Linear.Next; starts = "2026-11-23"; ends = "2026-12-06" };
+          ];
+        projects =
+          [
+            { World.Linear.name = "Release 2.4"; lead = "Anya"; state = "started"; target = "2026-11-20"; summary = "SBP payments and the new onboarding." };
+            { World.Linear.name = "Release 2.5"; lead = "Misha"; state = "planned"; target = "2026-12-04"; summary = "Reorder and address auto-detection." };
+          ];
+        issues =
+          [
+            {
+              World.Linear.id = "MOB-31";
+              title = "Push notifications not arriving on iOS 18";
+              status = "In Progress";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "ios" ];
+              created = "2026-11-10T09:00:00.000Z";
+              updated = "2026-11-18T17:00:00.000Z";
+              description = "Since the move to iOS 18, APNs tokens don't register. Sentry S-860, 1290 events. Jira KAI-108.";
+              comments = [ { World.Linear.author = "Oleg"; created = "2026-11-18T17:00:00.000Z"; body = "Reproduced on two test devices." } ];
+            };
+            {
+              World.Linear.id = "MOB-32";
+              title = "Renew the APNs certificate";
+              status = "Done";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "ios" ];
+              created = "2026-11-09T10:00:00.000Z";
+              updated = "2026-11-12T10:00:00.000Z";
+              description = "The old certificate expires December 1. Reissued, the key is in the vault. Jira KAI-108.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-34";
+              title = "Onboarding screens in the app";
+              status = "In Progress";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "onboarding" ];
+              created = "2026-11-09T11:00:00.000Z";
+              updated = "2026-11-18T12:00:00.000Z";
+              description = "Build from Lena's mockups in Figma \"Kaiten — Onboarding 2.4\", screens 1–4. Jira KAI-105.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-35";
+              title = "Address step: block Next while the field is empty";
+              status = "To Do";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "checkout" ];
+              created = "2026-11-19T09:05:00.000Z";
+              updated = "2026-11-19T09:05:00.000Z";
+              description = "Client-side guard against an empty address while Igor fixes checkout.ts:88. Jira KAI-111.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-36";
+              title = "SBP button on the payment screen";
+              status = "In Review";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "payments" ];
+              created = "2026-11-11T10:00:00.000Z";
+              updated = "2026-11-18T15:00:00.000Z";
+              description = "Hand off to the bank via deeplink and return to kaiten://pay/result. Jira KAI-104.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-37";
+              title = "Geolocation for address auto-detection";
+              status = "Backlog";
+              assignee = Some "Lena";
+              priority = 3;
+              project = Some "Release 2.5";
+              cycle = Some 13;
+              labels = [ "onboarding" ];
+              created = "2026-11-07T10:00:00.000Z";
+              updated = "2026-11-07T10:00:00.000Z";
+              description = "Ask for location permission at the address step. Needs a denied-permission screen. Jira KAI-112.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-38";
+              title = "Reorder from history";
+              status = "Backlog";
+              assignee = Some "Misha";
+              priority = 4;
+              project = Some "Release 2.5";
+              cycle = Some 13;
+              labels = [ "orders" ];
+              created = "2026-11-06T10:00:00.000Z";
+              updated = "2026-11-17T10:00:00.000Z";
+              description = "Moved out of 2.4 as decided at standup. Jira KAI-109.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "MOB-39";
+              title = "Smoke test of the 2.4 build in TestFlight";
+              status = "To Do";
+              assignee = Some "Oleg";
+              priority = 2;
+              project = Some "Release 2.4";
+              cycle = Some 12;
+              labels = [ "qa" ];
+              created = "2026-11-17T10:00:00.000Z";
+              updated = "2026-11-17T10:00:00.000Z";
+              description = "Run the Airtable checklist, especially the payment retry. Jira KAI-113.";
+              comments = [  ];
+            };
           ];
       };
     asana =

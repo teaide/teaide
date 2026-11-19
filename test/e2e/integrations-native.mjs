@@ -294,6 +294,84 @@ block("jira", async () => {
 // ── end Jira
 
 // ── Linear
+block("linear", async () => {
+  const issue = (id) => result("linear", "get_issue", { id });
+  const pick = (locator, value) =>
+    locator.evaluate((element, value) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value } }, bubbles: true })), value);
+  const tab = (label) => page.locator(`#screen cds-tab[data-label="${label}"]`).first().click();
+  const became = (id, read, wanted) => until(async () => (read(await issue(id)) === wanted ? true : null));
+
+  await screen("Linear");
+  check("Linear: my issues lists what is assigned to me", !!(await screenShows(/Taxonomy UI[\s\S]*UI-12[\s\S]*Lena/, 60000)) && !/UI-16/.test(await screenText()), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-mine.png") });
+
+  await tab("Team issues");
+  check("Linear: team issues stand in columns by status", !!(await screenShows(/Backlog[\s\S]*To Do[\s\S]*In Progress[\s\S]*In Review[\s\S]*Done/)) && /UI-16/.test(await screenText()));
+  await pick(page.locator("#screen .cds--tile", { hasText: "UI-19" }).locator("cds-dropdown").first(), "In Progress");
+  check("Linear: a card's status dropdown saves the issue's state", !!(await became("UI-19", (i) => i?.status, "In Progress")));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-team.png") });
+
+  await tab("Cycles");
+  check("Linear: cycles show the current one with its progress", !!(await screenShows(/Cycle 6[\s\S]*Cycle 7 · current[\s\S]*of \d+ done[\s\S]*Cycle 8/)), (await screenText()).slice(0, 300));
+  await tab("Projects");
+  check("Linear: projects show lead, target and issues", !!(await screenShows(/Release 1\.4[\s\S]*Lead Anya · target 2026-11-20[\s\S]*Release 1\.5/)), (await screenText()).slice(0, 300));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-projects.png") });
+
+  await tab("Team issues");
+  await page.locator("#screen cds-link", { hasText: /^\s*UI-15\s*$/ }).first().click();
+  check("Linear: an issue opens with its description and comments", !!(await screenShows(/card-skeleton\.tsx[\s\S]*dpl_9Kx2mT/)), (await screenText()).slice(0, 400));
+  if (shots) await page.screenshot({ path: join(shots, "native-linear-issue.png") });
+  await pick(page.locator("#screen cds-dropdown[title-text=Status]").first(), "In Progress");
+  check("Linear: the issue page changes the status", !!(await became("UI-15", (i) => i?.status, "In Progress")));
+  await pick(page.locator("#screen cds-dropdown[title-text=Assignee]").first(), "Lena");
+  check("Linear: the issue page reassigns", !!(await became("UI-15", (i) => i?.assignee, "Lena")));
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "High");
+  check("Linear: the issue page sets the priority", !!(await became("UI-15", (i) => i?.priority?.value, 2)));
+  await pick(page.locator("#screen cds-dropdown[title-text=Cycle]").first(), "Cycle 8");
+  check("Linear: the issue page moves the issue to another cycle", !!(await became("UI-15", (i) => i?.cycle, "Cycle 8")));
+  const area = page.locator('#screen cds-textarea[placeholder^="Leave a comment"]').first();
+  await area.locator("textarea").fill("Skeleton is in, shows for the first 300 ms only");
+  await area.locator("textarea").press("Meta+Enter");
+  check("Linear: a comment is saved and drawn", !!(await screenShows(/Skeleton is in, shows for the first 300 ms only/)));
+
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Taxonomy UI" }).first().click();
+  await page.locator("#screen cds-button", { hasText: "New issue" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Title"]');
+  await page.locator('#screen cds-text-input[label="Title"] input').fill("Saved label next to Draft in the editor header");
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "Medium");
+  await page.locator("#screen cds-button", { hasText: /^\s*Create issue\s*$/ }).last().click();
+  check("Linear: the new issue form creates an issue and opens it", !!(await screenShows(/Created UI-21[\s\S]*Saved label next to Draft/)), (await screenText()).slice(0, 300));
+  check("Linear: the new issue has the chosen priority", (await issue("UI-21"))?.priority?.value === 3);
+
+  await cards();
+  for (const name of ["LinearIssues", "LinearCycles", "LinearProjects", "LinearIssue"]) await reveal(name);
+  check("Linear: my and team issues stand alone as a widget", !!(await shows("LinearIssues", /My issues[\s\S]*UI-12/)));
+  check("Linear: cycles stand alone as a widget", !!(await shows("LinearCycles", /Cycle 7 · current/)));
+  check("Linear: projects stand alone as a widget", !!(await shows("LinearProjects", /Release 1\.4[\s\S]*Lead Anya/)));
+  check("Linear: the issue page stands alone on the most urgent open issue", !!(await shows("LinearIssue", /UI-16[\s\S]*Comments/)), (await text("LinearIssue")).slice(0, 200));
+  await shoot("LinearIssue");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"LinearIssue"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("Linear: switched to live", !!(await use("linear", "live", "list_teams", {})));
+  await reveal("LinearIssue");
+  check("Linear: the issue widget is rebuilt on the live integration", !!(await until(async () => (installs() > before && /UI-16[\s\S]*Comments/.test(await text("LinearIssue")) ? true : null), 60000)));
+  await pick(page.locator("#w-LinearIssue cds-dropdown[title-text=Status]").first(), "Done");
+  await consent("linear", "save_issue", "Deny");
+  check(
+    "Linear: a denied change shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-LinearIssue .cds--inline-notification--error", { hasText: "UI-16 → Done" }).count()) > 0 ? true : null))),
+    (await text("LinearIssue")).slice(0, 200),
+  );
+  check("Linear: a denied change leaves the issue as it was", (await issue("UI-16"))?.status === "In Review");
+  check("Linear: back to demo", !!(await use("linear", "demo", "list_teams", {})));
+});
 // ── end Linear
 
 // ── Slack

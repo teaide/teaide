@@ -79,7 +79,39 @@ module Notion = struct
 end
 
 module Linear = struct
-  type t = { issues : (string * string * string * string * string * string * string * string) list  (** Id, title, state, assignee, priority, project, Jira key, description. *) }
+  (** Linear's status types, which order a team's columns. *)
+  type kind = Backlog | Unstarted | Started | Completed | Canceled
+
+  type status = { name : string; kind : kind }
+  type phase = Previous | Current | Next
+  type cycle = { number : int; name : string; phase : phase; starts : string; ends : string }
+  type project = { name : string; lead : string; state : string;  (** planned, started, completed. *) target : string; summary : string }
+  type comment = { author : string; created : string; body : string }
+
+  type issue = {
+    id : string;  (** The identifier, like UI-15. *)
+    title : string;
+    status : string;
+    assignee : string option;
+    priority : int;  (** 0 none, 1 urgent, 2 high, 3 medium, 4 low. *)
+    project : string option;
+    cycle : int option;
+    labels : string list;
+    created : string;
+    updated : string;
+    description : string;
+    comments : comment list;
+  }
+
+  type t = {
+    team : string * string;  (** Key, name. *)
+    me : string;  (** Who "me" is. *)
+    people : string list;
+    statuses : status list;  (** In board order. *)
+    cycles : cycle list;
+    projects : project list;
+    issues : issue list;
+  }
 end
 
 module Asana = struct

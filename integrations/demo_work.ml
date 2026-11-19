@@ -14,74 +14,6 @@ let searched arguments key texts =
   let rec at i = i + n <= String.length text && (String.sub text i n = query || at (i + 1)) in
   n = 0 || at 0
 
-let linear { World.Linear.issues } =
-  let issues = ref issues in
-  let fields (id, title, state, assignee, priority, project, jira, _) =
-    [
-      ("id", `String id);
-      ("title", `String title);
-      ("state", `String state);
-      ("assignee", `String assignee);
-      ("priority", `String priority);
-      ("project", `String project);
-      ("jira", `String jira);
-    ]
-  in
-  let found id = Option.to_result ~none:(Tool.unknown "issue" (`String id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) !issues) in
-  [
-    {
-      Tool.name = "list_issues";
-      about = "Team issues in Linear; filter by state and assignee.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "State, e.g. \"In Progress\""; Tool.optional "assignee" `String "Assignee" ];
-      run =
-        (fun arguments ->
-          Ok
-            (`Assoc
-               [
-                 ( "issues",
-                   `List
-                     (List.filter_map
-                        (fun ((_, _, state, assignee, _, _, _, _) as issue) ->
-                          if matches arguments "state" state && matches arguments "assignee" assignee then Some (`Assoc (fields issue)) else None)
-                        !issues) );
-               ]));
-    };
-    {
-      name = "get_issue";
-      about = "One issue with its description.";
-      access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Identifier" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun ((_, _, _, _, _, _, _, description) as issue) -> `Assoc (fields issue @ [ ("description", `String description) ]))
-            (Result.bind (Tool.given arguments "id") found));
-    };
-    {
-      name = "update_issue";
-      about = "Change an issue's state, assignee or priority.";
-      access = Tool.Changes;
-      fields =
-        [
-          Tool.required "id" `String "Identifier";
-          Tool.optional "state" `String "New status";
-          Tool.optional "assignee" `String "New assignee";
-          Tool.optional "priority" `String "Urgent, High, Medium, Low";
-        ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun (id, title, state, assignee, priority, project, jira, description) ->
-              let updated =
-                (id, title, chosen arguments "state" state, chosen arguments "assignee" assignee, chosen arguments "priority" priority, project, jira, description)
-              in
-              issues := List.map (fun ((other, _, _, _, _, _, _, _) as issue) -> if other = id then updated else issue) !issues;
-              `Assoc (fields updated @ [ ("description", `String description) ]))
-            (Result.bind (Tool.given arguments "id") found));
-    };
-  ]
-
 let asana { World.Asana.projects; tasks } =
   let tasks = ref tasks in
   let fields (gid, name, section, assignee, due, project, _) =
@@ -1044,7 +976,6 @@ let airtable { World.Airtable.base; tables; records } =
 
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
-    ("linear", fun () -> linear world.World.linear);
     ("asana", fun () -> asana world.World.asana);
     ("trello", fun () -> trello world.World.trello);
     ("confluence", fun () -> confluence world.World.confluence);

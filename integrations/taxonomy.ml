@@ -464,16 +464,171 @@ let world =
       };
     linear =
       {
-        World.Linear.issues =
+        World.Linear.team = ("UI", "Taxonomy UI");
+        me = "Lena";
+        people = [ "Anya"; "Igor"; "Lena"; "Misha"; "Oleg" ];
+        statuses =
           [
-            ("UI-12", "Dialog: focus ring invisible in dark mode", "In Progress", "Lena", "Medium", "Release 1.4", "TAX-136", "components/ui/dialog.tsx uses ring-offset-background, which blends into the dark background.");
-            ("UI-13", "ModeToggle: Light, Dark and System items", "Done", "Misha", "High", "Release 1.4", "TAX-136", "components/mode-toggle.tsx renders DropdownMenu from components/ui/dropdown-menu.tsx.");
-            ("UI-14", "Quiet Saved toast after autosave", "In Review", "Misha", "Medium", "Release 1.4", "TAX-128", "components/ui/use-toast.ts instead of the \"Your post has been saved.\" toast on every save.");
-            ("UI-15", "Posts list skeleton while /api/posts recovers", "To Do", "Misha", "Urgent", "Release 1.4", "TAX-131", "components/card-skeleton.tsx in app/(dashboard)/dashboard/loading.tsx instead of an empty list.");
-            ("UI-16", "Billing: Upgrade stays disabled while redirecting", "In Review", "Misha", "Urgent", "Release 1.4", "TAX-138", "Set isLoading to true, not !isLoading, in components/billing-form.tsx.");
-            ("UI-17", "EmptyPlaceholder illustration in dark mode", "Backlog", "Lena", "Medium", "Release 1.5", "TAX-140", "components/empty-placeholder.tsx icon circle is too bright on the dark dashboard.");
-            ("UI-18", "OG template: dark gradient for blog posts", "Backlog", "Lena", "Low", "Release 1.5", "TAX-137", "app/api/og/route.tsx paints #fff on the dark gradient when mode=dark.");
-            ("UI-19", "Smoke test of the 1.4 preview", "To Do", "Oleg", "High", "Release 1.4", "TAX-138", "Run the Airtable checklist on the preview, especially Upgrade clicked twice.");
+            { World.Linear.name = "Backlog"; kind = World.Linear.Backlog };
+            { name = "To Do"; kind = World.Linear.Unstarted };
+            { name = "In Progress"; kind = World.Linear.Started };
+            { name = "In Review"; kind = World.Linear.Started };
+            { name = "Done"; kind = World.Linear.Completed };
+            { name = "Canceled"; kind = World.Linear.Canceled };
+          ];
+        cycles =
+          [
+            { World.Linear.number = 6; name = "Cycle 6"; phase = World.Linear.Previous; starts = "2026-10-26"; ends = "2026-11-08" };
+            { World.Linear.number = 7; name = "Cycle 7"; phase = World.Linear.Current; starts = "2026-11-09"; ends = "2026-11-22" };
+            { World.Linear.number = 8; name = "Cycle 8"; phase = World.Linear.Next; starts = "2026-11-23"; ends = "2026-12-06" };
+          ];
+        projects =
+          [
+            { World.Linear.name = "Release 1.4"; lead = "Anya"; state = "started"; target = "2026-11-20"; summary = "Editor autosave, the dark mode toggle in the dashboard header and the billing fixes." };
+            { World.Linear.name = "Release 1.5"; lead = "Lena"; state = "planned"; target = "2026-12-04"; summary = "Dark OG images, the empty dashboard and Stripe clean-up." };
+          ];
+        issues =
+          [
+            {
+              World.Linear.id = "UI-11";
+              title = "Billing page: renewal date copy";
+              status = "Done";
+              assignee = Some "Misha";
+              priority = 3;
+              project = Some "Release 1.4";
+              cycle = Some 6;
+              labels = [ "billing" ];
+              created = "2026-10-28T10:00:00.000Z";
+              updated = "2026-11-05T15:00:00.000Z";
+              description = "app/(dashboard)/dashboard/billing/page.tsx says when the PRO plan renews or ends. Jira TAX-121.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-12";
+              title = "Dialog: focus ring invisible in dark mode";
+              status = "In Progress";
+              assignee = Some "Lena";
+              priority = 3;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "dark-mode" ];
+              created = "2026-11-10T09:30:00.000Z";
+              updated = "2026-11-18T16:10:00.000Z";
+              description = "components/ui/dialog.tsx uses ring-offset-background, which blends into the dark background. Jira TAX-136.";
+              comments = [ { World.Linear.author = "Misha"; created = "2026-11-18T16:10:00.000Z"; body = "Same in components/ui/sheet.tsx, worth fixing both at once." } ];
+            };
+            {
+              World.Linear.id = "UI-13";
+              title = "ModeToggle: Light, Dark and System items";
+              status = "Done";
+              assignee = Some "Misha";
+              priority = 2;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "dark-mode" ];
+              created = "2026-11-09T11:00:00.000Z";
+              updated = "2026-11-13T12:00:00.000Z";
+              description = "components/mode-toggle.tsx renders DropdownMenu from components/ui/dropdown-menu.tsx. Jira TAX-136.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-14";
+              title = "Quiet Saved toast after autosave";
+              status = "In Review";
+              assignee = Some "Misha";
+              priority = 3;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "editor" ];
+              created = "2026-11-12T10:00:00.000Z";
+              updated = "2026-11-19T09:45:00.000Z";
+              description = "components/ui/use-toast.ts instead of the \"Your post has been saved.\" toast on every save. Jira TAX-128, PR #91.";
+              comments = [ { World.Linear.author = "Lena"; created = "2026-11-19T09:45:00.000Z"; body = "A small Saved label next to Draft reads better than a toast every 10 seconds." } ];
+            };
+            {
+              World.Linear.id = "UI-15";
+              title = "Posts list skeleton while /api/posts recovers";
+              status = "To Do";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "incident" ];
+              created = "2026-11-19T09:10:00.000Z";
+              updated = "2026-11-19T09:40:00.000Z";
+              description = "components/card-skeleton.tsx in app/(dashboard)/dashboard/loading.tsx instead of an empty list while GET /api/posts answers 500. Jira TAX-131.";
+              comments = [ { World.Linear.author = "Igor"; created = "2026-11-19T09:40:00.000Z"; body = "The route is back once dpl_9Kx2mT is redeployed with STRIPE_PRO_PRICE_ID; the skeleton is still worth having." } ];
+            };
+            {
+              World.Linear.id = "UI-16";
+              title = "Billing: Upgrade stays disabled while redirecting";
+              status = "In Review";
+              assignee = Some "Misha";
+              priority = 1;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "billing" ];
+              created = "2026-11-19T10:10:00.000Z";
+              updated = "2026-11-19T10:42:00.000Z";
+              description = "Set isLoading to true, not !isLoading, in components/billing-form.tsx. Jira TAX-138, PR #93.";
+              comments = [ { World.Linear.author = "Oleg"; created = "2026-11-19T10:42:00.000Z"; body = "Checked on the preview: the second click does nothing now." } ];
+            };
+            {
+              World.Linear.id = "UI-17";
+              title = "EmptyPlaceholder illustration in dark mode";
+              status = "Backlog";
+              assignee = Some "Lena";
+              priority = 3;
+              project = Some "Release 1.5";
+              cycle = Some 8;
+              labels = [ "dark-mode" ];
+              created = "2026-11-14T13:20:00.000Z";
+              updated = "2026-11-14T13:20:00.000Z";
+              description = "components/empty-placeholder.tsx icon circle is too bright on the dark dashboard. Jira TAX-140.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-18";
+              title = "OG template: dark gradient for blog posts";
+              status = "Backlog";
+              assignee = Some "Lena";
+              priority = 4;
+              project = Some "Release 1.5";
+              cycle = Some 8;
+              labels = [ "og" ];
+              created = "2026-11-12T09:10:00.000Z";
+              updated = "2026-11-19T11:15:00.000Z";
+              description = "app/api/og/route.tsx paints #fff on the dark gradient when mode=dark. Jira TAX-137.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-19";
+              title = "Smoke test of the 1.4 preview";
+              status = "To Do";
+              assignee = Some "Oleg";
+              priority = 2;
+              project = Some "Release 1.4";
+              cycle = Some 7;
+              labels = [ "qa" ];
+              created = "2026-11-17T10:00:00.000Z";
+              updated = "2026-11-17T10:00:00.000Z";
+              description = "Run the Airtable checklist on the preview, especially Upgrade clicked twice. Jira TAX-138.";
+              comments = [  ];
+            };
+            {
+              World.Linear.id = "UI-20";
+              title = "Toast position on mobile";
+              status = "Backlog";
+              assignee = None;
+              priority = 0;
+              project = None;
+              cycle = None;
+              labels = [ "mobile" ];
+              created = "2026-11-18T14:30:00.000Z";
+              updated = "2026-11-18T14:30:00.000Z";
+              description = "components/ui/toast.tsx covers the mobile nav from components/mobile-nav.tsx on narrow screens.";
+              comments = [  ];
+            };
           ];
       };
     asana =
