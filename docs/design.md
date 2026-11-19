@@ -153,6 +153,7 @@ Guidance: [tabs](https://carbondesignsystem.com/components/tabs/usage/), [conten
 - [x] **Sticky scroll** pins up to five enclosing lines on `layer-01` with a `border-subtle-01` bottom edge, line numbers in `text-secondary`; a pinned line is a link to itself.
 - [x] **Language decorations:** inlay hints are `layer-02` pills in IBM Plex Sans 11 px `text-secondary`; semantic tokens reuse the syntax theme's colours (types, functions, properties, namespaces), parameters in italics, deprecated names struck through; the occurrences of the symbol under the cursor get `layer-selected-01` (writes also a `border-strong-01` outline).
 - [x] **The side pane's Hierarchy** is a `xs` `cds-tree-view` of callers, calls, supertypes or subtypes, each node "name file:line", expanded on demand; a server that cannot answer is a low-contrast info inline notification.
+- [x] **⌘/Ctrl + hover is a link only where a definition exists**, as in VS Code: the symbol takes `link-primary` with an underline and a pointer, and a `layer-02` tooltip previews the definition (path:line, then up to ten highlighted lines); a symbol without a definition stays plain, and the ordinary hover is held back while the key is down.
 - [x] **Inside the editor**, tooltips, the completion list, lint marks and the find panel use Carbon tokens (layer-02, support colours for diagnostics, IBM Plex Mono); the rename prompt and the find panel are `cds-text-input`s and ghost `cds-button`s.
 
 ### Workspace views: Search, Explorer, Timeline

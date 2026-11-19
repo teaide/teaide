@@ -31,7 +31,13 @@ const connect = () => {
   return ready;
 };
 
+let stamped = 0;
+
 export const call = async (integration, tool, args) => {
+  if (integration === "lsp" && typeof args.text === "string") {
+    stamped = Math.max(Date.now(), stamped + 1);
+    args = { ...args, revision: stamped };
+  }
   const opened = await connect();
   counter += 1;
   const id = `editor-${counter}`;

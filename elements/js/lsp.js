@@ -1,4 +1,4 @@
-import { EditorView, hoverTooltip, keymap, showTooltip, ViewPlugin } from "@codemirror/view";
+import { Decoration, EditorView, hoverTooltip, keymap, showTooltip, ViewPlugin } from "@codemirror/view";
 import { StateField, StateEffect, Prec } from "@codemirror/state";
 import { autocompletion, closeCompletion } from "@codemirror/autocomplete";
 import { linter, lintGutter, lintKeymap, forceLinting, forEachDiagnostic } from "@codemirror/lint";
@@ -28,6 +28,9 @@ const look = EditorView.theme({
   ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--cds-support-warning)", textUnderlineOffset: "3px" },
   ".cm-lintRange-info, .cm-lintRange-hint": { backgroundImage: "none", textDecoration: "underline dotted var(--cds-support-info)", textUnderlineOffset: "3px" },
   ".cm-gutter-lint": { inlineSize: "1rem" },
+  ".cm-teaide-link, .cm-teaide-link *": { color: "var(--cds-link-primary) !important", textDecoration: "underline", textUnderlineOffset: "3px", cursor: "pointer" },
+  ".cm-teaide-definition": { maxInlineSize: "40rem", padding: "var(--cds-spacing-03) var(--cds-spacing-04)" },
+  ".cm-teaide-definition-path": { margin: "0 0 var(--cds-spacing-02)", fontSize: "12px", color: "var(--cds-text-secondary)" },
 });
 
 const kinds = {
@@ -148,6 +151,20 @@ const signatures = StateField.define({
 
 const renaming = StateEffect.define();
 
+const linked = StateEffect.define();
+
+const links = StateField.define({
+  create: () => null,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(linked)) return effect.value;
+    return transaction.docChanged ? null : value;
+  },
+  provide: (self) => [
+    EditorView.decorations.from(self, (value) => (value === null ? Decoration.none : Decoration.set([Decoration.mark({ class: "cm-teaide-link" }).range(value.from, value.to)]))),
+    showTooltip.from(self, (value) => (value === null || value.preview === null ? null : { pos: value.from, end: value.to, above: true, create: () => ({ dom: value.preview }) })),
+  ],
+});
+
 export const assist = (editor, host) => {
   const emit = (name, detail) => host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true }));
   const at = (view, position, extra = {}) => ({ path: editor.path, ...placeOf(view.state.doc, position), text: view.state.doc.toString(), ...extra });
@@ -201,6 +218,7 @@ export const assist = (editor, host) => {
 
   const hover = hoverTooltip(
     async (view, position) => {
+      if (editor.holding === "held") return null;
       const value = await valueAt(view, position);
       if (value !== null) return value;
       const result = await quietly(ask("lsp_hover", view, position));
@@ -414,6 +432,115 @@ export const assist = (editor, host) => {
   editor.commands.supertypes = () => hierarchy("lsp_type_hierarchy", "types", "supertypes")(editor.view);
   editor.commands.subtypes = () => hierarchy("lsp_type_hierarchy", "types", "subtypes")(editor.view);
 
+  const linking = ViewPlugin.define((view) => {
+    const found = new Map();
+    const files = new Map();
+    let pointer = null;
+    let probe = null;
+    let timer = 0;
+    const held = (event) => event.metaKey || event.ctrlKey;
+    const clear = () => {
+      clearTimeout(timer);
+      probe = null;
+      if (view.state.field(links) !== null) view.dispatch({ effects: linked.of(null) });
+    };
+    const textOf = (target) =>
+      target.path === editor.path
+        ? Promise.resolve(view.state.doc.toString())
+        : files.get(target.path) ??
+          files
+            .set(
+              target.path,
+              quietly(call("workspace", "read_file", { path: target.path })).then((result) => result?.text ?? null),
+            )
+            .get(target.path);
+    const previewOf = (target, text) => {
+      const lines = text.split("\n").slice(target.line - 1, target.line + 9);
+      while (lines.length > 1 && lines[lines.length - 1].trim() === "") lines.pop();
+      const indent = Math.min(...lines.filter((line) => line.trim() !== "").map((line) => line.match(/^\s*/)[0].length));
+      const dom = document.createElement("div");
+      dom.className = "cm-teaide-definition";
+      const where = document.createElement("p");
+      where.className = "cm-teaide-definition-path";
+      where.textContent = `${target.path}:${target.line}`;
+      dom.append(where, rendered(view, "```\n" + lines.map((line) => line.slice(indent)).join("\n") + "\n```"));
+      return dom;
+    };
+    const definitionOf = (spot) => {
+      const key = `${spot.from}:${spot.text}`;
+      if (!found.has(key)) found.set(key, quietly(ask("lsp_definition", view, spot.from)).then((result) => result?.locations?.[0] ?? null));
+      return found.get(key);
+    };
+    const look = () => {
+      if (pointer === null) return clear();
+      const position = view.posAtCoords(pointer, false);
+      const spot = position === null ? null : wordAt(view, position);
+      if (spot === null || spot.text === "" || /^\d/.test(spot.text)) return clear();
+      if (probe !== null && probe.from === spot.from && probe.text === spot.text) return;
+      probe = spot;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        definitionOf(spot).then((target) => {
+          if (probe !== spot) return;
+          if (target === null) return view.state.field(links) !== null && view.dispatch({ effects: linked.of(null) });
+          view.dispatch({ effects: linked.of({ from: spot.from, to: spot.to, preview: null, target }) });
+          if (target.path === editor.path && placeOf(view.state.doc, spot.from).line === target.line) return;
+          textOf(target).then((text) => {
+            if (probe === spot && text !== null) view.dispatch({ effects: linked.of({ from: spot.from, to: spot.to, preview: previewOf(target, text), target }) });
+          });
+        });
+      }, 30);
+    };
+    const moved = (event) => {
+      const inside = view.dom.contains(event.target);
+      pointer = inside ? { x: event.clientX, y: event.clientY } : null;
+      editor.holding = held(event) ? "held" : "free";
+      if (inside && held(event)) look();
+      else if (probe !== null) clear();
+    };
+    const pressed = (event) => {
+      if (event.key !== "Meta" && event.key !== "Control") return;
+      editor.holding = "held";
+      if (pointer !== null) look();
+    };
+    const released = (event) => {
+      if (event.key !== "Meta" && event.key !== "Control") return;
+      editor.holding = "free";
+      clear();
+    };
+    const left = () => {
+      pointer = null;
+      editor.holding = "free";
+      clear();
+    };
+    window.addEventListener("mousemove", moved, { passive: true });
+    window.addEventListener("keydown", pressed);
+    window.addEventListener("keyup", released);
+    window.addEventListener("blur", left);
+    view.dom.addEventListener("mouseleave", left);
+    editor.linkedAt = (position) => {
+      const value = view.state.field(links);
+      return value !== null && value.from <= position && position <= value.to ? value.target : null;
+    };
+    return {
+      update(update) {
+        if (update.docChanged) {
+          found.clear();
+          files.clear();
+          probe = null;
+        }
+      },
+      destroy() {
+        clearTimeout(timer);
+        window.removeEventListener("mousemove", moved);
+        window.removeEventListener("keydown", pressed);
+        window.removeEventListener("keyup", released);
+        window.removeEventListener("blur", left);
+        view.dom.removeEventListener("mouseleave", left);
+      },
+    };
+  });
+
   const rename = (view) => {
     const found = wordAt(view, view.state.selection.main.head);
     if (found.text === "") return false;
@@ -431,6 +558,8 @@ export const assist = (editor, host) => {
     lintGutter(),
     outline,
     prompt,
+    links,
+    linking,
     EditorView.domEventHandlers({
       blur(event, view) {
         if (event.relatedTarget instanceof Node && view.dom.contains(event.relatedTarget)) return false;
@@ -449,8 +578,11 @@ export const assist = (editor, host) => {
         const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
         if (position === null) return false;
         event.preventDefault();
-        view.dispatch({ selection: { anchor: position } });
-        return definition(view, position);
+        view.dispatch({ selection: { anchor: position }, effects: linked.of(null) });
+        const target = editor.linkedAt?.(position) ?? null;
+        if (target === null) return definition(view, position);
+        went(target);
+        return true;
       },
     }),
     Prec.high(

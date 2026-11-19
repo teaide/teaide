@@ -110,7 +110,12 @@ let lsp () =
               (fun text ->
                 Result.bind (session language) (fun session ->
                     let uri = Lsp_uri.of_path file in
-                    Result.map (fun document -> { session; uri; document }) (Lsp_session.sync session ~uri ~language:id text)))))
+                    Result.map (fun document -> { session; uri; document }) (Lsp_session.sync session ~uri ~language:id
+                         ~revision:
+                           (Option.fold ~none:Lsp_session.Unstamped
+                              ~some:(fun stamp -> Lsp_session.Stamped stamp)
+                              (Yojson.Safe.Util.to_int_option (Yojson.Safe.Util.member "revision" arguments)))
+                         text)))))
   in
   let identified opened = ("textDocument", `Assoc [ ("uri", `String opened.uri) ]) in
   let pointed arguments =
@@ -171,6 +176,7 @@ let lsp () =
   and line = Tool.required "line" `Integer "Line, from 1"
   and column = Tool.required "column" `Integer "Column in characters, from 1"
   and text = Tool.optional "text" `String "The file's current unsaved text; without it the file on disk is read"
+  and revision = Tool.optional "revision" `Integer "The editor's stamp for that text; an older stamp never replaces a newer text"
   and from_line = Tool.optional "fromLine" `Integer "First line to cover, from 1; the whole file by default"
   and to_line = Tool.optional "toLine" `Integer "Last line to cover" in
   let spanning opened arguments =
@@ -227,7 +233,7 @@ let lsp () =
           "The language server's errors and warnings for a file; state is pending, with the last ones it published, while it has not \
            answered for this text yet.";
         access = Tool.Reads;
-        fields = [ path; text ];
+        fields = [ path; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.map
@@ -265,7 +271,7 @@ let lsp () =
         name = "lsp_hover";
         about = "The type and documentation of what stands at the position.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
@@ -283,7 +289,7 @@ let lsp () =
         name = "lsp_completion";
         about = "Completions at the position, at most 100; list is incomplete when more matched or the server wants to be asked again as you type.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, place, params) ->
@@ -357,7 +363,7 @@ let lsp () =
         name = "lsp_signature_help";
         about = "The signature of the called function and the current parameter.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
@@ -385,7 +391,7 @@ let lsp () =
         name = "lsp_definition";
         about = "Where what stands at the position is defined.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
@@ -395,7 +401,7 @@ let lsp () =
         name = "lsp_references";
         about = "Every place that uses what stands at the position, with its definition.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
@@ -407,7 +413,7 @@ let lsp () =
         name = "lsp_document_symbols";
         about = "The file's outline: its definitions in order, each with its depth and the range it spans.";
         access = Tool.Reads;
-        fields = [ path; text ];
+        fields = [ path; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (touch arguments) (fun opened ->
@@ -492,7 +498,7 @@ let lsp () =
         name = "lsp_rename";
         about = "The edits that would rename what stands at the position; the edits are not applied.";
         access = Tool.Reads;
-        fields = [ path; line; column; Tool.required "newName" `String "The new name"; text ];
+        fields = [ path; line; column; Tool.required "newName" `String "The new name"; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (Tool.argument arguments "newName") (fun name ->
@@ -505,7 +511,7 @@ let lsp () =
         name = "lsp_format";
         about = "The file's text as the language server formats it; the file is not changed.";
         access = Tool.Reads;
-        fields = [ path; text ];
+        fields = [ path; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (touch arguments) (fun opened ->
@@ -518,7 +524,7 @@ let lsp () =
         name = "lsp_code_actions";
         about = "Quick fixes and refactorings available at the position, with the edits of those that carry them.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, place, _) ->
@@ -559,7 +565,7 @@ let lsp () =
         name = "lsp_type_definition";
         about = "Where the type of what stands at the position is defined.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
@@ -569,7 +575,7 @@ let lsp () =
         name = "lsp_implementation";
         about = "The implementations of the interface, abstract member or type at the position.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
@@ -579,7 +585,7 @@ let lsp () =
         name = "lsp_document_highlight";
         about = "The occurrences in the file of the symbol at the position; kind is read, write or text.";
         access = Tool.Reads;
-        fields = [ path; line; column; text ];
+        fields = [ path; line; column; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (pointed arguments) (fun (opened, _, params) ->
@@ -611,7 +617,7 @@ let lsp () =
           "Hints the language server shows inside the code, inferred types and parameter names, each at the place it goes; kind is type, \
            parameter or other.";
         access = Tool.Reads;
-        fields = [ path; text; from_line; to_line ];
+        fields = [ path; text; revision; from_line; to_line ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (touch arguments) (fun opened ->
@@ -652,7 +658,7 @@ let lsp () =
           "What the language server knows each name to be, for highlighting: its type (class, function, parameter, property…) and \
            modifiers (readonly, declaration…), with its line and columns.";
         access = Tool.Reads;
-        fields = [ path; text; from_line; to_line ];
+        fields = [ path; text; revision; from_line; to_line ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind (touch arguments) (fun opened ->
@@ -699,7 +705,7 @@ let lsp () =
           "The function at the position and its callers (incoming, the default) or the functions it calls (outgoing), each with where it \
            is defined and where the calls are.";
         access = Tool.Reads;
-        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "incoming"; "outgoing" ]) "incoming or outgoing"; text ];
+        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "incoming"; "outgoing" ]) "incoming or outgoing"; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind
@@ -752,7 +758,7 @@ let lsp () =
         name = "lsp_type_hierarchy";
         about = "The type at the position and its supertypes (the default) or subtypes, each with where it is defined.";
         access = Tool.Reads;
-        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "supertypes"; "subtypes" ]) "supertypes or subtypes"; text ];
+        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "supertypes"; "subtypes" ]) "supertypes or subtypes"; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind

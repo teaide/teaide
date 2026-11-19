@@ -16,8 +16,13 @@ type error =
   | Silent of { server : string; meth : string; seconds : float }  (** No answer to the method in time. *)
   | Unready of { server : string; cause : error; tail : string option }  (** Initialization failed. *)
 
-(** A document the server holds: the version last sent and its text. *)
-type document = { version : int; text : Lsp_text.t }
+(** Where a text sent to the server comes from. *)
+type revision =
+  | Stamped of int  (** An editor's buffer at this stamp; an older stamp never replaces a newer one. *)
+  | Unstamped  (** The file on disk, or a caller that keeps no order. *)
+
+(** A document the server holds: the version last sent, its text, and the newest editor stamp it has seen. *)
+type document = { version : int; text : Lsp_text.t; stamp : int }
 
 (** Diagnostics a server published, with the text they were published for. *)
 type report = { source : string; found : Yojson.Safe.t list }
@@ -373,23 +378,29 @@ let diagnostics t uri ~seconds =
           Current (Option.value ~default:found (fresh ())))
         (wait deadline))
 
-let sync t ~uri ~language text =
+let sync t ~uri ~language ~revision text =
   let fresh = Lsp_text.of_string text in
   Mutex.protect t.writing (fun () ->
+      let held = Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri) in
+      let seen = Option.fold ~none:0 ~some:(fun held -> held.stamp) held in
+      let stamp = match revision with Stamped stamp -> max stamp seen | Unstamped -> seen in
       let change version message params =
-        Mutex.protect t.lock (fun () -> Hashtbl.replace t.documents uri { version; text = fresh });
+        Mutex.protect t.lock (fun () -> Hashtbl.replace t.documents uri { version; text = fresh; stamp });
         Result.map (fun () -> fresh) (notify t message params)
       in
-      match Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri) with
-      | Some held when held.text.Lsp_text.text = text -> Ok held.text
-      | Some held ->
+      match (held, revision) with
+      | Some held, Stamped given when given < held.stamp -> Ok held.text
+      | Some held, _ when held.text.Lsp_text.text = text ->
+          Mutex.protect t.lock (fun () -> Hashtbl.replace t.documents uri { held with stamp });
+          Ok held.text
+      | Some held, _ ->
           change (held.version + 1) "textDocument/didChange"
             (`Assoc
                [
                  ("textDocument", `Assoc [ ("uri", `String uri); ("version", `Int (held.version + 1)) ]);
                  ("contentChanges", `List [ `Assoc [ ("text", `String text) ] ]);
                ])
-      | None ->
+      | None, _ ->
           change 1 "textDocument/didOpen"
             (`Assoc
                [
