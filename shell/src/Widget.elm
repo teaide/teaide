@@ -959,6 +959,7 @@ view widget =
         Radio choice ->
             Html.node "cds-radio-button-group"
                 [ attribute "legend-text" choice.label
+                , attribute "name" choice.label
                 , attribute "value" choice.selected
                 , picked "cds-radio-button-group-changed" (Decode.at [ "detail", "value" ] Decode.string) choice.onPick
                 ]

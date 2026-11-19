@@ -5,39 +5,129 @@ let world =
   in
   {
     World.slack =
-      {
-        World.Slack.channels =
-          [
-            ("C01", "taxonomy-dev", "Taxonomy development. Release 1.4 ships Friday");
-            ("C02", "design", "Dashboard, editor and components/ui reviews");
-            ("C03", "incidents", "Prod is on fire? Post here");
-          ];
-        history =
-          [
-            ( "C01",
-              [
-                ("09:12", "Anya", "Morning! Reminder: release 1.4 ships Friday, code freeze Thursday at 18:00", 2, [ "👍 4" ]);
-                ("09:35", "Igor", "GET /api/posts returns 500 since the 08:40 deploy: the author_id migration ran but the Vercel build failed, so prod still queries posts.authorId. On it, TAX-131", 3, [ "👀 3" ]);
-                ("09:41", "Misha", "Editor autosave (TAX-128) preview is up, PR #91 needs a second review", 1, []);
-                ("10:05", "Oleg", "Clicking Upgrade to PRO twice creates two Stripe subscriptions: setIsLoading(!isLoading) in billing-form.tsx re-enables the button. Filed TAX-138", 2, [ "😬 2" ]);
-                ("10:31", "Lena", "Dark mode toggle PR #90 fails tsc: button.tsx has no size=\"icon\". Will fix after the editor review", 0, []);
-                ("11:15", "Anya", "Let's decide at standup whether the dark OG images (TAX-137) move to 1.5", 5, [ "🙏 3" ]);
-              ] );
-            ( "C02",
-              [
-                ("10:00", "Lena", "Dark dashboard and editor screens are in Figma, \"Taxonomy — Dashboard 1.4\"", 1, [ "🔥 3" ]);
-                ("10:20", "Misha", "Does the ModeToggle move from the site footer to the dashboard header, or into the user menu?", 2, []);
-                ("10:44", "Lena", "Header, next to UserAccountNav. On mobile it goes into mobile-nav.tsx", 0, []);
-              ] );
-            ( "C03",
-              [
-                ("08:52", "PagerDuty", "🔴 [Datadog] api: 5xx on /api/posts > 5%, assigned to Igor", 1, []);
-                ("08:55", "Sentry", "🔴 PrismaClientKnownRequestError: The column `posts.authorId` does not exist — app/api/posts/route.ts:23, 1240 events", 4, []);
-                ("09:03", "Igor", "Acked. Migration 20261118083500 renamed the column to author_id, prod build dpl_9Kx2mT failed on STRIPE_PRO_PRICE_ID, so the 1.3.2 Prisma client is still live", 0, [ "👀 1" ]);
-                ("09:20", "Igor", "Fix: add STRIPE_PRO_PRICE_ID to Vercel production and redeploy. PR #92 keeps posts working whichever client runs", 2, []);
-              ] );
-          ];
-      };
+      (let anya = "U01" and igor = "U02" and lena = "U03" and misha = "U04" and oleg = "U05" and pagerduty = "U06" and sentry = "U07" in
+       let post clock user text reactions = { World.Slack.ts = World.Slack.at clock; user; text; reactions } in
+       let reacted emoji users = { World.Slack.emoji; users } in
+       let message ?(replies = []) clock user text reactions = { World.Slack.post = post clock user text reactions; replies } in
+       let person id handle real_name title tz status =
+         { World.Slack.id; handle; real_name; title; email = handle ^ "@taxonomy.dev"; tz; status; member = World.Slack.Person }
+       in
+       let app id handle real_name = { World.Slack.id; handle; real_name; title = "App"; email = ""; tz = "UTC"; status = ""; member = World.Slack.Bot } in
+       {
+         World.Slack.me = anya;
+         users =
+           [
+             person anya "anya" "Anya Petrova" "Engineering lead" "Europe/Berlin" "Release 1.4 captain";
+             person igor "igor" "Igor Sokolov" "Backend engineer" "Europe/Belgrade" "On call: api";
+             person lena "lena" "Lena Kim" "Product designer" "Europe/Lisbon" "In Figma";
+             person misha "misha" "Misha Orlov" "Frontend engineer" "Europe/Berlin" "";
+             person oleg "oleg" "Oleg Ivanov" "QA engineer" "Asia/Tbilisi" "Testing billing";
+             app pagerduty "pagerduty" "PagerDuty";
+             app sentry "sentry" "Sentry";
+           ];
+         channels =
+           [
+             {
+               id = "C01";
+               name = "taxonomy-dev";
+               topic = "Taxonomy development. Release 1.4 ships Friday";
+               purpose = "Day-to-day engineering: PRs, reviews, the release train";
+               visibility = World.Slack.Public;
+               unread = 3;
+               messages =
+                 [
+                   message "09:12" anya "Morning! Reminder: release 1.4 ships Friday, code freeze Thursday at 18:00"
+                     [ reacted "+1" [ igor; lena; misha; oleg ] ]
+                     ~replies:
+                       [
+                         post "09:14" misha "Is the editor autosave (TAX-128) still in?" [];
+                         post "09:16" anya "Yes if PR #91 is approved by Wednesday" [ reacted "ok_hand" [ misha ] ];
+                       ];
+                   message "09:35" igor
+                     "GET /api/posts returns 500 since the 08:40 deploy: the author_id migration ran but the Vercel build failed, so prod still queries posts.authorId. On it, TAX-131"
+                     [ reacted "eyes" [ anya; misha; oleg ] ]
+                     ~replies:
+                       [
+                         post "09:37" anya "Is it every post or only the dashboard list?" [];
+                         post "09:39" igor "Every GET /api/posts: Sentry TAXONOMY-4F, app/api/posts/route.ts:23" [];
+                         post "09:44" oleg "Confirmed on prod, the dashboard shows the error page" [ reacted "white_check_mark" [ igor ] ];
+                       ];
+                   message "09:41" misha "Editor autosave (TAX-128) preview is up, PR #91 needs a second review" []
+                     ~replies:[ post "09:50" lena "Reviewing after lunch" [ reacted "pray" [ misha ] ] ];
+                   message "10:05" oleg
+                     "Clicking Upgrade to PRO twice creates two Stripe subscriptions: setIsLoading(!isLoading) in billing-form.tsx re-enables the button. Filed TAX-138"
+                     [ reacted "grimacing" [ anya; igor ] ]
+                     ~replies:[ post "10:08" igor "Ouch. PR #93 sets it to true and keeps it there" []; post "10:12" oleg "Will retest on the preview" [] ];
+                   message "10:31" lena "Dark mode toggle PR #90 fails tsc: button.tsx has no size=\"icon\". Will fix after the editor review" [];
+                   message "11:15" anya "Let's decide at standup whether the dark OG images (TAX-137) move to 1.5" [ reacted "pray" [ igor; lena; oleg ] ]
+                     ~replies:
+                       [
+                         post "11:17" lena "+1 to moving them" [];
+                         post "11:18" misha "Same, the OG route needs the new fonts first" [];
+                         post "11:20" igor "Fine by me" [];
+                         post "11:24" oleg "Then I drop them from the 1.4 test plan" [];
+                         post "11:26" anya "Moved to 1.5" [ reacted "+1" [ lena; misha ] ];
+                       ];
+                 ];
+             };
+             {
+               id = "C02";
+               name = "design";
+               topic = "Dashboard, editor and components/ui reviews";
+               purpose = "Design reviews and Figma links";
+               visibility = World.Slack.Public;
+               unread = 1;
+               messages =
+                 [
+                   message "10:00" lena "Dark dashboard and editor screens are in Figma, \"Taxonomy — Dashboard 1.4\"" [ reacted "fire" [ anya; misha; oleg ] ]
+                     ~replies:[ post "10:03" anya "Lovely. Ship the header first" [] ];
+                   message "10:20" misha "Does the ModeToggle move from the site footer to the dashboard header, or into the user menu?" []
+                     ~replies:[ post "10:22" anya "Header, I think" []; post "10:25" lena "Header, see the frame \"Dashboard / header\"" [] ];
+                   message "10:44" lena "Header, next to UserAccountNav. On mobile it goes into mobile-nav.tsx" [];
+                 ];
+             };
+             {
+               id = "C03";
+               name = "incidents";
+               topic = "Prod is on fire? Post here";
+               purpose = "Alerts and incident coordination";
+               visibility = World.Slack.Public;
+               unread = 4;
+               messages =
+                 [
+                   message "08:52" pagerduty "🔴 [Datadog] api: 5xx on /api/posts > 5%, assigned to Igor. Incident Q3TAX8P1" []
+                     ~replies:[ post "08:53" igor "Acked in PagerDuty" [] ];
+                   message "08:55" sentry "🔴 PrismaClientKnownRequestError: The column `posts.authorId` does not exist — app/api/posts/route.ts:23, 1240 events" []
+                     ~replies:
+                       [
+                         post "08:58" igor "TAXONOMY-4F, first seen 08:41" [];
+                         post "09:00" anya "Right after the migration then" [];
+                         post "09:01" igor "Yes, 20261118083500" [];
+                         post "09:05" oleg "Users report the dashboard is empty" [];
+                       ];
+                   message "09:03" igor
+                     "Acked. Migration 20261118083500 renamed the column to author_id, prod build dpl_9Kx2mT failed on STRIPE_PRO_PRICE_ID, so the 1.3.2 Prisma client is still live"
+                     [ reacted "eyes" [ anya ] ];
+                   message "09:20" igor "Fix: add STRIPE_PRO_PRICE_ID to Vercel production and redeploy. PR #92 keeps posts working whichever client runs" []
+                     ~replies:[ post "09:22" anya "Go. I'll update the status page" []; post "09:31" igor "Env var added, redeploying" [] ];
+                 ];
+             };
+             {
+               id = "C04";
+               name = "release-1-4";
+               topic = "Release 1.4 go/no-go";
+               purpose = "Release captain, QA and on-call";
+               visibility = World.Slack.Private;
+               unread = 0;
+               messages =
+                 [
+                   message "08:30" anya "Go/no-go Thursday 17:00. Blockers so far: TAX-131 (posts API), TAX-138 (double PRO subscription)" []
+                     ~replies:[ post "08:34" oleg "TAX-129 is in testing too, not a blocker" [] ];
+                   message "10:15" oleg "Billing test plan is ready, waiting for PR #93 on a preview" [ reacted "+1" [ anya ] ];
+                 ];
+             };
+           ];
+       });
     jira =
       {
         World.Jira.issues =

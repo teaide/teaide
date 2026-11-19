@@ -325,7 +325,7 @@ subscriptions model =
                         value
                     )
             )
-         , Slack.slackListChannelsFeed none
+         , Slack.slackSearchChannelsFeed (Encode.object [ ( "query", Encode.string "" ) ])
             (\value ->
                 GotChannels
                     (feed
@@ -337,16 +337,27 @@ subscriptions model =
             ++ (incidentChannel model
                     |> Maybe.map
                         (\channel ->
-                            [ Slack.slackGetChannelHistoryFeed (Encode.object [ ( "channel_id", Encode.string channel.id ), ( "limit", Encode.int 20 ) ])
+                            [ Slack.slackReadChannelFeed (Encode.object [ ( "channel_id", Encode.string channel.id ), ( "limit", Encode.int 20 ) ])
                                 (\value ->
                 GotMessages
                     (feed
                         (Decode.field "messages"
-                            (Decode.list
-                                (Decode.map3 Message
-                                    (Decode.field "ts" Decode.string)
-                                    (Decode.field "user" Decode.string)
-                                    (Decode.field "text" Decode.string)
+                            (Decode.map List.reverse
+                                (Decode.list
+                                    (Decode.map3 Message
+                                        (Decode.map
+                                            (\ts ->
+                                                let
+                                                    seconds =
+                                                        Maybe.withDefault 0 (String.toInt (Maybe.withDefault "" (List.head (String.split "." ts))))
+                                                in
+                                                String.padLeft 2 '0' (String.fromInt (modBy 24 (seconds // 3600))) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 (seconds // 60)))
+                                            )
+                                            (Decode.field "ts" Decode.string)
+                                        )
+                                        (Decode.field "user_name" Decode.string)
+                                        (Decode.field "text" Decode.string)
+                                    )
                                 )
                             )
                         )

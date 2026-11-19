@@ -138,7 +138,7 @@ for (let i = 0; i < 60 && !(consented && answered && accepted); i++) {
   }, 3000);
   const shown = await heading();
   if (now === "consent" && !consented) {
-    check("an irreversible call shows a consent card", /^Allow slack\.slack_post_message\?/.test(shown), shown);
+    check("an irreversible call shows a consent card", /^Allow slack\.slack_send_message\?/.test(shown), shown);
     const drawn = await until(async () => {
       const text = await page.evaluate(() => document.querySelector("#queue .consent-arguments")?.innerText ?? "");
       return /C01/.test(text) && /TAXONOMY-4F/.test(text) ? text : null;
@@ -198,7 +198,7 @@ const merged = branch ? repo("show", `${branch}:app/api/posts/route.ts`) : "";
 check("the accepted diff is merged into the goal branch", /Retry-After/.test(merged) && /posts_unavailable/.test(merged), branch);
 check("the main branch is untouched", !/posts_unavailable/.test(readFileSync(join(project, "app/api/posts/route.ts"), "utf8")));
 check("the agent's branch has its commit", /Retry-After/.test(repo("log", "--all", "--format=%s")), repo("log", "--all", "--format=%s"));
-const history = await tool("slack", "slack_get_channel_history", { channel_id: "C01" });
+const history = await tool("slack", "slack_read_channel", { channel_id: "C01" });
 check(
   "the allowed Slack post reached the integration",
   history.kind === "tool.answered" && JSON.stringify(history.payload.result).includes("A fix that answers 503"),

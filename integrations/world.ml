@@ -1,8 +1,32 @@
 module Slack = struct
-  type t = {
-    channels : (string * string * string) list;  (** Id, name, topic. *)
-    history : (string * (string * string * string * int * string list) list) list;  (** Channel id and its messages: time, author, text, replies, reactions. *)
-  }
+  (** An emoji reaction by its Slack name ("eyes", "+1") and the ids of the users who added it. *)
+  type reaction = { emoji : string; users : string list }
+
+  (** One post; [ts] is Slack's "seconds.micros" timestamp, unique in its channel. *)
+  type post = { ts : string; user : string; text : string; reactions : reaction list }
+
+  (** A message in a channel and the replies of its thread, oldest first. *)
+  type message = { post : post; replies : post list }
+
+  type visibility = Public | Private
+
+  type member = Person | Bot
+
+  type user = { id : string; handle : string; real_name : string; title : string; email : string; tz : string; status : string; member : member }
+
+  (** A channel the person is in; [unread] counts the messages they have not seen. *)
+  type channel = { id : string; name : string; topic : string; purpose : string; visibility : visibility; unread : int; messages : message list }
+
+  type t = { me : string; users : user list; channels : channel list }  (** [me]: the id of the person whose token the server uses. *)
+
+  let at clock =
+    let seconds =
+      match List.map int_of_string (String.split_on_char ':' clock) with
+      | [ hours; minutes ] -> (hours * 3600) + (minutes * 60)
+      | [ hours; minutes; seconds ] -> (hours * 3600) + (minutes * 60) + seconds
+      | _ -> invalid_arg clock
+    in
+    Printf.sprintf "%d.000100" (1794960000 + seconds)
 end
 
 module Jira = struct

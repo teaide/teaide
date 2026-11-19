@@ -205,6 +205,99 @@ const block = (name, run) => blocks.push({ name, run });
 // ── end Linear
 
 // ── Slack
+block("slack", async () => {
+  const press = (scope, label) =>
+    until(() =>
+      page.evaluate(
+        ({ scope, label }) => {
+          const link = [...document.querySelectorAll(`${scope} cds-link`)].find((one) => one.textContent.trim() === label);
+          link?.click();
+          return !!link;
+        },
+        { scope, label },
+      ),
+    );
+  const typeInto = async (scope, placeholder, value, key = "Enter") => {
+    const input = page.locator(`${scope} cds-text-input[placeholder="${placeholder}"] input`).first();
+    await input.fill(value);
+    await input.press(key);
+  };
+  const searchIn = async (scope, placeholder, value) => {
+    await page.locator(`${scope} cds-search[placeholder="${placeholder}"] input`).first().fill(value);
+  };
+
+  await screen("Slack");
+  check("slack: the sidebar lists the channels with unread counts", !!(await screenShows(/#taxonomy-dev\s+3 new[\s\S]*#incidents\s+4 new/)), await screenText());
+  check("slack: a private channel is marked", /#release-1-4\s+private/.test(await screenText()));
+  check("slack: the team channel opens first, oldest message on top", !!(await screenShows(/Morning! Reminder[\s\S]*GET \/api\/posts returns 500/)));
+  check("slack: messages carry reactions and thread counts", /👀 3/.test(await screenText()) && /3 replies/.test(await screenText()));
+  await shoot("SlackApp");
+
+  await press("#screen", "3 replies");
+  check("slack: a thread opens beside the channel", !!(await screenShows(/Thread · #taxonomy-dev[\s\S]*TAXONOMY-4F, app\/api\/posts\/route\.ts:23/)), await screenText());
+  check("slack: the thread says reactions are read-only", /no tool to add one/.test(await screenText()));
+  await typeInto("#screen", "Reply…", "Rolling back the Prisma client now");
+  check("slack: a reply lands in the thread", !!(await screenShows(/Confirmed on prod[\s\S]*Rolling back the Prisma client now/)), await screenText());
+  const thread = await result("slack", "slack_read_thread", { channel_id: "C01", message_ts: "1794994500.000100" });
+  check("slack: the demo server keeps the reply", JSON.stringify(thread ?? {}).includes("Rolling back the Prisma client"), JSON.stringify(thread).slice(0, 300));
+
+  await typeInto("#screen", "Message #taxonomy-dev", "Standup moved to 11:30");
+  check("slack: a message sent from the composer shows at the bottom", !!(await screenShows(/Standup moved to 11:30/)));
+
+  await press("#screen", "#incidents");
+  check("slack: picking a channel opens its history", !!(await screenShows(/PrismaClientKnownRequestError[\s\S]*Fix: add STRIPE_PRO_PRICE_ID/)));
+  check("slack: the opened channel's unread count clears", !/#incidents\s+4 new/.test(await screenText()));
+
+  await press("#screen", "Igor Sokolov");
+  check("slack: a user profile opens", !!(await screenShows(/Profile[\s\S]*Igor Sokolov[\s\S]*Backend engineer[\s\S]*igor@taxonomy\.dev/)), await screenText());
+
+  await searchIn("#screen", "Search messages: words, in:#channel, from:@person", "migration");
+  check("slack: search finds messages and thread replies", !!(await screenShows(/Results for “migration”[\s\S]*#incidents/)), await screenText());
+  await searchIn("#screen", "Search messages: words, in:#channel, from:@person", "from:@oleg in:#taxonomy-dev");
+  check("slack: search understands from: and in:", !!(await screenShows(/Clicking Upgrade to PRO twice/)) && !/PrismaClientKnownRequestError/.test(await screenText()), await screenText());
+  await press("#screen", "Back to channels");
+
+  await cards();
+  for (const [name, pattern] of [
+    ["SlackChannels", /#taxonomy-dev[\s\S]*3 new/],
+    ["SlackChannel", /Taxonomy development[\s\S]*Standup moved to 11:30/],
+    ["SlackThread", /Let's decide at standup[\s\S]*Moved to 1\.5/],
+    ["SlackSearch", /Slack search/],
+    ["SlackPeople", /Anya Petrova[\s\S]*Engineering lead · you/],
+  ]) {
+    await reveal(name);
+    check(`slack: the ${name} widget draws its screen`, !!(await shows(name, pattern)), await text(name));
+    await shoot(name);
+  }
+  await searchIn("#w-SlackSearch", "Words, in:#channel, from:@person", "blockers");
+  check("slack: the search widget reaches private channels too", !!(await shows("SlackSearch", /#release-1-4[\s\S]*Blockers so far/)), await text("SlackSearch"));
+  await page.locator('#w-SlackSearch cds-radio-button[value="Public channels"]').first().click();  check("slack: public-only search leaves private channels out", !!(await until(async () => (!/#release-1-4/.test(await text("SlackSearch")) ? true : null))), await text("SlackSearch"));
+  await press("#w-SlackPeople", "Lena Kim");
+  check("slack: the people widget opens a profile", !!(await shows("SlackPeople", /Product designer[\s\S]*Europe\/Lisbon/)), await text("SlackPeople"));
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"SlackChannel"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  check("slack: the live side answers", !!(await use("slack", "live", "slack_search_channels", { query: "" })));
+  await reveal("SlackChannel");
+  check(
+    "slack: the channel widget is rebuilt on the live integration",
+    !!(await until(async () => (installs() > before && /Morning! Reminder/.test(await text("SlackChannel")) ? true : null), 60000)),
+  );
+  await typeInto("#w-SlackChannel", "Message #taxonomy-dev", "Posting from a live widget");
+  await consent("slack", "slack_send_message", "Deny");
+  check(
+    "slack: a denied post shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-SlackChannel .cds--inline-notification--error", { hasText: "Not sent" }).count()) > 0 ? true : null))),
+    await text("SlackChannel"),
+  );
+  check("slack: back on the demo side", !!(await use("slack", "demo", "slack_search_channels", { query: "" })));
+});
 // ── end Slack
 
 // ── Sentry

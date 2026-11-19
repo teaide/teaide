@@ -1,37 +1,80 @@
 let world =
   {
     World.slack =
-      {
-        World.Slack.channels =
-          [
-            ("C01", "kaiten-dev", "Kaiten development. Release 2.4 ships Friday");
-            ("C02", "design", "Mockups, reviews, onboarding");
-            ("C03", "incidents", "Prod is on fire? Post here");
-          ];
-        history =
-          [
-            ( "C01",
-              [
-                ("09:12", "Anya", "Morning! Reminder: release 2.4 ships Friday, code freeze Thursday at 18:00", 2, [ "👍 4" ]);
-                ("09:40", "Igor", "KAI-104 (SBP payments) is almost done, waiting for a review on PR #212", 1, []);
-                ("10:05", "Oleg", "Cart crashes on staging when the address is empty, filed KAI-111", 3, [ "👀 2" ]);
-                ("10:31", "Misha", "Fixing iOS push notifications, will pick up KAI-108 after lunch", 0, []);
-                ("11:02", "Igor", "Sentry keeps throwing TypeError in checkout.ts. Is it the same bug as KAI-111?", 2, []);
-                ("11:15", "Anya", "Let's decide at standup what we cut from 2.4. KAI-109 is in question", 5, [ "🙏 3" ]);
-              ] );
-            ( "C02",
-              [
-                ("10:00", "Lena", "New onboarding screens are in Miro, board \"Onboarding: user journey\"", 1, [ "🔥 3" ]);
-                ("10:20", "Anya", "Do we really need the address step before the catalog?", 2, []);
-                ("10:44", "Lena", "Yes, we can't show restaurants without an address. But we could auto-detect it", 0, []);
-              ] );
-            ( "C03",
-              [
-                ("08:55", "Sentry", "🔴 TypeError: Cannot read properties of undefined (reading 'street') — checkout.ts:88, 312 events", 4, []);
-                ("09:03", "Igor", "Looking. Seems like an empty address after the profile migration", 0, [ "👀 1" ]);
-              ] );
-          ];
-      };
+      (let anya = "U01" and igor = "U02" and lena = "U03" and misha = "U04" and oleg = "U05" and sentry = "U06" in
+       let post clock user text reactions = { World.Slack.ts = World.Slack.at clock; user; text; reactions } in
+       let reacted emoji users = { World.Slack.emoji; users } in
+       let message ?(replies = []) clock user text reactions = { World.Slack.post = post clock user text reactions; replies } in
+       let person id handle real_name title status =
+         { World.Slack.id; handle; real_name; title; email = handle ^ "@kaiten.example"; tz = "Europe/Moscow"; status; member = World.Slack.Person }
+       in
+       {
+         World.Slack.me = anya;
+         users =
+           [
+             person anya "anya" "Anya Volkova" "Team lead" "Release 2.4";
+             person igor "igor" "Igor Smirnov" "Backend engineer" "Reviewing SBP";
+             person lena "lena" "Lena Popova" "Designer" "";
+             person misha "misha" "Misha Kuznetsov" "Mobile engineer" "Fixing iOS push";
+             person oleg "oleg" "Oleg Fedorov" "QA engineer" "";
+             { id = sentry; handle = "sentry"; real_name = "Sentry"; title = "App"; email = ""; tz = "UTC"; status = ""; member = World.Slack.Bot };
+           ];
+         channels =
+           [
+             {
+               id = "C01";
+               name = "kaiten-dev";
+               topic = "Kaiten development. Release 2.4 ships Friday";
+               purpose = "Engineering chatter";
+               visibility = World.Slack.Public;
+               unread = 2;
+               messages =
+                 [
+                   message "09:12" anya "Morning! Reminder: release 2.4 ships Friday, code freeze Thursday at 18:00" [ reacted "+1" [ igor; lena; misha; oleg ] ]
+                     ~replies:[ post "09:14" igor "Noted" []; post "09:15" misha "Push fix goes in before the freeze" [] ];
+                   message "09:40" igor "KAI-104 (SBP payments) is almost done, waiting for a review on PR #212" []
+                     ~replies:[ post "09:45" anya "Taking it" [] ];
+                   message "10:05" oleg "Cart crashes on staging when the address is empty, filed KAI-111" [ reacted "eyes" [ igor; anya ] ]
+                     ~replies:[ post "10:07" igor "Looks like the profile migration" []; post "10:09" oleg "Repro: new user, skip the address step" [] ];
+                   message "10:31" misha "Fixing iOS push notifications, will pick up KAI-108 after lunch" [];
+                   message "11:02" igor "Sentry keeps throwing TypeError in checkout.ts. Is it the same bug as KAI-111?" []
+                     ~replies:[ post "11:04" oleg "Same stack, checkout.ts:88" []; post "11:05" igor "Then one fix" [] ];
+                   message "11:15" anya "Let's decide at standup what we cut from 2.4. KAI-109 is in question" [ reacted "pray" [ igor; lena; oleg ] ]
+                     ~replies:[ post "11:17" misha "Cut it, it needs a new endpoint" [] ];
+                 ];
+             };
+             {
+               id = "C02";
+               name = "design";
+               topic = "Mockups, reviews, onboarding";
+               purpose = "Design reviews";
+               visibility = World.Slack.Public;
+               unread = 0;
+               messages =
+                 [
+                   message "10:00" lena "New onboarding screens are in Miro, board \"Onboarding: user journey\"" [ reacted "fire" [ anya; misha; oleg ] ]
+                     ~replies:[ post "10:02" anya "Great" [] ];
+                   message "10:20" anya "Do we really need the address step before the catalog?" []
+                     ~replies:[ post "10:22" igor "The catalog depends on it" []; post "10:24" lena "See below" [] ];
+                   message "10:44" lena "Yes, we can't show restaurants without an address. But we could auto-detect it" [];
+                 ];
+             };
+             {
+               id = "C03";
+               name = "incidents";
+               topic = "Prod is on fire? Post here";
+               purpose = "Alerts";
+               visibility = World.Slack.Public;
+               unread = 1;
+               messages =
+                 [
+                   message "08:55" sentry "🔴 TypeError: Cannot read properties of undefined (reading 'street') — checkout.ts:88, 312 events" []
+                     ~replies:[ post "08:57" igor "Mine" []; post "08:58" anya "Thanks" []; post "09:00" oleg "Staging too" []; post "09:02" igor "Profile migration" [] ];
+                   message "09:03" igor "Looking. Seems like an empty address after the profile migration" [ reacted "eyes" [ anya ] ];
+                 ];
+             };
+           ];
+       });
     jira =
       {
         World.Jira.issues =

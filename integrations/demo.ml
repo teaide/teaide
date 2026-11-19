@@ -1,73 +1,3 @@
-let slack { World.Slack.channels; history } =
-  let history = Hashtbl.of_seq (List.to_seq history) in
-  let message (time, user, text, replies, reactions) =
-    `Assoc
-      [
-        ("ts", `String time);
-        ("user", `String user);
-        ("text", `String text);
-        ("replies", `Int replies);
-        ("reactions", `List (List.map (fun reaction -> `String reaction) reactions));
-      ]
-  in
-  [
-    {
-      Tool.name = "slack_list_channels";
-      about = "Workspace channels.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`Assoc
-               [
-                 ( "channels",
-                   `List
-                     (List.map
-                        (fun (id, name, topic) ->
-                          `Assoc
-                            [
-                              ("id", `String id);
-                              ("name", `String name);
-                              ("topic", `String topic);
-                              ("messages", `Int (List.length (Option.value ~default:[] (Hashtbl.find_opt history id))));
-                            ])
-                        channels) );
-               ]));
-    };
-    {
-      name = "slack_get_channel_history";
-      about = "Latest channel messages, oldest first.";
-      access = Tool.Reads;
-      fields = [ Tool.required "channel_id" `String "Channel id, e.g. C01"; Tool.optional "limit" `Integer "How many messages" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun id ->
-              let all = Option.value ~default:[] (Hashtbl.find_opt history id) in
-              let limit = Tool.number arguments "limit" ~default:50 in
-              let skip = max 0 (List.length all - limit) in
-              `Assoc [ ("messages", `List (List.map message (List.filteri (fun i _ -> i >= skip) all))) ])
-            (Tool.given arguments "channel_id"));
-    };
-    {
-      name = "slack_post_message";
-      about = "Post a message to a channel.";
-      access = Tool.Changes;
-      fields = [ Tool.required "channel_id" `String "Channel id"; Tool.required "text" `String "Text" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "channel_id") (fun id ->
-              Result.map
-                (fun text ->
-                  let now = Unix.localtime (Unix.time ()) in
-                  let posted = (Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min, "You", text, 0, []) in
-                  Hashtbl.replace history id (Option.value ~default:[] (Hashtbl.find_opt history id) @ [ posted ]);
-                  message posted)
-                (Tool.given arguments "text")));
-    };
-  ]
-
 let jira { World.Jira.issues } =
   let issues = ref issues in
   let issue (key, kind, summary, status, assignee, priority, points, _) =
@@ -366,7 +296,6 @@ let notion { World.Notion.pages } =
 
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
-    ("slack", fun () -> slack world.World.slack);
     ("jira", fun () -> jira world.World.jira);
     ("miro", fun () -> miro world.World.miro);
     ("github", fun () -> github world.World.github);
