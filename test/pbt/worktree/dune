@@ -1,0 +1,3 @@
+(test
+ (name pbt_worktree)
+ (libraries pbt protocol worktree lwt lwt.unix unix qcheck-core))

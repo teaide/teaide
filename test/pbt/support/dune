@@ -1,0 +1,3 @@
+(library
+ (name pbt)
+ (libraries qcheck-core qcheck-core.runner yojson))

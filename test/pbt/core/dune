@@ -1,0 +1,5 @@
+(copy_files# ../../../protocol/schema/schema.ml)
+
+(tests
+ (names pbt_protocol pbt_log)
+ (libraries pbt protocol log consent agents integration lwt unix yojson qcheck-core))

@@ -67,6 +67,12 @@ The project must be a git repository with a commit: each goal gets a branch `tea
 
 Agents are also the `agents` integration, answered by the core itself (`core/roster`, `Hub.host`): `call agents.goals`, `call agents.timeline id=g1`, `call agents.schedule_goal text="Triage Sentry" every_minutes=1440` in the command line, the same tools in the palette (`>agents`), and the `Agents` module in widgets and agent programs. A new core-side capability goes the same way: a list of `Hub.served` tools given to `Hub.host`. Its test: `cd test/e2e && node orchestra.mjs` (replay, no tokens).
 
+Property tests run with `dune test` (qcheck-core): `test/pbt/` (protocol, log, consent, restarts, widget patches, feeds, parsers, worktree merges) and `test/scm/` (LSP text, find in files, hunks). `PBT_COUNT=n` multiplies every count, `PBT_SEED=n` repeats a run (each test prints its seed). The JavaScript side (fast-check) checks `connect.js`, the editor's positions and line breaks, and rooms against the core through `test/pbt/oracle`: `cd test/e2e && npm install && node pbt.mjs` after `dune build` and `npm install` in `shell`. A long soak:
+
+```
+PBT_COUNT=50 dune test --force && (cd test/e2e && PBT_COUNT=20 node pbt.mjs)
+```
+
 A sandbox to play with screens without teagent:
 
 ```

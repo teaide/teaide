@@ -1,0 +1,3 @@
+(test
+ (name pbt_parsers)
+ (libraries pbt integration telemetry yojson qcheck-core))

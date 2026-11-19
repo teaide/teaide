@@ -1,0 +1,3 @@
+(tests
+ (names pbt_wire pbt_feed)
+ (libraries pbt protocol widgets teagent.wire teagent.value teagent.lang teagent.interp teagent.live yojson qcheck-core))
