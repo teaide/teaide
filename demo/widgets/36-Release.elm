@@ -71,9 +71,13 @@ type alias Event =
 
 type alias Model =
     { issues : Feed (List Issue)
+    , sites : List String
     , pulls : Feed (List Pull)
     , runs : Feed (List Run)
     , flags : Feed (List Flag)
+    , projects : List String
+    , environments : List String
+    , flagKeys : List String
     , pages : Feed (List Page)
     , checklist : Feed String
     , events : Feed (List Event)
@@ -83,10 +87,14 @@ type alias Model =
 
 
 type Msg
-    = GotIssues Json.Decode.Value
+    = GotSites Json.Decode.Value
+    | GotIssues Json.Decode.Value
     | GotPulls Json.Decode.Value
     | GotRuns Json.Decode.Value
     | GotFlags Json.Decode.Value
+    | GotProjects Json.Decode.Value
+    | GotEnvironments Json.Decode.Value
+    | GotFlag Json.Decode.Value
     | GotPages Json.Decode.Value
     | GotChecklist Json.Decode.Value
     | GotEvents Json.Decode.Value
@@ -100,9 +108,13 @@ main =
     Live.program
         { init =
             ( { issues = Waiting
+              , sites = []
               , pulls = Waiting
               , runs = Waiting
               , flags = Waiting
+              , projects = []
+              , environments = []
+              , flagKeys = []
               , pages = Waiting
               , checklist = Waiting
               , events = Waiting
@@ -116,15 +128,43 @@ main =
         , subscriptions =
             \model ->
                 Sub.batch
-                    ([ Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object []) GotIssues
+                    ([ Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
                      , Github.listPullRequestsFeed (Json.Encode.object [ ( "state", Json.Encode.string "open" ) ]) GotPulls
                      , Actions.listWorkflowRunsFeed (Json.Encode.object []) GotRuns
-                     , Launchdarkly.listFeatureFlagsFeed (Json.Encode.object []) GotFlags
+                     , Launchdarkly.getProjectsFeed (Json.Encode.object []) GotProjects
                      , Notion.notionSearchFeed (Json.Encode.object [ ( "query", Json.Encode.string "Release" ) ]) GotPages
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
                      ]
+                        ++ List.map
+                            (\cloud ->
+                                Jira.searchJiraIssuesUsingJqlFeed
+                                    (Json.Encode.object
+                                        [ ( "cloudId", Json.Encode.string cloud )
+                                        , ( "jql", Json.Encode.string "sprint in openSprints() AND sprint not in futureSprints() ORDER BY rank" )
+                                        , ( "fields", Json.Encode.list Json.Encode.string [ "summary", "status", "issuetype", "priority", "assignee", "customfield_10016" ] )
+                                        , ( "maxResults", Json.Encode.int 100 )
+                                        ]
+                                    )
+                                    GotIssues
+                            )
+                            (List.take 1 model.sites)
                         ++ List.map (\page -> Notion.notionFetchFeed (Json.Encode.object [ ( "id", Json.Encode.string page.id ) ]) GotChecklist)
                             (List.take 1 (checklists model))
+                        ++ List.map (\project -> Launchdarkly.getProjectsFeed (Json.Encode.object [ ( "projectKey", Json.Encode.string project ) ]) GotEnvironments) (List.take 1 model.projects)
+                        ++ List.concatMap
+                            (\project ->
+                                List.concatMap
+                                    (\environment ->
+                                        let
+                                            scope =
+                                                [ ( "projectKey", Json.Encode.string project ), ( "env", Json.Encode.string environment ) ]
+                                        in
+                                        Launchdarkly.getFlagsFeed (Json.Encode.object scope) GotFlags
+                                            :: List.map (\key -> Launchdarkly.getFlagsFeed (Json.Encode.object (( "flagKey", Json.Encode.string key ) :: scope)) GotFlag) model.flagKeys
+                                    )
+                                    (List.take 1 model.environments)
+                            )
+                            (List.take 1 model.projects)
                     )
         }
 
@@ -177,11 +217,14 @@ many name decoder =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        GotSites value ->
+            ( { model | sites = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.list (Json.Decode.field "id" Json.Decode.string)) value) }, Cmd.none )
+
         GotIssues value ->
             ( { model
                 | issues =
                     received
-                        (many "issues" (Json.Decode.map5 Issue (text "key") (text "summary") (text "status") (text "assignee") (text "priority")))
+                        (many "issues" (Json.Decode.map5 Issue (Json.Decode.field "key" Json.Decode.string) (Json.Decode.at [ "fields", "summary" ] Json.Decode.string) (Json.Decode.at [ "fields", "status", "name" ] Json.Decode.string) (Json.Decode.at [ "fields", "assignee" ] (Json.Decode.nullable (Json.Decode.field "displayName" Json.Decode.string)) |> Json.Decode.map (Maybe.withDefault "Unassigned")) (Json.Decode.at [ "fields", "priority", "name" ] Json.Decode.string)))
                         value
               }
             , Cmd.none
@@ -230,8 +273,47 @@ update msg model =
             , Cmd.none
             )
 
+        GotProjects value ->
+            ( { model | projects = Result.withDefault [] (Json.Decode.decodeValue (many "items" (text "key")) value) }, Cmd.none )
+
+        GotEnvironments value ->
+            ( { model | environments = Result.withDefault [] (Json.Decode.decodeValue (many "environments" (text "key")) value) }, Cmd.none )
+
         GotFlags value ->
+            ( { model | flagKeys = Result.withDefault model.flagKeys (Json.Decode.decodeValue (many "items" (text "key")) value) }, Cmd.none )
+
+        GotFlag value ->
             let
+                share =
+                    Json.Decode.oneOf
+                        [ Json.Decode.at [ "fallthrough", "rollout", "variations" ]
+                            (Json.Decode.map
+                                (\weights ->
+                                    List.sum
+                                        (List.map
+                                            (\( variation, weight ) ->
+                                                if variation == 0 then
+                                                    weight // 1000
+
+                                                else
+                                                    0
+                                            )
+                                            weights
+                                        )
+                                )
+                                (Json.Decode.list (Json.Decode.map2 Tuple.pair (number "variation") (number "weight")))
+                            )
+                        , Json.Decode.map
+                            (\variation ->
+                                if variation == 0 then
+                                    100
+
+                                else
+                                    0
+                            )
+                            (Json.Decode.at [ "fallthrough", "variation" ] Json.Decode.int)
+                        ]
+
                 rollout =
                     Json.Decode.map2
                         (\on percent ->
@@ -242,11 +324,14 @@ update msg model =
                                 Dark
                         )
                         (Json.Decode.field "on" Json.Decode.bool)
-                        (number "rollout")
+                        share
             in
-            ( { model | flags = received (many "flags" (Json.Decode.map4 Flag (text "key") (text "name") (text "maintainer") rollout)) value }
-            , Cmd.none
-            )
+            case Json.Decode.decodeValue (Json.Decode.map4 Flag (text "key") (text "name") (Json.Decode.at [ "maintainer", "name" ] Json.Decode.string) rollout) value of
+                Ok flag ->
+                    ( { model | flags = Ready (List.filter (\one -> one.key /= flag.key) (listed model.flags) ++ [ flag ]) }, Cmd.none )
+
+                Err _ ->
+                    ( model, Cmd.none )
 
         GotPages value ->
             ( { model | pages = received (many "results" (Json.Decode.map2 Page (text "url") (text "title"))) value }, Cmd.none )

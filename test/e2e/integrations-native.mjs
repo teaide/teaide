@@ -199,6 +199,98 @@ const blocks = [];
 const block = (name, run) => blocks.push({ name, run });
 
 // ── Jira
+block("jira", async () => {
+  const sites = await result("jira", "getAccessibleAtlassianResources", {});
+  const cloudId = sites?.[0]?.id;
+  check("Jira: getAccessibleAtlassianResources gives the site's cloudId", !!cloudId, JSON.stringify(sites));
+  const issue = (key) => result("jira", "getJiraIssue", { cloudId, issueIdOrKey: key });
+  const fieldOf = async (key, read) => read((await issue(key))?.fields ?? {});
+  const pick = (locator, value) =>
+    locator.evaluate((element, value) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value } }, bubbles: true })), value);
+  const tab = (label) => page.locator(`#screen cds-tab[data-label="${label}"]`).first().click();
+  const link = (label) => page.locator("#screen cds-link", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click();
+
+  await screen("Jira");
+  check("Jira: the board shows the active sprint by status", !!(await screenShows(/TAX Sprint 22[\s\S]*To Do[\s\S]*In Progress[\s\S]*In Review[\s\S]*Testing[\s\S]*Done/, 60000)), (await screenText()).slice(0, 300));
+  check("Jira: the board holds TAX-131 and not the next sprint's TAX-137", /TAX-131/.test(await screenText()) && !/TAX-137/.test(await screenText()));
+  if (shots) await page.screenshot({ path: join(shots, "native-jira-board.png") });
+
+  await pick(page.locator("#screen .cds--tile", { hasText: "TAX-133" }).locator("cds-dropdown").first(), "In Progress");
+  check("Jira: a card's status dropdown transitions the issue", !!(await until(async () => ((await fieldOf("TAX-133", (f) => f.status?.name)) === "In Progress" ? true : null))));
+  check("Jira: the board redraws the moved card", !!(await screenShows(/TAX-133 →/)));
+
+  await tab("Backlog");
+  check("Jira: the backlog lists sprints and the unplanned issues", !!(await screenShows(/TAX Sprint 23 · planned[\s\S]*Backlog/)), (await screenText()).slice(0, 300));
+  await page.locator("#screen cds-accordion-item", { hasText: "Backlog" }).last().click();
+  await pick(page.locator("#screen cds-table-row", { hasText: "TAX-142" }).locator("cds-dropdown").first(), "TAX Sprint 23");
+  check(
+    "Jira: the backlog moves TAX-142 into the next sprint through the sprint field",
+    !!(await until(async () => ((await fieldOf("TAX-142", (f) => f.customfield_10020?.[0]?.name)) === "TAX Sprint 23" ? true : null))),
+  );
+  if (shots) await page.screenshot({ path: join(shots, "native-jira-backlog.png") });
+
+  await tab("Search");
+  const search = page.locator("#screen cds-search").first();
+  await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "assignee = Oleg AND statusCategory != Done" }, bubbles: true })));
+  check("Jira: a JQL search lists matching issues", !!(await screenShows(/TAX-139/)) && !/TAX-131 /.test(await page.locator("#screen .w-table").last().innerText()));
+
+  await tab("Board");
+  await link("TAX-131");
+  check("Jira: an issue opens with its description and comments", !!(await screenShows(/posts\.authorId[\s\S]*Blocks the release/)), (await screenText()).slice(0, 400));
+  check("Jira: the issue page shows a breadcrumb", (await page.locator("#screen cds-breadcrumb-item").count()) >= 3);
+  if (shots) await page.screenshot({ path: join(shots, "native-jira-issue.png") });
+  await page.locator("#screen cds-button", { hasText: /^\s*In Review\s*$/ }).first().click();
+  check("Jira: a transition button moves the issue", !!(await until(async () => ((await fieldOf("TAX-131", (f) => f.status?.name)) === "In Review" ? true : null))));
+  const area = page.locator('#screen cds-textarea[placeholder^="Add a comment"]').first();
+  await area.locator("textarea").fill("Redeployed with STRIPE_PRO_PRICE_ID, GET /api/posts is back to 200");
+  await area.locator("textarea").press("Meta+Enter");
+  check("Jira: a comment is added and drawn", !!(await screenShows(/GET \/api\/posts is back to 200/)));
+  await pick(page.locator("#screen cds-dropdown[title-text=Assignee]").first(), "Lena");
+  check("Jira: the assignee dropdown reassigns the issue", !!(await until(async () => ((await fieldOf("TAX-131", (f) => f.assignee?.displayName)) === "Lena" ? true : null))));
+  await pick(page.locator("#screen cds-dropdown[title-text=Priority]").first(), "High");
+  check("Jira: the priority dropdown edits the issue", !!(await until(async () => ((await fieldOf("TAX-131", (f) => f.priority?.name)) === "High" ? true : null))));
+
+  await page.locator("#screen cds-breadcrumb-link", { hasText: "Taxonomy" }).first().click();
+  await page.locator("#screen cds-button", { hasText: "Create issue" }).first().click();
+  await page.waitForSelector('#screen cds-text-input[label="Summary"]');
+  await page.locator('#screen cds-text-input[label="Summary"] input').fill("Alert on Prisma client and schema drift");
+  await pick(page.locator("#screen cds-dropdown[title-text='Issue type']").first(), "Bug");
+  await pick(page.locator("#screen cds-dropdown[title-text=Sprint]").first(), "TAX Sprint 22");
+  await page.locator("#screen cds-button", { hasText: /^\s*Create\s*$/ }).last().click();
+  check("Jira: the create form makes an issue and opens it", !!(await screenShows(/Created TAX-145[\s\S]*Alert on Prisma client and schema drift/)), (await screenText()).slice(0, 300));
+  check("Jira: the new issue is a bug in the active sprint", (await fieldOf("TAX-145", (f) => `${f.issuetype?.name} ${f.customfield_10020?.[0]?.name}`)) === "Bug TAX Sprint 22");
+
+  await cards();
+  for (const name of ["JiraBoard", "JiraBacklog", "JiraIssue", "JiraCreate"]) await reveal(name);
+  check("Jira: the board stands alone as a widget", !!(await shows("JiraBoard", /In Review[\s\S]*TAX-128/)));
+  check("Jira: the backlog stands alone as a widget", !!(await shows("JiraBacklog", /TAX Sprint 22 · active[\s\S]*TAX Sprint 23 · planned[\s\S]*Backlog/)), (await text("JiraBacklog")).slice(0, 200));
+  check("Jira: the issue page stands alone and opens the most urgent issue", !!(await shows("JiraIssue", /TAX-138[\s\S]*Comments/)), (await text("JiraIssue")).slice(0, 200));
+  check("Jira: the create form stands alone", !!(await until(async () => ((await widget("JiraCreate").locator("cds-dropdown").count()) === 4 ? true : null))));
+  await shoot("JiraBoard");
+  await shoot("JiraIssue");
+
+  const installs = () => {
+    try {
+      return Number(execFileSync("grep", ["-c", '"kind":"widget.installed","payload":{"widget":"JiraBoard"', join(project, ".teaide/log/events.jsonl")], { encoding: "utf8" }));
+    } catch {
+      return 0;
+    }
+  };
+  const before = installs();
+  const live = await use("jira", "live", "getAccessibleAtlassianResources", {});
+  check("Jira: switched to live", !!live);
+  await reveal("JiraBoard");
+  check("Jira: the board is rebuilt on the live integration", !!(await until(async () => (installs() > before && /TAX-128/.test(await text("JiraBoard")) ? true : null), 60000)));
+  await pick(page.locator("#w-JiraBoard .cds--tile", { hasText: "TAX-140" }).locator("cds-dropdown").first(), "In Progress");
+  await consent("jira", "transitionJiraIssue", "Deny");
+  check(
+    "Jira: a denied transition shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-JiraBoard .cds--inline-notification--error", { hasText: "TAX-140 → In Progress" }).count()) > 0 ? true : null))),
+    (await text("JiraBoard")).slice(0, 200),
+  );
+  check("Jira: a denied transition leaves the issue where it was", (await fieldOf("TAX-140", (f) => f.status?.name)) === "To Do");
+  check("Jira: back to demo", !!(await use("jira", "demo", "getAccessibleAtlassianResources", {})));
+});
 // ── end Jira
 
 // ── Linear
