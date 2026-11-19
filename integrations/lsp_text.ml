@@ -96,3 +96,35 @@ let apply t edits =
 let replaced t edits =
   let offset { line; column } = byte t (line - 1) (`Characters (column - 1)) in
   spliced t (List.map (fun (start, finish, text) -> (offset start, offset finish, text)) edits)
+
+let changed t text =
+  let old_length = String.length t.text and new_length = String.length text in
+  let boundary text at = at <= 0 || at >= String.length text || Char.code text.[at] land 0xC0 <> 0x80 in
+  let rec back text at = if boundary text at then at else back text (at - 1) in
+  let rec common_prefix at = if at < old_length && at < new_length && t.text.[at] = text.[at] then common_prefix (at + 1) else at in
+  let prefix = back t.text (common_prefix 0) in
+  let limit = min old_length new_length - prefix in
+  let rec common_suffix at =
+    if at < limit && t.text.[old_length - 1 - at] = text.[new_length - 1 - at] then common_suffix (at + 1) else at
+  in
+  let rec settled suffix =
+    if suffix > 0 && not (boundary t.text (old_length - suffix) && boundary text (new_length - suffix)) then settled (suffix - 1)
+    else suffix
+  in
+  let suffix = settled (common_suffix 0) in
+  let at byte =
+    let rec row low high = if low >= high then low else
+        let middle = (low + high + 1) / 2 in
+        if t.starts.(middle) <= byte then row middle high else row low (middle - 1)
+    in
+    let found = row 0 (Array.length t.starts - 1) in
+    let _, _, units =
+      walk t found (`Characters (List.length (List.of_seq (Seq.filter (fun c -> Char.code c land 0xC0 <> 0x80) (String.to_seq (String.sub t.text t.starts.(found) (byte - t.starts.(found))))))))
+    in
+    `Assoc [ ("line", `Int found); ("character", `Int units) ]
+  in
+  `Assoc
+    [
+      ("range", `Assoc [ ("start", at prefix); ("end", at (old_length - suffix)) ]);
+      ("text", `String (String.sub text prefix (new_length - suffix - prefix)));
+    ]
