@@ -335,7 +335,7 @@ view (Model model) =
                                     [ Widget.tag Widget.Magenta ("A " ++ operationName operation ++ " is in progress")
                                     , Widget.muted (String.fromInt (List.length files) ++ " conflicted files")
                                     ]
-                                , Widget.toolbar
+                                , Widget.line
                                     [ Widget.tonedButton Widget.Accent ("Continue " ++ operationName operation) (Run Continue)
                                     , Widget.tonedButton Widget.Danger ("Abort " ++ operationName operation) (Run Abort)
                                     ]
