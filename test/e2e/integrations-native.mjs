@@ -1,0 +1,288 @@
+import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, copyFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { start, stop } from "./harness.mjs";
+
+// Native integrations: each product's widgets on the taxonomy demo world, one block per integration, and for each a
+// changing call on the same integration switched to live, which must wait on the consent card.
+// `node integrations-native.mjs [build] [shots] [--only jira,slack]` runs every block, or the named ones.
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const positional = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && all[i - 1] !== "--only");
+const build = resolve(positional[0] ?? join(root, "_build/default"));
+const shots = positional[1];
+const only = (() => {
+  const at = process.argv.indexOf("--only");
+  return at > 0 ? process.argv[at + 1].split(",") : null;
+})();
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  if (!ok) console.log(`FAIL  ${name}${detail ? " — " + String(detail).slice(0, 400) : ""}`);
+};
+
+// Every demo widget is built into the scratch project, so blocks also see the cross-product widgets.
+const project = mkdtempSync(join(tmpdir(), "teaide-native-"));
+const repo = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8" }).trim();
+repo("init", "-q", "-b", "main");
+repo("config", "user.name", "Tester");
+repo("config", "user.email", "tester@example.com");
+mkdirSync(join(project, "app/api/posts"), { recursive: true });
+copyFileSync(join(root, "demo/projects/taxonomy/app/api/posts/route.ts"), join(project, "app/api/posts/route.ts"));
+writeFileSync(join(project, ".gitignore"), "widgets/\n.teaide/\n");
+repo("add", "-A");
+repo("commit", "-qm", "Start");
+mkdirSync(join(project, "widgets"));
+const strip = (file) => file.replace(/\.elm$/, "").replace(/^\d+-/, "");
+for (const file of readdirSync(join(root, "demo/widgets")).filter((f) => f.endsWith(".elm")))
+  copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", `${strip(file)}.elm`));
+
+// Live means the integration's live side, which here is the same demo server over stdio: the core treats it as a
+// real service, so its changing calls need the person's consent.
+const mcp = join(build, "integrations/teaide_mcp.exe");
+const catalog = JSON.parse(execFileSync(mcp, ["catalog"], { encoding: "utf8" }));
+for (const entry of catalog.integrations)
+  if (entry.use === "demo" && entry.demo?.command === "teaide-mcp") entry.live = { transport: "stdio", command: mcp, args: entry.demo.args };
+mkdirSync(join(project, ".teaide"));
+writeFileSync(join(project, ".teaide/integrations.json"), JSON.stringify(catalog, null, 2));
+writeFileSync(
+  join(project, "widgets/Modes.elm"),
+  `module Modes exposing (main)
+
+import Integration
+import Live
+import Widget
+
+
+type Msg
+    = Use String
+    | Done (Result String ())
+
+
+main : Live.Program String Msg (Widget.Widget Msg)
+main =
+    Live.program
+        { init = ( "", Cmd.none )
+        , update = update
+        , view = \\said -> Widget.panel "Modes" [ Widget.field "integration live|demo" Use, Widget.text said ]
+        , subscriptions = \\_ -> Sub.none
+        }
+
+
+update : Msg -> String -> ( String, Cmd Msg )
+update msg _ =
+    case msg of
+        Use line ->
+            case String.words line of
+                [ name, "live" ] ->
+                    ( "switching", Live.attempt Done (Integration.set name Integration.Live) )
+
+                [ name, _ ] ->
+                    ( "switching", Live.attempt Done (Integration.set name Integration.Demo) )
+
+                _ ->
+                    ( "?", Cmd.none )
+
+        Done (Ok ()) ->
+            ( "switched", Cmd.none )
+
+        Done (Err error) ->
+            ( error, Cmd.none )
+`,
+);
+
+const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www")], {
+  stdio: ["ignore", "pipe", "inherit"],
+  env: { ...process.env, TEAIDE_DEMO_WORLD: "taxonomy" },
+});
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+const errors = [];
+const foreign = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
+await page.goto(url);
+
+// Helpers shared by the blocks.
+const until = async (probe, timeout = 30000) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await probe().catch(() => null);
+    if (value || Date.now() > deadline) return value;
+    await page.waitForTimeout(200);
+  }
+};
+// A widget's card on the Widgets place, or its page when it is a screen.
+const widget = (name) => page.locator(`#w-${name}`);
+const text = (name) => page.evaluate((id) => document.getElementById(id)?.innerText ?? "", `w-${name}`);
+const shows = (name, pattern, timeout = 30000) => until(async () => (pattern.test(await text(name)) ? true : null), timeout);
+// Opens a screen widget from the side nav; its page is drawn in #screen.
+const screen = async (title) => {
+  await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${title}\\s*$`) }).first().click();
+  await page.waitForSelector("#screen", { timeout: 10000 });
+};
+const screenText = () => page.evaluate(() => document.getElementById("screen")?.innerText ?? "");
+const screenShows = (pattern, timeout = 30000) => until(async () => (pattern.test(await screenText()) ? true : null), timeout);
+const cards = async () => {
+  await page.locator("cds-side-nav-link", { hasText: "Widgets" }).first().click();
+};
+const reveal = async (name) => {
+  await until(async () => ((await widget(name).count()) > 0 ? true : null), 60000);
+  await widget(name).scrollIntoViewIfNeeded().catch(() => {});
+};
+const shoot = async (name) => shots && (await widget(name).screenshot({ path: join(shots, `native-${name}.png`) }).catch(() => {}));
+const tool = (integration, name, args) =>
+  page.evaluate(
+    async ({ integration, name, args }) => {
+      const token = new URL(location.href).searchParams.get("token");
+      const socket = new WebSocket(`ws://${location.host}/ws?token=${token}`);
+      await new Promise((opened) => (socket.onopen = opened));
+      const call = `native-${Math.random().toString(16).slice(2)}`;
+      const reply = new Promise((answered) => {
+        socket.onmessage = (message) => {
+          const frame = JSON.parse(message.data);
+          if (frame.reply && (frame.reply.kind === "tool.answered" || frame.reply.kind === "tool.refused") && frame.reply.payload.call === call) answered(frame.reply);
+        };
+      });
+      socket.send(JSON.stringify({ kind: "tool.call", payload: { call, integration, tool: name, arguments: args } }));
+      const answer = await reply;
+      socket.close();
+      return answer;
+    },
+    { integration, name, args },
+  );
+const result = async (integration, name, args) => {
+  const answer = await tool(integration, name, args);
+  return answer.kind === "tool.answered" ? answer.payload.result : null;
+};
+// Switches an integration between demo and live through the hosted Integration module, and waits until a reading
+// tool of it answers again.
+const use = async (integration, mode, reading, args = {}) => {
+  await cards();
+  await reveal("Modes");
+  const field = page.locator("#w-Modes cds-text-input input, #w-Modes input").first();
+  await field.fill(`${integration} ${mode}`);
+  await field.press("Enter");
+  await shows("Modes", /switched/, 20000);
+  return until(async () => ((await result(integration, reading, args)) ? true : null), 20000);
+};
+const queueHeading = () => page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "");
+const footer = (label) => page.locator("#queue cds-modal-footer-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+// Waits for the consent card of integration.tool, checks its parts, and answers it.
+const consent = async (integration, name, answer = "Deny") => {
+  const asked = await until(async () => {
+    if (!(await page.locator("#queue").count())) await page.click("#queue-action").catch(() => {});
+    return new RegExp(`^Allow ${integration}\\.${name}\\?`).test(await queueHeading()) ? true : null;
+  }, 20000);
+  check(`a live ${integration}.${name} waits on the consent card`, !!asked, await queueHeading());
+  if (!asked) return false;
+  check(
+    `the ${integration} consent card offers Allow once, Always for this widget and Deny`,
+    (await footer("Allow once").count()) + (await footer("Always for this widget").count()) + (await footer("Deny").count()) === 3,
+  );
+  if (shots) await page.screenshot({ path: join(shots, `native-consent-${integration}.png`) });
+  await footer(answer).click();
+  await until(async () => (!new RegExp(`^Allow ${integration}\\.${name}\\?`).test(await queueHeading()) ? true : null), 8000);
+  await page.keyboard.press("Escape");
+  return true;
+};
+const blocks = [];
+const block = (name, run) => blocks.push({ name, run });
+
+// ── Jira
+// ── end Jira
+
+// ── Linear
+// ── end Linear
+
+// ── Slack
+// ── end Slack
+
+// ── Sentry
+// ── end Sentry
+
+// ── Notion
+// ── end Notion
+
+// ── Confluence
+// ── end Confluence
+
+// ── Vercel
+// ── end Vercel
+
+// ── Datadog
+// ── end Datadog
+
+// ── PagerDuty
+// ── end PagerDuty
+
+// ── Grafana
+// ── end Grafana
+
+// ── Stripe
+// ── end Stripe
+
+// ── Postgres
+// ── end Postgres
+
+// ── Kubernetes
+// ── end Kubernetes
+
+// ── Docker
+// ── end Docker
+
+// ── AWS
+// ── end AWS
+
+// ── LaunchDarkly
+// ── end LaunchDarkly
+
+// ── PostHog
+// ── end PostHog
+
+// ── GitLab
+// ── end GitLab
+
+// ── Google Drive, Gmail, Calendar
+// ── end Google Drive, Gmail, Calendar
+
+// ── Figma
+// ── end Figma
+
+// ── Zoom, Discord
+// ── end Zoom, Discord
+
+// ── Cross-product
+// ── end Cross-product
+
+// ── Rest of the catalog
+// ── end Rest of the catalog
+
+for (const { name, run } of blocks) {
+  if (only && !only.includes(name)) continue;
+  const before = results.length;
+  try {
+    await run();
+  } catch (error) {
+    check(`${name}: the block ran to its end`, false, String(error?.stack ?? error));
+  }
+  const mine = results.slice(before);
+  console.log(`${mine.every((r) => r.ok) ? "ok   " : "FAIL "} block ${name}: ${mine.filter((r) => r.ok).length}/${mine.length}`);
+}
+
+check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
+check("no page errors", errors.length === 0, JSON.stringify(errors));
+await browser.close();
+stop(child);
+for (const r of results) if (r.ok) console.log(`ok    ${r.name}`);
+console.log(`${results.filter((r) => r.ok).length} of ${results.length} checks passed`);
+process.exit(results.every((r) => r.ok) ? 0 : 1);
