@@ -103,6 +103,17 @@ main =
                 let
                     with cloud pairs =
                         Json.Encode.object (( "cloudId", Json.Encode.string cloud ) :: pairs)
+
+                    opened =
+                        case model.place of
+                            Reading (Just id) ->
+                                Just id
+
+                            Reading Nothing ->
+                                Maybe.andThen .home (current model)
+
+                            Writing ->
+                                Nothing
                 in
                 Sub.batch
                     (Confluence.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
@@ -117,7 +128,7 @@ main =
                                             , Confluence.listConfluenceCommentsFeed (with cloud [ ( "contentId", Json.Encode.string id ) ]) GotNotes
                                             ]
                                         )
-                                        (List.filterMap identity [ opened model ])
+                                        (List.filterMap identity [ opened ])
                                     ++ (if String.isEmpty model.query then
                                             []
 
@@ -137,19 +148,6 @@ current model =
             Feed.withDefault [] model.spaces
     in
     List.head (List.filter (\space -> Just space.key == model.space) spaces ++ spaces)
-
-
-opened : Model -> Maybe String
-opened model =
-    case model.place of
-        Reading (Just id) ->
-            Just id
-
-        Reading Nothing ->
-            Maybe.andThen .home (current model)
-
-        Writing ->
-            Nothing
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )

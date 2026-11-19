@@ -17,17 +17,6 @@ let document text =
              (List.filter (fun paragraph -> paragraph <> "") (String.split_on_char '\n' text))) );
     ]
 
-let rec plain = function
-  | `String text -> text
-  | `Assoc fields ->
-      Option.fold ~none:""
-        ~some:(fun content ->
-          String.concat
-            (if List.assoc_opt "type" fields = Some (`String "doc") then "\n" else "")
-            (List.map plain (match content with `List parts -> parts | _ -> [])))
-        (match List.assoc_opt "text" fields with Some text -> Some (`List [ text ]) | None -> List.assoc_opt "content" fields)
-  | _ -> ""
-
 let person name =
   `Assoc [ ("accountId", `String (account name)); ("displayName", `String name); ("active", `Bool true); ("accountType", `String "atlassian") ]
 
@@ -168,6 +157,17 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
   in
   let ( let* ) = Result.bind in
   let edited (issue : World.Jira.issue) fields =
+    let rec plain = function
+      | `String text -> text
+      | `Assoc fields ->
+          Option.fold ~none:""
+            ~some:(fun content ->
+              String.concat
+                (if List.assoc_opt "type" fields = Some (`String "doc") then "\n" else "")
+                (List.map plain (match content with `List parts -> parts | _ -> [])))
+            (match List.assoc_opt "text" fields with Some text -> Some (`List [ text ]) | None -> List.assoc_opt "content" fields)
+      | _ -> ""
+    in
     let failure code id text = Error { Tool.code; id; text } in
     List.fold_left
       (fun (so_far : (World.Jira.issue, Tool.failure) result) (name, value) ->
