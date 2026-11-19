@@ -51,7 +51,7 @@ type alias Channel =
 
 
 type alias Pod =
-    { name : String, status : String, ready : String, restarts : Int, age : String, node : String }
+    { name : String, status : String, ready : String, restarts : Int, namespace : String, node : String }
 
 
 type alias Tail =
@@ -248,10 +248,28 @@ subscriptions model =
                         _ ->
                             Nothing
 
-        tail =
-            Decode.map2 Tail
-                (Decode.field "pod" Decode.string)
-                (Decode.field "lines" (Decode.list Decode.string))
+        namespaceOf name =
+            case model.pods of
+                Ready pods ->
+                    pods |> List.filter (\one -> one.name == name) |> List.head |> Maybe.map .namespace |> Maybe.withDefault ""
+
+                _ ->
+                    ""
+
+        tail name =
+            Decode.map (\log -> Tail name (String.lines log)) Decode.string
+
+        cell key =
+            Decode.oneOf [ Decode.field key Decode.string, Decode.field key Decode.int |> Decode.map String.fromInt, Decode.succeed "" ]
+
+        podRow =
+            Decode.map6 Pod
+                (Decode.field "Name" Decode.string)
+                (cell "Status")
+                (cell "Ready")
+                (cell "Restarts" |> Decode.map (\shown -> String.words shown |> List.head |> Maybe.andThen String.toInt |> Maybe.withDefault 0))
+                (cell "Namespace")
+                (cell "Node")
     in
     Sub.batch
         ([ Pagerduty.listIncidentsFeed none (\value -> GotIncidents (feed (Decode.field "incidents" (Decode.list incident)) value))
@@ -306,25 +324,8 @@ subscriptions model =
                         value
                     )
             )
-         , Kubernetes.podsListFeed none
-            (\value ->
-                GotPods
-                    (feed
-                        (Decode.field "pods"
-                            (Decode.list
-                                (Decode.map6 Pod
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "status" Decode.string)
-                                    (Decode.field "ready" Decode.string)
-                                    (Decode.field "restarts" Decode.int)
-                                    (Decode.field "age" Decode.string)
-                                    (Decode.field "node" Decode.string)
-                                )
-                            )
-                        )
-                        value
-                    )
-            )
+         , Kubernetes.resourcesListFeed (Encode.object [ ( "apiVersion", Encode.string "v1" ), ( "kind", Encode.string "Pod" ) ])
+            (\value -> GotPods (feed (Decode.oneOf [ Decode.field "items" (Decode.list podRow), Decode.list podRow ]) value))
          , Slack.slackListChannelsFeed none
             (\value ->
                 GotChannels
@@ -358,7 +359,7 @@ subscriptions model =
                     |> Maybe.withDefault []
                )
             ++ (pod
-                    |> Maybe.map (\name -> [ Kubernetes.podsLogFeed (Encode.object [ ( "name", Encode.string name ) ]) (\value -> GotTail (feed tail value)) ])
+                    |> Maybe.map (\name -> [ Kubernetes.podsLogFeed (Encode.object [ ( "name", Encode.string name ), ( "namespace", Encode.string (namespaceOf name) ), ( "tail", Encode.int 50 ) ]) (\value -> GotTail (feed (tail name) value)) ])
                     |> Maybe.withDefault []
                )
             ++ (case model.issues of

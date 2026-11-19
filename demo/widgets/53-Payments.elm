@@ -64,7 +64,7 @@ type Msg
     = GotBalance (Feed Balance)
     | GotIntents (Feed (List Intent))
     | GotGrouping (Feed (Maybe Grouping))
-    | GotSlices (Feed (List Slice))
+    | GotSlices Grouping (Result String Decode.Value)
     | Refund String
     | Refunding String (Result String Decode.Value)
 
@@ -160,63 +160,27 @@ subscriptions model =
             (\value ->
                 let
                     scalar =
-                        [ "text", "integer", "bigint", "numeric", "date", "timestamp", "jsonb", "uuid" ]
+                        [ "text", "integer", "bigint", "numeric", "date", "timestamp", "jsonb", "uuid", "character" ]
 
-                    categorical name columns types =
-                        List.filter (\column -> List.any (\( typed, kind ) -> typed == column && not (List.member kind scalar)) types) columns
+                    categorical name columns =
+                        List.filter (\( _, kind ) -> not (List.any (\prefix -> String.startsWith prefix kind) scalar)) columns
                             |> List.head
-                            |> Maybe.map (Grouping name)
+                            |> Maybe.map (\( column, _ ) -> Grouping name column)
+
+                    table =
+                        Decode.map2 categorical
+                            (Decode.field "object_name" Decode.string)
+                            (Decode.at [ "object_details", "columns" ] (Decode.list (Decode.map2 Tuple.pair (Decode.field "column_name" Decode.string) (Decode.field "data_type" Decode.string))))
                 in
                 GotGrouping
                     (feed
-                        (Decode.field "tables"
-                            (Decode.list
-                                (Decode.map3 categorical
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "columns" (Decode.list Decode.string))
-                                    (Decode.field "types" (Decode.list (Decode.map2 Tuple.pair (Decode.field "column" Decode.string) (Decode.field "type" Decode.string))))
-                                )
-                            )
+                        (Decode.oneOf [ Decode.list table, Decode.map List.singleton table ]
                             |> Decode.map (List.filterMap identity >> List.head)
                         )
                         value
                     )
             )
         ]
-            ++ List.map
-                (\grouping ->
-                    Postgres.queryFeed (Encode.object [ ( "sql", Encode.string (sql grouping) ) ])
-                        (\value ->
-                            GotSlices
-                                (feed
-                                    (Decode.field "rows"
-                                        (Decode.list
-                                            (Decode.map2 Slice
-                                                (Decode.field grouping.column
-                                                    (Decode.oneOf
-                                                        [ Decode.string
-                                                        , Decode.map
-                                                            (\truth ->
-                                                                if truth then
-                                                                    "true"
-
-                                                                else
-                                                                    "false"
-                                                            )
-                                                            Decode.bool
-                                                        , Decode.null "null"
-                                                        ]
-                                                    )
-                                                )
-                                                (Decode.field "count" Decode.int)
-                                            )
-                                        )
-                                    )
-                                    value
-                                )
-                        )
-                )
-                (grouped model)
         )
 
 
@@ -230,10 +194,48 @@ update msg model =
             ( { model | intents = intents }, Cmd.none )
 
         GotGrouping grouping ->
-            ( { model | grouping = grouping }, Cmd.none )
+            ( { model | grouping = grouping }
+            , case ( grouping, model.grouping ) of
+                ( Ready (Just fresh), Ready (Just known) ) ->
+                    if fresh == known then
+                        Cmd.none
 
-        GotSlices slices ->
-            ( { model | slices = slices }, Cmd.none )
+                    else
+                        Live.attempt (GotSlices fresh) (Postgres.executeSql (Encode.object [ ( "sql", Encode.string (sql fresh) ) ]))
+
+                ( Ready (Just fresh), _ ) ->
+                    Live.attempt (GotSlices fresh) (Postgres.executeSql (Encode.object [ ( "sql", Encode.string (sql fresh) ) ]))
+
+                _ ->
+                    Cmd.none
+            )
+
+        GotSlices grouping (Ok value) ->
+            let
+                slice =
+                    Decode.map2 Slice
+                        (Decode.field grouping.column
+                            (Decode.oneOf
+                                [ Decode.string
+                                , Decode.map
+                                    (\truth ->
+                                        if truth then
+                                            "true"
+
+                                        else
+                                            "false"
+                                    )
+                                    Decode.bool
+                                , Decode.null "null"
+                                ]
+                            )
+                        )
+                        (Decode.field "count" (Decode.oneOf [ Decode.int, Decode.string |> Decode.map (\text -> String.toInt text |> Maybe.withDefault 0) ]))
+            in
+            ( { model | slices = feed (Decode.oneOf [ Decode.list slice, Decode.map List.singleton slice ]) value }, Cmd.none )
+
+        GotSlices _ (Err why) ->
+            ( { model | slices = Broken why }, Cmd.none )
 
         Refund id ->
             ( { model | outcome = Asking id }

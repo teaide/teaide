@@ -146,12 +146,45 @@ module Gitlab = struct
 end
 
 module Vercel = struct
-  type t = {
-    repository : string;
-    deployments : (string * string * string * string * string * string * string * string) list;
-        (** Id, project, state, target, branch, commit, author, created. *)
-    failures : (string * string list) list;  (** Deployment id and the build log lines of its failure. *)
+  (** Which environment a deployment or a variable serves. *)
+  type target = Production | Preview
+
+  (** Vercel's [readyState]. *)
+  type state = Queued | Building | Ready | Error | Canceled
+
+  type team = { team_id : string; slug : string; team_name : string }
+
+  (** What breaks a build: a variable its environment lacks, so a redeploy passes once it is set, or the code itself. *)
+  type cause = Missing_env of string | Code
+
+  type failure = { failed : string; cause : cause; log : string list }
+
+  type deployment = {
+    id : string;
+    project : string;  (** The project's name. *)
+    state : state;
+    target : target;
+    branch : string;
+    sha : string;
+    message : string;  (** The commit message. *)
+    author : string;
+    created : string;  (** UTC, "2026-11-18T08:43". *)
+    seconds : int;  (** How long the build ran. *)
   }
+
+  (** How Vercel keeps a variable's value. *)
+  type secrecy = Sensitive | Encrypted | Plain
+
+  type env = { key : string; value : string; targets : target list; secrecy : secrecy; updated : string }
+
+  (** What a domain of a project serves. *)
+  type serves = Production_domain | Branch of string | Redirect of string
+
+  type domain = { domain : string; serves : serves }
+
+  type project = { project_id : string; name : string; framework : string; repo : string; domains : domain list; envs : env list; updated : string }
+
+  type t = { team : team; projects : project list; deployments : deployment list; failures : failure list }
 end
 
 module Datadog = struct
@@ -186,20 +219,49 @@ module Grafana = struct
 end
 
 module Kubernetes = struct
+  (** How a troubled pod fares: its container keeps crashing, or it runs after some restarts. *)
+  type health = Crashing of { reason : string; exit_code : int; restarts : int } | Restarted of int
+
+  (** A pod of a deployment, by its index, that does not simply run; the others do. *)
+  type trouble = { owner : string; index : int; health : health }
+
+  type deployment = { name : string; namespace : string; hash : string; image : string; age : string; replicas : int }
+
+  (** Whether an event is routine or a warning. *)
+  type severity = Normal | Warning
+
+  (** An event about a pod of a deployment; "{pod}" and "{node}" in the message stand for that pod and its node. *)
+  type event = { about : string; pod : int; severity : severity; reason : string; message : string; age : string; count : int }
+
   type t = {
-    namespace : string;
-    deployments : (string * string * string * string * int) list;  (** Name, pod template hash, image, age, replicas. *)
-    troubles : (string * int * string * string * int) list;  (** Deployment, pod index, status, ready, restarts; other pods run fine. *)
+    cluster : string;
+    nodes : string list;
+    namespaces : (string * string) list;  (** Name, age. *)
+    deployments : deployment list;
+    troubles : trouble list;
+    events : event list;
     logs : (string * string list) list;  (** Deployment and the log tail of its pods. *)
     quiet : string list;  (** The log tail of any other pod. *)
   }
 end
 
 module Postgres = struct
-  type t = {
-    database : string;
-    tables : (string * (string * string) list * Yojson.Safe.t list list) list;  (** Name, columns with their types, rows in column order. *)
-  }
+  (** Whether a column accepts NULL. *)
+  type nullability = Nullable | Not_null
+
+  type column = { column : string; kind : string; nullability : nullability; default : string option }
+
+  (** What an index enforces. *)
+  type uniqueness = Primary | Unique | Lookup
+
+  type index = { index : string; on : string list; uniqueness : uniqueness }
+
+  (** A foreign key: a column of this table that points at another table's column. *)
+  type reference = { constraint_name : string; from : string; target : string; target_column : string }
+
+  type table = { table : string; columns : column list; indexes : index list; references : reference list; rows : Yojson.Safe.t list list  (** In column order. *) }
+
+  type t = { database : string; version : string; tables : table list }
 end
 
 module Stripe = struct
@@ -215,8 +277,15 @@ module Aws = struct
   (** Words that pick it, namespace, metric, unit, 10-minute points from 08:00. *)
   type metric = string list * string * string * string * float list
 
+  type lambda = { function_name : string; runtime : string; memory : int; timeout : int; modified : string }
+  type bucket = { bucket : string; created : string }
+
   type t = {
     account : string;
+    account_id : string;
+    region : string;
+    functions : lambda list;
+    buckets : bucket list;
     instances : (string * string * string * string * int) list;  (** Id, name, type, zone, CPU percent. *)
     stopped : string list;  (** Ids of the instances that are stopped. *)
     alarms : (string * string * string * string * string * string) list;  (** Name, state, namespace, metric, threshold, since. *)

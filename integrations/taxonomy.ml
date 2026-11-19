@@ -554,36 +554,92 @@ let world =
       };
     vercel =
       {
-        World.Vercel.repository = "github.com/taxonomy-team/taxonomy";
+        World.Vercel.team = { team_id = "team_tX4xonomy7Q"; slug = "taxonomy-team"; team_name = "Taxonomy" };
+        projects =
+          (let env key targets secrecy updated = { World.Vercel.key; value = ""; targets; secrecy; updated } in
+           [
+             {
+               World.Vercel.project_id = "prj_T4xN0my8Lw";
+               name = "taxonomy";
+               framework = "nextjs";
+               repo = "taxonomy-team/taxonomy";
+               updated = "2026-11-18T09:48";
+               domains =
+                 [
+                   { domain = "taxonomy.dev"; serves = Production_domain };
+                   { domain = "www.taxonomy.dev"; serves = Redirect "taxonomy.dev" };
+                   { domain = "staging.taxonomy.dev"; serves = Branch "release/1.4" };
+                   { domain = "taxonomy-team.vercel.app"; serves = Production_domain };
+                 ];
+               envs =
+                 [
+                   env "DATABASE_URL" [ Production; Preview ] Sensitive "2026-10-02T11:20";
+                   env "NEXTAUTH_URL" [ Production ] Plain "2026-03-02T10:14";
+                   env "NEXTAUTH_SECRET" [ Production; Preview ] Sensitive "2026-03-02T10:14";
+                   env "GITHUB_CLIENT_ID" [ Production; Preview ] Encrypted "2026-03-02T10:14";
+                   env "GITHUB_CLIENT_SECRET" [ Production; Preview ] Sensitive "2026-03-02T10:14";
+                   env "GITHUB_ACCESS_TOKEN" [ Production; Preview ] Sensitive "2026-03-02T10:14";
+                   env "SMTP_FROM" [ Production; Preview ] Plain "2026-03-02T10:14";
+                   env "POSTMARK_API_TOKEN" [ Production; Preview ] Sensitive "2026-04-11T16:02";
+                   env "POSTMARK_SIGN_IN_TEMPLATE" [ Production; Preview ] Plain "2026-04-11T16:02";
+                   env "POSTMARK_ACTIVATION_TEMPLATE" [ Production; Preview ] Plain "2026-04-11T16:02";
+                   env "STRIPE_API_KEY" [ Production; Preview ] Sensitive "2026-11-17T15:40";
+                   env "STRIPE_WEBHOOK_SECRET" [ Production; Preview ] Sensitive "2026-11-17T15:40";
+                   { (env "STRIPE_PRO_PRICE_ID" [ Preview ] Encrypted "2026-11-17T15:42") with value = "price_1PQtaxPRO1999m" };
+                   env "NEXT_PUBLIC_APP_URL" [ Production; Preview ] Plain "2026-03-02T10:14";
+                 ];
+             };
+             {
+               World.Vercel.project_id = "prj_St0ryB00k2";
+               name = "taxonomy-storybook";
+               framework = "storybook";
+               repo = "taxonomy-team/taxonomy";
+               updated = "2026-11-17T12:05";
+               domains = [ { domain = "ui.taxonomy.dev"; serves = Production_domain } ];
+               envs = [ env "STORYBOOK_THEME" [ Production; Preview ] Plain "2026-09-14T09:30" ];
+             };
+           ]);
         deployments =
-          [
-            ("dpl_7Hv0kR", "taxonomy", "BUILDING", "preview", "fix/billing-double-upgrade", "Billing: keep Upgrade disabled while redirecting (#93)", "Misha", "09:48");
-            ("dpl_8Jw1lS", "taxonomy", "READY", "preview", "feat/editor-autosave", "Editor: autosave drafts every 10 seconds (#91)", "Misha", "09:31");
-            ("dpl_6Gu9jQ", "taxonomy", "ERROR", "preview", "feat/dark-mode-toggle", "Dark mode toggle in the dashboard header (#90)", "Lena", "09:12");
-            ("dpl_9Kx2mT", "taxonomy", "ERROR", "production", "main", "Release 1.4.0-rc2: Stripe API 2023-10-16 (#87)", "Igor", "08:43");
-            ("dpl_5Ft8iP", "taxonomy", "READY", "production", "main", "Release 1.3.2: keep ?from= on the login redirect (#84)", "Igor", "yesterday 17:20");
-            ("dpl_4Es7hN", "taxonomy-storybook", "READY", "production", "main", "components/ui: Dialog and DropdownMenu stories", "Lena", "yesterday 12:05");
-            ("dpl_3Dr6gM", "taxonomy", "CANCELED", "preview", "docs/contentlayer-guide", "Docs: editor guide draft", "Anya", "yesterday 11:30");
-          ];
+          (let deployment id project state target branch sha message author created seconds =
+             { World.Vercel.id; project; state; target; branch; sha; message; author; created; seconds }
+           in
+           [
+             deployment "dpl_7Hv0kR" "taxonomy" Building Preview "fix/billing-double-upgrade" "c41e9a7" "Billing: keep Upgrade disabled while redirecting (#93)" "Misha" "2026-11-18T09:48" 0;
+             deployment "dpl_8Jw1lS" "taxonomy" Ready Preview "feat/editor-autosave" "b7d2f10" "Editor: autosave drafts every 10 seconds (#91)" "Misha" "2026-11-18T09:31" 71;
+             deployment "dpl_6Gu9jQ" "taxonomy" Error Preview "feat/dark-mode-toggle" "a90c3e4" "Dark mode toggle in the dashboard header (#90)" "Lena" "2026-11-18T09:12" 38;
+             deployment "dpl_9Kx2mT" "taxonomy" Error Production "main" "e3f81d2" "Release 1.4.0-rc2: Stripe API 2023-10-16 (#87)" "Igor" "2026-11-18T08:43" 29;
+             deployment "dpl_5Ft8iP" "taxonomy" Ready Production "main" "9d04b6c" "Release 1.3.2: keep ?from= on the login redirect (#84)" "Igor" "2026-11-17T17:20" 66;
+             deployment "dpl_4Es7hN" "taxonomy-storybook" Ready Production "main" "71ac5e8" "components/ui: Dialog and DropdownMenu stories" "Lena" "2026-11-17T12:05" 44;
+             deployment "dpl_3Dr6gM" "taxonomy" Canceled Preview "docs/contentlayer-guide" "5be2d93" "Docs: editor guide draft" "Anya" "2026-11-17T11:30" 12;
+             deployment "dpl_2Cq5fL" "taxonomy" Ready Production "main" "0f6a1b8" "Release 1.3.1: OG image font fallback (#80)" "Igor" "2026-11-14T16:05" 63;
+           ]);
         failures =
           [
-            ( "dpl_9Kx2mT",
-              [
-                "> contentlayer build && next build";
-                "Generated 11 documents in .contentlayer";
-                "❌ Invalid environment variables: { STRIPE_PRO_PRICE_ID: [ 'Required' ] }";
-                "Error: Invalid environment variables";
-                "    at createEnv (env.mjs:4:20)";
-                "Error: Command \"npm run build\" exited with 1";
-              ] );
-            ( "dpl_6Gu9jQ",
-              [
-                "> contentlayer build && next build";
-                "Failed to compile.";
-                "./components/mode-toggle.tsx:21:43";
-                "Type error: Type '\"icon\"' is not assignable to type '\"default\" | \"sm\" | \"lg\" | null | undefined'.";
-                "Error: Command \"npm run build\" exited with 1";
-              ] );
+            {
+              failed = "dpl_9Kx2mT";
+              cause = Missing_env "STRIPE_PRO_PRICE_ID";
+              log =
+                [
+                  "> contentlayer build && next build";
+                  "Generated 11 documents in .contentlayer";
+                  "❌ Invalid environment variables: { STRIPE_PRO_PRICE_ID: [ 'Required' ] }";
+                  "Error: Invalid environment variables";
+                  "    at createEnv (env.mjs:4:20)";
+                  "Error: Command \"npm run build\" exited with 1";
+                ];
+            };
+            {
+              failed = "dpl_6Gu9jQ";
+              cause = Code;
+              log =
+                [
+                  "> contentlayer build && next build";
+                  "Failed to compile.";
+                  "./components/mode-toggle.tsx:21:43";
+                  "Type error: Type '\"icon\"' is not assignable to type '\"default\" | \"sm\" | \"lg\" | null | undefined'.";
+                  "Error: Command \"npm run build\" exited with 1";
+                ];
+            };
           ];
       };
     datadog =
@@ -691,17 +747,33 @@ let world =
       };
     kubernetes =
       {
-        World.Kubernetes.namespace = "taxonomy-prod";
+        World.Kubernetes.cluster = "taxonomy-prod-eks";
+        nodes = [ "ip-10-0-1-21.ec2.internal"; "ip-10-0-2-37.ec2.internal"; "ip-10-0-3-54.ec2.internal" ];
+        namespaces = [ ("taxonomy-prod", "214d"); ("monitoring", "120d"); ("kube-system", "214d"); ("default", "214d") ];
         deployments =
+          (let deployment namespace name hash image age replicas = { World.Kubernetes.name; namespace; hash; image; age; replicas } in
+           [
+             deployment "taxonomy-prod" "pgbouncer" "5d7c8b9f6" "bitnami/pgbouncer:1.21.0" "12d" 2;
+             deployment "taxonomy-prod" "stripe-sync" "7f6e5d4c3" "ghcr.io/taxonomy-team/stripe-sync:1.4.0-rc2" "52m" 1;
+             deployment "taxonomy-prod" "email-worker" "6b5a4c3d2" "ghcr.io/taxonomy-team/email-worker:1.3.2" "6d" 2;
+             deployment "taxonomy-prod" "og-cache" "4a3b2c1d0" "ghcr.io/taxonomy-team/og-cache:1.3.2" "6d" 2;
+             deployment "taxonomy-prod" "meilisearch" "8c7b6a5d4" "getmeili/meilisearch:v1.5" "21d" 1;
+             deployment "monitoring" "umami" "9d8c7b6a5" "ghcr.io/umami-software/umami:postgresql-v2.9.0" "30d" 1;
+             deployment "kube-system" "coredns" "5dd5756b6" "registry.k8s.io/coredns/coredns:v1.11.1" "214d" 2;
+             deployment "kube-system" "metrics-server" "6d94bc8694" "registry.k8s.io/metrics-server/metrics-server:v0.7.0" "214d" 1;
+           ]);
+        troubles =
           [
-            ("pgbouncer", "5d7c8b9f6", "bitnami/pgbouncer:1.21.0", "12d", 2);
-            ("stripe-sync", "7f6e5d4c3", "ghcr.io/taxonomy-team/stripe-sync:1.4.0-rc2", "52m", 1);
-            ("email-worker", "6b5a4c3d2", "ghcr.io/taxonomy-team/email-worker:1.3.2", "6d", 2);
-            ("og-cache", "4a3b2c1d0", "ghcr.io/taxonomy-team/og-cache:1.3.2", "6d", 2);
-            ("meilisearch", "8c7b6a5d4", "getmeili/meilisearch:v1.5", "21d", 1);
-            ("umami", "9d8c7b6a5", "ghcr.io/umami-software/umami:postgresql-v2.9.0", "30d", 1);
+            { owner = "stripe-sync"; index = 0; health = Crashing { reason = "CrashLoopBackOff"; exit_code = 1; restarts = 11 } };
+            { owner = "pgbouncer"; index = 1; health = Restarted 2 };
           ];
-        troubles = [ ("stripe-sync", 0, "CrashLoopBackOff", "0/1", 11); ("pgbouncer", 1, "Running", "1/1", 2) ];
+        events =
+          [
+            { about = "stripe-sync"; pod = 0; severity = Warning; reason = "BackOff"; message = "Back-off restarting failed container stripe-sync in pod {pod}"; age = "2m"; count = 47 };
+            { about = "stripe-sync"; pod = 0; severity = Normal; reason = "Pulled"; message = "Container image \"ghcr.io/taxonomy-team/stripe-sync:1.4.0-rc2\" already present on machine"; age = "4m"; count = 12 };
+            { about = "pgbouncer"; pod = 1; severity = Warning; reason = "Unhealthy"; message = "Readiness probe failed: dial tcp 10.0.2.41:6432: connect: connection refused"; age = "41m"; count = 3 };
+            { about = "stripe-sync"; pod = 0; severity = Normal; reason = "Scheduled"; message = "Successfully assigned taxonomy-prod/{pod} to {node}"; age = "52m"; count = 1 };
+          ];
         logs =
           [
             ( "stripe-sync",
@@ -719,7 +791,49 @@ let world =
     postgres =
       {
         World.Postgres.database = "taxonomy";
+        version = "PostgreSQL 16.4";
         tables =
+          (let required =
+             [ "id"; "title"; "published"; "created_at"; "updated_at"; "author_id"; "user_id"; "type"; "provider"; "provider_account_id"; "session_token"; "expires"; "identifier"; "token"; "checksum"; "migration_name"; "started_at"; "applied_steps_count" ]
+           in
+           let index name on uniqueness = { World.Postgres.index = name; on; uniqueness } in
+           let owner name = { World.Postgres.constraint_name = name ^ "_user_id_fkey"; from = "user_id"; target = "users"; target_column = "id" } in
+           List.map (fun (name, columns, rows) ->
+               {
+                 World.Postgres.table = name;
+                 columns =
+                   List.map
+                     (fun (column, kind) ->
+                       {
+                         World.Postgres.column;
+                         kind;
+                         nullability = (if List.mem column required then Not_null else Nullable);
+                         default =
+                           (match column with "created_at" | "updated_at" -> Some "CURRENT_TIMESTAMP" | "published" -> Some "false" | "applied_steps_count" -> Some "0" | _ -> None);
+                       })
+                     columns;
+                 indexes =
+                   (match name with
+                   | "users" ->
+                       [
+                         index "users_pkey" [ "id" ] Primary;
+                         index "users_email_key" [ "email" ] Unique;
+                         index "users_stripe_customer_id_key" [ "stripe_customer_id" ] Unique;
+                         index "users_stripe_subscription_id_key" [ "stripe_subscription_id" ] Unique;
+                       ]
+                   | "posts" -> [ index "posts_pkey" [ "id" ] Primary; index "posts_author_id_idx" [ "author_id" ] Lookup ]
+                   | "accounts" -> [ index "accounts_pkey" [ "id" ] Primary; index "accounts_provider_provider_account_id_key" [ "provider"; "provider_account_id" ] Unique ]
+                   | "sessions" -> [ index "sessions_pkey" [ "id" ] Primary; index "sessions_session_token_key" [ "session_token" ] Unique ]
+                   | "verification_tokens" ->
+                       [ index "verification_tokens_token_key" [ "token" ] Unique; index "verification_tokens_identifier_token_key" [ "identifier"; "token" ] Unique ]
+                   | _ -> [ index (name ^ "_pkey") [ "id" ] Primary ]);
+                 references =
+                   (match name with
+                   | "posts" -> [ { World.Postgres.constraint_name = "posts_author_id_fkey"; from = "author_id"; target = "users"; target_column = "id" } ]
+                   | "accounts" | "sessions" -> [ owner name ]
+                   | _ -> []);
+                 rows;
+               })
           [
             ( "users",
               [
@@ -783,7 +897,26 @@ let world =
             ( "verification_tokens",
               [ ("identifier", "text"); ("token", "text"); ("expires", "timestamp") ],
               [ [ `String "kenji@quill.studio"; `String "4f1c9e0b7a"; `String "2026-11-18 19:02" ]; [ `String "kenji@quill.studio"; `String "b82d6a113c"; `String "2026-11-18 19:20" ] ] );
-          ];
+            ( "_prisma_migrations",
+              [
+                ("id", "character varying(36)");
+                ("checksum", "character varying(64)");
+                ("finished_at", "timestamp with time zone");
+                ("migration_name", "character varying(255)");
+                ("logs", "text");
+                ("rolled_back_at", "timestamp with time zone");
+                ("started_at", "timestamp with time zone");
+                ("applied_steps_count", "integer");
+              ],
+              List.map
+                (fun (id, checksum, name, started, finished) ->
+                  [ `String id; `String checksum; `String finished; `String name; `Null; `Null; `String started; `Int 1 ])
+                [
+                  ("5c1a7e02-6f3b-4d0e-9a51-0c2b7d1e9f01", "8e2f0c41d9a7", "20221021182747_init", "2026-03-02 10:14:02", "2026-03-02 10:14:03");
+                  ("a93d4b10-2e8c-4f61-b7d2-5e0f1a6c3b02", "1b7c9e3a50f4", "20221118173244_add_stripe_columns", "2026-03-02 10:14:03", "2026-03-02 10:14:04");
+                  ("f18b6a39-0c7d-4e25-a4f3-9d1c2b8e5a04", "7a4e1f9c03b2", "20261118083500_rename_posts_author_id", "2026-11-18 08:40:52", "2026-11-18 08:40:53");
+                ] );
+          ]);
       };
     stripe =
       {
@@ -806,6 +939,20 @@ let world =
     aws =
       {
         World.Aws.account = "taxonomy-prod";
+        account_id = "481516234211";
+        region = "us-east-1";
+        functions =
+          [
+            { function_name = "taxonomy-og-image"; runtime = "nodejs20.x"; memory = 1024; timeout = 10; modified = "2026-11-14T16:10:00Z" };
+            { function_name = "taxonomy-stripe-webhook-replay"; runtime = "nodejs20.x"; memory = 256; timeout = 30; modified = "2026-11-17T15:44:00Z" };
+            { function_name = "taxonomy-prisma-migrate"; runtime = "nodejs20.x"; memory = 512; timeout = 120; modified = "2026-11-18T08:35:00Z" };
+          ];
+        buckets =
+          [
+            { bucket = "taxonomy-prod-uploads"; created = "2026-03-02T10:20:00Z" };
+            { bucket = "taxonomy-prod-og-cache"; created = "2026-04-11T09:00:00Z" };
+            { bucket = "taxonomy-db-backups"; created = "2026-03-02T10:22:00Z" };
+          ];
         instances =
           [
             ("i-0c71a3e9d2b440001", "taxonomy-eks-node-1", "t3.large", "us-east-1a", 62);
