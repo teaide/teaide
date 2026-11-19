@@ -1,0 +1,130 @@
+open QCheck2
+
+let rec distinct (json : Yojson.Safe.t) : Yojson.Safe.t =
+  match json with
+  | `List items -> `List (List.map distinct items)
+  | `Assoc members ->
+      `Assoc
+        (List.rev
+           (List.fold_left (fun kept (key, value) -> if List.mem_assoc key kept then kept else (key, distinct value) :: kept) [] members))
+  | scalar -> scalar
+
+let document = Gen.map distinct Pbt.json
+
+let rec block indent (json : Yojson.Safe.t) =
+  let pad = String.make indent ' ' in
+  let scalar json = Yojson.Safe.to_string json in
+  match json with
+  | `List (_ :: _ as items) ->
+      String.concat ""
+        (List.map
+           (fun item ->
+             match item with
+             | `List (_ :: _) | `Assoc (_ :: _) -> pad ^ "-\n" ^ block (indent + 2) item
+             | leaf -> pad ^ "- " ^ scalar leaf ^ "\n")
+           items)
+  | `Assoc (_ :: _ as members) ->
+      String.concat ""
+        (List.map
+           (fun (key, value) ->
+             match value with
+             | `List (_ :: _) | `Assoc (_ :: _) -> pad ^ scalar (`String key) ^ ":\n" ^ block (indent + 2) value
+             | leaf -> pad ^ scalar (`String key) ^ ": " ^ scalar leaf ^ "\n")
+           members)
+  | leaf -> pad ^ scalar leaf ^ "\n"
+
+let parsed text =
+  match Integration.Yaml.parse text with
+  | Ok json -> json
+  | Error (`Yaml error) -> Test.fail_reportf "%s" (Yojson.Safe.to_string (Integration.Yaml.json_of_error error))
+
+let elm_upper name =
+  name <> ""
+  && (match name.[0] with 'A' .. 'Z' -> true | _ -> false)
+  && String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) name
+
+let integration_name =
+  Gen.(
+    oneof
+      [
+        map (String.concat "") (list_size (int_range 1 4) (oneof_list [ "a"; "bus"; "my"; "api"; "-"; "_"; "9"; "json"; "x" ]));
+        map String.lowercase_ascii (oneof_list Integration.Hub.reserved);
+      ])
+
+let schema =
+  Gen.(
+    map2
+      (fun properties required -> `Assoc [ ("type", `String "object"); ("properties", `Assoc properties); ("required", required) ])
+      (list_size (int_range 0 5) (pair Pbt.key Pbt.json))
+      Pbt.json)
+
+let () =
+  let count = Pbt.count 500 in
+  Pbt.run
+    [
+      Test.make ~name:"YAML reads any JSON text as that JSON" ~count ~print:Yojson.Safe.to_string document (fun json ->
+          Yojson.Safe.equal (parsed (Yojson.Safe.to_string json)) json);
+      Test.make ~name:"YAML reads block collections with quoted scalars as the same JSON" ~count ~print:(block 0) document (fun json ->
+          Yojson.Safe.equal (parsed (block 0 json)) json || Test.fail_reportf "read %s" (Yojson.Safe.to_string (parsed (block 0 json))));
+      Test.make ~name:"YAML answers any text with a document or a typed error" ~count ~print:(Printf.sprintf "%S")
+        Gen.(map (String.concat "") (list_size (int_range 0 20) (oneof [ Pbt.utf8; oneof_list [ "- "; ": "; "\n  "; "&a "; "*a"; "|\n"; ">-\n"; "{"; "["; "'"; "\""; "#"; "---\n"; "? "; "!!str " ] ])))
+        (fun text ->
+          match Integration.Yaml.parse text with
+          | Ok _ | Error (`Yaml _) -> true
+          | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+      Test.make ~name:"an integration's module name is an Elm module name outside the reserved ones" ~count ~print:Fun.id integration_name
+        (fun name ->
+          let made = Integration.Hub.module_name name in
+          String.for_all (fun c -> c = '-' || c = '_' || (c >= '0' && c <= '9')) (String.sub name 0 1)
+          || (elm_upper made && not (List.mem made Integration.Hub.reserved))
+          || Test.fail_reportf "module %S" made);
+      Test.make ~name:"a tool's form has a field per property, whatever the schema holds" ~count ~print:Yojson.Safe.to_string schema
+        (fun schema ->
+          match Integration.Form.of_schema schema with
+          | fields ->
+              List.map (fun (field : Integration.Form.t) -> field.name) fields
+              = List.map fst (Yojson.Safe.Util.to_assoc (Yojson.Safe.Util.member "properties" schema))
+              && List.for_all (fun field -> match Integration.Form.json field with `Assoc _ -> true | _ -> false) fields
+          | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+      Test.make ~name:"integrations.json of any shape parses or is refused, never raises" ~count ~print:Yojson.Safe.to_string
+        Gen.(
+          oneof
+            [
+              Pbt.json;
+              map
+                (fun entries -> `Assoc [ ("integrations", `List entries) ])
+                (list_size (int_range 0 4)
+                   (map
+                      (fun members -> `Assoc (("name", `String "x") :: members))
+                      (list_size (int_range 0 6)
+                         (pair
+                            (oneof_list [ "use"; "demo"; "live"; "command"; "args"; "env"; "url"; "auth"; "transport"; "spec"; "token"; "needs"; "title" ])
+                            Pbt.json))));
+            ])
+        (fun json ->
+          match Integration.Config.parse ~lookup:(fun _ -> None) json with
+          | Ok _ | Error (`Config _) -> true
+          | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+      Test.make ~name:"a traceparent prints back as it was read" ~count ~print:Fun.id
+        Gen.(
+          let hex length = map (String.concat "") (list_size (pure length) (map (Printf.sprintf "%x") (int_range 0 15))) in
+          map3 (fun trace span flags -> Printf.sprintf "00-%s-%s-%s" trace span flags) (hex 32) (hex 16) (oneof_list [ "00"; "01" ]))
+        (fun text ->
+          match Telemetry.Context.of_traceparent text with
+          | Some context -> Telemetry.Context.traceparent context = text
+          | None -> String.sub text 3 32 = String.make 32 '0' || String.sub text 36 16 = String.make 16 '0' || Test.fail_report "refused");
+      Test.make ~name:"a traceparent of any text is read or refused, never raises" ~count ~print:(Printf.sprintf "%S") Pbt.utf8 (fun text ->
+          match Telemetry.Context.of_traceparent text with
+          | Some _ | None -> true
+          | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+      Test.make ~name:"an MCP server's tools become an API module or a refusal, whatever their names and schemas" ~count
+        ~print:(fun tools -> String.concat ", " (List.map (fun (name, schema) -> name ^ " " ^ Yojson.Safe.to_string schema) tools))
+        Gen.(list_size (int_range 0 4) (pair (oneof [ Pbt.key; oneof_list [ "get_user"; "get-user"; "type"; "list.items"; "2fa" ] ]) schema))
+        (fun tools ->
+          match
+            Integration.Bridge.api ~module_name:"Sample" ~integration:"sample"
+              (List.map (fun (name, schema) -> { Integration.Client.name; about = ""; access = Reads; schema }) tools)
+          with
+          | Ok _ | Error _ -> true
+          | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+    ]
