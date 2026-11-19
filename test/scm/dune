@@ -1,6 +1,6 @@
 (copy_files# ../../integrations/{tool,files,files_search,git,lsp_text,lsp_json}.ml)
 
 (tests
- (names test_hunks test_search)
+ (names test_hunks test_search test_text)
  (modules :standard)
  (libraries yojson unix re))
