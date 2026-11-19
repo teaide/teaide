@@ -18,3 +18,4 @@ val append : t -> session:Protocol.session_id -> Protocol.body -> Protocol.event
 val last : t -> int
 val since : t -> int -> Protocol.event list
 val after : t -> int -> Protocol.event list Lwt.t
+val awaited : t -> from:int -> (Protocol.body -> 'a option) -> 'a Lwt.t

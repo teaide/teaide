@@ -1,0 +1,247 @@
+type turn = { reply : string; usage : Llm.usage }
+
+(** One part of a recorded goal: its first replies, and those after the person returned its diff. *)
+type part = { part : string; turns : turn list; again : turn list }
+
+(** A recorded goal: found by a piece of its text. *)
+type goal = { goal : string; planner : turn list; parts : part list }
+
+type t =
+  | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
+  | Anthropic of { model : string; key : string }  (** The Claude Messages API. *)
+  | Replay of { script : string; goals : goal list }  (** Recorded replies; no tokens are spent. *)
+
+type cue = Widget | Planning of { goal : string } | Doing of { goal : string; part : string; round : int }
+
+let read ~project =
+  let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
+  match Yojson.Safe.from_file file with
+  | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = file }))
+  | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
+  | json -> (
+      let open Yojson.Safe.Util in
+      let text key = to_string_option (member key json) in
+      match text "provider" with
+      | Some "command" ->
+          Option.to_result ~none:(`Model Protocol.Command_missing)
+            (Option.map
+               (fun command -> Command { command; args = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" json))) })
+               (text "command"))
+      | Some "anthropic" ->
+          Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
+            (Option.map
+               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key })
+               (Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") (fun key -> if key = "" then None else Some key)))
+      | Some "replay" -> (
+          let script =
+            Option.fold ~none:file
+              ~some:(fun path -> if Filename.is_relative path then Filename.concat project path else path)
+              (text "script")
+          in
+          let turns json =
+            List.map
+              (fun turn ->
+                let count key = Option.value ~default:0 (to_int_option (member key turn)) in
+                {
+                  reply =
+                    (match member "reply" turn with
+                    | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
+                    | other -> Option.value ~default:"" (to_string_option other));
+                  usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = 0 };
+                })
+              (Option.value ~default:[] (to_option to_list json))
+          in
+          match Yojson.Safe.from_file script with
+          | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = script }))
+          | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
+          | recorded ->
+              Ok
+                (Replay
+                   {
+                     script;
+                     goals =
+                       List.map
+                         (fun goal ->
+                           {
+                             goal = Option.value ~default:"" (to_string_option (member "goal" goal));
+                             planner = turns (member "planner" goal);
+                             parts =
+                               List.map
+                                 (fun part ->
+                                   {
+                                     part = Option.value ~default:"" (to_string_option (member "part" part));
+                                     turns = turns (member "turns" part);
+                                     again = turns (member "again" part);
+                                   })
+                                 (Option.value ~default:[] (to_option to_list (member "parts" goal)));
+                           })
+                         (Option.value ~default:[] (to_option to_list (member "goals" recorded)));
+                   }))
+      | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
+      | None -> Error (`Model Protocol.Provider_missing))
+
+let name = function
+  | Command { command; args } -> String.concat " " (command :: args)
+  | Anthropic { model; _ } -> model
+  | Replay { script; _ } -> "replay " ^ Filename.basename script
+
+let turn t ~cue ~system history =
+  let estimated text = (String.length text + 3) / 4 in
+  Telemetry.Span.lwt Nested "model.turn"
+    [ ("teaide.model", `String (name t)); ("teaide.turn", `Int (List.length history)) ]
+  @@ fun span ->
+  Lwt.map
+    (fun result ->
+      Result.iter
+        (fun (reply : Llm.reply) ->
+          Telemetry.Span.set span [ ("teaide.tokens.input", `Int reply.usage.input); ("teaide.tokens.output", `Int reply.usage.output) ])
+        result;
+      Telemetry.Span.outcome span
+        (function
+          | `Model (fault : Protocol.model_fault) -> (
+              match fault with
+              | Command_exited { command; code } -> Printf.sprintf "command_exited %s %d" command code
+              | Command_killed { command; signal } -> Printf.sprintf "command_killed %s %d" command signal
+              | Request_failed { report } -> "request_failed " ^ report
+              | Answer_garbled { report } -> "answer_garbled " ^ report
+              | Api_refused { code; message } -> "api_refused " ^ code ^ " " ^ message
+              | Replay_unmatched { cue } -> "replay_unmatched " ^ cue
+              | Replay_exhausted { cue; turn } -> Printf.sprintf "replay_exhausted %s %d" cue turn
+              | Replay_for_agents_only -> "replay_for_agents_only")
+          | _ -> "")
+        result)
+  @@
+  match t with
+  | Replay { goals; _ } ->
+      let lowered = String.lowercase_ascii in
+      let within text piece =
+        let text = lowered text and piece = lowered piece in
+        let n = String.length piece in
+        let rec at i = i + n <= String.length text && (String.sub text i n = piece || at (i + 1)) in
+        n > 0 && at 0
+      in
+      let told = List.length (List.filter (fun (message : Llm.message) -> message.role = Assistant) history) in
+      let found label turns =
+        Option.fold
+          ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
+          ~some:(fun turns ->
+            Option.to_result
+              ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 }))
+              (Option.map (fun turn -> { Llm.text = turn.reply; usage = turn.usage }) (List.nth_opt turns told)))
+          turns
+      in
+      let recorded text = List.find_opt (fun (goal : goal) -> within text goal.goal) goals in
+      Lwt.return
+        (match cue with
+        | Widget -> Error (`Model Protocol.Replay_for_agents_only)
+        | Planning { goal } -> found ("planner: " ^ goal) (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
+        | Doing { goal; part; round } ->
+            found ("part: " ^ part)
+              (Option.bind (recorded goal) (fun recorded ->
+                   Option.map
+                     (fun (found : part) -> if round = 0 then found.turns else found.again)
+                     (List.find_opt (fun (recorded : part) -> within part recorded.part) recorded.parts))))
+  | Command { command; args } ->
+      let prompt =
+        match history with
+        | [ { Llm.role = User; text } ] -> system ^ "\n\n" ^ text
+        | _ ->
+            String.concat "\n\n"
+              (system
+              :: List.map
+                   (fun (message : Llm.message) ->
+                     (match message.role with User -> "## The harness\n\n" | Assistant -> "## You\n\n") ^ message.text)
+                   history
+              @ [ "## You" ])
+      in
+      let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
+      Lwt.bind (Lwt_io.write process#stdin prompt) (fun () ->
+          Lwt.bind (Lwt_io.close process#stdin) (fun () ->
+              Lwt.bind (Lwt_io.read process#stdout) (fun output ->
+                  Lwt.map
+                    (function
+                      | Unix.WEXITED 0 ->
+                          Ok
+                            {
+                              Llm.text = output;
+                              usage = { Llm.unused with input = estimated prompt; output = estimated output };
+                            }
+                      | Unix.WEXITED code -> Error (`Model (Protocol.Command_exited { command; code }))
+                      | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
+                          Error (`Model (Protocol.Command_killed { command; signal })))
+                    process#close)))
+  | Anthropic { model; key } ->
+      Lwt_preemptive.detach
+        (fun () ->
+          let body = Buffer.create 16384 in
+          let curl = Curl.init () in
+          Fun.protect
+            ~finally:(fun () -> Curl.cleanup curl)
+            (fun () ->
+              Curl.set_url curl "https://api.anthropic.com/v1/messages";
+              Curl.set_post curl true;
+              Curl.set_timeout curl 600;
+              Curl.set_httpheader curl
+                [
+                  "content-type: application/json";
+                  "anthropic-version: 2023-06-01";
+                  "anthropic-beta: server-side-fallback-2026-07-01";
+                  "x-api-key: " ^ key;
+                ];
+              Curl.set_postfields curl
+                (Yojson.Safe.to_string
+                   (`Assoc
+                      [
+                        ("model", `String model);
+                        ("max_tokens", `Int 16000);
+                        ("thinking", `Assoc [ ("type", `String "adaptive") ]);
+                        ("output_config", `Assoc [ ("effort", `String "high") ]);
+                        ("fallbacks", `String "default");
+                        ("system", `String system);
+                        ( "messages",
+                          `List
+                            (List.map
+                               (fun (message : Llm.message) ->
+                                 `Assoc
+                                   [
+                                     ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
+                                     ("content", `String message.text);
+                                   ])
+                               history) );
+                      ]));
+              Curl.set_writefunction curl (fun chunk -> Buffer.add_string body chunk; String.length chunk);
+              match Curl.perform curl with
+              | exception Curl.CurlException (_, _, report) -> Error (`Model (Protocol.Request_failed { report }))
+              | () -> (
+                  let open Yojson.Safe.Util in
+                  match Yojson.Safe.from_string (Buffer.contents body) with
+                  | exception Yojson.Json_error report -> Error (`Model (Protocol.Answer_garbled { report }))
+                  | json -> (
+                      let count key = Option.value ~default:0 (to_int_option (member key (member "usage" json))) in
+                      match (member "error" json, member "stop_reason" json) with
+                      | `Null, `String "refusal" ->
+                          let category = Option.value ~default:"" (to_string_option (member "category" (member "stop_details" json))) in
+                          Error (`Model (Protocol.Api_refused { code = "refusal"; message = category }))
+                      | `Null, _ ->
+                          Ok
+                            {
+                              Llm.text =
+                                String.concat ""
+                                  (List.filter_map
+                                     (fun block -> if member "type" block = `String "text" then to_string_option (member "text" block) else None)
+                                     (Option.value ~default:[] (to_option to_list (member "content" json))));
+                              usage =
+                                {
+                                  input = count "input_tokens";
+                                  output = count "output_tokens";
+                                  cached = count "cache_read_input_tokens";
+                                  written = count "cache_creation_input_tokens";
+                                };
+                            }
+                      | error, _ ->
+                          let text key = Option.value ~default:"" (to_string_option (member key error)) in
+                          Error (`Model (Protocol.Api_refused { code = text "type"; message = text "message" }))))))
+        ()
+
+let answer t ~system prompt =
+  Lwt.map (Result.map (fun (reply : Llm.reply) -> reply.text)) (turn t ~cue:Widget ~system [ { Llm.role = User; text = prompt } ])

@@ -17,7 +17,8 @@
   teagent.live
   teagent.wire
   teagent.handler
-  teagent.device))
+  teagent.device
+  consent))
 
 (rule
  (targets library.ml)

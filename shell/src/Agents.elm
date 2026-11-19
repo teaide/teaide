@@ -1,13 +1,13 @@
-module Agents exposing (Event(..), Tally, canvas, header, tally)
+module Agents exposing (Event(..), Tally, canvas, endingText, faultText, header, stopText, tally)
 
-import Board exposing (Agent, Diff, Goal, Pending(..), Phase(..))
+import Board exposing (Agent, Course(..), Diff, Goal, Pending(..), Phase(..))
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Html.Keyed
 import Json.Encode as Encode
-import Protocol exposing (DecisionId, DiffId)
+import Protocol exposing (AgentId, ConsentCall(..), ConsentId, DecisionId, DiffId, GoalId, Grant(..))
 import Widget exposing (State(..))
 
 
@@ -17,12 +17,15 @@ type Event
     = Answered DecisionId String
     | Reviewed Int
     | Accepted DiffId
+    | Consented ConsentId Grant
+    | StoppedGoal GoalId
+    | StoppedAgent AgentId
 
 
 {-| How many agents stand in each state.
 -}
 type alias Tally =
-    { running : Int, queued : Int, done : Int, failed : Int, agents : Int }
+    { running : Int, queued : Int, done : Int, failed : Int, stopped : Int, agents : Int }
 
 
 tally : Board.Board -> Tally
@@ -34,7 +37,7 @@ tally board =
         count state =
             List.length (List.filter (\agent -> phaseState agent.phase == state) agents)
     in
-    { running = count Running, queued = count Queued, done = count Done, failed = count Widget.Failed, agents = List.length agents }
+    { running = count Running, queued = count Queued, done = count Done, failed = count Widget.Failed, stopped = count Widget.Stopped, agents = List.length agents }
 
 
 header : Board.Board -> Html Event
@@ -69,6 +72,7 @@ header board =
                 , ( Queued, counted.queued, "queued" )
                 , ( Done, counted.done, "done" )
                 , ( Widget.Failed, counted.failed, "failed" )
+                , ( Widget.Stopped, counted.stopped, "stopped" )
                 ]
         , actions =
             if waiting == 0 then
@@ -82,11 +86,35 @@ header board =
         }
 
 
-canvas : List Goal -> Dict String Agent -> Dict String Diff -> Dict String Board.Decision -> List Pending -> Html Event
-canvas goals agents diffs decisions order =
+canvas : List Goal -> Dict String Agent -> Dict String Diff -> Dict String Board.Decision -> Dict String Board.Consent -> Dict String Board.Conflict -> List Pending -> Html Event
+canvas goals agents diffs decisions consents conflicts order =
     let
         board =
-            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, order = order, hosted = Dict.empty, hostedOrder = [] }
+            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, consents = consents, conflicts = conflicts, order = order, hosted = Dict.empty, hostedOrder = [] }
+
+        courseOf goalId =
+            List.head
+                (List.filterMap
+                    (\goal ->
+                        if Protocol.goalIdToString goal.id == Protocol.goalIdToString goalId then
+                            Just goal.course
+
+                        else
+                            Nothing
+                    )
+                    goals
+                )
+
+        stopAgent agent =
+            case ( agent.phase, courseOf agent.goal ) of
+                ( Spawned, Just (Launched _) ) ->
+                    [ button "ghost" "Stop" (StoppedAgent agent.id) ]
+
+                ( Working _, Just (Launched _) ) ->
+                    [ button "ghost" "Stop" (StoppedAgent agent.id) ]
+
+                _ ->
+                    []
 
         goalKey goal =
             "g-" ++ Protocol.goalIdToString goal
@@ -109,9 +137,9 @@ canvas goals agents diffs decisions order =
                     )
                 )
 
-        tile key kind body =
+        tile key goal kind body =
             ( key
-            , Html.div [ attribute "slot" ("node-" ++ key), class ("cds--tile node " ++ kind), id key ]
+            , Html.div [ attribute "slot" ("node-" ++ key), attribute "data-goal" (Protocol.goalIdToString goal), class ("cds--tile node " ++ kind), id key ]
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-3" ] body ]
             )
 
@@ -122,7 +150,21 @@ canvas goals agents diffs decisions order =
             Html.p [ class ("cds--type-body-compact-01 " ++ tone) ] [ Html.text text ]
 
         spent agent =
-            Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text (grouped agent.tokens ++ " tokens") ]
+            Html.div [ class "cds--stack-horizontal cds--stack-scale-3 node-foot" ]
+                (Html.p [ class "cds--type-label-01 tone-muted" ]
+                    [ Html.text
+                        (grouped agent.tokens
+                            ++ " tokens"
+                            ++ (if List.isEmpty agent.touched then
+                                    ""
+
+                                else
+                                    " · " ++ counting (List.length agent.touched) "file"
+                               )
+                        )
+                    ]
+                    :: stopAgent agent
+                )
 
         button kind label event =
             Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", Html.Events.onClick event ] [ Html.text label ]
@@ -130,7 +172,7 @@ canvas goals agents diffs decisions order =
         agentNode agent =
             case Board.pendingFor agent.id board of
                 (Question decision) :: _ ->
-                    tile (agentKey agent.id)
+                    tile (agentKey agent.id) agent.goal
                         "agent needs-you"
                         [ Widget.statusTag NeedsYou (Widget.stateWord NeedsYou)
                         , title agent.task
@@ -141,7 +183,7 @@ canvas goals agents diffs decisions order =
                         ]
 
                 (Review diff) :: _ ->
-                    tile (agentKey agent.id)
+                    tile (agentKey agent.id) agent.goal
                         "agent needs-you"
                         [ Widget.statusTag NeedsYou (Widget.stateWord NeedsYou)
                         , title agent.task
@@ -153,8 +195,38 @@ canvas goals agents diffs decisions order =
                         , spent agent
                         ]
 
+                (Permission consent) :: _ ->
+                    tile (agentKey agent.id) agent.goal
+                        "agent needs-you"
+                        [ Widget.statusTag NeedsYou (Widget.stateWord NeedsYou)
+                        , title agent.task
+                        , detail ""
+                            (case consent.call of
+                                IntegrationCall call ->
+                                    "Wants to call " ++ call.integration ++ "." ++ call.tool
+
+                                TeagentQuestion asked ->
+                                    asked.question
+                            )
+                        , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                            [ button "tertiary" "Allow once" (Consented consent.id Once)
+                            , button "ghost" "Review" (Reviewed (positionOf (Permission consent)))
+                            ]
+                        , spent agent
+                        ]
+
+                (Clash conflict) :: _ ->
+                    tile (agentKey agent.id) agent.goal
+                        "agent needs-you"
+                        [ Widget.statusTag NeedsYou (Widget.stateWord NeedsYou)
+                        , title agent.task
+                        , detail "" ("Merge conflict in " ++ String.join ", " conflict.files)
+                        , button "ghost" "Review" (Reviewed (positionOf (Clash conflict)))
+                        , spent agent
+                        ]
+
                 [] ->
-                    tile (agentKey agent.id)
+                    tile (agentKey agent.id) agent.goal
                         "agent"
                         [ Widget.statusTag (phaseState agent.phase) (Widget.stateWord (phaseState agent.phase))
                         , title agent.task
@@ -171,6 +243,12 @@ canvas goals agents diffs decisions order =
 
                                 Board.Failed reason ->
                                     reason
+
+                                Faulted fault ->
+                                    faultText fault
+
+                                Board.Stopped cause ->
+                                    stopText cause
                             )
                         , spent agent
                         ]
@@ -182,13 +260,41 @@ canvas goals agents diffs decisions order =
                         mine =
                             Board.agentsOf goal board
                     in
-                    tile (goalKey goal.id)
+                    let
+                        tokens =
+                            List.foldl (\agent sum -> sum + agent.tokens) 0 mine
+
+                        budget limit =
+                            Widget.view (Widget.Gauge { label = grouped tokens ++ " of " ++ grouped limit ++ " tokens", value = toFloat tokens, max = toFloat limit })
+
+                        branch name =
+                            Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted" ]
+                                [ Widget.icon "branch" [], Html.span [ class "cds--type-label-01" ] [ Html.text (name ++ " · " ++ counting goal.merged "merge") ] ]
+                    in
+                    tile (goalKey goal.id) goal.id
                         "goal"
-                        [ Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted" ]
+                        (Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted" ]
                             [ Widget.icon "flag" [], Html.span [ class "cds--type-label-01" ] [ Html.text "Goal" ] ]
-                        , Html.p [ class "cds--type-heading-compact-02" ] [ Html.text goal.text ]
-                        , Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text (counting (List.length mine) "agent") ]
-                        ]
+                            :: Html.p [ class "cds--type-heading-compact-02" ] [ Html.text goal.text ]
+                            :: (case goal.course of
+                                    Written ->
+                                        [ Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text (counting (List.length mine) "agent") ] ]
+
+                                    Launched launched ->
+                                        [ budget launched.budget
+                                        , branch launched.branch
+                                        , Html.node "cds-button"
+                                            [ attribute "kind" "danger-tertiary", attribute "size" "sm", class "goal-stop", Html.Events.onClick (StoppedGoal goal.id) ]
+                                            [ Html.text "Stop goal", Widget.icon "stop--filled" [ attribute "slot" "icon" ] ]
+                                        ]
+
+                                    Ended launched ending ->
+                                        [ budget launched.budget
+                                        , branch launched.branch
+                                        , Widget.statusTag (endingState ending) (endingText ending)
+                                        ]
+                               )
+                        )
                         :: List.map agentNode mine
                 )
                 goals
@@ -220,7 +326,25 @@ canvas goals agents diffs decisions order =
             , property "scene"
                 (Encode.object
                     [ ( "stamp", Encode.string (String.join " " (List.map Tuple.first nodes) ++ "/" ++ String.join " " (List.map (\( from, to ) -> from ++ ">" ++ to) edges)) )
-                    , ( "nodes", Encode.list (\( key, _ ) -> Encode.object [ ( "id", Encode.string key ), ( "width", Encode.int 320 ), ( "height", Encode.int 160 ) ]) nodes )
+                    , ( "nodes"
+                      , Encode.list
+                        (\( key, _ ) ->
+                            Encode.object
+                                [ ( "id", Encode.string key )
+                                , ( "width", Encode.int 320 )
+                                , ( "height"
+                                  , Encode.int
+                                        (if String.startsWith "g-" key then
+                                            232
+
+                                         else
+                                            184
+                                        )
+                                  )
+                                ]
+                        )
+                        nodes
+                  )
                     , ( "edges", Encode.list (\( from, to ) -> Encode.object [ ( "source", Encode.string from ), ( "target", Encode.string to ) ]) edges )
                     ]
                 )
@@ -242,6 +366,116 @@ phaseState phase =
 
         Board.Failed _ ->
             Widget.Failed
+
+        Faulted _ ->
+            Widget.Failed
+
+        Board.Stopped _ ->
+            Widget.Stopped
+
+
+endingState : Protocol.GoalEnding -> State
+endingState ending =
+    case ending of
+        Protocol.Completed _ ->
+            Done
+
+        Protocol.Stopped ->
+            Widget.Stopped
+
+        Protocol.OverBudget _ ->
+            Widget.Stopped
+
+        _ ->
+            Widget.Failed
+
+
+endingText : Protocol.GoalEnding -> String
+endingText ending =
+    case ending of
+        Protocol.Completed done ->
+            "Done, " ++ counting done.merged "diff" ++ " merged"
+
+        Protocol.Stopped ->
+            "Stopped"
+
+        Protocol.OverBudget over ->
+            "Stopped at the budget: " ++ grouped over.spent ++ " of " ++ grouped over.budget ++ " tokens"
+
+        Protocol.PlanFailed ->
+            "The planner did not make a plan"
+
+        Protocol.PlanEmpty ->
+            "The plan had no parts"
+
+        Protocol.IsolationFailed failed ->
+            "No worktree for the goal: " ++ failed.report
+
+
+stopText : Protocol.StopCause -> String
+stopText cause =
+    case cause of
+        Protocol.PersonStopped ->
+            "Stopped by you"
+
+        Protocol.BudgetSpent ->
+            "Stopped: the goal spent its token budget"
+
+        Protocol.CoreRestarted ->
+            "Stopped: the core restarted"
+
+
+faultText : Protocol.AgentFault -> String
+faultText fault =
+    case fault of
+        Protocol.ProgramNeverCompiled _ ->
+            "Its program did not compile in 4 rounds"
+
+        Protocol.ModelUnreachable reached ->
+            "The model failed: " ++ modelFaultText reached.fault
+
+        Protocol.ProgramsExhausted ->
+            "Stopped after 8 programs without an answer"
+
+        Protocol.ReplyMissing ->
+            "The model sent no reply"
+
+        Protocol.HoleOpen hole ->
+            "Left a hole: " ++ hole.question
+
+        Protocol.MergeFailed failed ->
+            "Could not branch or merge: " ++ failed.report
+
+        Protocol.ReturnedTooOften returned ->
+            "You returned its diff " ++ String.fromInt returned.times ++ " times"
+
+
+modelFaultText : Protocol.ModelFault -> String
+modelFaultText fault =
+    case fault of
+        Protocol.CommandExited exited ->
+            exited.command ++ " exited with " ++ String.fromInt exited.code
+
+        Protocol.CommandKilled killed ->
+            killed.command ++ " was killed by signal " ++ String.fromInt killed.signal
+
+        Protocol.RequestFailed failed ->
+            failed.report
+
+        Protocol.AnswerGarbled garbled ->
+            "an unreadable answer: " ++ garbled.report
+
+        Protocol.ApiRefused refused ->
+            refused.code ++ " " ++ refused.message
+
+        Protocol.ReplayUnmatched unmatched ->
+            "the replay script has no turns for " ++ unmatched.cue
+
+        Protocol.ReplayExhausted exhausted ->
+            "the replay script ran out at turn " ++ String.fromInt exhausted.turn ++ " of " ++ exhausted.cue
+
+        Protocol.ReplayForAgentsOnly ->
+            "a replay script answers agents only"
 
 
 counting : Int -> String -> String

@@ -1,0 +1,4 @@
+(library
+ (name model)
+ (public_name teaide.model)
+ (libraries protocol telemetry yojson lwt lwt.unix unix curl teagent.llm))

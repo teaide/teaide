@@ -1,0 +1,4 @@
+(library
+ (name consent)
+ (public_name teaide.consent)
+ (libraries protocol log lwt teagent.device))

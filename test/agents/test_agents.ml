@@ -1,0 +1,168 @@
+let failures = ref 0
+
+let check name outcome =
+  match outcome with
+  | Ok () -> Printf.printf "ok    %s\n" name
+  | Error reason ->
+      incr failures;
+      Printf.printf "FAIL  %s: %s\n" name reason
+
+let within text piece =
+  let n = String.length piece in
+  let rec at i = i + n <= String.length text && (String.sub text i n = piece || at (i + 1)) in
+  at 0
+
+let holds name text pieces =
+  check name
+    (Option.fold ~none:(Ok ()) ~some:(fun missing -> Error ("missing " ^ missing)) (List.find_opt (fun piece -> not (within text piece)) pieces))
+
+let tool name access properties required : Integration.Client.tool =
+  {
+    name;
+    about = name;
+    access;
+    schema =
+      `Assoc
+        [
+          ("type", `String "object");
+          ("properties", `Assoc (List.map (fun (key, kind) -> (key, `Assoc [ ("type", `String kind) ])) properties));
+          ("required", `List (List.map (fun key -> `String key) required));
+        ];
+  }
+
+let git ~cwd arguments =
+  match Unix.system (Filename.quote_command "git" ("-C" :: cwd :: arguments) ^ " >/dev/null 2>&1") with
+  | Unix.WEXITED 0 -> ()
+  | _ -> failwith ("git " ^ String.concat " " arguments)
+
+let write path text = Out_channel.with_open_bin path (fun channel -> output_string channel text)
+
+let () =
+  (match
+     Integration.Bridge.api ~module_name:"Slack" ~integration:"slack"
+       [
+         tool "slack_list_channels" Reads [] [];
+         tool "slack_post_message" Changes [ ("channel_id", "string"); ("text", "string") ] [ "channel_id"; "text" ];
+         tool "slack_get_channel_history" Reads [ ("channel_id", "string"); ("limit", "integer") ] [ "channel_id" ];
+       ]
+   with
+  | Error reason -> check "an MCP server becomes an API module" (Error reason)
+  | Ok api ->
+      holds "an MCP server becomes an API module with typed calls" (Api.source api)
+        [
+          "slackPostMessage : { channelId : String, text : String } -> Task ApiErr String";
+          "slackGetChannelHistory : { channelId : String } -> { limit : Maybe Int } -> Task ApiErr String";
+          "slackListChannels : Task ApiErr String";
+        ];
+      check "a changing tool is a POST, a reading one a GET"
+        (match
+           ( Option.map (fun (operation : Api.operation) -> operation.meth) (Api.operation api "slackPostMessage"),
+             Option.map (fun (operation : Api.operation) -> operation.meth) (Api.operation api "slackListChannels") )
+         with
+        | Some Post, Some Get -> Ok ()
+        | _ -> Error "methods");
+      check "a call's arguments go back to the tool's JSON keys"
+        (Option.fold ~none:(Error "no operation")
+           ~some:(fun operation ->
+             match
+               Integration.Bridge.arguments api operation
+                 (Value.V_record
+                    [
+                      ( "options",
+                        V_record
+                          [ ("limit", V_constr { constructor = { module_name = "Maybe"; name = "Just" }; arguments = [ V_number 5. ] }) ] );
+                      ("required", V_record [ ("channelId", V_string "C01") ]);
+                    ])
+             with
+             | `Assoc [ ("channel_id", `String "C01"); ("limit", `Int 5) ] -> Ok ()
+             | other -> Error (Yojson.Safe.to_string other))
+           (Api.operation api "slackGetChannelHistory")));
+  let project = Filename.temp_dir "teaide-agents" "" in
+  Unix.mkdir (Filename.concat project ".teaide") 0o755;
+  write (Filename.concat project "script.json")
+    {|{ "goals": [ { "goal": "posts API", "planner": [ { "reply": ["first", "turn"], "input": 10, "output": 2 } ],
+       "parts": [ { "part": "route.ts", "turns": [ { "reply": "edit", "output": 7 } ], "again": [ { "reply": "again" } ] } ] } ] }|};
+  write (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) {|{ "provider": "replay", "script": "script.json" }|};
+  (match Model.read ~project with
+  | Error _ -> check "the replay provider reads its script" (Error "not read")
+  | Ok model ->
+      let turn cue history = Lwt_main.run (Model.turn model ~cue ~system:"" history) in
+      let user = { Llm.role = User; text = "task" } and assistant = { Llm.role = Assistant; text = "reply" } in
+      check "a replayed turn answers with the recorded text and usage"
+        (match turn (Planning { goal = "Fix the posts API crash" }) [ user ] with
+        | Ok { text = "first\nturn"; usage = { input = 10; output = 2; _ } } -> Ok ()
+        | _ -> Error "wrong turn");
+      check "a session past its recorded turns is exhausted"
+        (match turn (Planning { goal = "posts api" }) [ user; assistant; user ] with
+        | Error (`Model (Protocol.Replay_exhausted { turn = 2; _ })) -> Ok ()
+        | _ -> Error "not exhausted");
+      check "a reworked part answers from again"
+        (match turn (Doing { goal = "the posts API"; part = "fix app/api/posts/route.ts"; round = 1 }) [ user ] with
+        | Ok { text = "again"; _ } -> Ok ()
+        | _ -> Error "not again");
+      check "an unrecorded goal is unmatched"
+        (match turn (Planning { goal = "something else" }) [ user ] with
+        | Error (`Model (Protocol.Replay_unmatched _)) -> Ok ()
+        | _ -> Error "matched");
+      check "a widget is not replayed"
+        (match turn Widget [ user ] with Error (`Model Protocol.Replay_for_agents_only) -> Ok () | _ -> Error "replayed"));
+  let repo = Filename.temp_dir "teaide-worktree" "" in
+  git ~cwd:repo [ "init"; "-q"; "-b"; "main" ];
+  write (Filename.concat repo "notes.txt") "one\ntwo\nthree\n";
+  git ~cwd:repo [ "add"; "-A" ];
+  git ~cwd:repo [ "-c"; "user.name=T"; "-c"; "user.email=t@e"; "commit"; "-qm"; "start" ];
+  let run promise = Lwt_main.run promise in
+  (match run (Worktree.opened ~project:repo ~name:"g1") with
+  | Error (`Worktree error) -> check "a goal gets a worktree" (Error (Worktree.report error))
+  | Ok goal -> (
+      check "a goal gets a worktree on its branch" (if Worktree.branch goal = "teaide/g1" then Ok () else Error (Worktree.branch goal));
+      match (run (Worktree.branched goal ~name:"g1-a1"), run (Worktree.branched goal ~name:"g1-a2")) with
+      | Ok first, Ok second -> (
+          write (Filename.concat (Worktree.directory first) "notes.txt") "one\nTWO\nthree\n";
+          write (Filename.concat (Worktree.directory second) "notes.txt") "one\n2\nthree\n";
+          ignore (run (Worktree.committed first ~message:"first"));
+          ignore (run (Worktree.committed second ~message:"second"));
+          check "the first agent's branch merges into the goal branch"
+            (match run (Worktree.merged ~into:goal first) with Ok (Merged _) -> Ok () | _ -> Error "not merged");
+          check "the second one conflicts on the same line"
+            (match run (Worktree.merged ~into:goal second) with
+            | Ok (Conflicted [ "notes.txt" ]) -> Ok ()
+            | _ -> Error "no conflict");
+          check "taking the agent's side resolves it"
+            (match run (Worktree.resolved ~into:goal second Theirs) with
+            | Ok _ when In_channel.with_open_bin (Filename.concat (Worktree.directory goal) "notes.txt") In_channel.input_all = "one\n2\nthree\n" -> Ok ()
+            | _ -> Error "not resolved");
+          check "the person's checkout is untouched"
+            (if In_channel.with_open_bin (Filename.concat repo "notes.txt") In_channel.input_all = "one\ntwo\nthree\n" then Ok () else Error "changed"))
+      | _ -> check "agents get worktrees" (Error "no branch")));
+  check "outside a repository there is no worktree"
+    (match run (Worktree.opened ~project:(Filename.temp_dir "teaide-plain" "") ~name:"g1") with
+    | Error (`Worktree (Worktree.Not_a_repository _)) -> Ok ()
+    | _ -> Error "a worktree");
+  let dir = Filename.temp_dir "teaide-consent" "" in
+  (match Log.open_ ~dir with
+  | Error _ -> check "consent log" (Error "no log")
+  | Ok log ->
+      let session = Protocol.Session_id "s" and agent = Protocol.Agent_id "a1" in
+      ignore (Log.append log ~session (Goal_created { goal = Goal_id "g1"; text = "goal" }));
+      ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t" }));
+      ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t" }));
+      let call = Protocol.Integration_call { integration = "slack"; tool = "slack_post_message"; arguments = `Assoc [] } in
+      let asked = Consent.ask log ~session (For_agent agent) call in
+      check "a call without a grant asks the person" (match Lwt.state asked with Sleep -> Ok () | _ -> Error "answered");
+      let consent =
+        List.find_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> Some consent | _ -> None) (Log.since log 0)
+      in
+      Option.iter (fun consent -> ignore (Log.append log ~session (Consent_answered { consent; grant = Always }))) consent;
+      check "Always lets the call through" (match run asked with Device.Agrees -> Ok () | Declines -> Error "declined");
+      check "Always holds for another agent of the goal"
+        (match Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a2")) call) with Return Agrees -> Ok () | _ -> Error "asked again");
+      check "Always does not hold for another tool"
+        (match
+           Lwt.state
+             (Consent.ask log ~session (For_agent agent)
+                (Integration_call { integration = "slack"; tool = "slack_delete"; arguments = `Assoc [] }))
+         with
+        | Sleep -> Ok ()
+        | _ -> Error "granted"));
+  if !failures > 0 then exit 1

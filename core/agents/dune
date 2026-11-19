@@ -1,0 +1,25 @@
+(library
+ (name agents)
+ (public_name teaide.agents)
+ (libraries
+  protocol
+  log
+  consent
+  worktree
+  integration
+  model
+  telemetry
+  trace.core
+  lwt
+  lwt.unix
+  unix
+  yojson
+  teagent.session
+  teagent.driver
+  teagent.os
+  teagent.handler
+  teagent.device
+  teagent.tools
+  teagent.api
+  teagent.llm
+  teagent.value))

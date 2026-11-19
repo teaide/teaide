@@ -133,7 +133,11 @@ Recording every operation would drown the files: the hub polls every widget sour
 | `mcp.server <tool>` | `teaide-mcp`, `Traced.call` | `Remote` from `params._meta.traceparent`, else `Entry` | `teaide.mcp.server`, `teaide.tool`, `mcp.method.name`; error status with the `Tool.failure` code and text |
 | `lsp.request <method>` | `teaide-mcp lsp`, `Lsp_session.request` | `Nested` | `lsp.method`, `teaide.lsp.server` |
 | `maker.attempt` | core, `Maker.ask` | `Entry` | `teaide.attempt`; a retry nests under the attempt it follows |
-| `model.answer` | core, `Model.answer` | `Entry` | `teaide.model`; error status with the model fault |
+| `model.turn` | core, `Model.turn` (widgets and agents) | `Nested` | `teaide.model`, `teaide.turn`, `teaide.tokens.input`, `teaide.tokens.output`; error status with the model fault |
+| `agents.goal` | core, `Agents.start` | `Entry` (under `command input.submit`) | `teaide.goal`; the root of a goal's trace |
+| `agents.session` | core, `Agents` | `Nested` | `teaide.goal`, `teaide.agent`, `teaide.task`; one teagent session (the planner, a part, a rework) |
+| `agents.step` | core, `Agents` | manual, under the session | `teaide.agent`, `teaide.step`; from one `step` the model names to the next |
+| `agents.call` | core, `Agents` | `Nested` | `teaide.agent`, `teaide.call` (`read`, `edit`, `api.Slack.slackPostMessage`, …); teagent's `handler.call` nests under it |
 
 Logs: `widget.failed` (error, with `teaide.widget` and `teaide.failure`), and every `trace` message from libraries.
 
@@ -263,7 +267,7 @@ Imported first by `shell/kit/kit.js`, before the elements are defined. It sets u
 - `core/server/server.ml`: POST bodies in `Request`, `POST /v1/traces`, `command <kind>` spans from the frame's `traceparent`, socket frame and byte counters.
 - `core/widgets/host.ml`: `widget.build`, `widget.update`, `widget.listen`, `widget.view`, tree and patch counters, a `widget.failed` log.
 - `core/integration/hub.ml`, `client.ml`: `integration.call` spans and latency, `_meta.traceparent`.
-- `core/maker/maker.ml`, `model.ml`: `maker.attempt`, `model.answer`.
+- `core/maker/maker.ml`, `model.ml`: `maker.attempt`, `model.answer` (now `core/model`, `model.turn`).
 - `integrations/rpc.ml`: `Traced.start` and `Traced.call` around `tool.run`; `integrations/lsp_session.ml`: `lsp.request`.
 - `dune` files of `bin`, `server`, `widgets`, `integration`, `maker`, `test/sandbox`: the `telemetry` library.
 - `shell/package.json`, `shell/package-lock.json`: the six `@opentelemetry` packages; `shell/kit/kit.js`: the import. Run `npm install && npm run kit` after applying.

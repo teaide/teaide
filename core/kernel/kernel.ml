@@ -24,6 +24,8 @@ type elsewhere = {
     unit Lwt.t;
   widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -125,6 +127,34 @@ let handle t elsewhere ~reply (command : Protocol.command) =
       | Open () -> append (Decision_answered { decision; choice })
       | Closed Settled -> problem (Decision_settled { decision })
       | Closed Missing -> problem (Decision_not_found { decision }))
+  | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply
+  | Agent_stop { agent } -> elsewhere.agent_stop ~agent ~reply
+  | Consent_answer { consent; grant } -> (
+      match
+        ( List.assoc_opt grant [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny) ],
+          pending
+            (function Protocol.Consent_asked asked when asked.consent = consent -> Some () | _ -> None)
+            (function
+              | Protocol.Consent_answered answered when answered.consent = consent -> `Settles
+              | _ -> `Other) )
+      with
+      | None, _ -> problem (Command_unreadable { fault = Unknown_tag { variant = "grant"; given = grant } })
+      | Some grant, Open () -> append (Consent_answered { consent; grant })
+      | Some _, Closed Settled -> problem (Consent_settled { consent })
+      | Some _, Closed Missing -> problem (Consent_not_found { consent }))
+  | Merge_resolve { diff; side } -> (
+      match
+        ( List.assoc_opt side [ ("theirs", Protocol.Theirs); ("ours", Protocol.Ours) ],
+          pending
+            (function Protocol.Merge_conflicted conflicted when conflicted.diff = diff -> Some () | _ -> None)
+            (function
+              | Protocol.Merge_resolved resolved when resolved.diff = diff -> `Settles
+              | _ -> `Other) )
+      with
+      | None, _ -> problem (Command_unreadable { fault = Unknown_tag { variant = "side"; given = side } })
+      | Some side, Open () -> append (Merge_resolved { diff; side })
+      | Some _, Closed Settled -> problem (Conflict_settled { diff })
+      | Some _, Closed Missing -> problem (Conflict_not_found { diff }))
   | File_list { query } -> reply (File_listed { query; paths = Workspace.list t.workspace ~query })
   | File_open { path = text } ->
       path text (fun found ->

@@ -1,0 +1,23 @@
+(** A git worktree on a branch of its own: one for a goal, one for each of its agents, under
+    [.teaide/worktrees/] in the project. *)
+
+type t
+
+(** Why git did not do what was asked. *)
+type error =
+  | Not_a_repository of string  (** The project is not inside a git repository. *)
+  | Git_failed of { arguments : string list; code : int; output : string }
+
+(** How merging an agent's branch into the goal's went. *)
+type merged =
+  | Merged of string  (** The commit on the goal branch. *)
+  | Conflicted of string list  (** The files both sides changed; the merge was aborted. *)
+
+val opened : project:string -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
+val branched : t -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
+val directory : t -> string
+val branch : t -> string
+val committed : t -> message:string -> (unit, [> `Worktree of error ]) result Lwt.t
+val merged : into:t -> t -> (merged, [> `Worktree of error ]) result Lwt.t
+val resolved : into:t -> t -> Protocol.side -> (string, [> `Worktree of error ]) result Lwt.t
+val report : error -> string

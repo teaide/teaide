@@ -1,6 +1,9 @@
 module Board exposing
     ( Agent
     , Board
+    , Conflict
+    , Consent
+    , Course(..)
     , Decision
     , Diff
     , Goal
@@ -19,7 +22,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AgentId, Author(..), Body(..), DecisionId, DiffId, Event, GoalId, Hunk, WidgetFailure, WidgetId, agentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
+import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), ConsentCall, ConsentId, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, Side, StopCause, WidgetFailure, WidgetId, agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
 
 
 type Phase
@@ -27,14 +30,24 @@ type Phase
     | Working { step : Int, doing : String }
     | Finished String
     | Failed String
+    | Faulted AgentFault
+    | Stopped StopCause
 
 
 type alias Agent =
-    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int }
+    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int, touched : List String }
+
+
+{-| How far a goal got: only written down, run by agents on a branch with a token budget, or ended.
+-}
+type Course
+    = Written
+    | Launched { budget : Int, branch : String, model : String }
+    | Ended { budget : Int, branch : String } GoalEnding
 
 
 type alias Goal =
-    { id : GoalId, text : String, agents : List AgentId }
+    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int }
 
 
 type Resolution
@@ -42,6 +55,17 @@ type Resolution
     | Accepted
     | Returned String
     | Answered String
+    | Granted Grant
+    | Resolved Side
+    | Withdrawn
+
+
+type alias Consent =
+    { id : ConsentId, asker : Asker, call : ConsentCall, resolution : Resolution }
+
+
+type alias Conflict =
+    { diff : DiffId, goal : GoalId, files : List String, author : Maybe AgentId, resolution : Resolution }
 
 
 type alias Diff =
@@ -55,6 +79,8 @@ type alias Decision =
 type Pending
     = Question Decision
     | Review Diff
+    | Permission Consent
+    | Clash Conflict
 
 
 type Shown
@@ -74,6 +100,8 @@ type alias Board =
     , tokens : Int
     , diffs : Dict String Diff
     , decisions : Dict String Decision
+    , consents : Dict String Consent
+    , conflicts : Dict String Conflict
     , order : List Pending
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
@@ -82,7 +110,7 @@ type alias Board =
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [] }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [] }
 
 
 apply : Event -> Board -> Board
@@ -100,12 +128,149 @@ settle body board =
         agent id change =
             { board | agents = Dict.update (agentIdToString id) (Maybe.map change) board.agents }
 
+        goalOf id change =
+            { board
+                | goals =
+                    List.map
+                        (\g ->
+                            if goalIdToString g.id == goalIdToString id then
+                                change g
+
+                            else
+                                g
+                        )
+                        board.goals
+            }
+
         resolveDiff id resolution =
             { board | diffs = Dict.update (diffIdToString id) (Maybe.map (\d -> { d | resolution = resolution })) board.diffs }
     in
     case body of
         GoalCreated goal ->
-            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [] } ] }
+            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0 } ] }
+
+        GoalLaunched launched ->
+            goalOf launched.goal (\g -> { g | course = Launched { budget = launched.budget, branch = launched.branch, model = launched.model } })
+
+        GoalEnded ended ->
+            goalOf ended.goal
+                (\g ->
+                    { g
+                        | course =
+                            case g.course of
+                                Launched launched ->
+                                    Ended { budget = launched.budget, branch = launched.branch } ended.ending
+
+                                _ ->
+                                    Ended { budget = 0, branch = "" } ended.ending
+                    }
+                )
+
+        DiffMerged merged ->
+            goalOf merged.goal (\g -> { g | merged = g.merged + 1 })
+
+        AgentTouched touched ->
+            agent touched.agent
+                (\a ->
+                    { a
+                        | touched =
+                            List.foldl
+                                (\path kept ->
+                                    if List.member path kept then
+                                        kept
+
+                                    else
+                                        kept ++ [ path ]
+                                )
+                                a.touched
+                                (touched.read ++ touched.changed)
+                    }
+                )
+
+        AgentStopped halted ->
+            let
+                stopped =
+                    agent halted.agent (\a -> { a | phase = Stopped halted.cause })
+
+                mine id =
+                    agentIdToString id == agentIdToString halted.agent
+
+                withdrawn resolution =
+                    case resolution of
+                        Open ->
+                            Withdrawn
+
+                        other ->
+                            other
+
+                byAuthor author record =
+                    case author of
+                        ByAgent id ->
+                            if mine id then
+                                { record | resolution = withdrawn record.resolution }
+
+                            else
+                                record
+
+                        ByPerson ->
+                            record
+
+                byAsker asker record =
+                    case asker of
+                        ForAgent id ->
+                            if mine id then
+                                { record | resolution = withdrawn record.resolution }
+
+                            else
+                                record
+
+                        ForWidget _ ->
+                            record
+            in
+            { stopped
+                | decisions = Dict.map (\_ d -> byAsker (ForAgent d.agent) d) stopped.decisions
+                , diffs = Dict.map (\_ d -> byAuthor d.author d) stopped.diffs
+                , consents = Dict.map (\_ c -> byAsker c.asker c) stopped.consents
+                , conflicts = Dict.map (\_ c -> Maybe.withDefault c (Maybe.map (\author -> byAsker (ForAgent author) c) c.author)) stopped.conflicts
+            }
+
+        AgentFaulted faulted ->
+            agent faulted.agent (\a -> { a | phase = Faulted faulted.fault })
+
+        ConsentAsked asked ->
+            let
+                consent =
+                    { id = asked.consent, asker = asked.asker, call = asked.call, resolution = Open }
+            in
+            { board | consents = Dict.insert (consentIdToString asked.consent) consent board.consents, order = board.order ++ [ Permission consent ] }
+
+        ConsentAnswered answered ->
+            { board | consents = Dict.update (consentIdToString answered.consent) (Maybe.map (\c -> { c | resolution = Granted answered.grant })) board.consents }
+
+        MergeConflicted conflicted ->
+            let
+                conflict =
+                    { diff = conflicted.diff
+                    , goal = conflicted.goal
+                    , files = conflicted.files
+                    , author =
+                        Maybe.andThen
+                            (\d ->
+                                case d.author of
+                                    ByAgent author ->
+                                        Just author
+
+                                    ByPerson ->
+                                        Nothing
+                            )
+                            (Dict.get (diffIdToString conflicted.diff) board.diffs)
+                    , resolution = Open
+                    }
+            in
+            { board | conflicts = Dict.insert (diffIdToString conflicted.diff) conflict board.conflicts, order = board.order ++ [ Clash conflict ] }
+
+        MergeResolved resolved ->
+            { board | conflicts = Dict.update (diffIdToString resolved.diff) (Maybe.map (\c -> { c | resolution = Resolved resolved.side })) board.conflicts }
 
         AgentSpawned spawned ->
             let
@@ -126,6 +291,7 @@ settle body board =
                         , task = spawned.task
                         , phase = Spawned
                         , tokens = 0
+                        , touched = []
                         }
                         board.agents
             }
@@ -262,6 +428,14 @@ queue board =
                 Review diff ->
                     Dict.get (diffIdToString diff.id) board.diffs
                         |> Maybe.andThen (\current -> openOnly current.resolution (Review current))
+
+                Permission consent ->
+                    Dict.get (consentIdToString consent.id) board.consents
+                        |> Maybe.andThen (\current -> openOnly current.resolution (Permission current))
+
+                Clash conflict ->
+                    Dict.get (diffIdToString conflict.diff) board.conflicts
+                        |> Maybe.andThen (\current -> openOnly current.resolution (Clash current))
         )
         board.order
 
@@ -291,5 +465,16 @@ pendingFor id board =
 
                         ByPerson ->
                             False
+
+                Permission consent ->
+                    case consent.asker of
+                        ForAgent agent ->
+                            agentIdToString agent == agentIdToString id
+
+                        ForWidget _ ->
+                            False
+
+                Clash conflict ->
+                    Maybe.map agentIdToString conflict.author == Just (agentIdToString id)
         )
         (queue board)

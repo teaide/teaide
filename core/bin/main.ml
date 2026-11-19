@@ -58,6 +58,7 @@ let () =
       in
       let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
+      let agents = Agents.create log ~session ~project:root_dir ~hub in
       let elsewhere =
         {
           Kernel.widget_event = Widgets.Host.event host;
@@ -75,12 +76,23 @@ let () =
                   | Some wish ->
                       Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
                       Lwt.return_unit
-                  | None -> reply (Protocol.Problem { problem = Router_not_connected })));
+                  | None ->
+                      reply
+                        (Result.fold
+                           ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
+                           ~error:(fun problem -> Protocol.Problem { problem })
+                           (Agents.start agents text))));
           widget_create =
             (fun ~name ~integration ~tool ~arguments ->
               Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
           auto_view = Widgets.Host.view host;
+          goal_stop =
+            (fun ~goal ~reply ->
+              Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_goal agents goal));
+          agent_stop =
+            (fun ~agent ~reply ->
+              Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_agent agents agent));
         }
       in
       Lwt_main.run

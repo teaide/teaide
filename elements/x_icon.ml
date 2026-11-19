@@ -54,6 +54,9 @@ end = struct
       "locked";
       "document--view";
       "renew";
+      "stop--filled";
+      "branch";
+      "plug";
       "notification/20";
       "bot/20";
       "meter/20";

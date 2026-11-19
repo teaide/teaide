@@ -1,0 +1,209 @@
+{
+ "goals": [
+  {
+   "goal": "posts API crash",
+   "planner": [
+    {
+     "reply": [
+      "Looking at Sentry and the posts routes first.",
+      "",
+      "```elm",
+      "module Main exposing (main)",
+      "",
+      "import Agent exposing (..)",
+      "import Sentry",
+      "",
+      "",
+      "main : Task String String",
+      "main =",
+      "    Sentry.searchIssues",
+      "        |> mapErr (\\_ -> \"Sentry did not answer\")",
+      "        |> andThen",
+      "            (\\issues ->",
+      "                grep { pattern = \"db.post\", glob = \"app/api/**\" }",
+      "                    |> map (\\found -> issues ++ \"\\n\\n\" ++ String.join \"\\n\" (List.unique (List.map .path found)))",
+      "            )",
+      "```"
+     ],
+     "input": 6200,
+     "output": 380
+    },
+    {
+     "reply": [
+      "TAXONOMY-4F: production still runs the 1.3.2 Prisma client, which queries posts.authorId after the migration renamed the column, so GET /api/posts crashes at app/api/posts/route.ts:23.",
+      "- Read the Sentry issue TAXONOMY-4F and confirm with the person which routes the fix covers",
+      "- Make GET /api/posts in app/api/posts/route.ts log the Prisma error and answer 503 instead of a bare 500",
+      "- Tell #taxonomy-dev in Slack what broke and what the fix is"
+     ],
+     "input": 7400,
+     "output": 210
+    }
+   ],
+   "parts": [
+    {
+     "part": "the Sentry issue",
+     "turns": [
+      {
+       "reply": [
+        "Reading the stack trace of TAXONOMY-4F and the route it points at.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "import Sentry",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    Sentry.getIssueDetails { issueId = \"TAXONOMY-4F\" }",
+        "        |> mapErr (\\_ -> \"Sentry did not answer\")",
+        "        |> andThen",
+        "            (\\issue ->",
+        "                read \"app/api/posts/route.ts\"",
+        "                    |> mapErr (\\_ -> \"the route file is missing\")",
+        "                    |> map (\\route -> issue ++ \"\\n\\n\" ++ route)",
+        "            )",
+        "```"
+       ],
+       "input": 6100,
+       "output": 340
+      },
+      {
+       "reply": [
+        "Asking whether the fix should cover the [postId] route too.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "import Person",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    Person.ask \"TAXONOMY-4G fails the same way in app/api/posts/[postId]/route.ts. Should this goal cover that route too?\"",
+        "        [ \"Yes, both routes\", \"Only GET /api/posts\" ]",
+        "        |> mapErr (\\_ -> \"nobody answered\")",
+        "```"
+       ],
+       "input": 8300,
+       "output": 260
+      },
+      {
+       "reply": [
+        "Confirmed: TAXONOMY-4F fails in GET at app/api/posts/route.ts:23 (db.post.findMany) because the live Prisma client still queries posts.authorId. The person's choice about TAXONOMY-4G is the value my last program returned."
+       ],
+       "input": 8900,
+       "output": 120
+      }
+     ]
+    },
+    {
+     "part": "app/api/posts/route.ts",
+     "turns": [
+      {
+       "reply": [
+        "Catching the Prisma error in GET /api/posts.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    edit",
+        "        { path = \"app/api/posts/route.ts\"",
+        "        , old = \"    return new Response(JSON.stringify(posts))\\n  } catch (error) {\\n    return new Response(null, { status: 500 })\\n  }\"",
+        "        , new = \"    return new Response(JSON.stringify(posts))\\n  } catch (error) {\\n    console.error(\\\"GET /api/posts failed\\\", error)\\n    return new Response(JSON.stringify({ error: \\\"posts_unavailable\\\" }), { status: 503 })\\n  }\"",
+        "        }",
+        "        |> mapErr (\\_ -> \"the GET handler is not where I expected\")",
+        "        |> map (\\_ -> \"GET /api/posts answers 503 when Prisma fails\")",
+        "```"
+       ],
+       "input": 6400,
+       "output": 520
+      },
+      {
+       "reply": [
+        "GET /api/posts now logs the Prisma error and answers 503 with posts_unavailable instead of a bare 500."
+       ],
+       "input": 7600,
+       "output": 90
+      }
+     ],
+     "again": [
+      {
+       "reply": [
+        "Adding Retry-After to the 503, as the reviewer asked.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    edit",
+        "        { path = \"app/api/posts/route.ts\"",
+        "        , old = \"    return new Response(JSON.stringify(posts))\\n  } catch (error) {\\n    return new Response(null, { status: 500 })\\n  }\"",
+        "        , new = \"    return new Response(JSON.stringify(posts))\\n  } catch (error) {\\n    console.error(\\\"GET /api/posts failed\\\", error)\\n    return new Response(JSON.stringify({ error: \\\"posts_unavailable\\\" }), {\\n      status: 503,\\n      headers: { \\\"Retry-After\\\": \\\"30\\\" },\\n    })\\n  }\"",
+        "        }",
+        "        |> mapErr (\\_ -> \"the GET handler is not where I expected\")",
+        "        |> map (\\_ -> \"GET /api/posts answers 503 when Prisma fails\")",
+        "```"
+       ],
+       "input": 6900,
+       "output": 560
+      },
+      {
+       "reply": [
+        "GET /api/posts now logs the Prisma error and answers 503 with posts_unavailable and Retry-After: 30."
+       ],
+       "input": 8100,
+       "output": 90
+      }
+     ]
+    },
+    {
+     "part": "in Slack",
+     "turns": [
+      {
+       "reply": [
+        "Posting the summary to #taxonomy-dev.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "import Slack",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    Slack.slackPostMessage",
+        "        { channelId = \"C01\"",
+        "        , text = \"GET /api/posts fails with TAXONOMY-4F: prod still runs the 1.3.2 Prisma client after the author_id migration. A fix that answers 503 instead of crashing is in review in TeaIDE.\"",
+        "        }",
+        "        |> mapErr (\\_ -> \"Slack did not take the message\")",
+        "```"
+       ],
+       "input": 5800,
+       "output": 300
+      },
+      {
+       "reply": [
+        "The summary for #taxonomy-dev went through Slack.slackPostMessage; the value above says whether Slack took it."
+       ],
+       "input": 6500,
+       "output": 80
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

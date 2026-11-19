@@ -6,8 +6,9 @@ import Html exposing (Html)
 import Html.Attributes exposing (attribute, class)
 import Html.Events
 import Modal
+import Json.Decode as Decode
 import Json.Encode
-import Protocol exposing (Author(..), DecisionId, DiffId, agentIdToString, decisionIdToString, diffIdToString)
+import Protocol exposing (Asker(..), Author(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, widgetIdToString)
 import Widget exposing (Direction(..), Tone(..), Widget(..))
 
 
@@ -18,11 +19,14 @@ type alias Actions msg =
     , return : DiffId -> msg
     , answer : DecisionId -> String -> msg
     , noted : String -> msg
+    , consent : ConsentId -> Grant -> msg
+    , resolve : DiffId -> Side -> msg
+    , ignored : msg
     }
 
 
-view : Actions msg -> { position : Int, note : String } -> Board -> Html msg
-view actions at board =
+view : Actions msg -> { position : Int, note : String } -> Dict.Dict String Decode.Value -> Board -> Html msg
+view actions at drawn board =
     let
         pending =
             Board.queue board
@@ -78,6 +82,112 @@ view actions at board =
                     ]
                 ]
                 []
+
+        Just (Permission consent) ->
+            let
+                asker =
+                    case consent.asker of
+                        ForAgent agent ->
+                            "Asked by " ++ author agent
+
+                        ForWidget widget ->
+                            "Asked by the widget " ++ widgetIdToString widget
+
+                scope =
+                    case consent.asker of
+                        ForAgent _ ->
+                            "Always for this goal"
+
+                        ForWidget _ ->
+                            "Always for this widget"
+
+                field label value =
+                    Html.div [ class "cds--stack-vertical cds--stack-scale-1" ]
+                        [ Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text label ]
+                        , Html.p [ class "cds--type-body-compact-01" ] [ Html.text value ]
+                        ]
+
+                snippet text =
+                    Html.node "cds-code-snippet" [ attribute "type" "multi", attribute "hide-copy-button" "" ] [ Html.text text ]
+
+                ( heading, body ) =
+                    case consent.call of
+                        IntegrationCall call ->
+                            ( "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+                            , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Integration" call.integration, field "Tool" call.tool ]
+                              , Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text "Arguments" ]
+                              , Html.div [ class "consent-arguments cds--layer-two" ]
+                                    [ case Dict.get ("consent:" ++ consentIdToString consent.id) drawn of
+                                        Just tree ->
+                                            case
+                                                Decode.decodeValue
+                                                    (Widget.fromWire
+                                                        { scope = "consent"
+                                                        , press = \_ -> actions.ignored
+                                                        , submit = \_ _ -> actions.ignored
+                                                        , embed = \_ _ -> Text Muted ""
+                                                        , folds = Dict.empty
+                                                        , fold = \_ _ -> actions.ignored
+                                                        }
+                                                        []
+                                                    )
+                                                    tree
+                                            of
+                                                Ok widget ->
+                                                    Widget.view widget
+
+                                                Err _ ->
+                                                    snippet (Json.Encode.encode 2 call.arguments)
+
+                                        Nothing ->
+                                            Widget.view (Widget.Skeleton 3)
+                                    ]
+                              ]
+                            )
+
+                        TeagentQuestion asked ->
+                            ( "Allow this?", [ snippet asked.question ] )
+
+            in
+            Modal.view { name = "queue", label = place, heading = heading, size = Modal.Medium, close = actions.close }
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    (Widget.view (Text Muted asker)
+                        :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
+                        :: Html.node "cds-inline-notification"
+                            [ attribute "kind" "warning"
+                            , attribute "low-contrast" ""
+                            , attribute "hide-close-button" ""
+                            , attribute "title" "It cannot be taken back."
+                            , attribute "subtitle" "This call changes something outside TeaIDE. Nothing runs until you allow it."
+                            ]
+                            []
+                        :: body
+                        ++ [ hint "J / K to move through the queue · Esc to close" ]
+                    )
+                ]
+                [ footerButton "danger" "Deny" (actions.consent consent.id Deny)
+                , footerButton "secondary" scope (actions.consent consent.id Always)
+                , footerButton "primary" "Allow once" (actions.consent consent.id Once)
+                ]
+
+        Just (Clash conflict) ->
+            Modal.view { name = "queue", label = place, heading = "Merge conflict", size = Modal.Medium, close = actions.close }
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    [ Widget.view
+                        (Text Muted
+                            ("The goal branch and the accepted diff from "
+                                ++ Maybe.withDefault "an agent" (Maybe.map author conflict.author)
+                                ++ " both changed these files."
+                            )
+                        )
+                    , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("conflict:" ++ diffIdToString conflict.diff)) ] []
+                    , Html.ul [ class "cds--list--unordered" ] (List.map (\file -> Html.li [ class "cds--list__item" ] [ Html.text file ]) conflict.files)
+                    , hint "J / K to move through the queue · Esc to close"
+                    ]
+                ]
+                [ footerButton "secondary" "Keep the goal branch" (actions.resolve conflict.diff Ours)
+                , footerButton "primary" "Take the agent's change" (actions.resolve conflict.diff Theirs)
+                ]
 
         Just (Review diff) ->
             Modal.view { name = "queue", label = place, heading = diff.claim, size = Modal.Large, close = actions.close }

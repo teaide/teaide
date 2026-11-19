@@ -1,4 +1,4 @@
-type t = { integration : string; api : Api.t; token : Config.token option; workspace : Tools.t }
+type t = { api : Api.t; token : Config.token option; workspace : Tools.t }
 
 type error =
   | Unreadable of string
@@ -14,7 +14,7 @@ let json_of_error error =
   | Unsupported version -> tagged "unsupported" [ ("version", `String version) ]
   | Rejected reason -> tagged "rejected" [ ("reason", `String reason) ]
 
-let load ~integration ~name ~spec ~base ~token =
+let load ~name ~spec ~base ~token =
   let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
   let converted swagger =
     let rec pointed = function
@@ -176,7 +176,6 @@ let load ~integration ~name ~spec ~base ~token =
     (Result.map
        (fun api ->
          {
-           integration;
            api;
            token;
            workspace =
@@ -197,16 +196,6 @@ let owned t name =
   match String.split_on_char '.' name with
   | [ "api"; module_name; key ] when module_name = Api.name t.api -> Api.operation t.api key
   | _ -> None
-
-let class_of t ~name =
-  Option.map
-    (fun (operation : Api.operation) ->
-      match operation.meth with
-      | Api.Get | Head -> Value.Pure
-      | Post | Put | Patch | Delete ->
-          Value.Irreversible
-            { question = t.integration ^ ": " ^ operation.key; declined = Device.refused ~name "The person did not allow this call." })
-    (owned t name)
 
 let answer t ~name argument =
   Option.map

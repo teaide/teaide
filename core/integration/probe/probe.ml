@@ -71,7 +71,7 @@ let () =
           | Error error -> Lwt.return (failed (error :> Integration.Hub.error))))
   | _ :: "openapi" :: spec :: name :: rest ->
       Lwt_main.run
-        (Lwt.bind (Integration.Openapi.load ~integration:name ~name ~spec ~base:None ~token:None) (function
+        (Lwt.bind (Integration.Openapi.load ~name ~spec ~base:None ~token:None) (function
           | Error error -> Lwt.return (failed (error :> Integration.Hub.error))
           | Ok api -> (
               Printf.printf "%d operations, base %s\n%!"
