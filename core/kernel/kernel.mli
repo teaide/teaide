@@ -10,6 +10,7 @@ type elsewhere = {
     text:string option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
+      (** Runs in the background, so a consent card it waits on can be answered on the same socket. *)
   tool_call :
     call:string ->
     integration:string ->
