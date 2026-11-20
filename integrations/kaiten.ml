@@ -546,46 +546,74 @@ let world =
           ];
       };
     datadog =
-      {
-        World.Datadog.monitors =
-          [
-            (4101, "Checkout: error rate > 5%", "checkout", "sum(last_5m):errors{service:checkout} / hits{service:checkout} > 0.05", "P1", "08:56");
-            (4107, "Checkout: orders without an address", "checkout", "logs(\"reading 'street'\").index(\"*\").rollup(\"count\").last(\"5m\") > 50", "P2", "08:58");
-            (4102, "Payments: SBP p95 > 3s", "payments", "p95(last_10m):sbp.request.duration{env:prod} > 3000", "P2", "09:04");
-            (4103, "Push: APNs delivery < 90%", "push", "avg(last_15m):push.delivered{platform:ios} / push.sent{platform:ios} < 0.9", "P3", "07:40");
-            (4104, "API: 5xx > 1%", "api", "sum(last_5m):http.5xx{service:api} / http.requests{service:api} > 0.01", "P2", "yesterday 21:15");
-            (4105, "Web: LCP p75 > 2.5s", "web", "p75(last_30m):rum.lcp{service:web} > 2500", "P3", "2 days ago");
-            (4106, "Postgres: replica lag > 30s", "api", "max(last_5m):postgresql.replication_delay{env:prod} > 30", "P2", "yesterday 03:10");
-          ];
-        statuses = [ (4101, "Alert"); (4107, "Alert"); (4102, "Alert"); (4103, "Warn"); (4104, "OK"); (4105, "OK"); (4106, "OK") ];
-        metrics =
-          ( ( [ "error"; "checkout" ],
-              "sum:trace.http.request.errors{service:checkout}.as_rate() / hits * 100",
-              "%",
-              [ 0.4; 0.5; 0.4; 0.6; 0.5; 0.4; 0.5; 0.6; 0.5; 0.4; 0.7; 6.8; 8.4; 9.1; 8.7; 7.9; 8.2; 7.6; 7.1; 6.9; 7.4; 6.8; 6.5; 6.2 ] ),
-            [
-            ( [ "sbp"; "latency"; "payments"; "p95" ],
-              "p95:sbp.request.duration{env:prod}",
-              "ms",
-              [ 410.; 430.; 420.; 450.; 440.; 460.; 430.; 470.; 520.; 610.; 890.; 1400.; 2900.; 4800.; 5100.; 5000.; 4700.; 3900.; 3200.; 2600.; 2100.; 1800.; 1500.; 1300. ] );
-            ( [ "rps"; "hits"; "requests"; "api" ],
-              "sum:trace.http.request.hits{service:api}.as_rate()",
-              "req/s",
-              [ 180.; 192.; 205.; 220.; 236.; 251.; 262.; 270.; 284.; 296.; 301.; 315.; 322.; 330.; 341.; 338.; 352.; 360.; 371.; 366.; 380.; 392.; 401.; 410. ] );
-            ] );
-        logs =
-          [
-            ("09:41", "checkout", "error", "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88");
-            ("09:40", "payments", "error", "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1047");
-            ("09:38", "push", "warn", "APNs: BadDeviceToken for 212 tokens, batch=ios-7731");
-            ("09:35", "api", "info", "GET /v1/restaurants 200 84ms");
-            ("09:31", "checkout", "error", "Order 1050 rejected: delivery address is empty");
-            ("09:20", "payments", "warn", "Duplicate capture detected for order 1049 (KAI-113)");
-            ("09:06", "payments", "error", "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1044");
-            ("08:58", "checkout", "error", "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88");
-            ("08:46", "web", "info", "Deployed web 2.4.0-rc3 (dpl_7Hq2wR)");
-          ];
-      };
+      (let errors = "sum:trace.http.request.errors{service:checkout}.as_rate() / sum:trace.http.request.hits{service:checkout}.as_rate() * 100" in
+       let sbp = "p95:sbp.request.duration{env:prod}" in
+       let hits = "sum:trace.http.request.hits{service:api}.as_rate()" in
+       let monitor id name kind service query priority state triggered =
+         { World.Datadog.id; name; kind; service; query; message = name ^ ". @pagerduty-" ^ service; priority; state; sound = Notifying; triggered }
+       in
+       let log time service status message = { World.Datadog.time; service; status; host = "prod-" ^ service ^ "-1"; message } in
+       {
+         World.Datadog.site = "https://app.datadoghq.eu";
+         start = "2026-11-18T08:00:00Z";
+         monitors =
+           [
+             monitor 4101 "Checkout: error rate > 5%" "metric alert" "checkout" "sum(last_5m):sum:trace.http.request.errors{service:checkout}.as_count() / sum:trace.http.request.hits{service:checkout}.as_count() > 0.05" 1 Alert (Some "2026-11-18T08:56:00Z");
+             monitor 4107 "Checkout: orders without an address" "log alert" "checkout" "logs(\"reading 'street'\").index(\"*\").rollup(\"count\").last(\"5m\") > 50" 2 Alert (Some "2026-11-18T08:58:00Z");
+             monitor 4102 "Payments: SBP p95 > 3s" "metric alert" "payments" "percentile(last_10m):p95:sbp.request.duration{env:prod} > 3000" 2 Alert (Some "2026-11-18T09:04:00Z");
+             monitor 4103 "Push: APNs delivery < 90%" "metric alert" "push" "avg(last_15m):avg:push.delivered{platform:ios} / avg:push.sent{platform:ios} < 0.9" 3 Warn (Some "2026-11-18T07:40:00Z");
+             monitor 4104 "API: 5xx > 1%" "metric alert" "api" "sum(last_5m):sum:http.5xx{service:api}.as_count() / sum:http.requests{service:api}.as_count() > 0.01" 2 Ok (Some "2026-11-17T21:15:00Z");
+             monitor 4105 "Web: LCP p75 > 2.5s" "rum alert" "web" "rum(\"service:web\").rollup(\"pc75\", \"@view.largest_contentful_paint\").last(\"30m\") > 2500000000" 3 Ok (Some "2026-11-16T10:00:00Z");
+             monitor 4106 "Postgres: replica lag > 30s" "metric alert" "api" "max(last_5m):max:postgresql.replication_delay{env:prod} > 30" 2 Ok (Some "2026-11-17T03:10:00Z");
+           ];
+         metrics =
+           ( {
+               words = [ "error"; "checkout" ];
+               query = errors;
+               name = "trace.http.request.errors";
+               unit = "%";
+               values = [ 0.4; 0.5; 0.4; 0.6; 0.5; 0.4; 0.5; 0.6; 0.5; 0.4; 0.7; 6.8; 8.4; 9.1; 8.7; 7.9; 8.2; 7.6; 7.1; 6.9; 7.4; 6.8; 6.5; 6.2 ];
+             },
+             [
+               {
+                 words = [ "sbp"; "latency"; "payments"; "p95" ];
+                 query = sbp;
+                 name = "sbp.request.duration";
+                 unit = "ms";
+                 values = [ 410.; 430.; 420.; 450.; 440.; 460.; 430.; 470.; 520.; 610.; 890.; 1400.; 2900.; 4800.; 5100.; 5000.; 4700.; 3900.; 3200.; 2600.; 2100.; 1800.; 1500.; 1300. ];
+               };
+               {
+                 words = [ "rps"; "hits"; "requests"; "api" ];
+                 query = hits;
+                 name = "trace.http.request.hits";
+                 unit = "req/s";
+                 values = [ 180.; 192.; 205.; 220.; 236.; 251.; 262.; 270.; 284.; 296.; 301.; 315.; 322.; 330.; 341.; 338.; 352.; 360.; 371.; 366.; 380.; 392.; 401.; 410. ];
+               };
+             ] );
+         logs =
+           [
+             log "2026-11-18T09:41:00Z" "checkout" "error" "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88";
+             log "2026-11-18T09:40:00Z" "payments" "error" "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1047";
+             log "2026-11-18T09:38:00Z" "push" "warn" "APNs: BadDeviceToken for 212 tokens, batch=ios-7731";
+             log "2026-11-18T09:35:00Z" "api" "info" "GET /v1/restaurants 200 84ms";
+             log "2026-11-18T09:31:00Z" "checkout" "error" "Order 1050 rejected: delivery address is empty";
+             log "2026-11-18T09:20:00Z" "payments" "warn" "Duplicate capture detected for order 1049 (KAI-113)";
+             log "2026-11-18T09:06:00Z" "payments" "error" "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1044";
+             log "2026-11-18T08:58:00Z" "checkout" "error" "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88";
+             log "2026-11-18T08:46:00Z" "web" "info" "Deployed web 2.4.0-rc3 (dpl_7Hq2wR)";
+           ];
+         dashboards =
+           [
+             {
+               id = "kai-checkout";
+               title = "Kaiten checkout";
+               about = "Errors and payments";
+               author = "Igor";
+               modified = "2026-11-17T12:00:00Z";
+               tiles = [ { title = "Checkout error rate"; query = errors }; { title = "SBP p95"; query = sbp }; { title = "API requests per second"; query = hits } ];
+             };
+           ];
+       });
     pagerduty =
       {
         World.Pagerduty.you = "PKAI000";

@@ -923,45 +923,165 @@ let world =
           ];
       };
     datadog =
-      {
-        World.Datadog.monitors =
-          [
-            (5101, "api: 5xx on /api/posts > 5%", "api", "sum(last_5m):trace.next.request.errors{service:api,resource_name:get_/api/posts} / hits > 0.05", "P1", "08:52");
-            (5102, "api: Prisma P2022 errors", "api", "logs(\"P2022\").index(\"*\").rollup(\"count\").last(\"5m\") > 20", "P2", "08:53");
-            (5103, "api: PATCH /api/posts/[postId] p95 > 1s", "api", "p95(last_10m):trace.next.request.duration{resource_name:patch_/api/posts/_postid_} > 1", "P3", "09:10");
-            (5104, "webhooks: Stripe signature failures", "webhooks", "sum(last_15m):stripe.webhook.signature_failed{env:prod} > 5", "P2", "yesterday 21:15");
-            (5105, "web: LCP p75 > 2.5s on /dashboard", "web", "p75(last_30m):rum.lcp{view:/dashboard} > 2500", "P3", "2 days ago");
-            (5106, "db: pgbouncer clients waiting > 30", "db", "max(last_5m):pgbouncer.pools.cl_waiting{env:prod} > 30", "P2", "09:02");
-          ];
-        statuses = [ (5101, "Alert"); (5102, "Alert"); (5103, "Warn"); (5104, "OK"); (5105, "OK"); (5106, "Alert") ];
-        metrics =
-          ( ( [ "error"; "5xx"; "posts"; "api" ],
-              "sum:trace.next.request.errors{service:api,resource_name:get_/api/posts}.as_rate() / hits * 100",
-              "%",
-              [ 0.3; 0.2; 0.3; 0.4; 0.3; 0.2; 0.3; 0.4; 0.3; 14.8; 38.2; 41.5; 40.9; 39.7; 42.3; 40.1; 37.8; 36.2; 35.9; 34.4; 33.8; 30.2; 28.7; 27.9 ] ),
-            [
-              ( [ "latency"; "p95"; "prisma"; "db" ],
-                "p95:prisma.query.duration{service:api,env:prod}",
-                "ms",
-                [ 38.; 41.; 40.; 42.; 39.; 44.; 43.; 40.; 45.; 180.; 640.; 910.; 1220.; 1310.; 1280.; 1190.; 1050.; 980.; 940.; 870.; 820.; 760.; 700.; 690. ] );
-              ( [ "rps"; "hits"; "requests" ],
-                "sum:trace.next.request.hits{service:api}.as_rate()",
-                "req/s",
-                [ 42.; 45.; 49.; 53.; 58.; 61.; 66.; 70.; 74.; 79.; 88.; 96.; 101.; 99.; 104.; 108.; 112.; 109.; 115.; 118.; 121.; 119.; 124.; 127. ] );
-            ] );
-        logs =
-          [
-            ("09:41", "api", "error", "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts");
-            ("09:40", "api", "error", "PrismaClientKnownRequestError P2022 in verifyCurrentUserHasAccessToPost, PATCH /api/posts/clp8x2k0a0001");
-            ("09:38", "web", "warn", "Hydration mismatch in ThemeProvider: server light, client dark");
-            ("09:35", "webhooks", "info", "POST /api/webhooks/stripe 200 invoice.payment_succeeded");
-            ("09:31", "db", "warn", "pgbouncer: 38 clients waiting, pool size 40");
-            ("09:20", "billing", "warn", "Two active subscriptions for customer cus_PaperplaneRita (TAX-138)");
-            ("09:06", "api", "error", "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42' in BillingPage");
-            ("08:58", "api", "error", "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts");
-            ("08:41", "deploy", "info", "prisma migrate deploy: applied 20261118083500_posts_author_id_snake_case");
-          ];
-      };
+      (let errors = "sum:trace.next.request.errors{service:api,resource_name:get_/api/posts}.as_rate() / sum:trace.next.request.hits{service:api,resource_name:get_/api/posts}.as_rate() * 100" in
+       let latency = "p95:prisma.query.duration{service:api,env:prod}" in
+       let hits = "sum:trace.next.request.hits{service:api}.as_rate()" in
+       let waiting = "max:pgbouncer.pools.cl_waiting{env:prod}" in
+       let log time service status host message = { World.Datadog.time; service; status; host; message } in
+       {
+         World.Datadog.site = "https://app.datadoghq.com";
+         start = "2026-11-18T08:00:00Z";
+         monitors =
+           [
+             {
+               id = 5101;
+               name = "api: 5xx on /api/posts > 5%";
+               kind = "metric alert";
+               service = "api";
+               query = "sum(last_5m):sum:trace.next.request.errors{service:api,resource_name:get_/api/posts}.as_count() / sum:trace.next.request.hits{service:api,resource_name:get_/api/posts}.as_count() > 0.05";
+               message = "GET /api/posts is failing. Runbook: Notion \"Postmortem draft: posts API 500s\". @pagerduty-api";
+               priority = 1;
+               state = Alert;
+               sound = Notifying;
+               triggered = Some "2026-11-18T08:52:00Z";
+             };
+             {
+               id = 5102;
+               name = "api: Prisma P2022 errors";
+               kind = "log alert";
+               service = "api";
+               query = "logs(\"service:api P2022\").index(\"*\").rollup(\"count\").last(\"5m\") > 20";
+               message = "The Prisma client queries a column that does not exist. Check the last migration. @slack-incidents";
+               priority = 2;
+               state = Alert;
+               sound = Notifying;
+               triggered = Some "2026-11-18T08:53:00Z";
+             };
+             {
+               id = 5106;
+               name = "db: pgbouncer clients waiting > 30";
+               kind = "metric alert";
+               service = "db";
+               query = "max(last_5m):max:pgbouncer.pools.cl_waiting{env:prod} > 30";
+               message = "Clients queue for a connection. @pagerduty-db";
+               priority = 2;
+               state = Alert;
+               sound = Notifying;
+               triggered = Some "2026-11-18T09:02:00Z";
+             };
+             {
+               id = 5103;
+               name = "api: PATCH /api/posts/[postId] p95 > 1s";
+               kind = "metric alert";
+               service = "api";
+               query = "percentile(last_10m):p95:trace.next.request.duration{resource_name:patch_/api/posts/_postid_} > 1";
+               message = "Saving a post is slow. @slack-taxonomy-dev";
+               priority = 3;
+               state = Warn;
+               sound = Notifying;
+               triggered = Some "2026-11-18T09:10:00Z";
+             };
+             {
+               id = 5104;
+               name = "webhooks: Stripe signature failures";
+               kind = "metric alert";
+               service = "webhooks";
+               query = "sum(last_15m):sum:stripe.webhook.signature_failed{env:prod}.as_count() > 5";
+               message = "Stripe webhooks fail signature checks. @pagerduty-webhooks";
+               priority = 2;
+               state = Ok;
+               sound = Notifying;
+               triggered = Some "2026-11-17T20:15:00Z";
+             };
+             {
+               id = 5105;
+               name = "web: LCP p75 > 2.5s on /dashboard";
+               kind = "rum alert";
+               service = "web";
+               query = "rum(\"@view.url_path:/dashboard\").rollup(\"pc75\", \"@view.largest_contentful_paint\").last(\"30m\") > 2500000000";
+               message = "The dashboard paints slowly. @slack-design";
+               priority = 3;
+               state = Ok;
+               sound = Muted;
+               triggered = Some "2026-11-17T02:10:00Z";
+             };
+             {
+               id = 5107;
+               name = "billing: checkout sessions created";
+               kind = "metric alert";
+               service = "billing";
+               query = "sum(last_1h):sum:stripe.checkout.session.created{env:prod}.as_count() < 1";
+               message = "Nobody started a checkout for an hour.";
+               priority = 4;
+               state = No_data;
+               sound = Notifying;
+               triggered = None;
+             };
+           ];
+         metrics =
+           ( {
+               words = [ "error"; "5xx" ];
+               query = errors;
+               name = "trace.next.request.errors";
+               unit = "%";
+               values = [ 0.3; 0.2; 0.3; 0.4; 0.3; 0.2; 0.3; 0.4; 0.3; 14.8; 38.2; 41.5; 40.9; 39.7; 42.3; 40.1; 37.8; 36.2; 35.9; 34.4; 33.8; 30.2; 28.7; 27.9 ];
+             },
+             [
+               {
+                 words = [ "latency"; "p95"; "prisma"; "duration" ];
+                 query = latency;
+                 name = "prisma.query.duration";
+                 unit = "ms";
+                 values = [ 38.; 41.; 40.; 42.; 39.; 44.; 43.; 40.; 45.; 180.; 640.; 910.; 1220.; 1310.; 1280.; 1190.; 1050.; 980.; 940.; 870.; 820.; 760.; 700.; 690. ];
+               };
+               {
+                 words = [ "rps"; "hits"; "requests" ];
+                 query = hits;
+                 name = "trace.next.request.hits";
+                 unit = "req/s";
+                 values = [ 42.; 45.; 49.; 53.; 58.; 61.; 66.; 70.; 74.; 79.; 88.; 96.; 101.; 99.; 104.; 108.; 112.; 109.; 115.; 118.; 121.; 119.; 124.; 127. ];
+               };
+               {
+                 words = [ "pgbouncer"; "waiting" ];
+                 query = waiting;
+                 name = "pgbouncer.pools.cl_waiting";
+                 unit = "clients";
+                 values = [ 0.; 0.; 1.; 0.; 0.; 1.; 0.; 2.; 1.; 9.; 21.; 30.; 34.; 38.; 37.; 36.; 36.; 35.; 34.; 33.; 33.; 32.; 31.; 31. ];
+               };
+             ] );
+         logs =
+           [
+             log "2026-11-18T09:41:12Z" "api" "error" "vercel-fra1" "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts";
+             log "2026-11-18T09:40:03Z" "api" "error" "vercel-fra1" "PrismaClientKnownRequestError P2022 in verifyCurrentUserHasAccessToPost, PATCH /api/posts/clp8x2k0a0001";
+             log "2026-11-18T09:38:40Z" "web" "warn" "vercel-edge" "Hydration mismatch in ThemeProvider: server light, client dark";
+             log "2026-11-18T09:35:21Z" "webhooks" "info" "vercel-fra1" "POST /api/webhooks/stripe 200 invoice.payment_succeeded";
+             log "2026-11-18T09:31:02Z" "db" "warn" "pgbouncer-0" "pgbouncer: 38 clients waiting, pool size 40";
+             log "2026-11-18T09:20:44Z" "billing" "warn" "vercel-fra1" "Two active subscriptions for customer cus_PaperplaneRita (TAX-138)";
+             log "2026-11-18T09:06:10Z" "api" "error" "vercel-fra1" "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42' in BillingPage";
+             log "2026-11-18T08:58:33Z" "api" "error" "vercel-fra1" "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts";
+             log "2026-11-18T08:44:05Z" "deploy" "error" "vercel-build" "dpl_9Kx2mT: Invalid environment variables: STRIPE_PRO_PRICE_ID Required";
+             log "2026-11-18T08:41:00Z" "deploy" "info" "github-actions" "prisma migrate deploy: applied 20261118083500_posts_author_id_snake_case";
+           ];
+         dashboards =
+           [
+             {
+               id = "tax-api-red";
+               title = "Taxonomy API: requests, errors, latency";
+               about = "The API routes of release 1.4";
+               author = "Igor";
+               modified = "2026-11-17T16:00:00Z";
+               tiles =
+                 [
+                   { title = "Error rate on GET /api/posts"; query = errors };
+                   { title = "Requests per second"; query = hits };
+                   { title = "Prisma query p95"; query = latency };
+                   { title = "pgbouncer clients waiting"; query = waiting };
+                 ];
+             };
+             { id = "tax-db-pool"; title = "Postgres and pgbouncer"; about = "Connection pool health"; author = "Igor"; modified = "2026-11-10T11:00:00Z"; tiles = [ { title = "pgbouncer clients waiting"; query = waiting }; { title = "Prisma query p95"; query = latency } ] };
+             { id = "tax-release"; title = "Release 1.4 rollout"; about = "What the go/no-go looks at"; author = "Anya"; modified = "2026-11-18T08:30:00Z"; tiles = [ { title = "Error rate on GET /api/posts"; query = errors }; { title = "Requests per second"; query = hits } ] };
+           ];
+       });
     pagerduty =
       {
         World.Pagerduty.you = "PUSER00";

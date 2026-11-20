@@ -280,7 +280,7 @@ subscriptions model =
                         value
                     )
             )
-         , Datadog.queryMetricsFeed (Encode.object [ ( "query", Encode.string ("error " ++ service model) ) ])
+         , Datadog.getDatadogMetricFeed (Encode.object [ ( "queries", Encode.list Encode.string [ "error " ++ service model ] ), ( "from", Encode.string "now-2h" ), ( "to", Encode.string "now" ) ])
             (\value ->
                 GotErrors
                     (feed
@@ -288,7 +288,7 @@ subscriptions model =
                             (\unit points -> List.map (\( time, rate ) -> { group = unit, key = time, value = rate }) points)
                             (Decode.field "unit" Decode.string)
                             (Decode.field "points"
-                                (Decode.list (Decode.map2 Tuple.pair (Decode.field "time" Decode.string) (Decode.field "value" Decode.float)))
+                                (Decode.list (Decode.map2 Tuple.pair (Decode.field "time" (Decode.map (String.slice 11 16) Decode.string)) (Decode.field "value" Decode.float)))
                             )
                         )
                         value

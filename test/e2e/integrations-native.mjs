@@ -300,6 +300,67 @@ block("sentry", async () => {
 // ── end Vercel
 
 // ── Datadog
+block("datadog", async () => {
+  const button = (scope, label) => scope.locator("cds-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const tab = (scope, label) => scope.locator("cds-tab", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+  const big = (scope, label, value) => until(async () => ((await scope.locator(`cds-big-number[label="${label}"][value="${value}"]`).count()) > 0 ? true : null));
+  const drafts = async () => (await result("datadog", "search_datadog_monitors", { query: "draft:true" }))?.monitors ?? [];
+  await cards();
+
+  await reveal("DatadogMonitors");
+  check("DatadogMonitors lists the monitors with status, priority and tags", !!(await shows("DatadogMonitors", /Alert[\s\S]*P1[\s\S]*api: 5xx on \/api\/posts > 5%[\s\S]*service:api[\s\S]*Muted[\s\S]*web: LCP/)), await text("DatadogMonitors"));
+  check("DatadogMonitors counts the statuses", !!(await big(widget("DatadogMonitors"), "Alert", "3")) && !!(await big(widget("DatadogMonitors"), "Warn", "1")) && !!(await big(widget("DatadogMonitors"), "OK", "2")));
+  await widget("DatadogMonitors").locator("cds-search input").first().fill("service:db");
+  check("searching narrows the monitors", !!(await until(async () => (/pgbouncer/.test(await text("DatadogMonitors")) && !/api: 5xx/.test(await text("DatadogMonitors")) ? true : null))));
+  await widget("DatadogMonitors").locator("cds-link", { hasText: "pgbouncer clients waiting" }).first().click();
+  check("a picked monitor shows its query and message", !!(await shows("DatadogMonitors", /max\(last_5m\):max:pgbouncer\.pools\.cl_waiting[\s\S]*Clients queue for a connection/)), await text("DatadogMonitors"));
+  await button(widget("DatadogMonitors"), "Clone as draft").click();
+  check("Clone as draft creates a draft monitor", !!(await until(async () => ((await drafts()).some((m) => m.name === "Copy of db: pgbouncer clients waiting > 30") ? true : null))));
+  check("the draft shows in the list", !!(await shows("DatadogMonitors", /Draft[\s\S]*Copy of db: pgbouncer/)), await text("DatadogMonitors"));
+  await shoot("DatadogMonitors");
+
+  await reveal("DatadogMetrics");
+  check("DatadogMetrics lists the metric names and plots the first", !!(await shows("DatadogMetrics", /trace\.next\.request\.errors[\s\S]*prisma\.query\.duration[\s\S]*Last[\s\S]*27\.9 %/)), await text("DatadogMetrics"));
+  await widget("DatadogMetrics").locator("cds-link", { hasText: "prisma.query.duration" }).first().click();
+  check("a picked metric is plotted", !!(await shows("DatadogMetrics", /p95:prisma\.query\.duration[\s\S]*Max[\s\S]*1310 ms/)) && (await widget("DatadogMetrics").locator("x-chart").count()) > 0, await text("DatadogMetrics"));
+  await shoot("DatadogMetrics");
+
+  await reveal("DatadogLogs");
+  check("DatadogLogs lists the logs, newest first", !!(await shows("DatadogLogs", /09:41:12[\s\S]*error[\s\S]*api[\s\S]*P2022[\s\S]*08:41:00[\s\S]*prisma migrate deploy/)), await text("DatadogLogs"));
+  check("DatadogLogs charts the logs by service", (await widget("DatadogLogs").locator("x-chart").count()) > 0);
+  await widget("DatadogLogs").locator("cds-search input").first().fill("service:deploy");
+  check("searching narrows the logs", !!(await until(async () => (/STRIPE_PRO_PRICE_ID/.test(await text("DatadogLogs")) && !/Hydration mismatch/.test(await text("DatadogLogs")) ? true : null))));
+  await shoot("DatadogLogs");
+
+  await reveal("DatadogDashboard");
+  check("DatadogDashboard shows the first dashboard with its widgets", !!(await shows("DatadogDashboard", /Taxonomy API: requests, errors, latency[\s\S]*Error rate on GET \/api\/posts[\s\S]*pgbouncer clients waiting/)), await text("DatadogDashboard"));
+  check("its widgets are charts", !!(await until(async () => ((await widget("DatadogDashboard").locator("x-chart").count()) >= 4 ? true : null))));
+  await shoot("DatadogDashboard");
+
+  await screen("Datadog");
+  check("the Datadog screen names the alerting monitors", !!(await screenShows(/3 monitors alerting[\s\S]*api: Prisma P2022 errors/)), await screenText());
+  check("the Monitors tab embeds the monitors", !!(await screenShows(/Clone as draft/)));
+  await tab(page.locator("#screen"), "Logs").click();
+  check("the Logs tab embeds the logs", !!(await screenShows(/Logs by service/)));
+  await tab(page.locator("#screen"), "Dashboards").click();
+  check("the Dashboards tab embeds a dashboard", !!(await screenShows(/Open in Datadog/)));
+  if (shots) await page.screenshot({ path: join(shots, "native-DatadogApp.png") });
+
+  await screen("Metrics");
+  check("Metrics reads Datadog series by the real tool", !!(await screenShows(/Datadog: error rate[\s\S]*trace\.next\.request\.errors/)), await screenText());
+  await screen("Incident");
+  check("Incident reads PagerDuty, Sentry and Datadog in the aligned shapes", !!(await screenShows(/api: 5xx on \/api\/posts[\s\S]*TAXONOMY-4F[\s\S]*app\/api\/posts\/route\.ts:23/)), await screenText());
+
+  await cards();
+  check("the live Datadog answers", !!(await use("datadog", "live", "search_datadog_monitors", {})));
+  await reveal("DatadogMonitors");
+  check("DatadogMonitors is rebuilt on the live Datadog", !!(await shows("DatadogMonitors", /api: 5xx/, 120000)));
+  await button(widget("DatadogMonitors"), "Clone as draft").click();
+  await consent("datadog", "create_datadog_monitor", "Deny");
+  check("a refused live change shows as an error", !!(await shows("DatadogMonitors", /was refused/)), await text("DatadogMonitors"));
+  check("the refused change created nothing", (await drafts()).length === 0);
+  check("Datadog back on the demo", !!(await use("datadog", "demo", "search_datadog_monitors", {})));
+});
 // ── end Datadog
 
 // ── PagerDuty

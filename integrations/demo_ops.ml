@@ -158,85 +158,6 @@ let vercel { World.Vercel.repository; deployments; failures } =
     };
   ]
 
-let datadog { World.Datadog.monitors; statuses; metrics; logs } =
-  let statuses = Hashtbl.of_seq (List.to_seq statuses) in
-  let monitor (id, name, service, query, priority, triggered) =
-    `Assoc
-      [
-        ("id", `Int id);
-        ("name", `String name);
-        ("status", `String (Option.value ~default:"OK" (Hashtbl.find_opt statuses id)));
-        ("service", `String service);
-        ("query", `String query);
-        ("priority", `String priority);
-        ("last_triggered", `String triggered);
-      ]
-  in
-  [
-    {
-      Tool.name = "get_monitors";
-      about = "Datadog monitors with their status.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "service" `String "Service name" ];
-      run =
-        (fun arguments ->
-          let keeps (_, _, service, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = service) (Tool.text arguments "service") in
-          Ok (`Assoc [ ("monitors", `List (List.map monitor (List.filter keeps monitors))) ]));
-    };
-    {
-      name = "query_metrics";
-      about = "A metric over the last two hours in 5-minute steps, picked by the words of the query: error, latency, rps and the like.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "For example: error rate" ];
-      run =
-        (fun arguments ->
-          let fallback, others = metrics in
-          let _, query, unit, values =
-            Option.value ~default:fallback
-              (Option.bind (Tool.text arguments "query") (fun asked ->
-                   List.find_opt (fun (keys, _, _, _) -> List.exists (mentions asked) keys) (fallback :: others)))
-          in
-          Ok (`Assoc [ ("query", `String query); ("unit", `String unit); ("points", series ~start:(8, 0) ~step:5 values) ]));
-    };
-    {
-      name = "search_logs";
-      about = "Prod logs for the last hour; filter by service or substring.";
-      access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Service or text" ];
-      run =
-        (fun arguments ->
-          let keeps (_, service, _, message) =
-            Option.fold ~none:true ~some:(fun asked -> asked = service || mentions message asked) (Tool.text arguments "query")
-          in
-          Ok
-            (`Assoc
-               [
-                 ( "logs",
-                   `List
-                     (List.map
-                        (fun (time, service, status, message) ->
-                          `Assoc [ ("time", `String time); ("service", `String service); ("status", `String status); ("message", `String message) ])
-                        (List.filter keeps logs)) );
-               ]));
-    };
-    {
-      name = "mute_monitor";
-      about = "Mute a monitor while we fix things.";
-      access = Tool.Changes;
-      fields = [ Tool.required "monitor_id" `Integer "Monitor id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given_number arguments "monitor_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "monitor" (`Int id))
-                (Option.map
-                   (fun found ->
-                     Hashtbl.replace statuses id "Muted";
-                     monitor found)
-                   (List.find_opt (fun (i, _, _, _, _, _) -> i = id) monitors))));
-    };
-  ]
-
-
 
 let kubernetes { World.Kubernetes.namespace; deployments; troubles; logs; quiet } =
   let replicas = Hashtbl.of_seq (List.to_seq (List.map (fun (name, _, _, _, count) -> (name, count)) deployments)) in
@@ -938,7 +859,7 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
     ("gitlab", fun () -> gitlab world.World.gitlab);
     ("vercel", fun () -> vercel world.World.vercel);
-    ("datadog", fun () -> datadog world.World.datadog);
+    ("datadog", fun () -> Demo_datadog.tools world.World.datadog);
     ("pagerduty", fun () -> Demo_pagerduty.tools world.World.pagerduty);
     ("grafana", fun () -> Demo_grafana.tools world.World.grafana);
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);

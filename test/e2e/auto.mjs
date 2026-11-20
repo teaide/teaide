@@ -82,10 +82,10 @@ check("the Jira issues are drawn as a table", await drawn(sprint, "cds-table-row
 check("status-like fields are drawn as tags", await drawn(sprint, "cds-table-row .cds--tag"));
 await shoot(sprint);
 
-const datadog = await order("widget.create", { name: "ErrorRate", integration: "datadog", tool: "query_metrics", arguments: { query: "error checkout" } });
+const datadog = await order("widget.create", { name: "ErrorRate", integration: "datadog", tool: "get_datadog_metric", arguments: { queries: ["error checkout"] } });
 check("widget.create with a chosen name and arguments answers created", created(datadog) === "ErrorRate", JSON.stringify(datadog));
 check(
-  "datadog.query_metrics points are drawn as a line chart",
+  "datadog.get_datadog_metric points are drawn as a line chart",
   (await drawn("ErrorRate", "x-chart svg")) &&
     (await page.evaluate(() => document.querySelector("#w-ErrorRate x-chart")?.plot?.chart)) === "LineChart",
 );

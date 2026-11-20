@@ -105,14 +105,21 @@ points =
 subscriptions : Model -> Sub Msg
 subscriptions model =
     let
-        series named =
-            Decode.map3 Series
-                (Decode.field named Decode.string)
-                (Decode.field "unit" Decode.string)
-                (Decode.field "points" points)
-
         datadog metric query =
-            Datadog.queryMetricsFeed (Encode.object [ ( "query", Encode.string query ) ]) (\value -> GotSeries metric (feed (series "query") value))
+            Datadog.getDatadogMetricFeed (Encode.object [ ( "queries", Encode.list Encode.string [ query ] ), ( "from", Encode.string "now-2h" ), ( "to", Encode.string "now" ) ])
+                (\value ->
+                    GotSeries metric
+                        (feed
+                            (Decode.map3 Series
+                                (Decode.field "expression" Decode.string)
+                                (Decode.field "unit" Decode.string)
+                                (Decode.field "points"
+                                    (Decode.list (Decode.map2 Tuple.pair (Decode.field "time" (Decode.map (String.slice 11 16) Decode.string)) (Decode.field "value" Decode.float)))
+                                )
+                            )
+                            value
+                        )
+                )
 
         funnels =
             case model.insights of

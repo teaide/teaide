@@ -223,14 +223,48 @@ module Vercel = struct
 end
 
 module Datadog = struct
-  (** Words that pick it, query, unit, 5-minute points from 08:00. *)
-  type metric = string list * string * string * float list
+  (** One time series a metric query answers with. *)
+  type metric = {
+    words : string list;  (** A query that mentions any of them gets this series. *)
+    query : string;  (** The metric query it stands for. *)
+    name : string;  (** The metric name, as [search_datadog_metrics] lists it. *)
+    unit : string;
+    values : float list;  (** 5-minute points from [start]. *)
+  }
+
+  (** Where a monitor stands. *)
+  type state = Alert | Warn | Ok | No_data
+
+  (** Whether a monitor notifies. *)
+  type sound = Notifying | Muted
+
+  type monitor = {
+    id : int;
+    name : string;
+    kind : string;  (** metric alert, log alert… *)
+    service : string;
+    query : string;
+    message : string;
+    priority : int;  (** 1 to 5. *)
+    state : state;
+    sound : sound;
+    triggered : string option;  (** When it last triggered, ISO 8601 in UTC like every time here. *)
+  }
+
+  type log = { time : string; service : string; status : string; host : string; message : string }
+
+  (** A dashboard widget: its title and the metric query it draws. *)
+  type tile = { title : string; query : string }
+
+  type dashboard = { id : string; title : string; about : string; author : string; modified : string; tiles : tile list }
 
   type t = {
-    monitors : (int * string * string * string * string * string) list;  (** Id, name, service, query, priority, last triggered. *)
-    statuses : (int * string) list;  (** Monitor id, status. *)
-    metrics : metric * metric list;  (** The default metric first. *)
-    logs : (string * string * string * string) list;  (** Time, service, status, message. *)
+    site : string;  (** The Datadog app URL. *)
+    start : string;  (** When every series starts. *)
+    monitors : monitor list;
+    metrics : metric * metric list;  (** The series of a query nothing else matches first. *)
+    logs : log list;  (** Newest first. *)
+    dashboards : dashboard list;
   }
 end
 
