@@ -158,8 +158,7 @@ view model =
             List.map
                 (\commit ->
                     [ Widget.link commit.subject (OpenCommit path commit)
-                    , Widget.muted (commit.author ++ " · " ++ commit.date)
-                    , Widget.code commit.hash
+                    , Widget.column [ Widget.muted (commit.author ++ " · " ++ commit.date), Widget.code commit.hash ]
                     , Widget.button "Show here" (Pick commit)
                     ]
                 )
@@ -191,7 +190,7 @@ view model =
                     Widget.emptyState Widget.NoData "No history yet" "No commit touched this file: commit it to start its timeline." []
 
                 Ready commits ->
-                    Widget.column [ Widget.structuredList [ "Commit", "Who and when", "Hash", "" ] (rows path commits), shown path ]
+                    Widget.column [ Widget.structuredList [ "Commit", "Who and when", "" ] (rows path commits), shown path ]
 
                 Refused error ->
                     Widget.notification Widget.Warning "No history for this file" (Result.withDefault "The history could not be read" (Decode.decodeValue (Decode.field "code" Decode.string) error))
