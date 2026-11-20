@@ -23,8 +23,8 @@ const viewports = [
 const step = process.env.TEAIDE_LAYOUT_STEP === "2" ? 2 : 1;
 const demo =
   step === 2
-    ? { file: "src/server/router.ml", peek: "Message.", symbol: "#param", search: ["Dream", "Web"], goal: "Add a /health route with a test", agents: 2, wait: 180000 }
-    : { file: "app/api/posts/route.ts", peek: "db.post", symbol: "#post", search: ["posts", "articles"], goal: "Fix the posts API crash after the Prisma migration", agents: 3, wait: 20000 };
+    ? { file: "src/server/router.ml", peek: "Message.", symbol: "#param", search: ["Dream", "Web"], goal: "Add a /health route with a test", agents: 2, wait: 180000, cards: 10 }
+    : { file: "app/api/posts/route.ts", peek: "db.post", symbol: "#post", search: ["posts", "articles"], goal: "Fix the posts API crash after the Prisma migration", agents: 3, wait: 20000, cards: 11 };
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });
@@ -290,7 +290,7 @@ await examine("agents-empty");
 
 // Widgets: every card drawn (cards below the fold draw when they scroll into view).
 await go("Widgets");
-await settled(() => document.querySelectorAll("#screen .hosted").length > 10, null, 60000);
+await settled((cards) => document.querySelectorAll("#screen .hosted").length >= cards, demo.cards, 60000);
 for (let step = 0; step < 40; step++) {
   const done = await page.evaluate(() => {
     const place = document.querySelector("#screen");

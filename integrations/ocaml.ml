@@ -96,7 +96,9 @@ let ocaml () =
       (run (Option.value ~default:"dune" (located "dune")) ([ "build"; "--root"; "."; "--display=quiet" ] @ targets))
   in
   let unlocked outcome =
-    match Str.search_forward (Str.regexp_string "locked the build directory") outcome.output 0 with _ -> None | exception Not_found -> Some outcome
+    match Str.search_forward (Str.regexp "locked the build directory\\|Another Dune instance is currently running") outcome.output 0 with
+    | _ -> None
+    | exception Not_found -> Some outcome
   in
   let described (outcome : outcome) phase =
     `Assoc

@@ -62,6 +62,7 @@ let routes text =
     let finish = Option.value ~default:length (String.index_from_opt text i '\n') in
     let said = String.trim (String.sub text i (finish - i)) in
     if said = "" && finish < length then rest_of_line (finish + 1)
+    else if String.ends_with ~suffix:"->" said && finish < length then said ^ " " ^ rest_of_line (finish + 1)
     else if String.ends_with ~suffix:";" said then String.trim (String.sub said 0 (String.length said - 1))
     else said
   in
