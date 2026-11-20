@@ -91,7 +91,7 @@ const probe = () =>
       }
     };
     visit(document, false);
-    const regions = "cds-header, cds-side-nav, .place, cds-modal, [slot^='node-'], x-editor, x-terminal, x-diff, iframe, #notices, .cm-tooltip, .cm-teaide-peek, .cds--snippet, cds-code-snippet";
+    const regions = "cds-header, cds-header-panel, #command-panel, cds-side-nav, .place, cds-modal, [slot^='node-'], x-editor, x-terminal, x-diff, iframe, #notices, .cm-tooltip, .cm-teaide-peek, .cds--snippet, cds-code-snippet";
     const regionOf = (element) => {
       for (let at = parentOf(element); at; at = parentOf(at)) if (at.matches?.(regions)) return at;
       return null;
@@ -282,6 +282,18 @@ const closeOverlays = async () => {
 await go("Agents");
 await examine("agents-empty");
 
+// The command line's composer: Goal and Ask, an @-mention list, a context tag; the notification panel.
+await page.locator("#command-line input").fill("Explain @route");
+if (await settled(() => document.querySelectorAll("#command-mentions [role=option]").length > 0, null, 10000)) await examine("command-mentions");
+await page.locator("#command-line input").press("Enter");
+if (await settled(() => !!document.querySelector("#command-panel cds-dismissible-tag"), null, 5000)) await examine("command-context");
+await page.locator("#command-line input").fill("");
+await page.evaluate(() => [...document.querySelectorAll("#command-panel cds-dismissible-tag")].forEach((tag) => tag.shadowRoot?.querySelector("button")?.click()));
+await settled(() => !document.querySelector("#command-panel"), null, 5000);
+await page.click("#notifications-action");
+if (await settled(() => !!document.querySelector("#notifications-panel"), null, 5000)) await examine("notifications-empty");
+await page.click("#notifications-action");
+
 // Widgets: every card drawn (cards below the fold draw when they scroll into view).
 await go("Widgets");
 await settled(() => document.querySelectorAll("#screen .hosted").length > 10, null, 60000);
@@ -346,6 +358,17 @@ await page.evaluate(() => document.querySelector("#code").dispatchEvent(new Cust
 await settled(() => !!document.querySelector("#code .code-editor:not([hidden]) .cm-content"), null, 20000);
 await settled(() => document.querySelectorAll("#code .code-crumbs cds-breadcrumb-item").length > 1, null, 20000);
 await examine("code-file");
+// ⌘K on a selection: the small prompt.
+await page.evaluate(() => {
+  const content = document.querySelector("#code .code-editor:not([hidden]) .cm-content");
+  const view = content.cmTile.root.view;
+  view.dispatch({ selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(6).to } });
+  view.focus();
+});
+await page.keyboard.press(`${mod}+k`);
+if (await settled(() => !!document.querySelector("#selection-ask[open]"), null, 5000)) await examine("selection-prompt");
+await closeOverlays();
+
 for (const pane of ["Outline", "References", "Problems", "Hierarchy"]) {
   const item = page.locator("#code-side cds-content-switcher-item", { hasText: pane });
   if ((await item.count()) === 0) continue;
@@ -453,6 +476,20 @@ for (let round = 0; round < 40 && seen.size < 4; round++) {
 }
 await closeOverlays();
 await examine("agents-progress");
+await page.click("#notifications-action");
+if (await settled(() => document.querySelectorAll("#notifications-panel .notice-item").length > 0, null, 10000)) await examine("notifications-panel");
+await page.click("#notifications-action");
+
+// Ask mode: the answer with its sources.
+await page.locator("#command-line input").fill("Why");
+await page.locator("#command-mode cds-content-switcher-item[value=ask]").click();
+await page.locator("#command-line input").fill("Why does GET /api/posts fail after the migration?");
+await page.locator("#command-line input").press("Enter");
+if (await settled(() => document.querySelectorAll("#ask .ask-sources cds-link").length > 0, null, 30000)) await examine("ask-answer");
+await closeOverlays();
+await page.locator("#command-line input").fill("x");
+await page.locator("#command-mode cds-content-switcher-item[value=goal]").click();
+await page.locator("#command-line input").fill("");
 if (await page.evaluate(() => document.querySelectorAll("#notices cds-toast-notification").length > 0)) await examine("toasts");
 
 console.log(`states: ${states.length} (${states.join(", ")})`);

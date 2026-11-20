@@ -156,9 +156,6 @@ kindWord kind =
             "answered"
 
 
-kinds : List NoticeKind
-kinds =
-    [ AboutQuestion, AboutConsent, AboutDiff, AboutConflict, AboutFinish, AboutFailure, AboutGoalEnd, AboutAnswer ]
 
 
 decodeFeed : Decode.Decoder (List Notice)
@@ -366,6 +363,38 @@ view :
     -> Html msg
 view actions allowed settings seen known =
     let
+        kinds : List NoticeKind
+        kinds =
+            [ AboutQuestion, AboutConsent, AboutDiff, AboutConflict, AboutFinish, AboutFailure, AboutGoalEnd, AboutAnswer ]
+
+        preferenceText : NoticeKind -> String
+        preferenceText kind =
+            case kind of
+                AboutQuestion ->
+                    "An agent asks a question"
+
+                AboutConsent ->
+                    "An agent wants consent"
+
+                AboutDiff ->
+                    "A diff waits for review"
+
+                AboutConflict ->
+                    "A merge conflicts"
+
+                AboutFinish ->
+                    "An agent finishes"
+
+                AboutFailure ->
+                    "An agent fails"
+
+                AboutGoalEnd ->
+                    "A goal ends"
+
+                AboutAnswer ->
+                    "A question is answered"
+
+
         notices =
             settled known
 
@@ -463,30 +492,3 @@ view actions allowed settings seen known =
             ]
         ]
 
-
-preferenceText : NoticeKind -> String
-preferenceText kind =
-    case kind of
-        AboutQuestion ->
-            "An agent asks a question"
-
-        AboutConsent ->
-            "An agent wants consent"
-
-        AboutDiff ->
-            "A diff waits for review"
-
-        AboutConflict ->
-            "A merge conflicts"
-
-        AboutFinish ->
-            "An agent finishes"
-
-        AboutFailure ->
-            "An agent fails"
-
-        AboutGoalEnd ->
-            "A goal ends"
-
-        AboutAnswer ->
-            "A question is answered"

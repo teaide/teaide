@@ -182,7 +182,7 @@ type alias Model =
     , focusing : Maybe { id : String, frames : Int }
     , viewer : String
     , composer : Composer.Composer
-    , questions : Ask.Questions
+    , questions : Dict String Ask.Question
     , notices : Notices.Notices
     , settings : Notices.Settings
     , permission : Notices.Permission
@@ -589,6 +589,47 @@ update msg model =
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
 
             else if String.startsWith "compose:" refused.call || String.startsWith "assist:" refused.call then
+                let
+                    refusalText : Protocol.Problem -> String
+                    refusalText problem =
+                        let
+                            coded =
+                                Decode.field "code" Decode.string
+                                    |> Decode.andThen
+                                        (\code ->
+                                            case code of
+                                                "context_unresolved" ->
+                                                    Decode.map3
+                                                        (\index cause path ->
+                                                            "Context item "
+                                                                ++ String.fromInt (index + 1)
+                                                                ++ " could not be read ("
+                                                                ++ String.replace "_" " " cause
+                                                                ++ ")"
+                                                                ++ Maybe.withDefault "" (Maybe.map (\known -> ": " ++ known) path)
+                                                                ++ "."
+                                                        )
+                                                        (Decode.field "index" Decode.int)
+                                                        (Decode.field "cause" Decode.string)
+                                                        (Decode.maybe (Decode.oneOf [ Decode.field "path" Decode.string, Decode.field "url" Decode.string, Decode.field "tool" Decode.string ]))
+
+                                                "question_failed" ->
+                                                    Decode.succeed "The question was not answered; the Ask panel says why."
+
+                                                "model_not_configured" ->
+                                                    Decode.succeed "No model is configured: add .teaide/model.json to the project."
+
+                                                other ->
+                                                    Decode.fail other
+                                        )
+                        in
+                        case problem of
+                            Protocol.ToolFailed failed ->
+                                Result.withDefault (problemText problem) (Decode.decodeString coded failed.report)
+
+                            _ ->
+                                problemText problem
+                in
                 ( notice Fault (refusalText refused.problem) model, Cmd.none )
 
             else
@@ -1245,45 +1286,6 @@ pendingKey pending =
             "conflict:" ++ Protocol.diffIdToString conflict.diff
 
 
-refusalText : Protocol.Problem -> String
-refusalText problem =
-    let
-        coded =
-            Decode.field "code" Decode.string
-                |> Decode.andThen
-                    (\code ->
-                        case code of
-                            "context_unresolved" ->
-                                Decode.map3
-                                    (\index cause path ->
-                                        "Context item "
-                                            ++ String.fromInt (index + 1)
-                                            ++ " could not be read ("
-                                            ++ String.replace "_" " " cause
-                                            ++ ")"
-                                            ++ Maybe.withDefault "" (Maybe.map (\known -> ": " ++ known) path)
-                                            ++ "."
-                                    )
-                                    (Decode.field "index" Decode.int)
-                                    (Decode.field "cause" Decode.string)
-                                    (Decode.maybe (Decode.oneOf [ Decode.field "path" Decode.string, Decode.field "url" Decode.string, Decode.field "tool" Decode.string ]))
-
-                            "question_failed" ->
-                                Decode.succeed "The question was not answered; the Ask panel says why."
-
-                            "model_not_configured" ->
-                                Decode.succeed "No model is configured: add .teaide/model.json to the project."
-
-                            other ->
-                                Decode.fail other
-                    )
-    in
-    case problem of
-        Protocol.ToolFailed failed ->
-            Result.withDefault (problemText problem) (Decode.decodeString coded failed.report)
-
-        _ ->
-            problemText problem
 
 
 summoned : String -> Model -> ( Model, Cmd Msg )

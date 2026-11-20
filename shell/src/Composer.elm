@@ -392,37 +392,38 @@ spanned path first last =
         path ++ ":" ++ String.fromInt first ++ "–" ++ String.fromInt last
 
 
-kindOf : Item -> String
-kindOf item =
-    case item of
-        File _ ->
-            "File"
-
-        Lines _ ->
-            "Lines"
-
-        Selection _ ->
-            "Selection"
-
-        Symbol _ ->
-            "Symbol"
-
-        Terminal _ ->
-            "Terminal"
-
-        Output _ ->
-            "Output"
-
-        Commit _ ->
-            "Commit"
-
-        Problem _ ->
-            "Problem"
 
 
 view : List Diagnosis -> (Msg -> msg) -> Composer -> Html msg
 view problems wrap composer =
     let
+        kindOf : Item -> String
+        kindOf item =
+            case item of
+                File _ ->
+                    "File"
+
+                Lines _ ->
+                    "Lines"
+
+                Selection _ ->
+                    "Selection"
+
+                Symbol _ ->
+                    "Symbol"
+
+                Terminal _ ->
+                    "Terminal"
+
+                Output _ ->
+                    "Output"
+
+                Commit _ ->
+                    "Commit"
+
+                Problem _ ->
+                    "Problem"
+
         switcher =
             Html.node "cds-content-switcher"
                 [ attribute "size" "sm"

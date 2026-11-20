@@ -1,4 +1,4 @@
-module Ask exposing (Answer(..), Question, Questions, apply, empty, find, view)
+module Ask exposing (Answer(..), Question, apply, empty, find, view)
 
 {-| Questions asked in Ask mode, folded from the log, and the modal that streams one: its steps while the read-only session works, then the answer with its sources.
 -}
@@ -26,16 +26,12 @@ type alias Question =
     { id : QuestionId, text : String, items : List ContextItem, steps : List String, answer : Answer }
 
 
-type alias Questions =
-    Dict String Question
-
-
-empty : Questions
+empty : Dict String Question
 empty =
     Dict.empty
 
 
-apply : Event -> Questions -> Questions
+apply : Event -> Dict String Question -> Dict String Question
 apply event questions =
     let
         changed question change =
@@ -58,7 +54,7 @@ apply event questions =
             questions
 
 
-find : String -> Questions -> Maybe Question
+find : String -> Dict String Question -> Maybe Question
 find text questions =
     List.head (List.reverse (List.filter (\question -> question.text == text) (Dict.values questions)))
 
@@ -66,6 +62,28 @@ find text questions =
 view : { close : msg, open : Citation -> msg, goal : Question -> msg } -> Maybe Question -> String -> Html msg
 view actions shown text =
     let
+        faultText : QuestionFault -> String
+        faultText fault =
+            case fault of
+                AskNeverCompiled failed ->
+                    "Its program never compiled: " ++ failed.report
+
+                AskUnreachable _ ->
+                    "The model could not be reached."
+
+                AskExhausted ->
+                    "It wrote too many programs without an answer."
+
+                AskUnanswered ->
+                    "The model gave no answer."
+
+                AskHoleOpen hole ->
+                    "It left a question open: " ++ hole.question
+
+                AskStopped _ ->
+                    "It was stopped."
+
+
         footerButton kind label msg extra =
             Html.node "cds-modal-footer-button" (attribute "kind" kind :: Html.Events.onClick msg :: extra) [ Html.text label ]
 
@@ -77,8 +95,8 @@ view actions shown text =
                 []
 
             else
-                [ Html.ol [ class "cds--list--ordered cds--list--ordered--native ask-steps" ]
-                    (List.map (\step -> Html.li [ class "cds--list__item cds--type-body-compact-01" ] [ Html.text step ]) question.steps)
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-2 ask-steps" ]
+                    (List.indexedMap (\index step -> Html.p [ class "cds--type-body-compact-01 tone-muted ask-step" ] [ Html.text ("Step " ++ String.fromInt (index + 1) ++ " · " ++ step) ]) question.steps)
                 ]
 
         items question =
@@ -165,24 +183,3 @@ view actions shown text =
                )
         )
 
-
-faultText : QuestionFault -> String
-faultText fault =
-    case fault of
-        AskNeverCompiled failed ->
-            "Its program never compiled: " ++ failed.report
-
-        AskUnreachable _ ->
-            "The model could not be reached."
-
-        AskExhausted ->
-            "It wrote too many programs without an answer."
-
-        AskUnanswered ->
-            "The model gave no answer."
-
-        AskHoleOpen hole ->
-            "It left a question open: " ++ hole.question
-
-        AskStopped _ ->
-            "It was stopped."

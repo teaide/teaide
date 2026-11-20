@@ -206,7 +206,7 @@ await line.press("Enter");
 check("the Ask panel opens", !!(await until(() => page.evaluate(() => !!document.querySelector("#ask")), 5000)));
 check(
   "the answer streams in with its steps and explains the Prisma client",
-  !!(await until(() => page.evaluate(() => /Prisma client/.test(document.querySelector("#ask .ask-answer")?.innerText ?? "") && document.querySelectorAll("#ask .ask-steps li").length > 0), 30000)),
+  !!(await until(() => page.evaluate(() => /Prisma client/.test(document.querySelector("#ask .ask-answer")?.innerText ?? "") && document.querySelectorAll("#ask .ask-steps .ask-step").length > 0), 30000)),
   await page.evaluate(() => document.querySelector("#ask")?.innerText ?? ""),
 );
 const sources = await page.evaluate(() => [...document.querySelectorAll("#ask .ask-sources cds-link")].map((link) => link.innerText.trim()));
