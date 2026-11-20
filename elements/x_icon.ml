@@ -24,6 +24,8 @@ end = struct
   let known =
     [
       "folder";
+      "checkbox";
+      "checkbox--checked";
       "document";
       "code";
       "chart--bar";
