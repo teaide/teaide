@@ -2030,7 +2030,7 @@ card folds all sight hosted =
                             (List.filter (\source -> not (String.isEmpty source)) (List.map String.trim (String.split "," hosted.source)))
                         ++ [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
                     )
-                , content
+                , Html.div [ class "w-card-scroll" ] [ content ]
                 ]
             ]
         ]

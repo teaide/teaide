@@ -8,7 +8,9 @@ import { start } from "./harness.mjs";
 // The layout rules of docs/design.md, checked on the demo as the person runs it (demo/run.sh --step 1, or --step 2 with
 // TEAIDE_LAYOUT_STEP=2), on every screen and state at four viewports: one scroll owner per axis and region, no
 // horizontal page overflow, spacing on Carbon's scale, the wheel moves every scroll owner, no clipped text in tiles and
-// headers, every icon drawn.
+// headers, every icon drawn; and the dashboard rules: no card stretched empty beside a taller one, no card taller than
+// 1.5 screens, no screen taller than 4, no table cell cut at its card's edge, table columns that line up and prose that
+// is not squeezed into a narrow column.
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -97,7 +99,7 @@ const probe = () =>
       }
     };
     visit(document, false);
-    const regions = "cds-header, cds-side-nav, .place, cds-modal, [slot^='node-'], x-editor, x-terminal, x-diff, iframe, #notices, .cm-tooltip, .cm-teaide-peek, .cds--snippet, cds-code-snippet";
+    const regions = "cds-header, cds-side-nav, .place, cds-modal, [slot^='node-'], .w-card-scroll, x-editor, x-terminal, x-diff, iframe, #notices, .cm-tooltip, .cm-teaide-peek, .cds--snippet, cds-code-snippet";
     const regionOf = (element) => {
       for (let at = parentOf(element); at; at = parentOf(at)) if (at.matches?.(regions)) return at;
       return null;
@@ -167,7 +169,8 @@ const probe = () =>
         if (apart) continue;
         const text = [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
         const style = getComputedStyle(element);
-        if (text && ((/hidden|clip/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1) || (/hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1)))
+        const truncated = style.textOverflow === "ellipsis" && element.title && element.textContent.includes(element.title);
+        if (text && !truncated && ((/hidden|clip/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1) || (/hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1)))
           clipped.push(`${describe(element)} clips "${element.textContent.trim().slice(0, 40)}"`);
         if (/fixed|absolute/.test(style.position)) continue;
         let between = false;
@@ -210,6 +213,87 @@ const probe = () =>
         window.layoutPoints.push(point);
       }
     }
+    const place = [...document.querySelectorAll(".place")].find((element) => shown(element) && element.scrollHeight > 0);
+    const screens = place ? place.clientHeight : innerHeight;
+    const content = (card) => {
+      let bottom = card.getBoundingClientRect().top;
+      for (const { element } of visible) {
+        if (element === card || !card.contains(element)) continue;
+        const leaf = element.localName.includes("-") || ["img", "svg", "canvas", "input", "textarea", "select", "button"].includes(element.localName) || [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
+        if (leaf) bottom = Math.max(bottom, element.getBoundingClientRect().bottom);
+      }
+      return bottom - card.getBoundingClientRect().top + parseFloat(getComputedStyle(card).paddingBottom || "0");
+    };
+    const stretched = [];
+    const tall = [];
+    for (const grid of document.querySelectorAll(".w-grid")) {
+      if (!shown(grid)) continue;
+      const cells = [...grid.children].filter(shown).map((cell) => ({ cell, card: cell.firstElementChild, box: cell.firstElementChild?.getBoundingClientRect() })).filter(({ card }) => card?.matches(".cds--tile, cds-tile, cds-clickable-tile"));
+      for (const { card, box } of cells) {
+        if (box.height > screens * 1.5) tall.push(`${describe(card)} is ${Math.round(box.height)}px tall (${(box.height / screens).toFixed(1)} screens)`);
+        const row = cells.filter((other) => Math.abs(other.box.top - box.top) < 2);
+        if (row.length < 2 || box.height < 160) continue;
+        const own = content(card);
+        if (own / box.height < 0.4 && row.some((other) => other.card !== card && content(other.card) >= box.height - 2))
+          stretched.push(`${describe(card)} fills ${Math.round((100 * own) / box.height)}% of its ${Math.round(box.height)}px`);
+      }
+    }
+    const pages = [];
+    if (place && place.id === "screen" && !place.querySelector(".hosted") && place.scrollHeight > screens * 4)
+      pages.push(`${describe(place)} is ${place.scrollHeight}px tall (${(place.scrollHeight / screens).toFixed(1)} screens)`);
+    const tables = visible.filter(({ element }) => element.matches("cds-table, .cds--structured-list, table") && !element.closest(".w-patch, x-diff, x-editor, .cm-editor"));
+    const cellsOf = (table) =>
+      table.matches("cds-table")
+        ? [...table.querySelectorAll("cds-table-header-row, cds-table-row")].filter(shown).map((row) => [...row.children].filter((cell) => cell.matches("cds-table-cell, cds-table-header-cell") && shown(cell)))
+        : table.matches(".cds--structured-list")
+          ? [...table.querySelectorAll(".cds--structured-list-row")].filter(shown).map((row) => [...row.children].filter(shown))
+          : [...table.rows].filter(shown).map((row) => [...row.cells].filter(shown));
+    const cut = [];
+    const ragged = [];
+    for (const { element: table } of tables) {
+      const rows = cellsOf(table).filter((row) => row.length > 0);
+      for (const row of rows)
+        for (const cell of row) {
+          const own = cell.getBoundingClientRect();
+          for (let at = parentOf(cell); at; at = parentOf(at)) {
+            if (at.matches?.(".cds--tile, .place, cds-modal, [slot^='node-']")) {
+              const edge = at.getBoundingClientRect();
+              if (own.right > edge.right - parseFloat(getComputedStyle(at).paddingRight || "0") + 1)
+                cut.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" ends ${Math.round(own.right - edge.right + parseFloat(getComputedStyle(at).paddingRight || "0"))}px past ${describe(at)}`);
+              break;
+            }
+            if (/hidden|clip|auto|scroll/.test(getComputedStyle(at).overflowX)) {
+              const edge = at.getBoundingClientRect();
+              if (own.right > edge.right + 1) {
+                cut.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" is cut ${Math.round(own.right - edge.right)}px at the edge of ${describe(at)}`);
+                break;
+              }
+            }
+          }
+        }
+      const width = table.getBoundingClientRect().width;
+      const columns = Math.max(0, ...rows.map((row) => row.length));
+      for (let index = 0; index < columns; index++) {
+        const lefts = rows.filter((row) => row.length === columns).map((row) => row[index].getBoundingClientRect().left);
+        if (lefts.length > 1 && Math.max(...lefts) - Math.min(...lefts) > 1) ragged.push(`${describe(table)} column ${index + 1} starts at ${Math.round(Math.min(...lefts))}–${Math.round(Math.max(...lefts))}px`);
+      }
+      for (const row of rows) {
+        const widest = Math.max(...row.map((cell) => cell.getBoundingClientRect().width));
+        for (const cell of row) {
+          const box = cell.getBoundingClientRect();
+          const tops = new Set();
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) if (rect.width > 0) tops.add(Math.round(rect.top));
+          }
+          if (tops.size > 3 && box.width < width / 3 && widest > box.width * 1.5)
+            ragged.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" wraps over ${tops.size} lines in ${Math.round(box.width)}px while a column beside it takes ${Math.round(widest)}px`);
+        }
+      }
+    }
     const blank = everything.filter(({ element }) => element.localName === "x-icon" && !element.querySelector("svg") && rendered(element)).map(({ element }) => describe(element));
     return {
       blank,
@@ -217,6 +301,11 @@ const probe = () =>
       overflow,
       spacing: [...new Set(spacing)],
       clipped: [...new Set(clipped)],
+      stretched: [...new Set(stretched)],
+      tall: [...new Set(tall)],
+      pages,
+      cut: [...new Set(cut)],
+      ragged: [...new Set(ragged)],
       owners: window.layoutOwners.map(describe),
     };
   });
@@ -252,6 +341,11 @@ const examine = async (name) => {
     check(`${label}: spacing on the Carbon scale`, found.spacing.length === 0, found.spacing.slice(0, 8).join("; "));
     check(`${label}: no clipped text in tiles and headers`, found.clipped.length === 0, found.clipped.slice(0, 8).join("; "));
     check(`${label}: every icon is drawn`, found.blank.length === 0, found.blank.slice(0, 8).join("; "));
+    check(`${label}: no card stretches empty to a neighbour's height`, found.stretched.length === 0, found.stretched.slice(0, 8).join("; "));
+    check(`${label}: no card is taller than 1.5 screens`, found.tall.length === 0, found.tall.slice(0, 8).join("; "));
+    check(`${label}: a screen is at most 4 screens tall`, found.pages.length === 0, found.pages.join("; "));
+    check(`${label}: no table cell is cut at its card's edge`, found.cut.length === 0, found.cut.slice(0, 8).join("; "));
+    check(`${label}: table columns line up and prose gets the room`, found.ragged.length === 0, found.ragged.slice(0, 8).join("; "));
     if (shots) await page.screenshot({ path: join(shots, `${name}-${viewport.width}x${viewport.height}.png`) });
     const dead = await wheel();
     check(`${label}: the wheel moves every scroll owner`, dead.length === 0, dead.join("; "));

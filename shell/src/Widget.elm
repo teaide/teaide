@@ -150,6 +150,13 @@ type Fold
     | Collapsed
 
 
+{-| How a table column takes its width: kept on one line at its content's width, or wrapping into the room left.
+-}
+type Fit
+    = Fits
+    | Wraps
+
+
 {-| A titled part of tabs or an accordion, with small widgets after the title.
 -}
 type alias Panel msg =
@@ -339,6 +346,104 @@ view widget =
         picked eventName decoder onPick =
             Html.Events.on eventName (Decode.map onPick decoder)
 
+        spaced value =
+            List.any (\gap -> String.contains gap (String.trim value)) [ " ", "\n", "\t" ]
+
+        clipped value =
+            if String.length value > 20 && not (spaced value) then
+                Html.span [ class "cds--text-truncate--front w-clip", attribute "title" value ] [ Html.text ("\u{200E}" ++ value ++ "\u{200E}") ]
+
+            else
+                Html.text value
+
+        worded value =
+            if spaced value then
+                Wraps
+
+            else
+                Fits
+
+        fitting content =
+            case content of
+                Text _ value ->
+                    worded value
+
+                Link link ->
+                    worded link.label
+
+                Status _ value ->
+                    worded value
+
+                Stack Row items ->
+                    List.foldl
+                        (\item fit ->
+                            case fit of
+                                Wraps ->
+                                    Wraps
+
+                                Fits ->
+                                    fitting item
+                        )
+                        Fits
+                        items
+
+                Code value ->
+                    worded value
+
+                Tag _ ->
+                    Fits
+
+                Indicator _ ->
+                    Fits
+
+                Button _ ->
+                    Fits
+
+                Glyph _ ->
+                    Fits
+
+                InlineLoading _ ->
+                    Fits
+
+                Copy _ ->
+                    Fits
+
+                ExternalLink _ ->
+                    Fits
+
+                Avatar _ ->
+                    Fits
+
+                Stat _ ->
+                    Fits
+
+                _ ->
+                    Wraps
+
+        fits columns body =
+            List.map
+                (\index ->
+                    case
+                        List.foldl
+                            (\row fit ->
+                                case fit of
+                                    Wraps ->
+                                        Wraps
+
+                                    Fits ->
+                                        Maybe.withDefault Fits (Maybe.map fitting (List.head (List.drop index row)))
+                            )
+                            Fits
+                            body
+                    of
+                        Fits ->
+                            "w-fit"
+
+                        Wraps ->
+                            "w-wrap"
+                )
+                (List.range 0 (List.foldl (\row widest -> max widest (List.length row)) (List.length columns) body - 1))
+
         cell content =
             case content of
                 Button _ ->
@@ -348,22 +453,61 @@ view widget =
                     Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-2") ] (List.map cell (present items))
 
                 Code code ->
-                    Html.node "cds-code-snippet" [ attribute "type" "inline", attribute "hide-copy-button" "" ] [ Html.text code ]
+                    Html.node "cds-code-snippet" [ attribute "type" "inline", attribute "hide-copy-button" "" ] [ clipped code ]
+
+                Link link ->
+                    Html.node "cds-link" [ attribute "href" "#", pressing link.onPress ] [ clipped link.label ]
+
+                Text tone value ->
+                    Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ clipped value ]
 
                 _ ->
                     view content
 
+        pageSize =
+            10
+
+        pagedItem count index =
+            if count <= pageSize then
+                []
+
+            else if index < pageSize then
+                [ class "w-paged-item" ]
+
+            else
+                [ class "w-paged-item", attribute "hidden" "" ]
+
+        paged count content =
+            if count <= pageSize then
+                content
+
+            else
+                Html.node "x-paged"
+                    []
+                    [ content
+                    , Html.node "cds-pagination"
+                        [ attribute "page-size" (String.fromInt pageSize), attribute "total-items" (String.fromInt count), attribute "size" "sm" ]
+                        (List.map (\size -> Html.node "cds-select-item" [ attribute "value" (String.fromInt size) ] [ Html.text (String.fromInt size) ]) [ pageSize, 20, 50 ])
+                    ]
+
         rows columns body =
+            let
+                classes =
+                    fits columns body
+            in
             (if List.isEmpty columns then
                 []
 
              else
                 [ Html.div [ class "cds--structured-list-thead" ]
-                    [ Html.div [ class "cds--structured-list-row cds--structured-list-row--header-row" ] (List.map (\name -> Html.div [ class "cds--structured-list-th" ] [ Html.text name ]) columns) ]
+                    [ Html.div [ class "cds--structured-list-row cds--structured-list-row--header-row" ] (List.map2 (\fit name -> Html.div [ class ("cds--structured-list-th " ++ fit) ] [ Html.text name ]) classes columns) ]
                 ]
             )
                 ++ [ Html.div [ class "cds--structured-list-tbody" ]
-                        (List.map (\row -> Html.div [ class "cds--structured-list-row" ] (List.map (\item -> Html.div [ class "cds--structured-list-td" ] [ cell item ]) row)) body)
+                        (List.indexedMap
+                            (\index row -> Html.div (class "cds--structured-list-row" :: pagedItem (List.length body) index) (List.map2 (\fit item -> Html.div [ class ("cds--structured-list-td " ++ fit) ] [ cell item ]) classes row))
+                            body
+                        )
                    ]
 
         menuItems items =
@@ -695,17 +839,29 @@ view widget =
                 ]
 
         Table table ->
-            Html.div [ class "w-table" ]
-                [ Html.node "cds-table"
-                    [ attribute "size" "sm" ]
-                    [ Html.node "cds-table-head"
-                        []
-                        [ Html.node "cds-table-header-row" [] (List.map (\name -> Html.node "cds-table-header-cell" [] [ Html.text name ]) table.columns) ]
-                    , Html.node "cds-table-body"
-                        []
-                        (List.map (\row -> Html.node "cds-table-row" [] (List.map (\item -> Html.node "cds-table-cell" [] [ cell item ]) row)) table.rows)
+            let
+                classes =
+                    fits table.columns table.rows
+
+                count =
+                    List.length table.rows
+            in
+            paged count
+                (Html.div [ class "w-table" ]
+                    [ Html.node "cds-table"
+                        [ attribute "size" "sm" ]
+                        [ Html.node "cds-table-head"
+                            []
+                            [ Html.node "cds-table-header-row" [] (List.map2 (\fit name -> Html.node "cds-table-header-cell" [ class fit ] [ Html.text name ]) classes table.columns) ]
+                        , Html.node "cds-table-body"
+                            []
+                            (List.indexedMap
+                                (\index row -> Html.node "cds-table-row" (pagedItem count index) (List.map2 (\fit item -> Html.node "cds-table-cell" [ class fit ] [ cell item ]) classes row))
+                                table.rows
+                            )
+                        ]
                     ]
-                ]
+                )
 
         Code code ->
             Html.node "cds-code-snippet"
@@ -752,7 +908,21 @@ view widget =
 
         Grid cells ->
             Html.div [ class "w-grid-frame" ]
-                [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
+                [ Html.div
+                    [ class
+                        (List.foldl
+                            (\item row ->
+                                case item.body of
+                                    Tile _ ->
+                                        row
+
+                                    _ ->
+                                        "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid"
+                            )
+                            "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid w-grid-even"
+                            cells
+                        )
+                    ]
                     (List.map
                         (\item ->
                             Html.div
@@ -768,7 +938,20 @@ view widget =
                                         ++ String.fromInt (clamp 1 16 item.span)
                                     )
                                 ]
-                                [ view item.body ]
+                                [ case item.body of
+                                    Embedded embedded ->
+                                        view
+                                            (case embedded.body of
+                                                Stack Column ((Label title) :: rest) ->
+                                                    Card { title = title, body = Embedded { embedded | body = Stack Column rest }, footer = [] }
+
+                                                _ ->
+                                                    Card { title = embedded.name, body = item.body, footer = [] }
+                                            )
+
+                                    _ ->
+                                        view item.body
+                                ]
                         )
                         cells
                     )
@@ -781,17 +964,19 @@ view widget =
             switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (selecting "cds-content-switcher-selected" switcher.onSelect)
 
         Accordion accordion ->
-            Html.node "cds-accordion"
-                (Maybe.withDefault [] (Maybe.map (\toMsg -> [ picked "cds-accordion-item-toggled" (Decode.at [ "target", "dataset", "label" ] Decode.string) toMsg ]) accordion.onSelect))
-                (List.map
-                    (\panel ->
-                        Html.node "cds-accordion-item"
-                            [ attribute "title" panel.label, attribute "data-label" panel.label ]
-                            (Html.div [ attribute "slot" "title", class "cds--stack-horizontal cds--stack-scale-3" ] (Html.text panel.label :: List.map view panel.aside)
-                                :: [ view panel.body ]
-                            )
+            paged (List.length accordion.panels)
+                (Html.node "cds-accordion"
+                    (Maybe.withDefault [] (Maybe.map (\toMsg -> [ picked "cds-accordion-item-toggled" (Decode.at [ "target", "dataset", "label" ] Decode.string) toMsg ]) accordion.onSelect))
+                    (List.indexedMap
+                        (\index panel ->
+                            Html.node "cds-accordion-item"
+                                ([ attribute "title" panel.label, attribute "data-label" panel.label ] ++ pagedItem (List.length accordion.panels) index)
+                                (Html.div [ attribute "slot" "title", class "cds--stack-horizontal cds--stack-scale-3" ] (Html.text panel.label :: List.map view panel.aside)
+                                    :: [ view panel.body ]
+                                )
+                        )
+                        accordion.panels
                     )
-                    accordion.panels
                 )
 
         Link link ->
@@ -850,12 +1035,14 @@ view widget =
             Html.div [] (List.repeat (max 1 lines) (Html.p [ class "cds--skeleton__text" ] []))
 
         StructuredList list ->
-            Html.div [ class "w-table" ] [ Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows) ]
+            paged (List.length list.rows) (Html.div [ class "w-table" ] [ Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows) ])
 
         ContainedList list ->
-            Html.node "cds-contained-list"
-                [ attribute "label" list.label, attribute "size" "sm" ]
-                (List.map (\item -> Html.node "cds-contained-list-item" [] [ view item ]) list.items)
+            paged (List.length list.items)
+                (Html.node "cds-contained-list"
+                    [ attribute "label" list.label, attribute "size" "sm" ]
+                    (List.indexedMap (\index item -> Html.node "cds-contained-list-item" (pagedItem (List.length list.items) index) [ view item ]) list.items)
+                )
 
         Bullets items ->
             Html.ul [ class "cds--list--unordered" ] (List.map (\item -> Html.li [ class "cds--list__item" ] [ view item ]) items)
@@ -1020,6 +1207,7 @@ view widget =
             Html.node "cds-dropdown"
                 [ attribute "title-text" choice.label
                 , attribute "label" "Choose an option"
+                , attribute "autoalign" ""
                 , attribute "value" choice.selected
                 , attribute "size" "md"
                 , picked "cds-dropdown-selected" (Decode.at [ "detail", "item", "value" ] Decode.string) choice.onPick
@@ -1030,6 +1218,7 @@ view widget =
             Html.node "cds-combo-box"
                 [ attribute "title-text" choice.label
                 , attribute "label" "Filter…"
+                , attribute "autoalign" ""
                 , attribute "value" choice.selected
                 , attribute "size" "md"
                 , picked "cds-combo-box-selected"
@@ -1042,6 +1231,7 @@ view widget =
             Html.node "cds-multi-select"
                 [ attribute "title-text" choice.label
                 , attribute "label" "Choose options"
+                , attribute "autoalign" ""
                 , attribute "size" "md"
                 , picked "cds-multi-select-selected" (Decode.at [ "target", "value" ] Decode.string) choice.onPick
                 ]
@@ -1420,7 +1610,24 @@ view widget =
             Html.div [ class "cds--tile w-tile w-card" ]
                 [ Html.div [ class "cds--layer-two cds--stack-vertical cds--stack-scale-5 w-card-content" ]
                     (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text card.title ]
-                        :: Html.div [ class "w-card-body" ] [ view card.body ]
+                        :: Html.div [ class "w-card-body w-card-scroll" ]
+                            [ view
+                                (case card.body of
+                                    Stack Column ((Label _) :: rest) ->
+                                        Stack Column rest
+
+                                    Embedded embedded ->
+                                        case embedded.body of
+                                            Stack Column ((Label _) :: rest) ->
+                                                Embedded { embedded | body = Stack Column rest }
+
+                                            _ ->
+                                                card.body
+
+                                    _ ->
+                                        card.body
+                                )
+                            ]
                         :: (if List.isEmpty card.footer then
                                 []
 

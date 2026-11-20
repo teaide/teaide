@@ -58,6 +58,7 @@ import "../../_build/default/elements/out/elements/x_chart.mjs";
 import "../../_build/default/elements/out/elements/x_icon.mjs";
 import "../../_build/default/elements/out/elements/x_controlled.mjs";
 import "../../_build/default/elements/out/elements/x_lazy.mjs";
+import "../../_build/default/elements/out/elements/x_paged.mjs";
 import "../../_build/default/elements/out/elements/x_preview.mjs";
 import "../../_build/default/elements/out/elements/x_terminal.mjs";
 import "../../_build/default/elements/out/elements/x_files.mjs";

@@ -24,12 +24,14 @@ html, body { block-size: 100%; overflow: hidden; background: var(--cds-backgroun
 .w-page-fill { flex: 1 1 0; min-block-size: 24rem; display: flex; flex-direction: column; gap: var(--cds-spacing-05); padding: var(--cds-spacing-05); }
 .w-page-fill > :last-child { flex: 1 1 0; min-block-size: 0; block-size: auto; }
 
-/* The 2x grid: cells never grow past their track, 16 columns on lg, 8 on md, 4 on sm, cells of a row share their height */
+/* The 2x grid: cells never grow past their track, 16 columns on lg, 8 on md, 4 on sm. A card keeps the height of its
+   content instead of stretching empty to its tallest neighbour; only a row of plain tiles (KPIs) shares its height */
 .cds--css-grid-column, .cds--subgrid { min-inline-size: 0; }
-.w-grid { --cds-grid-mode-start: 0rem; --cds-grid-mode-end: 1rem; --cds-grid-columns: 4; }
+.w-grid { --cds-grid-mode-start: 0rem; --cds-grid-mode-end: 1rem; --cds-grid-columns: 4; align-items: start; }
 @media (min-width: 42rem) { .w-grid { --cds-grid-columns: 8; } }
 @media (min-width: 66rem) { .w-grid { --cds-grid-columns: 16; } }
-.w-grid > .cds--css-grid-column > .cds--tile, .w-grid > .cds--css-grid-column > cds-tile { box-sizing: border-box; block-size: 100%; }
+.w-grid-even { align-items: stretch; }
+.w-grid-even > .cds--css-grid-column > .cds--tile, .w-grid-even > .cds--css-grid-column > cds-tile { box-sizing: border-box; block-size: 100%; }
 /* A grid nested in a card or a canvas node follows the width it has, not the window's: md's mapping below 40 rem, sm's below 24 rem */
 .w-grid-frame { container: w-grid / inline-size; }
 @container w-grid (max-width: 40rem) {
@@ -58,6 +60,9 @@ html, body { block-size: 100%; overflow: hidden; background: var(--cds-backgroun
 .cds--progress-bar__label-text { white-space: normal; }
 .w-card-content { block-size: 100%; grid-template-rows: auto 1fr auto; }
 .w-card-footer { color: var(--cds-text-secondary); }
+/* A card's body is bounded: past 40 rem it scrolls by itself (a region of its own, as an embedded surface is), so
+   one long widget never makes the page many screens tall; tables and lists page before they get there */
+.w-card-scroll { max-block-size: 40rem; overflow: hidden auto; }
 .hosted > .cds--layer-two { block-size: 100%; align-content: start; }
 .w-unseen { min-block-size: 12rem; }
 
@@ -80,9 +85,19 @@ html, body { block-size: 100%; overflow: hidden; background: var(--cds-backgroun
 .w-sticky.warning { background: var(--cds-support-warning); }
 .w-sticky.error { background: var(--cds-support-error); }
 
-/* Data tables scroll sideways inside their tile; short inline code stays on one line */
-.w-table { overflow-x: auto; max-inline-size: 100%; }
+/* Data tables fill their card: a column of single words (names, paths, tags, numbers) keeps one line at its content's
+   width and a long path is cut at its start with the whole path as the tooltip (Carbon's front-line truncation); a
+   column with any phrase wraps and shares the rest of the room. More than ten rows page with Carbon's pagination
+   under the table. A table that still cannot fit scrolls sideways inside its card */
+.w-table { overflow-x: auto; max-inline-size: 100%; container-type: inline-size; }
+.w-table cds-table { inline-size: 100%; }
+.w-fit { white-space: nowrap; inline-size: 1%; }
+.w-wrap { min-inline-size: min(8rem, 20cqi); overflow-wrap: anywhere; }
+.w-clip { inline-size: auto; max-inline-size: min(16rem, 30cqi); vertical-align: bottom; }
 cds-code-snippet[type="inline"] { white-space: nowrap; }
+.w-wrap cds-code-snippet[type="inline"] { white-space: normal; }
+x-paged { display: block; }
+.w-paged-item[hidden] { display: none !important; }
 
 /* Embedded surfaces have a fixed block size and scroll themselves; on a page they fill it (.w-page-fill) */
 x-diff, x-editor, x-canvas, x-chart { display: block; }
