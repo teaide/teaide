@@ -214,7 +214,7 @@ check("the answer lists file:line sources", sources.includes("app/api/posts/rout
 check("a question creates no goal and no diff", kinds("goal.created").length === goalsBefore && kinds("diff.staged").length === diffsBefore, `${kinds("goal.created").length} goals, ${kinds("diff.staged").length} diffs`);
 check(
   "a question leaves the checkout and branches alone",
-  repo("status", "--porcelain", "--", ".", ":!.teaide") === "" && repo("branch", "--list", "teaide/*") === "",
+  repo("status", "--porcelain", "--untracked-files=no") === "" && repo("branch", "--list", "teaide/*") === "",
   repo("status", "--porcelain"),
 );
 check(

@@ -197,6 +197,7 @@ let host log ~session ~project agents hub =
         | _ -> None)
       events
   in
+  let walked = ref (0., []) in
   let rules arguments =
     let events = Log.since log 0 in
     let applied touching =
@@ -265,7 +266,13 @@ let host log ~session ~project agents hub =
                            ("scope", Protocol.rule_scope_to_json (Assist.Rules.described rule));
                            ("bytes", `Int (String.length rule.body));
                          ])
-                     (Assist.Rules.everywhere ~project)) );
+                     (let now = Unix.gettimeofday () in
+                      match !walked with
+                      | stamp, found when now -. stamp < 5. -> found
+                      | _ ->
+                          let found = Assist.Rules.everywhere ~project in
+                          walked := (now, found);
+                          found)) );
             ])
   in
 
@@ -444,7 +451,7 @@ let host log ~session ~project agents hub =
           Lwt.return_ok
             (`Assoc
               [
-                ("notifications", `List (List.map (Assist.Notice.json events) feed));
+                ("notifications", Assist.Notice.json events feed);
                 ("unread", `Int (List.length (Assist.Viewer.unread state feed)));
                 ("seen", `Int state.seen);
               ]));

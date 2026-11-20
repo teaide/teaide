@@ -17,4 +17,4 @@ type t = private { seq : int; time : float; about : about }
 val kind : about -> Protocol.notice_kind
 val kinds : Protocol.notice_kind list
 val feed : Protocol.event list -> t list
-val json : Protocol.event list -> t -> Yojson.Safe.t
+val json : Protocol.event list -> t list -> Yojson.Safe.t

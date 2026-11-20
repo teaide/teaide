@@ -48,49 +48,56 @@ let feed events =
               | _ -> None))
           events))
 
-let json events { seq; time; about } =
-  let goals = List.filter_map (fun (event : Protocol.event) -> match event.body with Goal_created { goal; text } -> Some (goal, text) | _ -> None) events in
-  let agents =
-    List.filter_map (fun (event : Protocol.event) -> match event.body with Agent_spawned { agent; goal; task; _ } -> Some (agent, (goal, task)) | _ -> None) events
+let json events notices =
+  let goals = Hashtbl.create 16 and agents = Hashtbl.create 32 in
+  List.iter
+    (fun (event : Protocol.event) ->
+      match event.body with
+      | Goal_created { goal; text } -> Hashtbl.replace goals goal text
+      | Agent_spawned { agent; goal; task; _ } -> Hashtbl.replace agents agent (goal, task)
+      | _ -> ())
+    events;
+  let notice { seq; time; about } =
+    let goal_json (Protocol.Goal_id id as goal) = `Assoc [ ("id", `String id); ("text", Option.fold ~none:`Null ~some:(fun text -> `String text) (Hashtbl.find_opt goals goal)) ] in
+    let agent_json (Protocol.Agent_id id as agent) =
+      `Assoc [ ("id", `String id); ("task", Option.fold ~none:`Null ~some:(fun (_, task) -> `String task) (Hashtbl.find_opt agents agent)) ]
+    in
+    let owner agent = Option.fold ~none:`Null ~some:(fun (goal, _) -> goal_json goal) (Hashtbl.find_opt agents agent) in
+    let target kind id = `Assoc [ ("kind", `String kind); ("id", `String id) ] in
+    let stamp =
+      let t = Unix.gmtime time in
+      Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
+    in
+    let target, agent, goal, detail =
+      match about with
+      | Asked { decision = Decision_id id; agent; question } -> (target "decision" id, agent_json agent, owner agent, `String question)
+      | Consent { consent = Consent_id id; asker; call } ->
+          ( target "consent" id,
+            (match asker with For_agent agent -> agent_json agent | For_widget _ -> `Null),
+            (match asker with For_agent agent -> owner agent | For_widget _ -> `Null),
+            match call with
+            | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
+            | Teagent_question { question } -> `String question )
+      | Staged { diff = Diff_id id; agent; claim } -> (target "diff" id, agent_json agent, owner agent, `String claim)
+      | Clashed { diff = Diff_id id; goal; files } -> (target "conflict" id, `Null, goal_json goal, `List (List.map (fun file -> `String file) files))
+      | Finished { agent = Agent_id id as agent; summary } -> (target "agent" id, agent_json agent, owner agent, `String summary)
+      | Broke { agent = Agent_id id as agent; fault } ->
+          ( target "agent" id,
+            agent_json agent,
+            owner agent,
+            match fault with `Reason reason -> `String reason | `Fault fault -> Protocol.agent_fault_to_json fault )
+      | Ended { goal = Goal_id id as goal; ending } -> (target "goal" id, `Null, goal_json goal, Protocol.goal_ending_to_json ending)
+      | Answered { question = Question_id id; text } -> (target "question" id, `Null, `Null, `String text)
+    in
+    `Assoc
+      [
+        ("seq", `Int seq);
+        ("time", `String stamp);
+        ("kind", Yojson.Safe.Util.member "tag" (Protocol.notice_kind_to_json (kind about)));
+        ("target", target);
+        ("agent", agent);
+        ("goal", goal);
+        ("detail", detail);
+      ]
   in
-  let goal_json (Protocol.Goal_id id as goal) = `Assoc [ ("id", `String id); ("text", Option.fold ~none:`Null ~some:(fun text -> `String text) (List.assoc_opt goal goals)) ] in
-  let agent_json (Protocol.Agent_id id as agent) =
-    `Assoc [ ("id", `String id); ("task", Option.fold ~none:`Null ~some:(fun (_, task) -> `String task) (List.assoc_opt agent agents)) ]
-  in
-  let owner agent = Option.fold ~none:`Null ~some:(fun (goal, _) -> goal_json goal) (List.assoc_opt agent agents) in
-  let target kind id = `Assoc [ ("kind", `String kind); ("id", `String id) ] in
-  let stamp =
-    let t = Unix.gmtime time in
-    Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
-  in
-  let target, agent, goal, detail =
-    match about with
-    | Asked { decision = Decision_id id; agent; question } -> (target "decision" id, agent_json agent, owner agent, `String question)
-    | Consent { consent = Consent_id id; asker; call } ->
-        ( target "consent" id,
-          (match asker with For_agent agent -> agent_json agent | For_widget _ -> `Null),
-          (match asker with For_agent agent -> owner agent | For_widget _ -> `Null),
-          match call with
-          | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
-          | Teagent_question { question } -> `String question )
-    | Staged { diff = Diff_id id; agent; claim } -> (target "diff" id, agent_json agent, owner agent, `String claim)
-    | Clashed { diff = Diff_id id; goal; files } -> (target "conflict" id, `Null, goal_json goal, `List (List.map (fun file -> `String file) files))
-    | Finished { agent = Agent_id id as agent; summary } -> (target "agent" id, agent_json agent, owner agent, `String summary)
-    | Broke { agent = Agent_id id as agent; fault } ->
-        ( target "agent" id,
-          agent_json agent,
-          owner agent,
-          match fault with `Reason reason -> `String reason | `Fault fault -> Protocol.agent_fault_to_json fault )
-    | Ended { goal = Goal_id id as goal; ending } -> (target "goal" id, `Null, goal_json goal, Protocol.goal_ending_to_json ending)
-    | Answered { question = Question_id id; text } -> (target "question" id, `Null, `Null, `String text)
-  in
-  `Assoc
-    [
-      ("seq", `Int seq);
-      ("time", `String stamp);
-      ("kind", Yojson.Safe.Util.member "tag" (Protocol.notice_kind_to_json (kind about)));
-      ("target", target);
-      ("agent", agent);
-      ("goal", goal);
-      ("detail", detail);
-    ]
+  `List (List.map notice notices)
