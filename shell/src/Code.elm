@@ -72,12 +72,13 @@ type Saving
     | Reloading
 
 
-{-| An open file, shared by every tab that shows it: the text it was opened with (the editors' document), the version writes go against, and the debugger's marks in it.
+{-| An open file, shared by every tab that shows it: the text it was opened with (the editors' document), the version writes go against, whether it may be edited (a library source of the toolchain may not), and the debugger's marks in it.
 -}
 type alias Contents =
     { doc : Encode.Value
     , base : String
     , saving : Saving
+    , access : Protocol.FileAccess
     , marks : Encode.Value
     }
 
@@ -111,6 +112,7 @@ type Order
     | ShowSupertypes
     | ShowSubtypes
     | InlayHints
+    | SwitchFile
 
 
 {-| A change to the editor groups.
@@ -542,7 +544,7 @@ openCommit path hash model =
             )
 
 
-opened : { path : String, text : String, version : String } -> Model -> Model
+opened : { path : String, text : String, version : String, access : Protocol.FileAccess } -> Model -> Model
 opened file model =
     let
         contents =
@@ -550,6 +552,7 @@ opened file model =
                 { doc = Encode.object [ ( "path", Encode.string file.path ), ( "text", Encode.string file.text ), ( "version", Encode.string file.version ), ( "language", Encode.string "" ) ]
                 , base = file.version
                 , saving = Clean
+                , access = file.access
                 , marks = Debugging.marks file.path model.debugging model.breakpoints
                 }
     in
@@ -704,6 +707,9 @@ ordered order model =
 
                 InlayHints ->
                     "inlayHints"
+
+                SwitchFile ->
+                    "switchFile"
     in
     case stamped.workbench of
         Blank ->
@@ -1501,8 +1507,11 @@ view model =
                                 [ attribute "value" (tabKey tab), attribute "title" tab.path, attribute "data-path" tab.path ]
                                 (case Dict.get tab.path model.buffers of
                                     Just (Open contents) ->
-                                        case contents.saving of
-                                            Clean ->
+                                        case ( contents.access, contents.saving ) of
+                                            ( Protocol.ReadOnly, _ ) ->
+                                                [ Widget.icon "view" [ class "code-dirty", attribute "aria-label" "Read only" ], Html.text (label tab) ]
+
+                                            ( Protocol.Writable, Clean ) ->
                                                 [ Html.text (label tab) ]
 
                                             _ ->
@@ -1868,7 +1877,16 @@ editor blame visibility group tab buffer =
                 , Html.node "x-editor"
                     [ class "code-editor-surface"
                     , property "doc" contents.doc
-                    , property "mode" (Encode.string "edit")
+                    , property "mode"
+                        (Encode.string
+                            (case contents.access of
+                                Protocol.Writable ->
+                                    "edit"
+
+                                Protocol.ReadOnly ->
+                                    "read"
+                            )
+                        )
                     , property "assist" (Encode.string "language")
                     , property "base" (Encode.string contents.base)
                     , property "reveal" tab.reveal

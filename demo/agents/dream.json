@@ -1,0 +1,177 @@
+{
+ "goals": [
+  {
+   "goal": "/health route",
+   "planner": [
+    {
+     "reply": [
+      "Reading the router example and how Dream tests a handler without a server.",
+      "",
+      "```elm",
+      "module Main exposing (main)",
+      "",
+      "import Agent exposing (..)",
+      "",
+      "",
+      "main : Task String String",
+      "main =",
+      "    read \"example/3-router/router.ml\"",
+      "        |> mapErr (\\_ -> \"the router example is missing\")",
+      "        |> andThen",
+      "            (\\router ->",
+      "                grep { pattern = \"^val test\", glob = \"src/dream.mli\" }",
+      "                    |> map (\\found -> router ++ \"\\n\\n\" ++ String.join \"\\n\" (List.map .text found))",
+      "            )",
+      "```"
+     ],
+     "input": 5400,
+     "output": 330
+    },
+    {
+     "reply": [
+      "example/3-router mounts its routes in router.ml, and Dream.test runs a handler on one request without a server, so GET /health can carry an expect test next to it.",
+      "- Add GET /health to example/3-router as a Health module with an expect test, ask the person what it answers, and run its dune test",
+      "- Run the whole project's dune test and report what passes and what fails"
+     ],
+     "input": 6900,
+     "output": 190
+    }
+   ],
+   "parts": [
+    {
+     "part": "GET /health to example/3-router",
+     "turns": [
+      {
+       "reply": [
+        "Asking what /health should answer before writing it.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "import Person",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    Person.ask \"Should GET /health answer JSON {\\\"status\\\": \\\"ok\\\"} (Dream.json) or the plain text ok (Dream.html)?\"",
+        "        [ \"JSON {\\\"status\\\": \\\"ok\\\"}\", \"Plain text ok\" ]",
+        "        |> mapErr (\\_ -> \"nobody answered\")",
+        "```"
+       ],
+       "input": 6000,
+       "output": 240
+      },
+      {
+       "reply": [
+        "Writing the Health module with its expect test, mounting it in the router, and running the example's tests.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    write \"example/3-router/health.ml\" \"let route =\\n  Dream.get \\\"/health\\\" (fun _ ->\\n      Dream.json {|{\\\"status\\\": \\\"ok\\\"}|})\\n\\nlet%expect_test \\\"GET /health answers 200 with the status\\\" =\\n  let response = Dream.test (Dream.router [route]) (Dream.request ~target:\\\"/health\\\" \\\"\\\") in\\n  print_endline (Dream.status_to_string (Dream.status response));\\n  print_endline (Lwt_main.run (Dream.body response));\\n  [%expect {|\\n    OK\\n    {\\\"status\\\": \\\"ok\\\"}\\n    |}]\\n\"",
+        "        |> andThen (\\_ -> edit { path = \"example/3-router/router.ml\", old = \"    Dream.get \\\"/echo/:word\\\"\", new = \"    Health.route;\\n\\n    Dream.get \\\"/echo/:word\\\"\" })",
+        "        |> andThen (\\_ -> write \"example/3-router/dune\" \"(executable\\n (name router)\\n (modules router)\\n (libraries dream health))\\n\\n(library\\n (name health)\\n (modules health)\\n (libraries dream lwt.unix)\\n (inline_tests)\\n (preprocess\\n  (pps ppx_expect)))\\n\")",
+        "        |> mapErr (\\_ -> \"the router example is not where I expected\")",
+        "        |> andThen (\\_ -> shell \"dune test --root . example/3-router 2>&1\")",
+        "        |> andThen",
+        "            (\\result ->",
+        "                if result.code == 0 then",
+        "                    succeed \"GET /health is mounted from example/3-router/health.ml and its expect test passes\"",
+        "",
+        "                else",
+        "                    fail (\"dune test example/3-router failed:\\n\" ++ result.out)",
+        "            )",
+        "```"
+       ],
+       "input": 8200,
+       "output": 760
+      },
+      {
+       "reply": [
+        "GET /health answers 200 with {\"status\": \"ok\"} from example/3-router/health.ml, mounted in router.ml; its expect test runs Dream.test on the route and passes under dune test."
+       ],
+       "input": 9100,
+       "output": 120
+      }
+     ],
+     "again": [
+      {
+       "reply": [
+        "Adding Cache-Control: no-store, as the reviewer asked, and running the tests again.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    write \"example/3-router/health.ml\" \"let route =\\n  Dream.get \\\"/health\\\" (fun _ ->\\n      Dream.json ~headers:[\\\"Cache-Control\\\", \\\"no-store\\\"] {|{\\\"status\\\": \\\"ok\\\"}|})\\n\\nlet%expect_test \\\"GET /health answers 200 with the status\\\" =\\n  let response = Dream.test (Dream.router [route]) (Dream.request ~target:\\\"/health\\\" \\\"\\\") in\\n  print_endline (Dream.status_to_string (Dream.status response));\\n  print_endline (Lwt_main.run (Dream.body response));\\n  [%expect {|\\n    OK\\n    {\\\"status\\\": \\\"ok\\\"}\\n    |}]\\n\"",
+        "        |> andThen (\\_ -> edit { path = \"example/3-router/router.ml\", old = \"    Dream.get \\\"/echo/:word\\\"\", new = \"    Health.route;\\n\\n    Dream.get \\\"/echo/:word\\\"\" })",
+        "        |> andThen (\\_ -> write \"example/3-router/dune\" \"(executable\\n (name router)\\n (modules router)\\n (libraries dream health))\\n\\n(library\\n (name health)\\n (modules health)\\n (libraries dream lwt.unix)\\n (inline_tests)\\n (preprocess\\n  (pps ppx_expect)))\\n\")",
+        "        |> mapErr (\\_ -> \"the router example is not where I expected\")",
+        "        |> andThen (\\_ -> shell \"dune test --root . example/3-router 2>&1\")",
+        "        |> andThen",
+        "            (\\result ->",
+        "                if result.code == 0 then",
+        "                    succeed \"GET /health is mounted from example/3-router/health.ml and its expect test passes\"",
+        "",
+        "                else",
+        "                    fail (\"dune test example/3-router failed:\\n\" ++ result.out)",
+        "            )",
+        "```"
+       ],
+       "input": 9800,
+       "output": 790
+      },
+      {
+       "reply": [
+        "GET /health answers 200 with {\"status\": \"ok\"} and Cache-Control: no-store; its expect test passes under dune test."
+       ],
+       "input": 10400,
+       "output": 110
+      }
+     ]
+    },
+    {
+     "part": "whole project's dune test",
+     "turns": [
+      {
+       "reply": [
+        "Running every test of the project: the alcotest suite of test/unit and the expect tests of test/expect.",
+        "",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    shell \"dune test --root . 2>&1 | tail -n 40\"",
+        "        |> map (\\result -> \"dune test exited with \" ++ String.fromInt result.code ++ \"\\n\" ++ result.out)",
+        "```"
+       ],
+       "input": 5200,
+       "output": 280
+      },
+      {
+       "reply": [
+        "Ran dune test over the whole project; the value above holds its exit status and the last lines of its report."
+       ],
+       "input": 7600,
+       "output": 90
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

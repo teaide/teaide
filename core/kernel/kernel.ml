@@ -1,4 +1,4 @@
-type t = { log : Log.t; workspace : Workspace.t; session : Protocol.session_id }
+type t = { log : Log.t; workspace : Workspace.t; toolchain : Toolchain.t; session : Protocol.session_id }
 
 type elsewhere = {
   widget_event :
@@ -35,7 +35,7 @@ type closed = Settled | Missing
 (** Where an asked thing stands in the log. *)
 type 'a pending = Open of 'a | Closed of closed
 
-let create log workspace ~session = { log; workspace; session }
+let create log workspace ~toolchain ~session = { log; workspace; toolchain; session }
 
 let handle t elsewhere ~reply (command : Protocol.command) =
   let problem problem = reply (Protocol.Problem { problem }) in
@@ -160,10 +160,22 @@ let handle t elsewhere ~reply (command : Protocol.command) =
       | Some _, Closed Settled -> problem (Conflict_settled { diff })
       | Some _, Closed Missing -> problem (Conflict_not_found { diff }))
   | File_list { query } -> reply (File_listed { query; paths = Workspace.list t.workspace ~query })
+  | File_open { path = text } when not (Filename.is_relative text) -> (
+      match Option.map (fun real -> (real, Unix.stat real)) (Toolchain.holds t.toolchain text) with
+      | Some (real, { Unix.st_kind = S_REG; st_size; _ }) when st_size <= 2 * 1024 * 1024 -> (
+          match In_channel.with_open_bin real In_channel.input_all with
+          | contents when String.is_valid_utf_8 contents ->
+              reply (File_opened { path = text; text = contents; version = Workspace.version contents; access = Read_only })
+          | _ -> problem (File_binary { path = text })
+          | exception Sys_error _ -> problem (File_missing { path = text }))
+      | Some (_, { Unix.st_kind = S_REG; st_size; _ }) -> problem (File_too_large { path = text; size = st_size })
+      | Some _ -> problem (File_missing { path = text })
+      | None -> problem (Path_outside { path = text })
+      | exception Unix.Unix_error _ -> problem (File_missing { path = text }))
   | File_open { path = text } ->
       path text (fun found ->
           text_of found (fun text version ->
-              reply (File_opened { path = Workspace.Path.relative found; text; version })))
+              reply (File_opened { path = Workspace.Path.relative found; text; version; access = Writable })))
   | File_save { path = text; base; text = edited } ->
       path text (fun found ->
           let relative = Workspace.Path.relative found in

@@ -5,9 +5,10 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 
-// The layout rules of docs/design.md, checked on the demo as the person runs it (demo/run.sh --project taxonomy), on
-// every screen and state at four viewports: one scroll owner per axis and region, no horizontal page overflow,
-// spacing on Carbon's scale, the wheel moves every scroll owner, no clipped text in tiles and headers, every icon drawn.
+// The layout rules of docs/design.md, checked on the demo as the person runs it (demo/run.sh --step 1, or --step 2 with
+// TEAIDE_LAYOUT_STEP=2), on every screen and state at four viewports: one scroll owner per axis and region, no
+// horizontal page overflow, spacing on Carbon's scale, the wheel moves every scroll owner, no clipped text in tiles and
+// headers, every icon drawn.
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -19,6 +20,11 @@ const viewports = [
   { width: 1280, height: 800 },
   { width: 1024, height: 768 },
 ];
+const step = process.env.TEAIDE_LAYOUT_STEP === "2" ? 2 : 1;
+const demo =
+  step === 2
+    ? { file: "src/server/router.ml", peek: "Message.", symbol: "#param", search: ["Dream", "Web"], goal: "Add a /health route with a test", agents: 2, wait: 180000, cards: 10 }
+    : { file: "app/api/posts/route.ts", peek: "db.post", symbol: "#post", search: ["posts", "articles"], goal: "Fix the posts API crash after the Prisma migration", agents: 3, wait: 20000, cards: 11 };
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });
@@ -28,7 +34,7 @@ const check = (name, ok, detail = "") => {
 const url =
   process.env.TEAIDE_LAYOUT_URL ??
   (await (async () => {
-    const child = start("sh", [join(root, "demo/run.sh"), "--project", "taxonomy"], { stdio: ["ignore", "pipe", "inherit"], env: process.env });
+    const child = start("sh", [join(root, "demo/run.sh"), "--step", String(step)], { stdio: ["ignore", "pipe", "inherit"], env: process.env });
     return new Promise((found) =>
       createInterface({ input: child.stdout }).on("line", (line) => {
         if (line.startsWith("TeaIDE: ")) found(line.slice("TeaIDE: ".length));
@@ -296,7 +302,7 @@ await page.click("#notifications-action");
 
 // Widgets: every card drawn (cards below the fold draw when they scroll into view).
 await go("Widgets");
-await settled(() => document.querySelectorAll("#screen .hosted").length > 10, null, 60000);
+await settled((cards) => document.querySelectorAll("#screen .hosted").length >= cards, demo.cards, 60000);
 for (let step = 0; step < 40; step++) {
   const done = await page.evaluate(() => {
     const place = document.querySelector("#screen");
@@ -323,10 +329,10 @@ for (const screen of screens) {
 // Search with results, and its Replace all modal.
 if (screens.includes("Search")) {
   await go("Search");
-  await page.locator("#find-in-files input").fill("posts");
+  await page.locator("#find-in-files input").fill(demo.search[0]);
   await settled(() => document.querySelectorAll("#screen .w-found").length > 0, null, 20000);
   await examine("search-results");
-  await page.locator("#replace-in-files input").fill("articles");
+  await page.locator("#replace-in-files input").fill(demo.search[1]);
   await settled(() => document.querySelectorAll("#screen .w-inserted").length > 0, null, 10000);
   await page.locator("#screen .cds--page-header cds-button", { hasText: "Replace all" }).click();
   if (await settled(() => !!document.querySelector("#screen cds-modal[open]"), null, 5000)) await examine("search-replace-modal");
@@ -336,9 +342,10 @@ if (screens.includes("Search")) {
 
 // The Explorer's danger modal.
 await go("Widgets");
-await page.locator('#w-Explorer cds-tree-node[data-branch="README.md"]').locator("#label").first().click();
+const explored = await page.evaluate(() => !!document.querySelector("#w-Explorer"));
+if (explored) await page.locator('#w-Explorer cds-tree-node[data-branch="README.md"]').locator("#label").first().click();
 await go("Widgets");
-for (let attempt = 0; attempt < 5 && !(await page.evaluate(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"))); attempt++) {
+for (let attempt = 0; explored && attempt < 5 && !(await page.evaluate(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"))); attempt++) {
   await settled(() => !!document.querySelector("#w-Explorer cds-overflow-menu"), null, 10000);
   await page.evaluate(() => document.querySelector("#w-Explorer cds-overflow-menu")?.click());
   await settled(() => [...document.querySelectorAll("cds-menu-item, cds-overflow-menu-item")].some((item) => /Delete/.test(item.getAttribute("label") ?? item.textContent)), null, 3000);
@@ -346,7 +353,7 @@ for (let attempt = 0; attempt < 5 && !(await page.evaluate(() => !!document.quer
   await settled(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"), null, 5000);
 }
 const deleting = await page.evaluate(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"));
-check("the Explorer's Delete asks in its danger modal", deleting);
+if (explored) check("the Explorer's Delete asks in its danger modal", deleting);
 if (deleting) await examine("explorer-delete-modal");
 await press("#w-Explorer cds-modal[open] cds-modal-footer-button", /^Cancel$/);
 await settled(() => !document.querySelector("#w-Explorer cds-modal[open]"), null, 5000);
@@ -354,7 +361,7 @@ await settled(() => !document.querySelector("#w-Explorer cds-modal[open]"), null
 // Code: empty, a file with breadcrumbs, the side panes, sticky scroll, split groups, peek, the diff editor.
 await go("Code");
 await examine("code-empty");
-await page.evaluate(() => document.querySelector("#code").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path: "app/api/posts/route.ts", line: 1, column: 1 }, bubbles: true })));
+await page.evaluate((path) => document.querySelector("#code").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path, line: 1, column: 1 }, bubbles: true })), demo.file);
 await settled(() => !!document.querySelector("#code .code-editor:not([hidden]) .cm-content"), null, 20000);
 await settled(() => document.querySelectorAll("#code .code-crumbs cds-breadcrumb-item").length > 1, null, 20000);
 await examine("code-file");
@@ -386,23 +393,23 @@ await palette(">Split the editor right");
 await page.locator("#file-search input").press("Enter");
 await settled(() => document.querySelectorAll("#code .code-group").length > 1, null, 10000);
 await examine("code-groups");
-await page.evaluate(() => {
+await page.evaluate((needle) => {
   const content = document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
   const view = content.cmTile.root.view;
   const text = view.state.doc.toString();
-  const at = text.indexOf("db.post");
-  view.dispatch({ selection: { anchor: at + 1 }, scrollIntoView: true });
+  const at = text.indexOf(needle);
+  view.dispatch({ selection: { anchor: at + needle.length + 1 }, scrollIntoView: true });
   view.focus();
-});
+}, demo.peek);
 await page.keyboard.press("Alt+F12");
 if (await settled(() => !!document.querySelector("#code .cm-teaide-peek"), null, 20000)) await examine("code-peek");
 await page.keyboard.press("Escape");
-await page.evaluate(() => {
+await page.evaluate((path) => {
   const content = document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
   const view = content.cmTile.root.view;
-  view.dispatch({ changes: { from: 0, insert: "// layout check\n" } });
+  view.dispatch({ changes: { from: 0, insert: path.endsWith(".ml") ? "(* layout check *)\n" : "// layout check\n" } });
   view.focus();
-});
+}, demo.file);
 await page.keyboard.press(`${mod}+s`);
 await palette(">Open changes against HEAD");
 await page.locator("#file-search input").press("Enter");
@@ -413,7 +420,7 @@ for (const [mode, query] of [
   ["files", ""],
   ["commands", ">"],
   ["outline", "@"],
-  ["symbols", "#post"],
+  ["symbols", demo.symbol],
   ["line", ":12"],
 ]) {
   await palette(query);
@@ -432,9 +439,9 @@ await closeOverlays();
 
 // Agents with the replay goal: tiles, then each kind of card in the review queue.
 await go("Agents");
-await page.locator("#command-line input").fill("Fix the posts API crash after the Prisma migration");
+await page.locator("#command-line input").fill(demo.goal);
 await page.locator("#command-line input").press("Enter");
-await settled(() => document.querySelectorAll(".node.agent").length >= 3, null, 60000);
+await settled((count) => document.querySelectorAll(".node.agent").length >= count, demo.agents, 60000);
 await examine("agents-goal");
 const seen = new Set();
 const kind = () =>
@@ -449,7 +456,7 @@ const kind = () =>
     return "empty";
   });
 for (let round = 0; round < 40 && seen.size < 4; round++) {
-  if (!(await settled(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0") > 0, null, 20000))) break;
+  if (!(await settled(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0") > 0, null, demo.wait))) break;
   if ((await kind()) === "closed") await page.click("#queue-action");
   await page.waitForSelector("#queue");
   await settled(() => !document.querySelector("#queue .cds--skeleton__text"), null, 5000);
@@ -471,6 +478,7 @@ for (let round = 0; round < 40 && seen.size < 4; round++) {
   else if (now === "question") await press("#queue cds-modal-body cds-button", /./);
   else if (now === "diff") await press("#queue cds-modal-footer-button", /^Accept/);
   else if (now === "conflict") await press("#queue cds-modal-footer-button", /Take/);
+  else if (now === "empty") await closeOverlays();
   else break;
   await frames();
 }

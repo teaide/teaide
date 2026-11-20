@@ -54,7 +54,7 @@ let lsp () =
       match Lsp_language.command language with
       | Lsp_language.Absent { absence; _ } -> Error (`Language (Lsp_language.Unavailable { language; absence }))
       | Lsp_language.Found invocation -> (
-          match Lsp_session.start ~root ~name:(Lsp_language.name language) ~options:(Lsp_language.options language) invocation with
+          match Lsp_session.start ~root ~name:(Lsp_language.name language) ~options:(Lsp_language.options language) ~settings:(Lsp_language.settings language) invocation with
           | Ok started ->
               state := Running started;
               Ok started
@@ -96,10 +96,16 @@ let lsp () =
           Hashtbl.add cache uri text;
           text
   in
+  let toolchain = Toolchain.detect root in
+  let located path =
+    Result.fold (Files.inside path)
+      ~ok:(fun inside -> Ok (Filename.concat root inside))
+      ~error:(fun refused -> Option.to_result ~none:refused (Option.bind (Result.to_option toolchain) (fun found -> Toolchain.holds found path)))
+  in
   let touch arguments =
-    Result.bind (Result.bind (Tool.argument arguments "path") Files.inside) (fun path ->
+    Result.bind (Tool.argument arguments "path") (fun path ->
+        Result.bind (located path) (fun file ->
         Result.bind (Lsp_language.of_path path) (fun (language, id) ->
-            let file = Filename.concat root path in
             Result.bind
               (match Tool.text arguments "text" with
               | Some text -> Ok text
@@ -115,7 +121,7 @@ let lsp () =
                            (Option.fold ~none:Lsp_session.Unstamped
                               ~some:(fun stamp -> Lsp_session.Stamped stamp)
                               (Yojson.Safe.Util.to_int_option (Yojson.Safe.Util.member "revision" arguments)))
-                         text)))))
+                         text))))))
   in
   let identified opened = ("textDocument", `Assoc [ ("uri", `String opened.uri) ]) in
   let pointed arguments =
@@ -435,6 +441,8 @@ let lsp () =
                 Result.map
                   (fun reply ->
                     let rec flatten depth symbol =
+                      if String.starts_with ~prefix:"__ppx" (Lsp_json.text (Lsp_json.member "name" symbol)) then []
+                      else
                       let start =
                         Lsp_text.place opened.document
                           (Lsp_json.member "start"
@@ -799,8 +807,91 @@ let lsp () =
                           (List.nth_opt (Lsp_json.items prepared) 0))))));
       };
       {
+        name = "lsp_switch_file";
+        about =
+          "The file's counterparts, such as an OCaml implementation's interface and back (.ml and .mli): what the language server \
+           names, else the files beside it with the paired extension; state is exists or missing.";
+        access = Tool.Reads;
+        fields = [ path ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind (Tool.argument arguments "path") (fun path ->
+                Result.map
+                  (fun file ->
+                    let paired =
+                      List.concat_map
+                        (fun (from, into) -> if Filename.check_suffix file from then [ Filename.chop_suffix file from ^ into ] else [])
+                        [ (".ml", ".mli"); (".mli", ".ml"); (".re", ".rei"); (".rei", ".re"); (".c", ".h"); (".h", ".c"); (".cpp", ".hpp"); (".hpp", ".cpp") ]
+                    in
+                    let named =
+                      Result.fold ~error:(fun _ -> paired)
+                        ~ok:(fun opened ->
+                          match Lsp_json.member "handleSwitchImplIntf" (Lsp_json.member "ocamllsp" (Lsp_json.member "experimental" opened.session.capabilities)) with
+                          | `Bool true ->
+                              Result.fold ~error:(fun _ -> paired)
+                                ~ok:(fun reply -> List.filter_map (fun uri -> Lsp_uri.to_path (Lsp_json.text uri)) (Lsp_json.items reply))
+                                (Lsp_session.request opened.session "ocamllsp/switchImplIntf" (`List [ `String opened.uri ]))
+                          | _ -> paired)
+                        (touch arguments)
+                    in
+                    `Assoc
+                      [
+                        ( "paths",
+                          `List
+                            (List.map
+                               (fun found ->
+                                 `Assoc
+                                   [
+                                     ("path", `String (shown (Lsp_uri.of_path found)));
+                                     ("state", `String (if Sys.file_exists found then "exists" else "missing"));
+                                   ])
+                               (List.sort_uniq compare (List.filter (fun found -> found <> file) named))) );
+                      ])
+                  (located path))));
+      };
+      {
+        name = "lsp_type_enclosing";
+        about =
+          "The types of the expressions around the position, innermost first, each with the range it spans (OCaml's \
+           ocamllsp/typeEnclosing); at most eight.";
+        access = Tool.Reads;
+        fields = [ path; line; column; text; revision ];
+        run =
+          (fun arguments -> Result.map_error failure (
+            Result.bind (pointed arguments) (fun (opened, _, params) ->
+                match Lsp_json.member "handleTypeEnclosing" (Lsp_json.member "ocamllsp" (Lsp_json.member "experimental" opened.session.capabilities)) with
+                | `Bool true ->
+                    let asked index =
+                      Lsp_session.request opened.session "ocamllsp/typeEnclosing"
+                        (`Assoc [ ("uri", `String opened.uri); ("at", List.assoc "position" params); ("index", `Int index); ("verbosity", `Int 0) ])
+                    in
+                    Result.bind (asked 0) (fun first ->
+                        let ranges = List.filteri (fun index _ -> index < 8) (Lsp_json.items (Lsp_json.member "enclosings" first)) in
+                        Result.map
+                          (fun typed ->
+                            `Assoc
+                              [
+                                ( "enclosings",
+                                  `List
+                                    (List.rev
+                                       (List.fold_left
+                                          (fun kept found -> match kept with previous :: _ when previous = found -> kept | _ -> found :: kept)
+                                          []
+                                          (List.map2 (fun range kind -> `Assoc (("type", `String kind) :: spanned opened.document range)) ranges typed))) );
+                              ])
+                          (List.fold_right
+                             (fun index rest ->
+                               Result.bind rest (fun rest ->
+                                   Result.map
+                                     (fun reply -> Lsp_json.text (Lsp_json.member "type" reply) :: rest)
+                                     (if index = 0 then Ok first else asked index)))
+                             (List.init (List.length ranges) Fun.id)
+                             (Ok [])))
+                | _ -> Error (`Lsp (Unsupported { server = opened.session.name; meth = "ocamllsp/typeEnclosing" })))));
+      };
+      {
         name = "lsp_status";
-        about = "Language servers: which run, which are not installed.";
+        about = "Language servers: which run (with their version and round trips per method), which are not installed, and the project's toolchain.";
         access = Tool.Reads;
         fields = [];
         run =
@@ -829,14 +920,48 @@ let lsp () =
                               | Broken error, Lsp_language.Found _ -> ("stopped", stopped error)
                               | Idle, Lsp_language.Found _ -> ("idle", [])
                             in
+                            let latency =
+                              match !state with
+                              | Running running ->
+                                  [
+                                    ( "latency",
+                                      `List
+                                        (List.map
+                                           (fun (meth, taken) ->
+                                             let sorted = Array.of_list (List.sort compare taken) in
+                                             let at share = sorted.(min (Array.length sorted - 1) (int_of_float (share *. float_of_int (Array.length sorted)))) in
+                                             let ms seconds = `Int (int_of_float (Float.round (seconds *. 1000.))) in
+                                             `Assoc
+                                               [
+                                                 ("method", `String meth);
+                                                 ("count", `Int (Array.length sorted));
+                                                 ("medianMs", ms (at 0.5));
+                                                 ("p95Ms", ms (at 0.95));
+                                                 ("lastMs", ms (List.hd taken));
+                                               ])
+                                           (List.sort compare (List.filter (fun (_, taken) -> taken <> []) (Lsp_session.timings running)))) );
+                                  ]
+                              | Idle | Broken _ -> []
+                            in
                             `Assoc
                               ([
                                  ("language", `String (Lsp_language.name language));
                                  ("command", `String (String.concat " " (Filename.basename invocation.program :: invocation.arguments)));
+                                 ("path", `String invocation.program);
                                  ("state", `String phase);
                                ]
-                              @ details))
+                              @ details @ latency))
                           states) );
+                   ( "toolchain",
+                     Result.fold
+                       ~ok:(fun (found : Toolchain.t) ->
+                         `Assoc
+                           [
+                             ("source", Toolchain.json_of_source found.source);
+                             ("prefix", Option.fold ~none:`Null ~some:(fun prefix -> `String prefix) found.prefix);
+                           ])
+                       ~error:(fun (`Toolchain error) -> `Assoc [ ("problem", Toolchain.json_of_error error) ])
+                       toolchain );
                  ])));
       };
     ]

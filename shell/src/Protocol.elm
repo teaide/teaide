@@ -166,6 +166,26 @@ roleDecoder =
                         Decode.fail ("unknown role " ++ tag)
             )
 
+type FileAccess
+    = Writable
+    | ReadOnly
+
+fileAccessDecoder : Decode.Decoder FileAccess
+fileAccessDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "writable" ->
+                        Decode.succeed Writable
+
+                    "read_only" ->
+                        Decode.succeed ReadOnly
+
+                    _ ->
+                        Decode.fail ("unknown file_access " ++ tag)
+            )
+
 type Baseline
     = Head
     | Index
@@ -1481,7 +1501,7 @@ type Reply
     = Problem { problem : Problem }
     | Info { info : Info }
     | FileListed { query : String, paths : List String }
-    | FileOpened { path : String, text : String, version : String }
+    | FileOpened { path : String, text : String, version : String, access : FileAccess }
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, problem : Problem }
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
@@ -1755,11 +1775,12 @@ replyDecoder kind =
                 (Decode.field "query" Decode.string)
                 (Decode.field "paths" (Decode.list Decode.string))
         "file.opened" ->
-            Decode.map3
-                (\path text version -> FileOpened { path = path, text = text, version = version })
+            Decode.map4
+                (\path text version access -> FileOpened { path = path, text = text, version = version, access = access })
                 (Decode.field "path" Decode.string)
                 (Decode.field "text" Decode.string)
                 (Decode.field "version" Decode.string)
+                (Decode.field "access" fileAccessDecoder)
         "tool.answered" ->
             Decode.map2
                 (\call result -> ToolAnswered { call = call, result = result })

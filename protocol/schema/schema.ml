@@ -79,6 +79,7 @@ let protocol =
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
+        { name = "file_access"; cases = [ case "writable" []; case "read_only" [] ] };
         { name = "baseline"; cases = [ case "head" []; case "index" []; case "commit" [ field "hash" String ] ] };
         {
           name = "target";
@@ -552,7 +553,7 @@ let protocol =
         { kind = "file.listed"; fields = [ field "query" String; field "paths" (List String) ] };
         {
           kind = "file.opened";
-          fields = [ field "path" String; field "text" String; field "version" String ];
+          fields = [ field "path" String; field "text" String; field "version" String; field "access" (Variant "file_access") ];
         };
         { kind = "tool.answered"; fields = [ field "call" String; field "result" Json ] };
         { kind = "tool.refused"; fields = [ field "call" String; field "problem" (Variant "problem") ] };
