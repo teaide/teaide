@@ -689,7 +689,21 @@ const denyAll = async (integration, patience = 5000) => {
   }
   await page.keyboard.press("Escape");
   await until(async () => ((await page.locator("#queue").count()) === 0 ? true : null), 5000);
+  await until(async () => {
+    await page.evaluate(() => document.querySelectorAll("#notices cds-toast-notification").forEach((toast) => toast.shadowRoot?.querySelector("button")?.click()));
+    return (await page.locator("#notices cds-toast-notification[kind='error']").count()) === 0 ? true : null;
+  }, 5000);
   return denied;
+};
+// After a switch to live: denies the cards that widgets raise as they start, round after round, until the rebuild
+// has passed with no card left, so nothing holds the widget host.
+const quietLive = async (integration) => {
+  for (let round = 0; round < 10; round++) {
+    const first = await denyAll(integration, 6000);
+    await rebuilt();
+    const second = await denyAll(integration, 2500);
+    if (first + second === 0) return;
+  }
 };
 const refused = async (name, integration, toolName, press, pattern) => {
   const heading = new RegExp(`^Allow ${integration}\\.${toolName}\\?`);
@@ -697,9 +711,7 @@ const refused = async (name, integration, toolName, press, pattern) => {
     if (!(await page.locator("#queue").count())) await page.click("#queue-action").catch(() => {});
     return heading.test(await queueHeading()) ? true : null;
   };
-  await denyAll(integration);
-  await rebuilt();
-  await denyAll(integration);
+  await quietLive(integration);
   for (let attempt = 0; attempt < 4; attempt++) {
     await page.keyboard.press("Escape");
     await reveal(name);
@@ -953,7 +965,7 @@ block("postgres", async () => {
     ),
     (await text("PostgresQuery")).slice(0, 400),
   );
-  await denyAll("postgres", 3000);
+  await quietLive("postgres");
   check("postgres: demo switch answers", !!(await use("postgres", "demo", "list_tables")));
 });
 // ── end Postgres
@@ -1127,12 +1139,11 @@ block("aws", async () => {
 
   check("aws: live switch answers", !!(await use("aws", "live", "aws___list_regions")));
   check("aws: on a live account even the inventory script waits for consent", await consent("aws", "aws___run_script", "Deny"));
-  await denyAll("aws", 8000);
-  await rebuilt();
-  await denyAll("aws", 8000);
+  await quietLive("aws");
   await cards();
   await reveal("AwsInstances");
   check("aws: a denied script shows the refusal", !!(await shows("AwsInstances", /script was refused/)), (await text("AwsInstances")).slice(0, 300));
+  await quietLive("aws");
   check("aws: demo switch answers", !!(await use("aws", "demo", "aws___list_regions")));
 });
 // ── end AWS
