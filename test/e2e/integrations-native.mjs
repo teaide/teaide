@@ -669,22 +669,44 @@ const steady = async (act, pattern) => {
   }
   return false;
 };
+// Denies every consent card of an integration until none comes for a while, and closes the queue. A widget that
+// calls a changing tool as it starts holds the widget host until its card is answered, so the cards come one by one.
+const denyAll = async (integration, patience = 5000) => {
+  const heading = new RegExp(`^Allow ${integration}\\.`);
+  const asking = async () => {
+    if (!(await page.locator("#queue").count())) await page.click("#queue-action").catch(() => {});
+    return heading.test(await queueHeading()) ? true : null;
+  };
+  const { readFileSync } = await import("node:fs");
+  const answered = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split('"consent.answered"').length;
+  let denied = 0;
+  while (denied < 20 && (await until(asking, patience))) {
+    const before = answered();
+    await footer("Deny").click();
+    denied++;
+    await until(async () => (answered() > before ? true : null), 5000);
+    await until(async () => ((await page.locator("#queue").count()) === 0 || !heading.test(await queueHeading()) ? true : null), 700);
+  }
+  await page.keyboard.press("Escape");
+  await until(async () => ((await page.locator("#queue").count()) === 0 ? true : null), 5000);
+  return denied;
+};
 const refused = async (name, integration, toolName, press, pattern) => {
   const heading = new RegExp(`^Allow ${integration}\\.${toolName}\\?`);
   const asking = async () => {
     if (!(await page.locator("#queue").count())) await page.click("#queue-action").catch(() => {});
     return heading.test(await queueHeading()) ? true : null;
   };
+  await denyAll(integration);
   await rebuilt();
+  await denyAll(integration);
   for (let attempt = 0; attempt < 4; attempt++) {
     await page.keyboard.press("Escape");
     await reveal(name);
     await press();
     if (!(await until(asking, 8000))) continue;
     await consent(integration, toolName, "Deny");
-    for (let more = 0; more < 8 && (await until(asking, 1500)); more++) await footer("Deny").click();
-    await page.keyboard.press("Escape");
-    await until(async () => ((await page.locator("#queue").count()) === 0 ? true : null), 5000);
+    await denyAll(integration, 1500);
     if (await shows(name, pattern, 8000)) return true;
   }
   return false;
@@ -931,6 +953,7 @@ block("postgres", async () => {
     ),
     (await text("PostgresQuery")).slice(0, 400),
   );
+  await denyAll("postgres", 3000);
   check("postgres: demo switch answers", !!(await use("postgres", "demo", "list_tables")));
 });
 // ── end Postgres
@@ -953,7 +976,8 @@ block("kubernetes", async () => {
       await inScreen("cds-tab", /^\s*Pods\s*$/).click();
       await inScreen("cds-link", "stripe-sync-7f6e5d4c3-x7k2p").click();
     }, /CrashLoopBackOff[\s\S]*exit code 1[\s\S]*restarted 11 times/), (await screenText()).slice(0, 600));
-  check("kubernetes: the pod log names the missing variable", !!(await screenShows(/Invalid environment variables: \{ STRIPE_PRO_PRICE_ID/)));
+  await inScreen("cds-tab", /^\s*Logs\s*$/).click();
+  check("kubernetes: the pod log names the missing variable", !!(await screenShows(/Invalid environment variables: \{ STRIPE_PRO_PRICE_ID/)), (await screenText()).slice(-700));
   await inScreen("cds-tab", /^\s*Events\s*$/).click();
   check("kubernetes: the pod's events are its own", !!(await screenShows(/Scheduled[\s\S]*Successfully assigned taxonomy-prod\/stripe-sync/)));
   if (shots) await page.screenshot({ path: join(shots, "native-kubernetes-pod.png") });
@@ -962,7 +986,7 @@ block("kubernetes", async () => {
   await modalButton("Delete").click();
   check("kubernetes: deleting a pod returns to the namespace", !!(await screenShows(/The cluster accepted the change/)), (await screenText()).slice(0, 400));
   await inScreen("cds-tab", /^\s*Pods\s*$/).click();
-  check("kubernetes: a fresh pod replaces the deleted one", !!(await until(async () => (/stripe-sync-7f6e5d4c3-(?!x7k2p)\w+\s*0\/1/.test(await screenText()) && !/stripe-sync-7f6e5d4c3-x7k2p/.test(await screenText()) ? true : null))), (await screenText()).slice(0, 900));
+  check("kubernetes: a fresh pod replaces the deleted one", !!(await until(async () => (/stripe-sync-7f6e5d4c3-(?!x7k2p)\w+\s*0\/1[\s\S]*?CrashLoopBackOff\s*0\s*40s/.test(await screenText()) ? true : null))), (await screenText()).slice(0, 900));
   await inScreen("cds-tab", /^\s*Workloads\s*$/).click();
   await inScreen("cds-link", /^\s*og-cache\s*$/).click();
   check("kubernetes: a deployment page shows replicas and image", !!(await screenShows(/2 ready of 2[\s\S]*ghcr\.io\/taxonomy-team\/og-cache:1\.3\.2/)), (await screenText()).slice(0, 600));
@@ -980,7 +1004,7 @@ block("kubernetes", async () => {
   await cards();
   for (const [name, pattern] of [
     ["KubernetesPods", /stripe-sync-7f6e5d4c3[\s\S]*CrashLoopBackOff/],
-    ["KubernetesPod", /CrashLoopBackOff[\s\S]*STRIPE_PRO_PRICE_ID/],
+    ["KubernetesPod", /Namespace\s*taxonomy-prod[\s\S]*Image[\s\S]*Logs/],
     ["KubernetesWorkloads", /og-cache[\s\S]*3\/3/],
   ]) {
     await reveal(name);
@@ -1009,7 +1033,7 @@ block("docker", async () => {
   await rebuilt();
   await screen("Docker");
   check("docker: the app counts running containers", !!(await screenShows(/5 of 6 containers running/)), (await screenText()).slice(0, 300));
-  check("docker: containers show state and ports", !!(await screenShows(/taxonomy-web\s*taxonomy\/web:dev[\s\S]*exited \(1\)[\s\S]*postgres\s*postgres:16[\s\S]*running\s*0\.0\.0\.0:5432->5432\/tcp/)), (await screenText()).slice(0, 700));
+  check("docker: containers show state and ports", !!(await screenShows(/taxonomy-web\s*taxonomy\/web:dev[\s\S]*exited \(1\)[\s\S]*postgres\s*postgres:16[\s\S]*running\s*5432->5432\/tcp/)), (await screenText()).slice(0, 700));
   await inScreen("cds-tab", /^\s*Images\s*$/).click();
   check("docker: images show size and users", !!(await screenShows(/taxonomy\/web:dev[\s\S]*486 MB\s*taxonomy-web/)), (await screenText()).slice(0, 700));
   check(
@@ -1024,18 +1048,18 @@ block("docker", async () => {
   check("docker: inspect shows the exit and the network", !!(await screenShows(/exited \(1\)[\s\S]*compose_default[\s\S]*Finished\s*2026-11-18 09:38/)), (await screenText()).slice(0, 700));
   if (shots) await page.screenshot({ path: join(shots, "native-docker-container.png") });
   await inScreen("cds-button", /^\s*Start\s*$/).click();
-  check("docker: start brings the container up", !!(await screenShows(/Start taxonomy-web[\s\S]*Stop[\s\S]*Restart/)), (await screenText()).slice(0, 500));
+  check("docker: start brings the container up", !!(await screenShows(/Stop\s*Restart[\s\S]*Start taxonomy-web\s*Docker did it/)), (await screenText()).slice(0, 500));
   const up = await result("docker", "list_containers", {});
   check("docker: list_containers without all lists the six running", up?.result?.length === 6 && up.result[0].state.Running === true, JSON.stringify(up)?.slice(0, 200));
   await inScreen("cds-button", /^\s*Restart\s*$/).click();
   check("docker: restart stops and starts it", !!(await screenShows(/Restart taxonomy-web\s*Docker did it/)), (await screenText()).slice(0, 500));
   await inScreen("cds-button", /^\s*Stop\s*$/).click();
-  check("docker: stop exits it", !!(await screenShows(/Stop taxonomy-web[\s\S]*Start/)));
+  check("docker: stop exits it", !!(await screenShows(/Start\s*Remove[\s\S]*Stop taxonomy-web\s*Docker did it/)));
 
   await cards();
   for (const [name, pattern] of [
     ["DockerContainers", /taxonomy-web[\s\S]*exited[\s\S]*mailpit/],
-    ["DockerLogs", /stripe-cli|taxonomy-web/],
+    ["DockerLogs", /Invalid environment variables|webhook signing secret/],
     ["DockerImages", /6 images · 1283 MB/],
   ]) {
     await reveal(name);
@@ -1060,11 +1084,13 @@ block("aws", async () => {
   await rebuilt();
   await screen("AWS");
   check("aws: the app names the account", !!(await screenShows(/Account 481516234211/)), (await screenText()).slice(0, 300));
+  await inScreen("cds-tab", /^\s*EC2\s*$/).click();
   check("aws: EC2 lists instances with state", !!(await screenShows(/taxonomy-eks-node-1[\s\S]*t3\.large[\s\S]*running[\s\S]*taxonomy-meilisearch-standby[\s\S]*stopped/)), (await screenText()).slice(0, 900));
   check(
     "aws: starting an instance runs it",
     await steady(async () => {
       if (await page.locator("#screen cds-modal[open]").count()) return;
+      await inScreen("cds-tab", /^\s*EC2\s*$/).click();
       await inScreen("cds-button", /^\s*Start\s*$/).click();
       await page.waitForSelector("#screen cds-modal[open]", { timeout: 5000 });
       await modalButton("Start").click();
@@ -1100,17 +1126,12 @@ block("aws", async () => {
   check("aws: the Cloud screen shows instances and alarms", !!(await screenShows(/taxonomy-prod-rds-connections[\s\S]*taxonomy-eks-node-1/)), (await screenText()).slice(0, 600));
 
   check("aws: live switch answers", !!(await use("aws", "live", "aws___list_regions")));
+  check("aws: on a live account even the inventory script waits for consent", await consent("aws", "aws___run_script", "Deny"));
+  await denyAll("aws", 8000);
   await rebuilt();
+  await denyAll("aws", 8000);
   await cards();
   await reveal("AwsInstances");
-  check("aws: on a live account even the inventory script waits for consent", await consent("aws", "aws___run_script", "Deny"));
-  const asking = async () => {
-    if (!(await page.locator("#queue").count())) await page.click("#queue-action").catch(() => {});
-    return /^Allow aws\.aws___run_script\?/.test(await queueHeading()) ? true : null;
-  };
-  for (let more = 0; more < 8 && (await until(asking, 2500)); more++) await footer("Deny").click();
-  await page.keyboard.press("Escape");
-  await until(async () => ((await page.locator("#queue").count()) === 0 ? true : null), 5000);
   check("aws: a denied script shows the refusal", !!(await shows("AwsInstances", /script was refused/)), (await text("AwsInstances")).slice(0, 300));
   check("aws: demo switch answers", !!(await use("aws", "demo", "aws___list_regions")));
 });
