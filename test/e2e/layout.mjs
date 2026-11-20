@@ -280,7 +280,7 @@ const probe = () =>
       }
       for (const row of grid ? [] : rows) {
         const widest = Math.max(...row.map((cell) => cell.getBoundingClientRect().width));
-        for (const cell of row) {
+        for (const cell of row.filter((cell) => !cell.matches("cds-table-header-cell, .cds--structured-list-th, th"))) {
           const box = cell.getBoundingClientRect();
           let lines = 0;
           const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
