@@ -54,6 +54,7 @@ writeFileSync(
   `module Modes exposing (main)
 
 import Integration
+import Json.Decode
 import Live
 import Widget
 
@@ -61,37 +62,60 @@ import Widget
 type Msg
     = Use String
     | Done (Result String ())
+    | Got Json.Decode.Value
 
 
-main : Live.Program String Msg (Widget.Widget Msg)
+type alias Model =
+    { said : String, links : List String }
+
+
+main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( "", Cmd.none )
+        { init = ( { said = "", links = [] }, Cmd.none )
         , update = update
-        , view = \\said -> Widget.panel "Modes" [ Widget.field "integration live|demo" Use, Widget.text said ]
-        , subscriptions = \\_ -> Sub.none
+        , view = \\model -> Widget.panel "Modes" (Widget.field "integration live|demo" Use :: Widget.text model.said :: List.map Widget.text model.links)
+        , subscriptions = \\_ -> Live.listen "integrations" Got
         }
 
 
-update : Msg -> String -> ( String, Cmd Msg )
-update msg _ =
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
     case msg of
         Use line ->
             case String.words line of
                 [ name, "live" ] ->
-                    ( "switching", Live.attempt Done (Integration.set name Integration.Live) )
+                    ( { model | said = "switching" }, Live.attempt Done (Integration.set name Integration.Live) )
 
                 [ name, _ ] ->
-                    ( "switching", Live.attempt Done (Integration.set name Integration.Demo) )
+                    ( { model | said = "switching" }, Live.attempt Done (Integration.set name Integration.Demo) )
 
                 _ ->
-                    ( "?", Cmd.none )
+                    ( { model | said = "?" }, Cmd.none )
 
         Done (Ok ()) ->
-            ( "switched", Cmd.none )
+            ( { model | said = "switched" }, Cmd.none )
 
         Done (Err error) ->
-            ( error, Cmd.none )
+            ( { model | said = error }, Cmd.none )
+
+        Got value ->
+            ( { model
+                | links =
+                    Result.withDefault []
+                        (Json.Decode.decodeValue
+                            (Json.Decode.list
+                                (Json.Decode.map3 (\\name mode tag -> "link " ++ name ++ " " ++ mode ++ " " ++ tag)
+                                    (Json.Decode.field "name" Json.Decode.string)
+                                    (Json.Decode.field "mode" Json.Decode.string)
+                                    (Json.Decode.at [ "link", "tag" ] Json.Decode.string)
+                                )
+                            )
+                            value
+                        )
+              }
+            , Cmd.none
+            )
 `,
 );
 
@@ -167,13 +191,19 @@ const result = async (integration, name, args) => {
 // Switches an integration between demo and live through the hosted Integration module, and waits until a reading
 // tool of it answers again.
 const use = async (integration, mode, reading, args = {}) => {
-  await cards();
-  await reveal("Modes");
-  const field = page.locator("#w-Modes cds-text-input input, #w-Modes input").first();
-  await field.fill(`${integration} ${mode}`);
-  await field.press("Enter");
-  await shows("Modes", /switched/, 20000);
-  return until(async () => ((await result(integration, reading, args)) ? true : null), 20000);
+  const linked = new RegExp(`link ${integration} ${mode} ready`);
+  const switched = await until(async () => {
+    await cards();
+    await reveal("Modes");
+    if (linked.test(await text("Modes"))) return true;
+    if (!/switching/.test(await text("Modes"))) {
+      const field = page.locator("#w-Modes cds-text-input input, #w-Modes input").first();
+      await field.fill(`${integration} ${mode}`, { timeout: 5000 });
+      await field.press("Enter");
+    }
+    return (await shows("Modes", linked, 15000)) ? true : null;
+  }, 90000);
+  return switched && until(async () => ((await result(integration, reading, args)) ? true : null), 30000);
 };
 const queueHeading = () => page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "");
 const footer = (label) => page.locator("#queue cds-modal-footer-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
