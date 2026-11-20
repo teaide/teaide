@@ -210,11 +210,10 @@ view model =
         list releases =
             Widget.column
                 [ Widget.chart Widget.BarChart "new issues" (List.reverse (List.map (\one -> { group = "new issues", key = one.version, value = toFloat one.newIssues }) releases))
-                , Widget.structuredList [ "Release", "Created", "New issues", "Reached" ]
+                , Widget.structuredList [ "Release", "New issues", "Reached" ]
                     (List.map
                         (\one ->
-                            [ Widget.link one.version (Pick one.version)
-                            , Widget.muted (when one.created)
+                            [ Widget.column [ Widget.link one.version (Pick one.version), Widget.muted (when one.created) ]
                             , Widget.text (String.fromInt one.newIssues)
                             , case one.reach of
                                 Deployed environment _ ->

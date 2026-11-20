@@ -129,8 +129,10 @@ view model =
                  else
                     List.map (\incident -> Widget.text incident.title) mine
                 )
-            , Widget.muted (policies |> List.filter (\( id, _ ) -> id == one.policy) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault one.policy)
-            , Widget.muted one.team
+            , Widget.column
+                [ Widget.muted (policies |> List.filter (\( id, _ ) -> id == one.policy) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault one.policy)
+                , Widget.muted one.team
+                ]
             ]
     in
     Widget.panel "PagerDuty services"
@@ -143,7 +145,7 @@ view model =
                 Widget.emptyState Widget.NotFound "No services" "No service matches the search." []
 
             Feed.Ready services ->
-                Widget.table [ "Service", "Status", "Open incidents", "Escalation policy", "Team" ] (List.map row services)
+                Widget.table [ "Service", "Status", "Open incidents", "Escalation and team" ] (List.map row services)
 
             Feed.Refused error ->
                 Widget.notification Widget.Error "PagerDuty refused" (Json.Encode.encode 0 error)
