@@ -68,6 +68,13 @@ consentIdToString : ConsentId -> String
 consentIdToString (ConsentId value) =
     value
 
+type ScheduleId
+    = ScheduleId String
+
+scheduleIdToString : ScheduleId -> String
+scheduleIdToString (ScheduleId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -985,6 +992,30 @@ infoDecoder =
                         Decode.fail ("unknown info " ++ tag)
             )
 
+type Firing
+    = Started { goal : GoalId }
+    | Refused { problem : Problem }
+
+firingDecoder : Decode.Decoder Firing
+firingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "started" ->
+                        Decode.map
+                            (\goal -> Started { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "refused" ->
+                        Decode.map
+                            (\problem -> Refused { problem = problem })
+                            (Decode.field "problem" problemDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown firing " ++ tag)
+            )
+
 type alias Event =
     { seq : Int, ts : Float, session : SessionId, body : Body }
 
@@ -1017,6 +1048,11 @@ type Body
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
     | MergeConflicted { diff : DiffId, goal : GoalId, files : List String }
     | MergeResolved { diff : DiffId, side : Side }
+    | ScheduleCreated { schedule : ScheduleId, text : String, everyMinutes : Int, runs : Maybe Int }
+    | SchedulePaused { schedule : ScheduleId }
+    | ScheduleResumed { schedule : ScheduleId }
+    | ScheduleDeleted { schedule : ScheduleId }
+    | ScheduleFired { schedule : ScheduleId, firing : Firing }
     | Unknown String
 
 type Command
@@ -1242,6 +1278,30 @@ bodyDecoder kind =
                 (\diff side -> MergeResolved { diff = diff, side = side })
                 (Decode.field "diff" (Decode.map DiffId Decode.string))
                 (Decode.field "side" sideDecoder)
+        "schedule.created" ->
+            Decode.map4
+                (\schedule text everyMinutes runs -> ScheduleCreated { schedule = schedule, text = text, everyMinutes = everyMinutes, runs = runs })
+                (Decode.field "schedule" (Decode.map ScheduleId Decode.string))
+                (Decode.field "text" Decode.string)
+                (Decode.field "every_minutes" Decode.int)
+                (Decode.field "runs" (Decode.nullable Decode.int))
+        "schedule.paused" ->
+            Decode.map
+                (\schedule -> SchedulePaused { schedule = schedule })
+                (Decode.field "schedule" (Decode.map ScheduleId Decode.string))
+        "schedule.resumed" ->
+            Decode.map
+                (\schedule -> ScheduleResumed { schedule = schedule })
+                (Decode.field "schedule" (Decode.map ScheduleId Decode.string))
+        "schedule.deleted" ->
+            Decode.map
+                (\schedule -> ScheduleDeleted { schedule = schedule })
+                (Decode.field "schedule" (Decode.map ScheduleId Decode.string))
+        "schedule.fired" ->
+            Decode.map2
+                (\schedule firing -> ScheduleFired { schedule = schedule, firing = firing })
+                (Decode.field "schedule" (Decode.map ScheduleId Decode.string))
+                (Decode.field "firing" firingDecoder)
         _ ->
             Decode.succeed (Unknown kind)
 

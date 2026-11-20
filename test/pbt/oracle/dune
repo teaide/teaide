@@ -1,0 +1,5 @@
+(copy_files# ../../../integrations/{lsp_text,lsp_json}.ml)
+
+(executable
+ (name oracle)
+ (libraries protocol collab workspace teagent.wire yojson base64 unix))

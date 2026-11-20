@@ -59,6 +59,10 @@ let () =
       let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
       let agents = Agents.create log ~session ~project:root_dir ~hub in
+      Result.iter_error
+        (fun (`Hub problem) ->
+          prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+        (Roster.host log ~session agents hub);
       let elsewhere =
         {
           Kernel.widget_event =

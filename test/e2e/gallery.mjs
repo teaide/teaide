@@ -62,7 +62,7 @@ const kit = [
 ];
 const missing = await page.evaluate((tags) => tags.filter((tag) => !customElements.get(tag) || !document.querySelector(`#screen ${tag}`)), kit);
 check("every kit component of the gallery is defined and drawn", missing.length === 0, JSON.stringify(missing));
-const classes = [".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]"];
+const classes = [".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]", ".w-markdown h3", ".w-markdown .w-md-suggestion", ".w-markdown table", ".w-patch .w-patch-added", ".w-patch .w-patch-thread .cds--tile", ".w-tab-nav cds-tab"];
 const absent = await page.evaluate((list) => list.filter((selector) => !document.querySelector(`#screen ${selector}`)), classes);
 check("presentational components are Carbon CSS markup", absent.length === 0, JSON.stringify(absent));
 

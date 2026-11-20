@@ -352,16 +352,19 @@ let build (t : t) name file =
   if List.mem name (taken t) then
     Lwt.return (broken t name Name_taken)
   else
+    let source = In_channel.with_open_bin file In_channel.input_all in
+    let imported =
+      List.filter_map
+        (fun (library, text) ->
+          if List.exists (fun line -> String.trim line = "import " ^ library || String.starts_with ~prefix:("import " ^ library ^ " ") (String.trim line)) (String.split_on_char '\n' source)
+          then Some (library, text)
+          else None)
+        [ ("GitHubKit", Library.github_kit) ]
+    in
     match
       Lang.compile_modules
         (Lang.Calls.plugging (devices t) Lang.Calls.pure)
-        [
-          ("Bus", Library.bus);
-          ("Widget", Library.widget);
-          ("Feed", Library.feed);
-          ("Auto", Library.auto);
-          (name, In_channel.with_open_bin file In_channel.input_all);
-        ]
+        ([ ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ] @ imported @ [ (name, source) ])
         ~entries:[ main ]
     with
     | Error report -> Lwt.return (broken t name (Compile_failed { report }))

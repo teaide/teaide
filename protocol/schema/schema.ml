@@ -50,7 +50,7 @@ let protocol =
     }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule" ];
     records =
       [ { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] } ];
     variants =
@@ -251,6 +251,10 @@ let protocol =
               case "widget_created" [ field "widget" (Id "widget") ];
             ];
         };
+        {
+          name = "firing";
+          cases = [ case "started" [ field "goal" (Id "goal") ]; case "refused" [ field "problem" (Variant "problem") ] ];
+        };
       ];
     events =
       [
@@ -355,6 +359,14 @@ let protocol =
           fields = [ field "diff" (Id "diff"); field "goal" (Id "goal"); field "files" (List String) ];
         };
         { kind = "merge.resolved"; fields = [ field "diff" (Id "diff"); field "side" (Variant "side") ] };
+        {
+          kind = "schedule.created";
+          fields = [ field "schedule" (Id "schedule"); field "text" String; field "every_minutes" Int; field "runs" (Option Int) ];
+        };
+        { kind = "schedule.paused"; fields = [ field "schedule" (Id "schedule") ] };
+        { kind = "schedule.resumed"; fields = [ field "schedule" (Id "schedule") ] };
+        { kind = "schedule.deleted"; fields = [ field "schedule" (Id "schedule") ] };
+        { kind = "schedule.fired"; fields = [ field "schedule" (Id "schedule"); field "firing" (Variant "firing") ] };
       ];
     commands =
       [

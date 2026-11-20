@@ -17,10 +17,149 @@ module Miro = struct
 end
 
 module Github = struct
-  type t = {
-    repository : string;
-    pulls : (int * string * string * string * string * string * string) list;  (** Number, title, author, state, checks, review, issue. *)
+  (** A comment on an issue, a pull request or a discussion: id, author login, ISO time, Markdown body. *)
+  type comment = { id : int; author : string; at : string; body : string }
+
+  (** Why an issue was closed. *)
+  type reason = Completed | Not_planned
+
+  (** Where an issue stands. *)
+  type issue_state = Open | Closed of { by : string; at : string; reason : reason }
+
+  type issue = {
+    number : int;
+    title : string;
+    author : string;
+    state : issue_state;
+    labels : string list;
+    assignees : string list;
+    milestone : string option;
+    created : string;
+    body : string;
+    comments : comment list;
+    closing : int list;  (** Pull requests whose merge closes it. *)
   }
+
+  (** Where a pull request stands. *)
+  type pull_state = Draft | Ready | Merged of { by : string; at : string } | Shut of string  (** Closed unmerged at this time. *)
+
+  type verdict = Approved | Changes_requested | Commented
+
+  type review = { reviewer : string; verdict : verdict; at : string; body : string }
+
+  (** Which side of a diff a review comment sits on. *)
+  type side = Left | Right
+
+  type resolution = Resolved | Unresolved
+
+  (** A review thread on one line of a pull request's diff. *)
+  type thread = { path : string; line : int; side : side; resolution : resolution; replies : comment list }
+
+  type change = Added | Modified | Removed | Renamed of string  (** The previous path. *)
+
+  (** A file a pull request changes, with its unified patch (hunks only, no file header). *)
+  type file = { path : string; change : change; patch : string }
+
+  type commit = { sha : string; message : string; author : string; date : string; files : string list }
+
+  type pull = {
+    number : int;
+    title : string;
+    author : string;
+    state : pull_state;
+    head : string;
+    base : string;
+    labels : string list;
+    assignees : string list;
+    requested : string list;  (** Reviewers asked and not yet answered. *)
+    milestone : string option;
+    created : string;
+    body : string;
+    commits : commit list;
+    files : file list;
+    reviews : review list;
+    threads : thread list;
+    comments : comment list;
+  }
+
+  (** How a finished step, job or run ended. *)
+  type conclusion = Success | Failure | Cancelled | Skipped
+
+  type progress = Queued | In_progress | Completed of conclusion
+
+  (** One step of a job: its name, where it stands, seconds, and the lines it printed. *)
+  type step = { name : string; progress : progress; seconds : int; output : string list }
+
+  type job = { id : int; run : int; name : string; steps : step list }
+
+  type run = {
+    id : int;
+    workflow : int;
+    number : int;
+    title : string;
+    branch : string;
+    sha : string;
+    event : string;
+    actor : string;
+    started : string;
+    progress : progress;
+    pull : int option;
+  }
+
+  type workflow = { id : int; name : string; path : string }
+
+  type artifact = { id : int; run : int; name : string; bytes : int }
+
+  (** Whether a release is a draft, or published as a pre-release or a full one at a time. *)
+  type publication = Unpublished | Prerelease of string | Published of string
+
+  type release = { id : int; tag : string; name : string; author : string; publication : publication; body : string }
+
+  (** What a notification is about: an issue or pull request by number, a workflow run, a release by tag, a discussion by number. *)
+  type subject = Issue of int | Pull of int | Run of int | Tagged of string | Discussion of int
+
+  type notification = { thread : string; subject : subject; title : string; reason : string; unread : [ `Unread | `Read ]; updated : string }
+
+  (** A top-level discussion comment with its replies, and whether it was marked as the answer. *)
+  type answer = { said : comment; chosen : [ `Answer | `Reply ]; replies : comment list }
+
+  type discussion = { number : int; title : string; category : string; author : string; created : string; body : string; answers : answer list }
+
+  (** An item of the project board: what it shows, its Status and Priority options. *)
+  type card = { item : int; content : subject; status : string; priority : string }
+
+  type project = { number : int; title : string; about : string; statuses : string list; priorities : string list; cards : card list }
+
+  (** One repository told in full: what GitHub shows of it, and who uses the IDE. *)
+  type t = {
+    repository : string;  (** owner/name *)
+    me : string;  (** The login of the person at the IDE. *)
+    description : string;
+    homepage : string;
+    topics : string list;
+    stars : int;
+    forks : int;
+    watchers : int;
+    default_branch : string;
+    branches : (string * string * [ `Protected | `Open ]) list;  (** Name, head commit, protection. *)
+    tags : (string * string) list;  (** Name, commit. *)
+    commits : commit list;  (** The default branch, newest first. *)
+    labels : (string * string * string) list;  (** Name, colour as hex without #, description. *)
+    collaborators : (string * string) list;  (** Login, role. *)
+    issues : issue list;
+    pulls : pull list;
+    workflows : workflow list;
+    runs : run list;
+    jobs : job list;
+    artifacts : artifact list;
+    releases : release list;
+    notifications : notification list;
+    categories : string list;  (** Discussion categories. *)
+    discussions : discussion list;
+    project : project;
+  }
+
+  let sha seed = Digest.to_hex (Digest.string seed) ^ String.sub (Digest.to_hex (Digest.string (seed ^ "/"))) 0 8
 end
 
 module Calendar = struct

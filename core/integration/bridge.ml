@@ -1,8 +1,9 @@
 let api ~module_name ~integration (tools : Client.tool list) =
   let open Yojson.Safe.Util in
+  let text = function `String text -> Some text | _ -> None in
   let parameter required (key, schema) =
     let typed =
-      match (Option.bind (path [ "type" ] schema) to_string_option, Option.bind (path [ "items"; "type" ] schema) to_string_option) with
+      match (Option.bind (path [ "type" ] schema) text, Option.bind (path [ "items"; "type" ] schema) text) with
       | Some (("string" | "integer" | "number" | "boolean") as kind), _ -> `Assoc [ ("type", `String kind) ]
       | Some "array", Some (("string" | "integer" | "number" | "boolean") as item) ->
           `Assoc [ ("type", `String "array"); ("items", `Assoc [ ("type", `String item) ]) ]
@@ -27,7 +28,7 @@ let api ~module_name ~integration (tools : Client.tool list) =
              (List.map
                 (fun (tool : Client.tool) ->
                   let required =
-                    List.filter_map to_string_option (Option.fold ~none:[] ~some:(convert_each Fun.id) (path [ "required" ] tool.schema))
+                    match path [ "required" ] tool.schema with Some (`List names) -> List.filter_map text names | _ -> []
                   in
                   ( "/" ^ tool.name,
                     `Assoc

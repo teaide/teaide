@@ -266,6 +266,14 @@ data model =
         , Widget.replaceInFiles "Replace" Searched
         , Widget.textInput "Files to include" "src/**" Searched
         , Widget.copy "Copy path" "lib/csv.ml"
+        , Widget.markdown "## Notes\n\nA **bold** word, `code` and a list:\n\n- [x] done\n- [ ] open\n\n```suggestion\nlet a = 2\n```\n\n| Tool | Access |\n| --- | --- |\n| read | pure |"
+        , Widget.reviewDiff
+            { path = "src/report.ml"
+            , patch = "@@ -1,2 +1,2 @@\n let a = 0\n-let b = 1\n+let b = 2"
+            , threads = [ { side = Widget.After, line = 2, body = Widget.conversation [ Widget.Said { author = "Lena", at = "09:35", body = Widget.markdown "Why 2?", aside = [ Widget.labelTag "bug" "d73a4a" ] }, Widget.Happened { icon = CheckIcon, text = "resolved", at = "09:40" } ] } ]
+            , onLine = \_ line -> Searched (String.fromInt line)
+            }
+        , Widget.tabNav [ "Code", "Issues" ] "Issues" Searched
         , Widget.pagination { page = model.page, size = 10, total = 95 } Paged
         , Widget.text ("page: " ++ String.fromInt model.page)
         , Widget.editor "src/csv.ml" "ocaml" "let encode rows =\n  String.concat \"\\n\" rows\n"
