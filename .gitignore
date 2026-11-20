@@ -8,3 +8,4 @@ shell/kit/theme.css
 shell/www/fonts/
 .claude/
 .teaide/
+!demo/projects/taxonomy-mocks/files/.teaide/

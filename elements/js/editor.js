@@ -170,6 +170,7 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
   };
   let cursorTimer = 0;
   let cursorLine = 0;
+  let askTimer = 0;
   const kept = (compartment, state, fallback) => compartment.of(state === null ? fallback : (compartment.get(state) ?? fallback));
   editor.extensions = (state) => [
     lineNumbers(),
@@ -195,6 +196,13 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
     kept(editable, state, [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
     kept(assistant, state, []),
     kept(differ, state, []),
+    EditorView.domEventObservers({
+      keydown: (event) => {
+        clearTimeout(askTimer);
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k")
+          askTimer = setTimeout(() => editor.commands.ask(), 700);
+      },
+    }),
     keymap.of([
       {
         key: "Mod-s",
@@ -241,6 +249,17 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
   editor.commands.cursorAbove = () => addCursorAbove(editor.view);
   editor.commands.cursorBelow = () => addCursorBelow(editor.view);
   editor.commands.matchingBracket = () => cursorMatchingBracket(editor.view);
+  editor.commands.ask = () => {
+    const state = editor.view.state;
+    const range = state.selection.main;
+    if (range.empty) return false;
+    const first = state.doc.lineAt(range.from).number;
+    const last = state.doc.lineAt(range.to).number;
+    parent.dispatchEvent(
+      new CustomEvent("teaide-ask", { detail: { kind: "selection", path: editor.path, first, last, text: state.sliceDoc(range.from, range.to) }, bubbles: true, composed: true }),
+    );
+    return true;
+  };
   editor.commands.foldAll = () => foldAll(editor.view);
   editor.commands.unfoldAll = () => unfoldAll(editor.view);
   return editor;

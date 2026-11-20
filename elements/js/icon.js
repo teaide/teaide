@@ -34,6 +34,9 @@ import stopFilled from "@carbon/icons/es/stop--filled/16.js";
 import branch from "@carbon/icons/es/branch/16.js";
 import plug from "@carbon/icons/es/plug/16.js";
 import notification20 from "@carbon/icons/es/notification/20.js";
+import task20 from "@carbon/icons/es/task/20.js";
+import rule16 from "@carbon/icons/es/rule/16.js";
+import chat16 from "@carbon/icons/es/chat/16.js";
 import bot20 from "@carbon/icons/es/bot/20.js";
 import meter20 from "@carbon/icons/es/meter/20.js";
 import connect20 from "@carbon/icons/es/connect/20.js";
@@ -83,6 +86,9 @@ const icons = {
   "branch": branch,
   "plug": plug,
   "notification/20": notification20,
+  "task/20": task20,
+  "rule": rule16,
+  "chat": chat16,
   "bot/20": bot20,
   "meter/20": meter20,
   "connect/20": connect20,

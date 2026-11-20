@@ -46,9 +46,6 @@ let types (schema : Schema.t) =
            (Names.ocaml_id_constructor id))
        schema.ids
     @ List.map
-        (fun (record : Schema.record) -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields))
-        schema.records
-    @ List.map
         (fun (variant : Schema.variant) ->
           Printf.sprintf "\ntype %s = %s" variant.name
             (String.concat " | "
@@ -61,6 +58,9 @@ let types (schema : Schema.t) =
                         Printf.sprintf "%s of { %s }" (case_constructor case) (fields_type (first :: rest)))
                   variant.cases)))
         schema.variants
+    @ List.map
+        (fun (record : Schema.record) -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields))
+        schema.records
     @ [
         "";
         "type body =";
@@ -89,6 +89,9 @@ val command_of_json : Yojson.Safe.t -> (command, [> `Protocol of fault ]) result
 val inbound_to_json : inbound -> Yojson.Safe.t
 val reply_of_json : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
 |}
+  ^ String.concat ""
+      (List.map (fun (variant : Schema.variant) -> Printf.sprintf "val %s_to_json : %s -> Yojson.Safe.t\n" variant.name variant.name) schema.Schema.variants
+      @ List.map (fun (record : Schema.record) -> Printf.sprintf "val %s_to_json : %s -> Yojson.Safe.t\n" record.name record.name) schema.records)
 
 let to_json name (messages : Schema.message list) =
   Printf.sprintf "let %s = function\n%s\n" name
@@ -211,8 +214,8 @@ let list decode = function
         items (Ok [])
   | json -> mismatch "list" json
 |};
-      String.concat "\n" (List.map record_codecs schema.Schema.records);
-      String.concat "\n" (List.map variant_codecs schema.variants);
+      String.concat "\n" (List.map variant_codecs schema.Schema.variants);
+      String.concat "\n" (List.map record_codecs schema.records);
       to_json "body_to_json" schema.events;
       to_json "command_body_to_json" schema.commands;
       to_json "reply_to_json" schema.replies;

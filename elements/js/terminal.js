@@ -8,6 +8,7 @@ import addGlyph from "@carbon/icons/es/add/16.js";
 import splitGlyph from "@carbon/icons/es/split-screen/16.js";
 import eraseGlyph from "@carbon/icons/es/erase/16.js";
 import closeGlyph from "@carbon/icons/es/close/16.js";
+import chatGlyph from "@carbon/icons/es/chat/16.js";
 
 const token = new URLSearchParams(location.search).get("token") ?? "";
 const encoder = new TextEncoder();
@@ -79,6 +80,8 @@ const connect = (pane, path) => {
     }
     const frame = JSON.parse(message.data);
     if (frame.attached) {
+      pane.session = frame.attached.id;
+      pane.title = frame.attached.title;
       pane.heard({ kind: "attached", id: frame.attached.id, title: frame.attached.title });
       sent(pane, JSON.stringify({ resize: { cols: pane.term.cols, rows: pane.term.rows } }));
     } else if (frame.exited) {
@@ -137,6 +140,16 @@ export const create = (host, pressed, picked) => {
     search,
     button("new", "New terminal", addGlyph, pressed),
     button("split", "Split", splitGlyph, pressed),
+    button("ask", "Ask agents about the selection", chatGlyph, () => {
+      const pane = view.focused ?? [...view.panes][0];
+      if (!pane || !pane.session) return;
+      const buffer = pane.term.buffer.active;
+      const recent = [];
+      for (let row = Math.max(0, buffer.length - 60); row < buffer.length; row++) recent.push(buffer.getLine(row)?.translateToString(true) ?? "");
+      const text = pane.term.getSelection() || recent.join("\n").trim();
+      if (text === "") return;
+      host.dispatchEvent(new CustomEvent("teaide-ask", { detail: { kind: "output", terminal: pane.session, title: pane.title ?? pane.session, text }, bubbles: true, composed: true }));
+    }),
     button("clear", "Clear (⌘K)", eraseGlyph, pressed),
     button("close", "End the session", closeGlyph, pressed),
   );

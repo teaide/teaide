@@ -257,7 +257,7 @@
         "",
         "main : Task String String",
         "main =",
-        "    Agents.startGoal { text = \"Fix the posts API crash after the Prisma migration\" }",
+        "    Agents.startGoal { text = \"Fix the posts API crash after the Prisma migration\" } Agents.startGoalOptions",
         "        |> mapErr (\\_ -> \"The goal did not start\")",
         "```"
        ],
@@ -272,6 +272,57 @@
        "output": 40
       }
      ]
+    }
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "question": "GET /api/posts fail",
+   "turns": [
+    {
+     "reply": [
+      "Reading the posts route, the Prisma schema and the Sentry issue.",
+      "",
+      "```elm",
+      "module Main exposing (main)",
+      "",
+      "import Agent exposing (..)",
+      "import Sentry",
+      "",
+      "",
+      "main : Task String String",
+      "main =",
+      "    read \"app/api/posts/route.ts\"",
+      "        |> mapErr (\\_ -> \"the route file is missing\")",
+      "        |> andThen",
+      "            (\\route ->",
+      "                read \"prisma/schema.prisma\"",
+      "                    |> mapErr (\\_ -> \"the schema is missing\")",
+      "                    |> andThen",
+      "                        (\\schema ->",
+      "                            Sentry.getIssueDetails { issueId = \"TAXONOMY-4F\" }",
+      "                                |> mapErr (\\_ -> \"Sentry did not answer\")",
+      "                                |> map (\\issue -> String.join \"\\n\\n\" [ route, schema, issue ])",
+      "                        )",
+      "            )",
+      "```"
+     ],
+     "input": 5200,
+     "output": 300
+    },
+    {
+     "reply": [
+      "GET /api/posts fails because production still runs the Prisma client generated before the migration.",
+      "",
+      "- The handler queries posts with `db.post.findMany` and filters on `authorId` (app/api/posts/route.ts:23, the filter at app/api/posts/route.ts:31).",
+      "- The schema still names the column `authorId` (prisma/schema.prisma:82), while the migration renamed it in the database, so Sentry TAXONOMY-4F reports `The column posts.authorId does not exist`.",
+      "- The `catch` turns that into a bare 500 with no log line (app/api/posts/route.ts:37), which is why the error only shows up in Sentry.",
+      "",
+      "Regenerating the Prisma client from the migrated schema and redeploying fixes the query; logging the error in the `catch` makes the next failure visible."
+     ],
+     "input": 7900,
+     "output": 260
     }
    ]
   }
