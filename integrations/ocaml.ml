@@ -269,7 +269,7 @@ let ocaml () =
       {
         name = "ocaml_describe";
         about =
-          "The project's libraries and executables from dune describe: each with its folder, modules and the libraries it requires; \
+          "The project's libraries and executables from dune describe: each with its folder, modules (and in sources, each module's .ml and .mli) and the libraries it requires; \
            origin is project or installed.";
         access = Tool.Reads;
         fields = [];
@@ -303,6 +303,62 @@ let ocaml () =
         access = Tool.Reads;
         fields = [];
         run = (fun _ -> Result.map_error failure (packages ()));
+      };
+      {
+        name = "ocaml_licenses";
+        about =
+          "The licence of every opam package installed in the project's switch, from its opam metadata, with its family: \
+           permissive (MIT, ISC, BSD, Apache…), linking exception (LGPL with the OCaml linking exception), weak copyleft (LGPL \
+           without it, MPL), strong copyleft (GPL, AGPL) or unknown; a package with several licences takes the most binding. \
+           families counts the packages of each. The compiler's virtual base-* packages are left out.";
+        access = Tool.Reads;
+        fields = [];
+        run =
+          (fun _ ->
+            let folder = Filename.concat (Option.value ~default:root (Sys.getenv_opt "OPAM_SWITCH_PREFIX")) ".opam-switch/packages" in
+            match Sys.readdir folder with
+            | exception Sys_error report ->
+                Error { Tool.code = "no_switch"; id = `String folder; text = "No opam switch metadata here: " ^ report }
+            | entries ->
+                let packages =
+                  List.filter_map
+                    (fun entry ->
+                      Option.map
+                        (fun dot ->
+                          let licenses =
+                            match In_channel.with_open_bin (Filename.concat (Filename.concat folder entry) "opam") In_channel.input_all with
+                            | text -> Ocaml_output.licenses text
+                            | exception Sys_error _ -> []
+                          in
+                          (String.sub entry 0 dot, String.sub entry (dot + 1) (String.length entry - dot - 1), licenses))
+                        (String.index_opt entry '.'))
+                    (List.filter (fun entry -> not (String.ends_with ~suffix:".base" entry)) (List.sort compare (Array.to_list entries)))
+                in
+                let family (_, _, licenses) = Ocaml_output.strictest licenses in
+                Ok
+                  (`Assoc
+                     [
+                       ( "families",
+                         `List
+                           (List.filter_map
+                              (fun kind ->
+                                match List.length (List.filter (fun package -> family package = kind) packages) with
+                                | 0 -> None
+                                | count -> Some (`Assoc [ ("family", `String (Ocaml_output.family_name kind)); ("count", `Int count) ]))
+                              [ Ocaml_output.Permissive; Linking_exception; Weak_copyleft; Unknown; Strong_copyleft ]) );
+                       ( "packages",
+                         `List
+                           (List.map
+                              (fun ((name, version, licenses) as package) ->
+                                `Assoc
+                                  [
+                                    ("name", `String name);
+                                    ("version", `String version);
+                                    ("licenses", `List (List.map (fun license -> `String license) licenses));
+                                    ("family", `String (Ocaml_output.family_name (family package)));
+                                  ])
+                              packages) );
+                     ]));
       };
     ]
   in

@@ -34,6 +34,40 @@ let http () =
       (List.filter (fun line -> String.trim line <> "") (String.split_on_char '\n' text))
       (Ok [])
   in
+  let files start keep =
+    let rec walk relative found =
+      let absolute = if relative = "" then root else Filename.concat root relative in
+      match Sys.is_directory absolute with
+      | exception Sys_error _ -> found
+      | true ->
+          let names = try Sys.readdir absolute with Sys_error _ -> [||] in
+          Array.sort compare names;
+          Array.fold_left
+            (fun found name ->
+              if name = "" || name.[0] = '.' || name.[0] = '_' || name = "node_modules" then found
+              else walk (if relative = "" then name else Filename.concat relative name) found)
+            found names
+      | false when keep relative -> (relative, try In_channel.with_open_bin absolute In_channel.input_all with Sys_error _ -> "") :: found
+      | false -> found
+    in
+    List.rev (walk start [])
+  in
+  let routes start =
+    List.concat_map
+      (fun (file, text) -> List.map (fun route -> (file, route)) (Http_routes.routes text))
+      (files start (fun relative -> Filename.check_suffix relative ".ml"))
+  in
+  let described file (route : Http_routes.route) =
+    `Assoc
+      [
+        ("method", `String route.meth);
+        ("path", `String route.path);
+        ("file", `String file);
+        ("line", `Int route.line);
+        ("column", `Int route.column);
+        ("handler", `String route.handler);
+      ]
+  in
   let request meth url sent body =
     match Ocaml.located "curl" with
     | None -> Error (`Http Curl_missing)
@@ -129,38 +163,71 @@ let http () =
           (fun arguments ->
             Result.map_error failure
               (Result.map
+                 (fun start -> `Assoc [ ("routes", `List (List.map (fun (file, route) -> described file route) (routes start))) ])
+                 (Option.fold ~none:(Ok "") ~some:Files.inside (Tool.text arguments "path"))));
+      };
+      {
+        name = "http_route_tests";
+        about =
+          "Which tests reach each Dream route: for every route, the test files (under a test or tests folder, cram .t files, \
+           *_test.ml and test_*.ml) that are named after its file or folder (reach named) or mention its path up to the first \
+           parameter (needle; none for / and paths that start with a parameter) (reach mentions), with how often they mention \
+           it; a route no test reaches has an empty tests list.";
+        access = Tool.Reads;
+        fields = [ Tool.optional "path" `String "A folder or file whose routes to check; the whole project by default" ];
+        run =
+          (fun arguments ->
+            Result.map_error failure
+              (Result.map
                  (fun start ->
-                   let rec walk relative found =
-                     let absolute = if relative = "" then root else Filename.concat root relative in
-                     match Sys.is_directory absolute with
-                     | exception Sys_error _ -> found
-                     | true ->
-                         Array.fold_left
-                           (fun found name ->
-                             if name = "" || name.[0] = '.' || name.[0] = '_' || name = "node_modules" then found
-                             else walk (if relative = "" then name else Filename.concat relative name) found)
-                           found
-                           (let names = try Sys.readdir absolute with Sys_error _ -> [||] in
-                            Array.sort compare names;
-                            names)
-                     | false when Filename.check_suffix relative ".ml" ->
-                         let text = try In_channel.with_open_bin absolute In_channel.input_all with Sys_error _ -> "" in
-                         found
-                         @ List.map
-                             (fun (route : Http_routes.route) ->
-                               `Assoc
-                                 [
-                                   ("method", `String route.meth);
-                                   ("path", `String route.path);
-                                   ("file", `String relative);
-                                   ("line", `Int route.line);
-                                   ("column", `Int route.column);
-                                   ("handler", `String route.handler);
-                                 ])
-                             (Http_routes.routes text)
-                     | false -> found
+                   let tests =
+                     files ""
+                       (fun relative ->
+                         let parts = String.split_on_char '/' relative in
+                         let name = Filename.basename relative in
+                         Filename.check_suffix name ".t"
+                         || (List.exists (Filename.check_suffix name) [ ".ml"; ".re" ]
+                            && (List.exists (fun part -> part = "test" || part = "tests") parts
+                               || Filename.check_suffix name "_test.ml"
+                               || String.starts_with ~prefix:"test_" name)))
                    in
-                   `Assoc [ ("routes", `List (walk start [])) ])
+                   let counted needle text =
+                     let rec from at found =
+                       match Str.search_forward (Str.regexp_string needle) text at with
+                       | hit -> from (hit + String.length needle) (found + 1)
+                       | exception Not_found -> found
+                     in
+                     from 0 0
+                   in
+                   `Assoc
+                     [
+                       ( "routes",
+                         `List
+                           (List.map
+                              (fun (file, (route : Http_routes.route)) ->
+                                let needle = Http_routes.needle route.path in
+                                let segments = List.map Filename.remove_extension (String.split_on_char '/' file) in
+                                let reaching =
+                                  List.filter_map
+                                    (fun (path, text) ->
+                                      let mentions = Option.fold ~none:0 ~some:(fun needle -> counted needle text) needle in
+                                      let reach =
+                                        match (List.mem (Filename.remove_extension (Filename.basename path)) segments, mentions) with
+                                        | true, _ -> Some "named"
+                                        | false, 0 -> None
+                                        | false, _ -> Some "mentions"
+                                      in
+                                      Option.map
+                                        (fun reach -> `Assoc [ ("path", `String path); ("reach", `String reach); ("mentions", `Int mentions) ])
+                                        reach)
+                                    tests
+                                in
+                                match described file route with
+                                | `Assoc fields ->
+                                    `Assoc (fields @ [ ("needle", Option.fold ~none:`Null ~some:(fun needle -> `String needle) needle); ("tests", `List reaching) ])
+                                | other -> other)
+                              (routes start)) );
+                     ])
                  (Option.fold ~none:(Ok "") ~some:Files.inside (Tool.text arguments "path"))));
       };
   ]

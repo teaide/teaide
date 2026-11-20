@@ -159,4 +159,62 @@ let characters =
       let moved = Ocaml_output.in_characters ("first line\n" ^ before ^ after ^ "\nlast") problem in
       moved.column = count before + 1 && moved.end_column = count before + count after + 1)
 
-let () = Pbt.run [ characters;  promoted_wrapped; environment_round_trip; environment_rejects; problems_round_trip; routes_found; depends_scoped ]
+let licence =
+  Gen.oneof_list
+    [ "MIT"; "ISC"; "BSD-3-Clause"; "LGPL-2.1-only WITH OCaml-LGPL-linking-exception"; "GPL-2.0-or-later"; "Apache-2.0"; "a \"quoted\" licence"; "CC0-1.0+" ]
+
+let licences_read =
+  Test.make ~name:"an opam file's license field is read as a string or a list, never from a description or a comment" ~count:(Pbt.count 300)
+    ~print:(fun (licences, (listed, spacing, first)) -> Printf.sprintf "%s %b %S %b" (String.concat " | " licences) listed spacing first)
+    Gen.(pair (list_size (int_range 0 3) licence) (triple bool (oneof_list [ " "; "\n  "; "\n" ]) bool))
+    (fun (licences, (listed, spacing, first)) ->
+      let quoted licence = "\"" ^ String.concat "\\\"" (String.split_on_char '"' licence) ^ "\"" in
+      let field =
+        match (licences, listed) with
+        | [], _ -> ""
+        | [ only ], false -> Printf.sprintf "license: %s\n" (quoted only)
+        | several, _ -> Printf.sprintf "license: [%s%s%s]\n" spacing (String.concat spacing (List.map quoted several)) spacing
+      in
+      let noise =
+        "synopsis: \"license: \\\"NOT-THIS\\\"\"\n# license: \"Commented\"\ndescription: \"\"\"\nA web framework.\nlicense: \"FAKE\"\n\"\"\"\ndepends: [ \"lwt\" {>= \"5\"} ]\n"
+      in
+      let text = "opam-version: \"2.0\"\n" ^ if first then field ^ noise else noise ^ field in
+      Ocaml_output.licenses text = licences)
+
+let module_sources =
+  Test.make ~name:"dune describe gives each module of a unit its .ml and .mli" ~count:(Pbt.count 300)
+    ~print:(fun modules -> String.concat "; " (List.map (fun (name, impl, intf) -> Printf.sprintf "%s %b %b" name impl intf) modules))
+    Gen.(list_size (int_range 1 5) (triple (oneof_list [ "Router"; "Dream__server"; "Health"; "X" ]) bool bool))
+    (fun modules ->
+      let file name extension = Printf.sprintf "_build/default/src/%s.%s" (String.uncapitalize_ascii name) extension in
+      let entry (name, impl, intf) =
+        Printf.sprintf "((name %s) (impl (%s)) (intf (%s)) (cmt ()) (cmti ()))" name
+          (if impl then file name "ml" else "")
+          (if intf then file name "mli" else "")
+      in
+      let text =
+        Printf.sprintf "((root /tmp/p) (build_context _build/default) (library ((name dream) (uid a1) (local true) (requires ()) (source_dir _build/default/src) (modules (%s)))))"
+          (String.concat "\n " (List.map entry modules))
+      in
+      let path present name extension = if present then `String (Printf.sprintf "src/%s.%s" (String.uncapitalize_ascii name) extension) else `Null in
+      match Ocaml_output.units text with
+      | [ `Assoc fields ] ->
+          List.assoc_opt "sources" fields
+          = Some (`List (List.map (fun (name, impl, intf) -> `Assoc [ ("module", `String name); ("impl", path impl name "ml"); ("intf", path intf name "mli") ]) modules))
+      | _ -> false)
+
+let route_needle =
+  Test.make ~name:"a route's needle is its path up to the first parameter, and none for the root" ~count:(Pbt.count 300)
+    ~print:(fun (statics, rest) -> String.concat "/" statics ^ " + " ^ String.concat "/" rest)
+    Gen.(pair (list_size (int_range 0 3) (oneof_list [ "echo"; "api"; "v1"; "health" ])) (list_size (int_range 0 2) (oneof_list [ ":word"; "**"; "*" ])))
+    (fun (statics, rest) ->
+      let path = "/" ^ String.concat "/" (statics @ rest) in
+      let expected =
+        match (statics, rest) with
+        | [], _ -> None
+        | _, [] -> Some ("/" ^ String.concat "/" statics)
+        | _, _ -> Some ("/" ^ String.concat "/" statics ^ "/")
+      in
+      Http_routes.needle path = expected)
+
+let () = Pbt.run [ route_needle; licences_read; module_sources; characters;  promoted_wrapped; environment_round_trip; environment_rejects; problems_round_trip; routes_found; depends_scoped ]

@@ -154,6 +154,12 @@ let run ?input root arguments =
   | _, _, report -> Error (`Git (Failed { command = arguments; report }))
 
 let lines text = List.filter (fun line -> line <> "") (String.split_on_char '\n' text)
+
+(** One commit as [git log --format=%x1e%cs --name-only] prints it: its day (YYYY-MM-DD) and the files it touched. *)
+type touch = { day : string; files : string list }
+
+let touches output =
+  List.filter_map (fun record -> match lines record with day :: files -> Some { day; files } | [] -> None) (String.split_on_char '\x1e' output)
 let strings names = `List (List.map (fun name -> `String name) names)
 
 let position text fragment =
@@ -1138,6 +1144,64 @@ let tools root =
                (run root
                   ([ "log"; "--format="; "--name-only"; "--no-renames" ]
                   @ Option.fold ~none:[] ~some:(fun since -> [ "--since=" ^ since ]) (Tool.text arguments "since")))));
+    };
+    {
+      name = "git_churn";
+      about =
+        "Where work happens, month by month: the files changed in the most commits over the period, each with its commits per \
+         month (counts line up with months, oldest first, every month of the period included) and its total.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "since" `String "How far back, as git understands it (e.g. 6.months, 2.years); 1.year by default";
+          Tool.optional "limit" `Integer "How many files, 12 by default";
+        ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.map
+               (fun output ->
+                 let touched = touches output in
+                 let month day = String.sub day 0 (min 7 (String.length day)) in
+                 let numbered text = Scanf.sscanf_opt text "%d-%d" (fun year month -> (year * 12) + month - 1) in
+                 let named index = Printf.sprintf "%04d-%02d" (index / 12) ((index mod 12) + 1) in
+                 let months =
+                   match List.filter_map (fun touch -> numbered (month touch.day)) touched with
+                   | [] -> []
+                   | first :: rest ->
+                       let low = List.fold_left min first rest and high = List.fold_left max first rest in
+                       List.init (high - low + 1) (fun offset -> named (low + offset))
+                 in
+                 let counts = Hashtbl.create 256 and totals = Hashtbl.create 256 in
+                 let bump table key = Hashtbl.replace table key (1 + Option.value ~default:0 (Hashtbl.find_opt table key)) in
+                 List.iter
+                   (fun touch ->
+                     List.iter
+                       (fun path ->
+                         bump counts (path, month touch.day);
+                         bump totals path)
+                       touch.files)
+                   touched;
+                 let ranked = List.sort (fun (p1, t1) (p2, t2) -> compare (t2, p1) (t1, p2)) (List.of_seq (Hashtbl.to_seq totals)) in
+                 `Assoc
+                   [
+                     ("months", strings months);
+                     ( "files",
+                       `List
+                         (List.filteri
+                            (fun index _ -> index < Tool.number arguments "limit" ~default:12)
+                            (List.map
+                               (fun (path, total) ->
+                                 `Assoc
+                                   [
+                                     ("path", `String path);
+                                     ("total", `Int total);
+                                     ("counts", `List (List.map (fun month -> `Int (Option.value ~default:0 (Hashtbl.find_opt counts (path, month)))) months));
+                                   ])
+                               ranked)) );
+                   ])
+               (run root
+                  [ "log"; "--format=%x1e%cs"; "--name-only"; "--no-renames"; "--since=" ^ Option.value ~default:"1.year" (Tool.text arguments "since") ])));
     };
     {
       name = "git_file_history";

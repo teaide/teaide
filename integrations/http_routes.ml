@@ -109,3 +109,11 @@ let routes text =
       | _ -> scan (i + 1) stack pending found
   in
   scan 0 [] None []
+
+let needle path =
+  let rec static = function
+    | [] -> []
+    | part :: _ when String.starts_with ~prefix:":" part || String.starts_with ~prefix:"*" part -> [ "" ]
+    | part :: rest -> part :: static rest
+  in
+  match String.concat "/" (static (String.split_on_char '/' path)) with "" | "/" -> None | found -> Some found
