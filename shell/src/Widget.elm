@@ -1613,13 +1613,21 @@ view widget =
                         :: Html.div [ class "w-card-body w-card-scroll" ]
                             [ view
                                 (case card.body of
-                                    Stack Column ((Label _) :: rest) ->
-                                        Stack Column rest
+                                    Stack Column ((Label label) :: rest) ->
+                                        if label == card.title then
+                                            Stack Column rest
+
+                                        else
+                                            card.body
 
                                     Embedded embedded ->
                                         case embedded.body of
-                                            Stack Column ((Label _) :: rest) ->
-                                                Embedded { embedded | body = Stack Column rest }
+                                            Stack Column ((Label label) :: rest) ->
+                                                if label == card.title then
+                                                    Embedded { embedded | body = Stack Column rest }
+
+                                                else
+                                                    card.body
 
                                             _ ->
                                                 card.body

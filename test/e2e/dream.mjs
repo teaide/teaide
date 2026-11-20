@@ -207,7 +207,7 @@ const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { ti
 const activeEditor = "#code .code-editor:not([hidden])";
 const activeTab = () => page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value") ?? "");
 const open = async (path, line = 1, column = 1) => {
-  await page.locator("cds-side-nav-link", { hasText: "Code" }).click();
+  await page.locator("cds-side-nav-link", { hasText: /^\s*Code\s*$/ }).click();
   await page.evaluate((detail) => document.querySelector("#code").dispatchEvent(new CustomEvent("teaide-open-file", { detail, bubbles: true })), { path, line, column });
   await settled((path) => document.querySelector("#code-tabs")?.getAttribute("value") === path && !!document.querySelector(`#code .code-editor[data-path="${path}"]:not([hidden]) .cm-content`), path, 20000);
 };
@@ -281,7 +281,7 @@ await page.keyboard.press("Alt+o");
 check("⌥O switches src/dream.ml to src/dream.mli", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "src/dream.mli", null, 15000), await activeTab());
 
 // The step-2 widgets draw.
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.locator("cds-side-nav-link", { hasText: /^\s*Widgets\s*$/ }).click();
 await settled(() => document.querySelectorAll("#screen .hosted").length >= 8, null, 120000);
 const failed = await page.evaluate(() => [...document.querySelectorAll("#screen .hosted")].filter((card) => /did not build|stopped/.test(card.querySelector("cds-inline-notification")?.getAttribute("title") ?? "")).map((card) => card.id));
 const count = await page.evaluate(() => document.querySelectorAll("#screen .hosted").length);
@@ -299,11 +299,11 @@ for (const [screen, cards] of [
   check(`the ${screen} screen composes its ${cards} widgets as cards`, drawn && broken.length === 0, broken.join(", "));
   if (shots) await page.screenshot({ path: join(shots, `dream-${screen.toLowerCase()}.png`) });
 }
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await page.locator("cds-side-nav-link", { hasText: /^\s*Widgets\s*$/ }).click();
 check("only the code integrations are on", integrations.filter((entry) => entry.use !== "off").map((entry) => entry.name).sort().join(",") === "debug,git,http,lsp,ocaml,terminal,tests,workspace");
 
 // The replay goal: planner, an agent that edits and runs its tests, an agent that runs dune test, a question, a diff.
-await page.locator("cds-side-nav-link", { hasText: "Agents" }).click();
+await page.locator("cds-side-nav-link", { hasText: /^\s*Agents\s*$/ }).click();
 const until = async (probe, timeout = 30000) => {
   const deadline = Date.now() + timeout;
   for (;;) {
