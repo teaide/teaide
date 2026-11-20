@@ -1,0 +1,312 @@
+(** Why an ocaml call failed. *)
+type error =
+  | Unstartable of { program : string; report : string }  (** The program is missing or the system refused to start it. *)
+  | Refused of { program : string; status : int; output : string }  (** It ran and failed. *)
+
+(** A dune build that finished: when, how long it took, how it ended, and what it printed. *)
+type outcome = { finished : float; seconds : float; ending : [ `Passed | `Failed ]; problems : Ocaml_output.problem list; output : string }
+
+(** The project's latest build, with the newest source change it saw when it began. *)
+type build =
+  | Never
+  | Running of { stamp : float; last : outcome option }
+  | Built of { stamp : float; outcome : outcome }
+
+let run program arguments =
+  let reading, writing = Unix.pipe ~cloexec:true () in
+  match Unix.create_process program (Array.of_list (program :: arguments)) Unix.stdin writing writing with
+  | exception Unix.Unix_error (error, _, _) ->
+      Unix.close reading;
+      Unix.close writing;
+      Error (`Ocaml (Unstartable { program; report = Unix.error_message error }))
+  | pid ->
+      Unix.close writing;
+      let channel = Unix.in_channel_of_descr reading in
+      let output = In_channel.input_all channel in
+      close_in channel;
+      let rec reap () = match Unix.waitpid [] pid with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
+      Ok ((match reap () with Unix.WEXITED code -> code | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> 128 + signal), output)
+
+let located program =
+  List.find_map
+    (fun directory ->
+      let path = Filename.concat directory program in
+      match Unix.access path [ Unix.X_OK ] with () -> Some path | exception Unix.Unix_error _ -> None)
+    (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH")))
+
+let failure = function
+  | (`Tool _ | `Files _) as wrong -> Files.failure wrong
+  | `Toolchain error ->
+      let described = Toolchain.json_of_error error in
+      { Tool.code = Yojson.Safe.Util.(to_string (member "code" described)); id = described; text = "The project's toolchain: " ^ Yojson.Safe.to_string described }
+  | `Ocaml (Unstartable { program; report }) ->
+      { Tool.code = "unstartable"; id = `Assoc [ ("program", `String program); ("report", `String report) ]; text = Printf.sprintf "Cannot start %s: %s" program report }
+  | `Ocaml (Refused { program; status; output }) ->
+      {
+        Tool.code = "refused";
+        id = `Assoc [ ("program", `String program); ("status", `Int status); ("output", `String output) ];
+        text = Printf.sprintf "%s exited with %d: %s" program status output;
+      }
+
+let ocaml () =
+  let root = Sys.getcwd () in
+  let lock = Mutex.create () in
+  let state = ref Never in
+  let latest = ref None in
+  let newest () =
+    let rec walk dir newest =
+      match Sys.readdir dir with
+      | exception Sys_error _ -> newest
+      | names ->
+          Array.fold_left
+            (fun newest name ->
+              let path = Filename.concat dir name in
+              if name = "" || name.[0] = '.' || name.[0] = '_' || name = "node_modules" then newest
+              else
+                match Unix.stat path with
+                | exception Unix.Unix_error _ -> newest
+                | { st_kind = S_DIR; _ } -> walk path newest
+                | { st_kind = S_REG; st_mtime; _ }
+                  when List.exists (Filename.check_suffix name) [ ".ml"; ".mli"; ".mll"; ".mly"; ".re"; ".rei"; ".eml"; ".opam" ]
+                       || List.mem name [ "dune"; "dune-project" ] ->
+                    Float.max newest st_mtime
+                | _ -> newest)
+            newest names
+    in
+    walk root 0.
+  in
+  let tail text = if String.length text > 6000 then String.sub text (String.length text - 6000) 6000 else text in
+  let build targets =
+    let started = Unix.gettimeofday () in
+    Result.map
+      (fun (status, output) ->
+        {
+          finished = Unix.gettimeofday ();
+          seconds = Unix.gettimeofday () -. started;
+          ending = (if status = 0 then `Passed else `Failed);
+          problems = Ocaml_output.problems output;
+          output = tail output;
+        })
+      (run (Option.value ~default:"dune" (located "dune")) ([ "build"; "--root"; "."; "--display=quiet" ] @ targets))
+  in
+  let unlocked outcome =
+    match Str.search_forward (Str.regexp_string "locked the build directory") outcome.output 0 with _ -> None | exception Not_found -> Some outcome
+  in
+  let described (outcome : outcome) phase =
+    `Assoc
+      [
+        ("state", `String phase);
+        ("seconds", `Float (Float.round (outcome.seconds *. 100.) /. 100.));
+        ("finished", `Float outcome.finished);
+        ("problems", `List (List.map Ocaml_output.json_of_problem outcome.problems));
+        ("output", `String (match (outcome.ending, outcome.problems) with `Failed, [] -> outcome.output | _ -> ""));
+      ]
+  in
+  let ended outcome = match outcome.ending with `Passed -> "passed" | `Failed -> "failed" in
+  let watched () =
+    let seen = newest () in
+    let start last =
+      state := Running { stamp = seen; last };
+      ignore
+        (Thread.create
+           (fun () ->
+             let finished = build [ "@check" ] in
+             Mutex.protect lock (fun () ->
+                 state :=
+                   match (Option.bind (Result.to_option finished) unlocked, finished, last) with
+                   | Some outcome, _, _ -> Built { stamp = seen; outcome }
+                   | None, Ok _, Some earlier -> Built { stamp = 0.; outcome = earlier }
+                   | None, Error _, Some earlier -> Built { stamp = seen; outcome = earlier }
+                   | None, _, None -> Never))
+           ())
+    in
+    Mutex.protect lock (fun () ->
+        match !state with
+        | Never ->
+            start None;
+            `Assoc [ ("state", `String "building"); ("problems", `List []) ]
+        | Running { last = Some outcome; _ } -> described outcome "building"
+        | Running { last = None; _ } -> `Assoc [ ("state", `String "building"); ("problems", `List []) ]
+        | Built { stamp; outcome } when seen > stamp ->
+            start (Some outcome);
+            described outcome "building"
+        | Built { outcome; _ } -> described outcome (ended outcome))
+  in
+  let packages () =
+    let opam = Option.value ~default:"opam" (located "opam") in
+    let listed arguments =
+      Result.bind (run opam (arguments @ [ "--short"; "--color=never" ])) (fun (status, output) ->
+          if status <> 0 then Error (`Ocaml (Refused { program = "opam"; status; output = tail output }))
+          else
+            Ok
+              (List.filter_map
+                 (fun line -> match List.filter (fun word -> word <> "") (String.split_on_char ' ' line) with [ name; version ] -> Some (name, version) | _ -> None)
+                 (String.split_on_char '\n' output)))
+    in
+    Result.bind (listed [ "list"; "--installed"; "--columns=name,installed-version" ]) (fun installed ->
+        Result.map
+          (fun available ->
+            let own =
+              List.filter_map
+                (fun name -> if Filename.check_suffix name ".opam" then Some (Filename.chop_suffix name ".opam") else None)
+                (Array.to_list (try Sys.readdir root with Sys_error _ -> [||]))
+            in
+            let declared =
+              List.concat_map
+                (fun name ->
+                  match In_channel.with_open_bin (Filename.concat root (name ^ ".opam")) In_channel.input_all with
+                  | exception Sys_error _ -> []
+                  | text -> Ocaml_output.depends text)
+                own
+            in
+            `Assoc
+              [
+                ("switch", Option.fold ~none:`Null ~some:(fun prefix -> `String prefix) (Sys.getenv_opt "OPAM_SWITCH_PREFIX"));
+                ( "packages",
+                  `List
+                    (List.map
+                       (fun (name, version) ->
+                         let scope =
+                           match List.filter_map (fun (named, scope) -> if named = name then Some scope else None) declared with
+                           | [] -> "transitive"
+                           | scopes when List.mem Ocaml_output.Direct scopes -> "direct"
+                           | _ -> "test"
+                         in
+                         `Assoc
+                           [
+                             ("name", `String name);
+                             ("version", `String version);
+                             ("latest", `String (Option.value ~default:version (List.assoc_opt name available)));
+                             ("scope", `String scope);
+                           ])
+                       (List.filter (fun (name, _) -> not (List.mem name own)) installed)) );
+              ])
+          (match !latest with
+          | Some found -> Ok found
+          | None ->
+              Result.map
+                (fun found ->
+                  latest := Some found;
+                  found)
+                (listed [ "list"; "--available"; "--columns=name,version" ])))
+  in
+  let tools =
+    [
+      {
+        Tool.name = "ocaml_toolchain";
+        about =
+          "The project's OCaml toolchain: where it comes from (the opam switch .teaide/toolchain.json names, a local _opam, or the \
+           environment TeaIDE started in), its folder, and the version of each tool in it (ocaml, dune, ocamllsp, ocamlformat, opam).";
+        access = Tool.Reads;
+        fields = [];
+        run =
+          (fun _ ->
+            Result.map_error failure
+              (Result.map
+                 (fun (found : Toolchain.t) ->
+                   `Assoc
+                     [
+                       ("source", Toolchain.json_of_source found.source);
+                       ("prefix", Option.fold ~none:`Null ~some:(fun prefix -> `String prefix) found.prefix);
+                       ( "tools",
+                         `List
+                           (List.map
+                              (fun (name, program, flag) ->
+                                Option.fold
+                                  ~none:(`Assoc [ ("name", `String name); ("state", `String "missing") ])
+                                  ~some:(fun path ->
+                                    let version =
+                                      match run path [ flag ] with
+                                      | Ok (0, output) -> String.trim (List.hd (String.split_on_char '\n' output))
+                                      | Ok _ | Error _ -> ""
+                                    in
+                                    `Assoc [ ("name", `String name); ("state", `String "found"); ("version", `String version); ("path", `String path) ])
+                                  (located program))
+                              [
+                                ("ocaml", "ocamlc", "-version");
+                                ("dune", "dune", "--version");
+                                ("ocamllsp", "ocamllsp", "--version");
+                                ("ocamlformat", "ocamlformat", "--version");
+                                ("opam", "opam", "--version");
+                              ]) );
+                     ])
+                 (Toolchain.detect root)));
+      };
+      {
+        name = "ocaml_build";
+        about =
+          "Build with dune now (default target @check, which type-checks everything) and answer how it ended, how long it took and \
+           every error, warning and alert with its place.";
+        access = Tool.Reads;
+        fields = [ Tool.optional "targets" `String "Targets separated by spaces, e.g. @check or example/3-router/router.exe" ];
+        run =
+          (fun arguments ->
+            let targets = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"@check" (Tool.text arguments "targets"))) in
+            Result.map_error failure
+              (Result.map
+                 (fun outcome ->
+                   Mutex.protect lock (fun () -> Option.iter (fun outcome -> state := Built { stamp = newest (); outcome }) (unlocked outcome));
+                   described outcome (ended outcome))
+                 (build (match targets with [] -> [ "@check" ] | given -> given))));
+      };
+      {
+        name = "ocaml_problems";
+        about =
+          "The latest dune build's errors, warnings and alerts; when a source changed since it began, a new @check build starts in \
+           the background and state is building until it ends (then passed or failed). Read it repeatedly to watch the build.";
+        access = Tool.Reads;
+        fields = [];
+        run = (fun _ -> Ok (watched ()));
+      };
+      {
+        name = "ocaml_describe";
+        about =
+          "The project's libraries and executables from dune describe: each with its folder, modules and the libraries it requires; \
+           origin is project or installed.";
+        access = Tool.Reads;
+        fields = [];
+        run =
+          (fun _ ->
+            Result.map_error failure
+              (Result.bind (run (Option.value ~default:"dune" (located "dune")) [ "describe"; "workspace"; "--root"; "." ]) (fun (status, output) ->
+                   if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
+                   else Ok (`Assoc [ ("units", `List (Ocaml_output.units output)) ]))));
+      };
+      {
+        name = "ocaml_promote";
+        about = "Accept the outputs the last dune test printed (expect tests, cram) into the sources: dune promote, for one file or all.";
+        access = Tool.Changes;
+        fields = [ Tool.optional "path" `String "A file to promote; all files by default" ];
+        run =
+          (fun arguments ->
+            Result.map_error failure
+              (Result.bind
+                 (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) (Tool.text arguments "path"))
+                 (fun paths ->
+                   Result.bind (run (Option.value ~default:"dune" (located "dune")) ([ "promote"; "--root"; "." ] @ paths)) (fun (status, output) ->
+                       if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
+                       else Ok (`Assoc [ ("promoted", `List (List.map (fun path -> `String path) (Ocaml_output.promoted output))) ])))));
+      };
+      {
+        name = "ocaml_packages";
+        about =
+          "The opam packages installed in the project's switch, each with its version, the newest version opam knows and its scope: \
+           direct (the project's .opam files depend on it), test (only for tests or docs) or transitive.";
+        access = Tool.Reads;
+        fields = [];
+        run = (fun _ -> Result.map_error failure (packages ()));
+      };
+    ]
+  in
+  List.map
+    (fun (tool : Tool.t) ->
+      {
+        tool with
+        run =
+          (fun arguments ->
+            try tool.run arguments
+            with Yojson.Safe.Util.Type_error (report, _) -> Error { Tool.code = "mistyped_arguments"; id = `String report; text = "Wrong arguments: " ^ report });
+      })
+    tools
+
+let servers : (string * (unit -> Tool.t list)) list = [ ("ocaml", ocaml) ]

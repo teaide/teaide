@@ -35,5 +35,5 @@ type elsewhere = {
   editor_focused : path:string option -> unit Lwt.t;  (** The active file of the Code screen changed. *)
 }
 
-val create : Log.t -> Workspace.t -> session:Protocol.session_id -> t
+val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t
 val handle : t -> elsewhere -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t

@@ -1,35 +1,51 @@
 #!/bin/sh
-# Starts the demo on a scratch copy of a demo project with every demo widget. Agents are real teagent agents in the
-# core, answered by the recorded model turns of demo/agents/taxonomy.json (the replay provider: no tokens are spent).
-# Usage: demo/run.sh [--project kaiten|taxonomy] [--simulate] [--drip] [--install]
-#   --project  kaiten (default): the fictional Kaiten app and the Kaiten demo world;
-#              taxonomy: shadcn-ui/taxonomy, a real open-source Next.js full-stack app (submodule),
-#              with the demo world that tells its story (TEAIDE_DEMO_WORLD=taxonomy unless set)
-#              and the local mocks of demo/projects/taxonomy-mocks applied and committed.
+# Starts the demo on a scratch copy of a demo project. Agents are real teagent agents in the core, answered by the
+# recorded model turns of a replay script (the replay provider: no tokens are spent).
+# Usage: demo/run.sh [--step 1|2] [--project taxonomy|dream|kaiten] [--simulate] [--drip] [--install]
+#   --step 1   (the default) First try: shadcn-ui/taxonomy, a real open-source Next.js full-stack app (submodule), with
+#              every demo widget of demo/widgets, the demo world that tells its story (TEAIDE_DEMO_WORLD=taxonomy unless
+#              set), the local mocks of demo/projects/taxonomy-mocks applied and committed, and the replay script
+#              demo/agents/taxonomy.json ("Fix the posts API crash after the Prisma migration").
+#   --step 2   Dream: aantron/dream, an OCaml web framework (submodule), in its own opam switch (run
+#              demo/projects/dream-setup.sh once), with the programmer widgets of demo/widgets/dream, only the code
+#              integrations on, and the replay script demo/agents/dream.json ("Add a /health route with a test").
+#   --project  the same by project name: taxonomy (step 1), dream (step 2), or kaiten, the fictional Kaiten app
+#              (demo/project) with the Kaiten demo world and every demo widget.
 #   --simulate runs the simulator (test/sandbox) instead of the core: its scripted goals play by themselves.
 #   --drip     adds the widgets one by one instead of all at once (in the simulator).
-# The recorded goal is "Fix the posts API crash after the Prisma migration" on --project taxonomy.
+#   --install  installs the project's npm dependencies, so TypeScript LSP resolves imports;
+#              for taxonomy also creates and seeds its SQLite database. Step 2 needs no install: the setup script
+#              built it, and the scratch copy reuses that build.
 # Another model: write .teaide/model.json in the scratch copy ({"provider":"command","command":"claude","args":["-p"]}
 # or {"provider":"anthropic"} with ANTHROPIC_API_KEY) and restart.
-#   --install  installs the project's npm dependencies, so TypeScript LSP resolves imports;
-#              for taxonomy also creates and seeds its SQLite database.
-# The taxonomy app is not started here: the DevServer and Preview widgets start its `npm: dev` task.
+# Neither app is started here: for taxonomy the DevServer and Preview widgets start its `npm: dev` task; for Dream the
+# HTTP widget starts an example server through the terminal integration.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-project=kaiten
+project=taxonomy
 drip=no
 simulate=no
 install=no
+usage="usage: demo/run.sh [--step 1|2] [--project taxonomy|dream|kaiten] [--simulate] [--drip] [--install]"
 while [ $# -gt 0 ]; do
   case "$1" in
+    --step)
+      case "$2" in
+        1) project=taxonomy ;;
+        2) project=dream ;;
+        *) echo "$usage" >&2; exit 2 ;;
+      esac
+      shift 2 ;;
     --project) project=$2; shift 2 ;;
     --drip) drip=yes; simulate=yes; shift ;;
     --simulate) simulate=yes; shift ;;
     --install) install=yes; shift ;;
-    *) echo "usage: demo/run.sh [--project kaiten|taxonomy] [--simulate] [--drip] [--install]" >&2; exit 2 ;;
+    *) echo "$usage" >&2; exit 2 ;;
   esac
 done
+widgets="$here/widgets"
+script="$here/agents/taxonomy.json"
 work=$(mktemp -d)
 case "$project" in
   kaiten)
@@ -52,20 +68,55 @@ case "$project" in
     git -C "$work" -c user.name=Taxonomy -c user.email=dev@example.com commit -qm "Run locally on mocks (DEMO=1)"
     export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-taxonomy}"
     ;;
+  dream)
+    source="$here/projects/dream"
+    switch=${TEAIDE_DREAM_SWITCH:-teaide-dream}
+    if [ -n "$TEAIDE_CACHE" ]; then cache=$TEAIDE_CACHE
+    elif [ "$(uname)" = Darwin ]; then cache=$HOME/Library/Caches/teaide
+    else cache=${XDG_CACHE_HOME:-$HOME/.cache}/teaide; fi
+    if [ ! -f "$source/dream.opam" ]; then
+      echo "demo/projects/dream is empty: run git submodule update --init demo/projects/dream" >&2
+      exit 1
+    fi
+    if [ ! -d "$cache/dream-build/_build" ] || ! opam switch list --short 2>/dev/null | grep -qx "$switch"; then
+      echo "Step 2 is not set up: run demo/projects/dream-setup.sh (once, about 15 minutes)" >&2
+      exit 1
+    fi
+    rmdir "$work"
+    git clone -q "$source" "$work"
+    printf '.teaide/\nwidgets/\n_build/\n' >> "$work/.git/info/exclude"
+    git -C "$work" apply "$here/projects/dream-demo/dream.patch"
+    git -C "$work" add -A
+    git -C "$work" -c user.name=Dream -c user.email=dev@example.com commit -qm "Build the demo's subset (no Mirage, no cram, examples with installed deps)"
+    cp -Rc "$cache/dream-build/_build" "$work/_build" 2>/dev/null || cp -R "$cache/dream-build/_build" "$work/_build"
+    mkdir -p "$work/.teaide"
+    printf '{"opam_switch":"%s"}\n' "$switch" > "$work/.teaide/toolchain.json"
+    "$root/_build/default/integrations/teaide_mcp.exe" catalog | python3 -c '
+import json, sys
+catalog = json.load(sys.stdin)
+code = {"workspace", "git", "lsp", "terminal", "tests", "debug", "ocaml", "http"}
+for entry in catalog["integrations"]:
+    if entry["name"] not in code:
+        entry["use"] = "off"
+json.dump(catalog, sys.stdout, indent=2)
+' > "$work/.teaide/integrations.json"
+    widgets="$here/widgets/dream"
+    script="$here/agents/dream.json"
+    ;;
   *) echo "unknown project: $project" >&2; exit 2 ;;
 esac
-if [ "$install" = yes ]; then
+if [ "$install" = yes ] && [ -f "$work/package.json" ]; then
   (cd "$work" && npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps >/dev/null 2>&1) || echo "npm install failed; LSP will run without dependencies" >&2
   if [ "$project" = taxonomy ]; then
     (cd "$work" && node_modules/.bin/prisma db push && node_modules/.bin/prisma db seed) >/dev/null 2>&1 || echo "prisma db push or seed failed; the taxonomy app will have no demo data" >&2
   fi
 fi
 mkdir -p "$work/widgets" "$work/.teaide"
-printf '{"provider":"replay","script":"%s"}\n' "$here/agents/taxonomy.json" > "$work/.teaide/model.json"
+printf '{"provider":"replay","script":"%s"}\n' "$script" > "$work/.teaide/model.json"
 if [ "$drip" = yes ]; then
-  exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www" --drip "$here/widgets"
+  exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www" --drip "$widgets"
 fi
-for file in "$here"/widgets/*.elm; do cp "$file" "$work/widgets/$(basename "$file" .elm | sed -E 's/^[0-9]+-//').elm"; done
+for file in "$widgets"/*.elm; do cp "$file" "$work/widgets/$(basename "$file" .elm | sed -E 's/^[0-9]+-//').elm"; done
 if [ "$simulate" = yes ]; then
   exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www"
 fi

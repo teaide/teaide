@@ -33,7 +33,14 @@ let () =
       Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
       let root_dir = project in
       let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
-      let kernel = Kernel.create log (Workspace.at project) ~session in
+      let toolchain =
+        match Toolchain.adopt project with
+        | Toolchain.Adopted found -> found
+        | Toolchain.Fallen_back { inherited; error } ->
+            prerr_endline ("teaide: the project's toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error));
+            inherited
+      in
+      let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
       let collab =
         Collab.Relay.create ~log ~session ~dir:root_dir
           {

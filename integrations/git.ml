@@ -1097,6 +1097,49 @@ let tools root =
                   ])));
     };
     {
+      name = "git_hotspots";
+      about =
+        "Files that change often and are large, where bugs and conflicts gather: the commits that touched each file (churn), its \
+         lines now, and score = commits × lines, highest first.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "since" `String "How far back, as git understands it (e.g. 1.year, 6.months); all history by default";
+          Tool.optional "limit" `Integer "How many files, 25 by default";
+        ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.map
+               (fun output ->
+                 let counts = Hashtbl.create 256 in
+                 List.iter (fun path -> Hashtbl.replace counts path (1 + Option.value ~default:0 (Hashtbl.find_opt counts path))) (lines output);
+                 let scored =
+                   Hashtbl.fold
+                     (fun path commits found ->
+                       match In_channel.with_open_bin (Filename.concat root path) In_channel.input_all with
+                       | exception Sys_error _ -> found
+                       | text ->
+                           let size = List.length (String.split_on_char '\n' text) - if String.ends_with ~suffix:"\n" text then 1 else 0 in
+                           (path, commits, size) :: found)
+                     counts []
+                 in
+                 `Assoc
+                   [
+                     ( "files",
+                       `List
+                         (List.filteri
+                            (fun index _ -> index < Tool.number arguments "limit" ~default:25)
+                            (List.map
+                               (fun (path, commits, size) ->
+                                 `Assoc [ ("path", `String path); ("commits", `Int commits); ("lines", `Int size); ("score", `Int (commits * size)) ])
+                               (List.sort (fun (p1, c1, s1) (p2, c2, s2) -> compare (c2 * s2, p1) (c1 * s1, p2)) scored))) );
+                   ])
+               (run root
+                  ([ "log"; "--format="; "--name-only"; "--no-renames" ]
+                  @ Option.fold ~none:[] ~some:(fun since -> [ "--since=" ^ since ]) (Tool.text arguments "since")))));
+    };
+    {
       name = "git_file_history";
       about = "The commits that changed a file, newest first, following renames.";
       access = Tool.Reads;

@@ -166,7 +166,14 @@ let () =
                         (pause 0.2 0.5);
                     ])))
       in
-      let kernel = Kernel.create log (Workspace.at project) ~session in
+      let toolchain =
+        match Toolchain.adopt project with
+        | Toolchain.Adopted found -> found
+        | Toolchain.Fallen_back { inherited; error } ->
+            prerr_endline ("teaide: the project's toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error));
+            inherited
+      in
+      let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project ~session in
       ignore (Roster.host log ~session (Agents.create log ~session ~project ~hub) hub);
