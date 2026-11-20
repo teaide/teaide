@@ -329,6 +329,14 @@ export const assist = (editor, host) => {
     return true;
   };
 
+  const switched = () => {
+    quietly(call("lsp", "lsp_switch_file", { path: editor.path })).then((result) => {
+      const found = (result?.paths ?? []).find((counterpart) => counterpart.state === "exists");
+      if (found !== undefined) emit("editor-open", { path: found.path, line: 1, column: 1 });
+    });
+    return true;
+  };
+
   const peeking = (tool, title) => (view) => {
     quietly(ask(tool, view, view.state.selection.main.head)).then((result) => editor.peek(title, result?.locations ?? []));
     return true;
@@ -423,6 +431,7 @@ export const assist = (editor, host) => {
   });
 
   editor.commands.format = () => format(editor.view);
+  editor.commands.switchFile = switched;
   editor.commands.typeDefinition = () => navigate("lsp_type_definition", "Type definition")(editor.view);
   editor.commands.implementation = () => navigate("lsp_implementation", "Implementations")(editor.view);
   editor.commands.peekDefinition = () => peeking("lsp_definition", "Definition")(editor.view);
@@ -579,8 +588,8 @@ export const assist = (editor, host) => {
         return false;
       },
       keydown(event, view) {
-        if (!event.shiftKey || !event.altKey || event.metaKey || event.ctrlKey) return false;
-        const chosen = { KeyF: format, KeyH: hierarchy("lsp_call_hierarchy", "calls", "incoming") }[event.code];
+        if (!event.altKey || event.metaKey || event.ctrlKey) return false;
+        const chosen = (event.shiftKey ? { KeyF: format, KeyH: hierarchy("lsp_call_hierarchy", "calls", "incoming") } : { KeyO: switched })[event.code];
         if (chosen === undefined) return false;
         event.preventDefault();
         return chosen(view);

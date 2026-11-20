@@ -1,7 +1,7 @@
 (** How bad a compiler message is. *)
 type severity = Error | Warning | Alert
 
-(** One message the OCaml compiler or dune printed about a place in a file; lines from 1, columns from 1 in bytes. *)
+(** One message the OCaml compiler or dune printed about a place in a file; lines from 1, columns from 1 (in bytes as printed, in characters after [in_characters]). *)
 type problem = {
   path : string;
   line : int;
@@ -16,10 +16,9 @@ type problem = {
 (** Whether an opam package is one the project names, only for its tests, or one those pull in. *)
 type scope = Direct | Test | Transitive
 
-let header = Str.regexp {|^File "\([^"]+\)", lines? \([0-9]+\)\(-\([0-9]+\)\)?, characters \([0-9]+\)-\([0-9]+\):|}
-let starter = Str.regexp {|^\(Error\|Warning\|Alert\)\([^:]*\):\(.*\)$|}
-
 let problems output =
+  let header = Str.regexp {|^File "\([^"]+\)", lines? \([0-9]+\)\(-\([0-9]+\)\)?, characters \([0-9]+\)-\([0-9]+\):|} in
+  let starter = Str.regexp {|^\(Error\|Warning\|Alert\)\([^:]*\):\(.*\)$|} in
   let excerpt line =
     Str.string_match (Str.regexp {|^ *[0-9]+ | |}) line 0
     || Str.string_match (Str.regexp {|^ *\^+ *$|}) line 0
@@ -68,6 +67,20 @@ let problems output =
   in
   scan [] (String.split_on_char '\n' output)
 
+let in_characters text problem =
+  let lines = Array.of_list (String.split_on_char '\n' text) in
+  let counted line column =
+    Option.fold ~none:column
+      ~some:(fun row ->
+        let limit = min (column - 1) (String.length row) in
+        let rec count byte chars =
+          if byte >= limit then chars + 1 + (column - 1 - limit) else count (byte + Uchar.utf_decode_length (String.get_utf_8_uchar row byte)) (chars + 1)
+        in
+        count 0 0)
+      (if line >= 1 && line <= Array.length lines then Some lines.(line - 1) else None)
+  in
+  { problem with column = counted problem.line problem.column; end_column = counted problem.end_line problem.end_column }
+
 let json_of_problem problem =
   `Assoc
     [
@@ -82,10 +95,14 @@ let json_of_problem problem =
     ]
 
 let promoted output =
-  List.filter_map
-    (fun line ->
-      if Str.string_match (Str.regexp {|^Promoting \(.+\) to \(.+\)\.$|}) line 0 then Some (Str.matched_group 2 line) else None)
-    (String.split_on_char '\n' output)
+  let flat = Str.global_replace (Str.regexp "[ \t\r\n]+") " " output in
+  let pattern = Str.regexp {|Promoting \([^ ]+\) to \([^ ]+\)\.\( \|$\)|} in
+  let rec found from acc =
+    match Str.search_forward pattern flat from with
+    | _ -> found (Str.match_end ()) (Str.matched_group 2 flat :: acc)
+    | exception Not_found -> List.rev acc
+  in
+  found 0 []
 
 let units text =
   let open Tests_text.Sexp in

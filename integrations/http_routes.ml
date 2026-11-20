@@ -4,14 +4,13 @@ type route = { meth : string; path : string; line : int; column : int; handler :
 (** A [Dream.scope] whose prefix is read, waiting for its middleware list and then its routes. *)
 type pending = Middlewares of string | Routes of string
 
-let verbs = [ "get"; "post"; "put"; "delete"; "head"; "connect"; "options"; "trace"; "patch"; "any" ]
-
 let joined prefix path =
   match (String.ends_with ~suffix:"/" prefix, String.starts_with ~prefix:"/" path) with
   | true, true -> prefix ^ String.sub path 1 (String.length path - 1)
   | _ -> prefix ^ path
 
 let routes text =
+  let verbs = [ "get"; "post"; "put"; "delete"; "head"; "connect"; "options"; "trace"; "patch"; "any" ] in
   let length = String.length text in
   let lines = Array.make (length + 1) 1 and columns = Array.make (length + 1) 1 in
   String.iteri

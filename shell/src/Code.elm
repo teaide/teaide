@@ -111,6 +111,7 @@ type Order
     | ShowSupertypes
     | ShowSubtypes
     | InlayHints
+    | SwitchFile
 
 
 {-| A change to the editor groups.
@@ -702,6 +703,9 @@ ordered order model =
 
                 InlayHints ->
                     "inlayHints"
+
+                SwitchFile ->
+                    "switchFile"
     in
     case stamped.workbench of
         Blank ->

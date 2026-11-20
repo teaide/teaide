@@ -84,7 +84,13 @@ let ocaml () =
           finished = Unix.gettimeofday ();
           seconds = Unix.gettimeofday () -. started;
           ending = (if status = 0 then `Passed else `Failed);
-          problems = Ocaml_output.problems output;
+          problems =
+            List.map
+              (fun (problem : Ocaml_output.problem) ->
+                match In_channel.with_open_bin (Filename.concat root problem.path) In_channel.input_all with
+                | text -> Ocaml_output.in_characters text problem
+                | exception Sys_error _ -> problem)
+              (Ocaml_output.problems output);
           output = tail output;
         })
       (run (Option.value ~default:"dune" (located "dune")) ([ "build"; "--root"; "."; "--display=quiet" ] @ targets))
@@ -283,7 +289,7 @@ let ocaml () =
               (Result.bind
                  (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) (Tool.text arguments "path"))
                  (fun paths ->
-                   Result.bind (run (Option.value ~default:"dune" (located "dune")) ([ "promote"; "--root"; "." ] @ paths)) (fun (status, output) ->
+                   Result.bind (run (Option.value ~default:"dune" (located "dune")) ("promote" :: paths)) (fun (status, output) ->
                        if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
                        else Ok (`Assoc [ ("promoted", `List (List.map (fun path -> `String path) (Ocaml_output.promoted output))) ])))));
       };

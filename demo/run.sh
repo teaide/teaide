@@ -18,6 +18,7 @@
 #              built it, and the scratch copy reuses that build.
 # Another model: write .teaide/model.json in the scratch copy ({"provider":"command","command":"claude","args":["-p"]}
 # or {"provider":"anthropic"} with ANTHROPIC_API_KEY) and restart.
+# TEAIDE_DEMO_DIR=<empty or new folder> makes the scratch copy there instead of in a fresh temporary folder.
 # Neither app is started here: for taxonomy the DevServer and Preview widgets start its `npm: dev` task; for Dream the
 # HTTP widget starts an example server through the terminal integration.
 set -e
@@ -46,7 +47,8 @@ while [ $# -gt 0 ]; do
 done
 widgets="$here/widgets"
 script="$here/agents/taxonomy.json"
-work=$(mktemp -d)
+work=${TEAIDE_DEMO_DIR:-$(mktemp -d)}
+mkdir -p "$work"
 case "$project" in
   kaiten)
     cp -R "$here/project/." "$work/"
@@ -79,7 +81,7 @@ case "$project" in
       exit 1
     fi
     if [ ! -d "$cache/dream-build/_build" ] || ! opam switch list --short 2>/dev/null | grep -qx "$switch"; then
-      echo "Step 2 is not set up: run demo/projects/dream-setup.sh (once, about 15 minutes)" >&2
+      echo "Step 2 is not set up: run demo/projects/dream-setup.sh (once, about 13 minutes)" >&2
       exit 1
     fi
     rmdir "$work"

@@ -1,0 +1,6 @@
+(copy_files# ../../integrations/{tests_case,tests_text,ocaml_output,http_routes}.ml)
+
+(test
+ (name pbt_ocaml)
+ (modules :standard)
+ (libraries pbt toolchain qcheck-core yojson str))

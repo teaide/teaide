@@ -58,7 +58,7 @@ The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.el
 Live agents run in the core. A goal typed in the command line needs `.teaide/model.json` in the project:
 
 ```
-{"provider": "replay", "script": "/path/to/teaide/demo/agents/taxonomy.json"}   # recorded turns, no tokens (demo and tests)
+{"provider": "replay", "script": "/path/to/teaide/demo/agents/taxonomy.json"}   # recorded turns, no tokens (demo and tests; dream.json for Step 2)
 {"provider": "command", "command": "claude", "args": ["-p"]}                       # a program that reads the prompt on stdin
 {"provider": "anthropic", "model": "claude-opus-5-5"}                               # Messages API, needs ANTHROPIC_API_KEY
 ```
@@ -67,7 +67,7 @@ The project must be a git repository with a commit: each goal gets a branch `tea
 
 Agents are also the `agents` integration, answered by the core itself (`core/roster`, `Hub.host`): `call agents.goals`, `call agents.timeline id=g1`, `call agents.schedule_goal text="Triage Sentry" every_minutes=1440` in the command line, the same tools in the palette (`>agents`), and the `Agents` module in widgets and agent programs. A new core-side capability goes the same way: a list of `Hub.served` tools given to `Hub.host`. Its test: `cd test/e2e && node orchestra.mjs` (replay, no tokens).
 
-Property tests run with `dune test` (qcheck-core): `test/pbt/` (protocol, log, consent, restarts, widget patches, feeds, parsers, worktree merges) and `test/scm/` (LSP text, find in files, hunks). `PBT_COUNT=n` multiplies every count, `PBT_SEED=n` repeats a run (each test prints its seed). The JavaScript side (fast-check) checks `connect.js`, the editor's positions and line breaks, and rooms against the core through `test/pbt/oracle`: `cd test/e2e && npm install && node pbt.mjs` after `dune build` and `npm install` in `shell`. A long soak:
+Property tests run with `dune test` (qcheck-core): `test/pbt/` (protocol, log, consent, restarts, widget patches, feeds, parsers, worktree merges), `test/scm/` (LSP text, find in files, hunks) and `test/ocaml/` (opam env, compiler messages, dune promote, Dream routes, opam depends). `PBT_COUNT=n` multiplies every count, `PBT_SEED=n` repeats a run (each test prints its seed). The JavaScript side (fast-check) checks `connect.js`, the editor's positions and line breaks, and rooms against the core through `test/pbt/oracle`: `cd test/e2e && npm install && node pbt.mjs` after `dune build` and `npm install` in `shell`. A long soak:
 
 ```
 PBT_COUNT=50 dune test --force && (cd test/e2e && PBT_COUNT=20 node pbt.mjs)
@@ -84,16 +84,31 @@ It prints an address. The sandbox scenario test: `cd test/e2e && node sandbox.mj
 Widgets: put `WidgetName.elm` into `PROJECT/widgets/`. The core builds it and shows it on the canvas, and rebuilds it on every edit of the file. Needs `node` and `$DARTEA`. A widget example is `core/widgets/lib/` (`Widget.elm`, `Bus.elm`) and section 8 of the spec.
 
 ## Demo
+The demo comes in steps, each a real open-source project on a scratch copy with its own widgets and a recorded goal
+(the replay provider: agents run for real, their model turns come from a script, no tokens are spent).
 ```
-git submodule update --init --recursive   # vendor/teagent and its vendor/dartea
+git submodule update --init --recursive   # vendor/teagent and its vendor/dartea, demo/projects/*
 dune build @default
-demo/run.sh                        # the core with all demo widgets; agents answer from demo/agents/taxonomy.json
-demo/run.sh --project taxonomy     # then type: Fix the posts API crash after the Prisma migration
+demo/run.sh                        # Step 1, the same as --step 1
+demo/run.sh --step 1               # First try: shadcn-ui/taxonomy (Next.js), every demo widget; type: Fix the posts API crash after the Prisma migration
+demo/projects/dream-setup.sh       # once, for Step 2 (about 13 minutes the first time, seconds after)
+demo/run.sh --step 2               # Dream: aantron/dream (OCaml), the programmer widgets; type: Add a /health route with a test
+demo/run.sh --project kaiten       # the fictional Kaiten app and its demo world
 demo/run.sh --simulate             # the simulator's scripted goals instead of the core
 demo/run.sh --drip                 # the simulator, widgets appear one by one
-demo/check.sh demo/widgets/*.elm   # whether each widget builds
+demo/check.sh demo/widgets/*.elm demo/widgets/dream/*.elm   # whether each widget builds
 ```
-Run the core with the opam environment (`eval $(opam env --switch=test54 --set-switch)`), otherwise the OCaml LSP will be `missing`.
+`--project taxonomy` and `--project dream` are the same as `--step 1` and `--step 2`; `TEAIDE_DEMO_DIR=<folder>` puts
+the scratch copy there.
+Run the core with the opam environment (`eval $(opam env --switch=test54 --set-switch)`), otherwise the OCaml LSP will be `missing` for projects without a toolchain of their own.
+
+### Step 2: Dream
+- **Project:** `demo/projects/dream`, a submodule of [aantron/dream](https://github.com/aantron/dream) (MIT, © Anton Bachin; commercial and closed-source use allowed). `demo/projects/dream-demo/dream.patch` is applied and committed in the scratch copy ("Build the demo's subset"): it leaves out `src/mirage` (needs the Mirage stack), the cram tests (they need every example and Node) and the examples whose dependencies are not installed (Reason, js_of_ocaml, Melange, TyXML JSX, Postgres).
+- **Toolchain:** `demo/projects/dream-setup.sh` creates the opam switch `teaide-dream` (OCaml 5.4.0; `TEAIDE_DREAM_SWITCH` names another) with Dream's dependencies, the test libraries (alcotest, ppx_expect 0.17, ppx_yojson_conv), `ocaml-lsp-server` and `ocamlformat`, then clones the project into `$TEAIDE_CACHE/dream-build` (`~/Library/Caches/teaide` on macOS) and builds `@check @default` there. It never installs into `test54`. Run it again any time: it only installs what is missing and rebuilds when the submodule or the patch changed. Measured on an Apple M5: the switch 5 min 37 s, the packages 7 min 33 s (165 packages), the build 14 s; a second run 17 s. bisect_ppx (coverage) is not installed: its releases need ppxlib < 0.36, which does not build on OCaml 5.4.
+- **Fast start:** `demo/run.sh --step 2` clones the submodule (with its history, for the git widgets), applies the patch, copies the cached `_build` in (an APFS clone, about 2 s) and writes `.teaide/toolchain.json` (`{"opam_switch": "teaide-dream"}`), so the first `dune build` is a no-op (1.3 s) and ocamllsp answers from built `.cmt` files at once. It also writes `.teaide/integrations.json` with only the code integrations on (workspace, git, lsp, terminal, tests, debug, ocaml, http) and points the replay provider at `demo/agents/dream.json`.
+- **The project's toolchain** (`core/toolchain`): the core and the code integrations (lsp, terminal, tests, debug, ocaml) run in the toolchain of the project, not their own: the opam switch `.teaide/toolchain.json` names (`{"opam_switch": "<name or folder>"}`), else a local `_opam` folder, else the environment TeaIDE was started in. It is `opam env --switch=… --set-switch --sexp`, applied at start, so agents' shells, dune, ocamllsp and terminals all see the switch's PATH. `ocaml.ocaml_toolchain` and `lsp.lsp_status` say which one is active. The Code screen opens files of the toolchain's folder (library sources that go to definition reaches) read-only.
+- **Widgets:** `demo/widgets/dream/` (programmer-only; the list and the tools behind each are in `decisions.md`).
+- **Tests:** `cd test/e2e && node dream.mjs [shots]` (the LSP report, read-only library files, ⌥O, the widgets, the replay goal; needs the setup) and `TEAIDE_LAYOUT_STEP=2 node layout.mjs` (the layout audit on Step 2).
 
 ## Build order
 `shell/kit/kit.js` bundles the Melange elements from `_build/default/elements`, so build in this order:
@@ -105,14 +120,16 @@ dune build @default                 # copies the fresh kit into _build/default/s
 Running `npm run kit` before the first `dune build` bundles stale or missing elements (e.g. header icons render empty).
 
 ## Demo projects
-- `demo/run.sh` opens the fictional Kaiten app (`demo/project`), which the default demo world (`TEAIDE_DEMO_WORLD=kaiten`) talks about.
-- `demo/run.sh --project taxonomy [--install]` opens `demo/projects/taxonomy` with the `taxonomy` demo world, a git submodule of
+- `demo/run.sh` (Step 1) opens `demo/projects/taxonomy` with the `taxonomy` demo world, a git submodule of
   [shadcn-ui/taxonomy](https://github.com/shadcn-ui/taxonomy) (MIT, Next.js 13 full stack: React, Node API routes,
   Prisma, NextAuth, Stripe). The script clones it into a scratch dir with its full history; `--install` runs
   `npm install` so the TypeScript language server resolves imports (about 700 MB, a few minutes).
 - The taxonomy copy runs without any account: `demo/projects/taxonomy-mocks` (patch, `.env`, seed) switches it to
   SQLite, a "Sign in as demo user" button and Stripe/Postmark stubs, committed on top of upstream. With `--install` the
   database is created and seeded; the DevServer and Preview widgets start its `npm: dev` task. See that folder's README.
+- `demo/run.sh --step 2` opens `demo/projects/dream` (aantron/dream), see "Step 2: Dream" above.
+- `demo/run.sh --project kaiten` opens the fictional Kaiten app (`demo/project`), which the default demo world
+  (`TEAIDE_DEMO_WORLD=kaiten`) talks about.
 - The sandbox's scripted agents write a few OCaml files (`src/report.ml`, `src/auth/`, `src/http/`); for taxonomy they
   are excluded from git via `.git/info/exclude`, so the Changes widget shows only real edits.
 

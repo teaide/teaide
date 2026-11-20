@@ -7,7 +7,7 @@
 #   TEAIDE_DREAM_SWITCH  the switch name (default teaide-dream)
 #   TEAIDE_CACHE         where the built copy lives (default ~/Library/Caches/teaide, or $XDG_CACHE_HOME/teaide,
 #                        or ~/.cache/teaide off macOS)
-# Prints the time each phase took. A first run takes about 15 minutes (the compiler and ~120 packages); later
+# Prints the time each phase took. A first run takes about 13 minutes (the compiler and 165 packages); later
 # runs take seconds.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
