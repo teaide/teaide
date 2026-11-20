@@ -455,6 +455,7 @@ for (let round = 0; round < 40 && seen.size < 4; round++) {
   else if (now === "question") await press("#queue cds-modal-body cds-button", /./);
   else if (now === "diff") await press("#queue cds-modal-footer-button", /^Accept/);
   else if (now === "conflict") await press("#queue cds-modal-footer-button", /Take/);
+  else if (now === "empty") await closeOverlays();
   else break;
   await frames();
 }
