@@ -92,8 +92,9 @@ html, body { block-size: 100%; overflow: hidden; background: var(--cds-backgroun
 .w-table { overflow-x: auto; max-inline-size: 100%; container-type: inline-size; }
 .w-table cds-table { inline-size: 100%; }
 .w-fit { white-space: nowrap; inline-size: 1%; }
-.w-wrap { min-inline-size: min(8rem, 20cqi); overflow-wrap: anywhere; }
-.w-clip { inline-size: auto; max-inline-size: min(16rem, 30cqi); vertical-align: bottom; }
+cds-table-header-cell.w-fit, .cds--structured-list-th.w-fit { white-space: normal; }
+.w-wrap { overflow-wrap: anywhere; }
+.w-clip { inline-size: auto; max-inline-size: min(12rem, 20cqi); vertical-align: bottom; }
 cds-code-snippet[type="inline"] { white-space: nowrap; }
 .w-wrap cds-code-snippet[type="inline"] { white-space: normal; }
 x-paged { display: block; }

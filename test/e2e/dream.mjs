@@ -287,6 +287,19 @@ const failed = await page.evaluate(() => [...document.querySelectorAll("#screen 
 const count = await page.evaluate(() => document.querySelectorAll("#screen .hosted").length);
 check("every step-2 widget builds and runs", failed.length === 0 && count >= 8, `${count} widgets; failed: ${failed.join(", ")}`);
 const integrations = JSON.parse(readFileSync(join(project, ".teaide/integrations.json"), "utf8")).integrations;
+for (const [screen, cards] of [
+  ["Overview", 6],
+  ["HTTP", 4],
+  ["Quality", 5],
+  ["Codebase", 4],
+]) {
+  await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${screen}\\s*$`) }).click();
+  const drawn = await settled((cards) => document.querySelectorAll("#screen .w-card .w-embed").length >= cards, cards, 60000);
+  const broken = await page.evaluate(() => [...document.querySelectorAll("#screen .w-embed")].filter((embed) => /No widget named|embeds itself|did not build/.test(embed.textContent)).map((embed) => embed.dataset.widget));
+  check(`the ${screen} screen composes its ${cards} widgets as cards`, drawn && broken.length === 0, broken.join(", "));
+  if (shots) await page.screenshot({ path: join(shots, `dream-${screen.toLowerCase()}.png`) });
+}
+await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
 check("only the code integrations are on", integrations.filter((entry) => entry.use !== "off").map((entry) => entry.name).sort().join(",") === "debug,git,http,lsp,ocaml,terminal,tests,workspace");
 
 // The replay goal: planner, an agent that edits and runs its tests, an agent that runs dune test, a question, a diff.

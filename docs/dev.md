@@ -96,7 +96,7 @@ demo/run.sh --step 2               # Dream: aantron/dream (OCaml), the programme
 demo/run.sh --project kaiten       # the fictional Kaiten app and its demo world
 demo/run.sh --simulate             # the simulator's scripted goals instead of the core
 demo/run.sh --drip                 # the simulator, widgets appear one by one
-demo/check.sh demo/widgets/*.elm demo/widgets/dream/*.elm   # whether each widget builds
+demo/check.sh demo/widgets/*.elm demo/widgets/dream/*.elm   # whether each widget builds (the latest verdict: a widget that imports an integration builds again once it is up)
 ```
 `--project taxonomy` and `--project dream` are the same as `--step 1` and `--step 2`; `TEAIDE_DEMO_DIR=<folder>` puts
 the scratch copy there.
@@ -107,7 +107,7 @@ Run the core with the opam environment (`eval $(opam env --switch=test54 --set-s
 - **Toolchain:** `demo/projects/dream-setup.sh` creates the opam switch `teaide-dream` (OCaml 5.4.0; `TEAIDE_DREAM_SWITCH` names another) with Dream's dependencies, the test libraries (alcotest, ppx_expect 0.17, ppx_yojson_conv), `ocaml-lsp-server` and `ocamlformat`, then clones the project into `$TEAIDE_CACHE/dream-build` (`~/Library/Caches/teaide` on macOS) and builds `@check @default` there. It never installs into `test54`. Run it again any time: it only installs what is missing and rebuilds when the submodule or the patch changed. Measured on an Apple M5: the switch 5 min 37 s, the packages 7 min 33 s (165 packages), the build 14 s; a second run 17 s. bisect_ppx (coverage) is not installed: its releases need ppxlib < 0.36, which does not build on OCaml 5.4.
 - **Fast start:** `demo/run.sh --step 2` clones the submodule (with its history, for the git widgets), applies the patch, copies the cached `_build` in (an APFS clone, about 2 s) and writes `.teaide/toolchain.json` (`{"opam_switch": "teaide-dream"}`), so the first `dune build` is a no-op (1.3 s) and ocamllsp answers from built `.cmt` files at once. It also writes `.teaide/integrations.json` with only the code integrations on (workspace, git, lsp, terminal, tests, debug, ocaml, http) and points the replay provider at `demo/agents/dream.json`.
 - **The project's toolchain** (`core/toolchain`): the core and the code integrations (lsp, terminal, tests, debug, ocaml) run in the toolchain of the project, not their own: the opam switch `.teaide/toolchain.json` names (`{"opam_switch": "<name or folder>"}`), else a local `_opam` folder, else the environment TeaIDE was started in. It is `opam env --switch=… --set-switch --sexp`, applied at start, so agents' shells, dune, ocamllsp and terminals all see the switch's PATH. `ocaml.ocaml_toolchain` and `lsp.lsp_status` say which one is active. The Code screen opens files of the toolchain's folder (library sources that go to definition reaches) read-only.
-- **Widgets:** `demo/widgets/dream/` (programmer-only; the list and the tools behind each are in `decisions.md`).
+- **Widgets:** `demo/widgets/dream/` (programmer-only; the list and the tools behind each are in `decisions.md`). Four of them are screens that compose the others by `Widget.embed` (Overview, HTTP, Quality, Codebase in the side navigation); the Widgets page still lists every widget. The setup also builds `@ocaml-index`, so "Where it is used" finds uses across files at once.
 - **Tests:** `cd test/e2e && node dream.mjs [shots]` (the LSP report, read-only library files, ⌥O, the widgets, the replay goal; needs the setup) and `TEAIDE_LAYOUT_STEP=2 node layout.mjs` (the layout audit on Step 2).
 
 ## Build order

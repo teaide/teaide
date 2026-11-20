@@ -305,14 +305,12 @@ view model =
                         Widget.emptyState Widget.NoData "No traces yet" "Work in the IDE and its traces show up here." []
 
                     else
-                        Widget.table [ "Trace", "Service", "Started", "Took", "Spans", "Status" ]
+                        Widget.table [ "Trace", "Service", "Took", "Status" ]
                             (List.map
                                 (\trace ->
                                     [ Widget.link trace.root (Pick trace.id)
-                                    , Widget.muted trace.service
-                                    , Widget.muted (String.slice 11 19 trace.start)
-                                    , Widget.text (milliseconds trace.durationMs)
-                                    , Widget.text (String.fromInt trace.spans)
+                                    , Widget.muted (trace.service ++ " at " ++ String.slice 11 19 trace.start)
+                                    , Widget.text (milliseconds trace.durationMs ++ " · " ++ String.fromInt trace.spans ++ " spans")
                                     , badge trace.status
                                     ]
                                 )

@@ -214,10 +214,10 @@ view (Model model) =
                             Widget.emptyState Widget.NoData "Nothing to look at" "No package here has this licence family." []
 
                         _ ->
-                            Widget.table [ "Package", "Licence", "Family", "Used" ]
+                            Widget.table [ "Package", "Licence", "Family" ]
                                 (List.map
                                     (\package ->
-                                        [ Widget.code (package.name ++ "." ++ package.version)
+                                        [ Widget.text (package.name ++ "." ++ package.version)
                                         , Widget.text
                                             (if List.isEmpty package.licenses then
                                                 "not declared"
@@ -225,8 +225,7 @@ view (Model model) =
                                              else
                                                 String.join ", " package.licenses
                                             )
-                                        , Widget.tag (tone package.family) (named package.family)
-                                        , scoped package.name
+                                        , Widget.column [ Widget.tag (tone package.family) (named package.family), scoped package.name ]
                                         ]
                                     )
                                     shown

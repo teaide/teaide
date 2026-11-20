@@ -705,13 +705,12 @@ view model =
                                         (Widget.column
                                             [ shown
                                                 (\pods ->
-                                                    Widget.table [ "Pod", "Status", "Ready", "Restarts", "Node", "" ]
+                                                    Widget.table [ "Pod", "Status", "Ready", "Node", "" ]
                                                         (List.map
                                                             (\one ->
                                                                 [ Widget.text one.name
                                                                 , podTag one.status
-                                                                , Widget.muted one.ready
-                                                                , Widget.text (String.fromInt one.restarts)
+                                                                , Widget.muted (one.ready ++ ", " ++ String.fromInt one.restarts ++ " restarts")
                                                                 , Widget.muted one.node
                                                                 , Widget.link "Log" (Watch one.name)
                                                                 ]

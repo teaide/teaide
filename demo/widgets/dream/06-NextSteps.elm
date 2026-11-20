@@ -213,12 +213,11 @@ view (Model model) =
                 Widget.emptyState Widget.NoData "Nothing to suggest" "The build passes, no test fails, every route has a test and there is no FIXME." []
 
             _ ->
-                Widget.table [ "From", "Goal", "Where", "" ]
+                Widget.table [ "From", "Goal", "" ]
                     (List.map
                         (\suggestion ->
                             [ origin suggestion
-                            , Widget.text suggestion.goal
-                            , Widget.link (suggestion.path ++ ":" ++ String.fromInt suggestion.line) (Open suggestion.path suggestion.line)
+                            , Widget.column [ Widget.text suggestion.goal, Widget.link (suggestion.path ++ ":" ++ String.fromInt suggestion.line) (Open suggestion.path suggestion.line) ]
                             , Widget.button "Give to agents" (Hand suggestion)
                             ]
                         )

@@ -152,11 +152,10 @@ view (Model model) =
                     Widget.tag Widget.Green (String.fromInt (List.length direct) ++ " named")
 
         table routes =
-            Widget.table [ "Method", "Path", "Handler", "Tests", "Churn" ]
+            Widget.table [ "Route", "Handler", "Tests", "Churn" ]
                 (List.map
                     (\route ->
-                        [ Widget.tag Widget.Blue route.method
-                        , Widget.code route.path
+                        [ Widget.code (route.method ++ " " ++ route.path)
                         , Widget.link (route.file ++ ":" ++ String.fromInt route.line) (Open route.file route.line)
                         , reached route
                         , Widget.text (String.fromInt (churn route))
