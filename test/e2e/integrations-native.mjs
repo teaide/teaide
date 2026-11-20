@@ -682,10 +682,9 @@ const refused = async (name, integration, toolName, press, pattern) => {
     await press();
     if (!(await until(asking, 8000))) continue;
     await consent(integration, toolName, "Deny");
-    for (let more = 0; more < 8 && (await until(asking, 1500)); more++) {
-      await footer("Deny").click();
-      await page.keyboard.press("Escape");
-    }
+    for (let more = 0; more < 8 && (await until(asking, 1500)); more++) await footer("Deny").click();
+    await page.keyboard.press("Escape");
+    await until(async () => ((await page.locator("#queue").count()) === 0 ? true : null), 5000);
     if (await shows(name, pattern, 8000)) return true;
   }
   return false;
@@ -1105,10 +1104,13 @@ block("aws", async () => {
   await cards();
   await reveal("AwsInstances");
   check("aws: on a live account even the inventory script waits for consent", await consent("aws", "aws___run_script", "Deny"));
-  for (let more = 0; more < 8 && /^Allow aws\.aws___run_script\?/.test(await queueHeading()); more++) {
-    await footer("Deny").click();
-    await page.keyboard.press("Escape");
-  }
+  const asking = async () => {
+    if (!(await page.locator("#queue").count())) await page.click("#queue-action").catch(() => {});
+    return /^Allow aws\.aws___run_script\?/.test(await queueHeading()) ? true : null;
+  };
+  for (let more = 0; more < 8 && (await until(asking, 2500)); more++) await footer("Deny").click();
+  await page.keyboard.press("Escape");
+  await until(async () => ((await page.locator("#queue").count()) === 0 ? true : null), 5000);
   check("aws: a denied script shows the refusal", !!(await shows("AwsInstances", /script was refused/)), (await text("AwsInstances")).slice(0, 300));
   check("aws: demo switch answers", !!(await use("aws", "demo", "aws___list_regions")));
 });

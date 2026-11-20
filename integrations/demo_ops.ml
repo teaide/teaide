@@ -767,7 +767,7 @@ let kubernetes (world : World.Kubernetes.t) =
   in
   let all () = List.concat_map pods world.deployments in
   let status pod = match pod.pod_health with Some (Crashing { reason; _ }) -> reason | Some (Restarted _) | None -> "Running" in
-  let ready pod = match pod.pod_health with Some (Crashing _) -> false | Some (Restarted _) | None -> true in
+  let serving pod = match pod.pod_health with Some (Crashing _) -> `Down | Some (Restarted _) | None -> `Up in
   let in_namespace arguments (d : deployment) = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = d.namespace) (Tool.text arguments "namespace") in
   let labelled arguments (d : deployment) =
     Option.fold ~none:true ~some:(fun selector -> selector = "" || selector = "app=" ^ d.name || selector = "app.kubernetes.io/name=" ^ d.name) (Tool.text arguments "labelSelector")
@@ -798,9 +798,9 @@ let kubernetes (world : World.Kubernetes.t) =
     `Assoc
       [
         ("Name", `String pod.pod_name);
-        ("Ready", `String (if ready pod then "1/1" else "0/1"));
+        ("Ready", `String (match serving pod with `Up -> "1/1" | `Down -> "0/1"));
         ("Status", `String (status pod));
-        ("Restarts", `String (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (if ready pod then "41m" else "2m")));
+        ("Restarts", `String (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (match serving pod with `Up -> "41m" | `Down -> "2m")));
         ("Age", `String pod.pod_age);
         ("IP", `String pod.ip);
         ("Node", `String pod.node);
@@ -809,7 +809,7 @@ let kubernetes (world : World.Kubernetes.t) =
         ("Namespace", `String pod.deployment.namespace);
       ]
   in
-  let deployment_ready d = List.length (List.filter ready (pods d)) in
+  let deployment_ready d = List.length (List.filter_map (fun pod -> match serving pod with `Up -> Some pod | `Down -> None) (pods d)) in
   let deployment_row d =
     let wanted = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
     `Assoc
@@ -904,7 +904,7 @@ let kubernetes (world : World.Kubernetes.t) =
                       [
                         ("name", `String d.name);
                         ("image", `String d.image);
-                        ("ready", `Bool (ready pod));
+                        ("ready", `Bool (serving pod = `Up));
                         ("restartCount", `Int restarts);
                         ("state", state);
                         ("lastState", last);
@@ -1035,8 +1035,8 @@ let kubernetes (world : World.Kubernetes.t) =
                             [
                               ("Namespace", `String d.namespace);
                               ("Name", `String name);
-                              ("CPU", `String (if ready pod then Printf.sprintf "%dm" (weight * 7) else "1m"));
-                              ("Memory", `String (if ready pod then Printf.sprintf "%dMi" (weight * 19) else "12Mi"));
+                              ("CPU", `String (match serving pod with `Up -> Printf.sprintf "%dm" (weight * 7) | `Down -> "1m"));
+                              ("Memory", `String (match serving pod with `Up -> Printf.sprintf "%dMi" (weight * 19) | `Down -> "12Mi"));
                             ])
                         (List.filter
                            (fun { deployment = d; pod_name = name; _ } ->
