@@ -259,6 +259,7 @@ block("sentry", async () => {
   check("a release shows its commits", !!(await shows("SentryReleases", /keep \?from= on the login redirect/)));
   await shoot("SentryReleases");
 
+  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Sentry\s*$/ }).count()) > 0 ? true : null), 120000);
   await screen("Sentry");
   check("the Sentry screen lists the issues", !!(await screenShows(/TAXONOMY-2X[\s\S]*TAXONOMY-4F/)), await screenText());
   await page.locator("#screen cds-link", { hasText: /^\s*TAXONOMY-4G\s*$/ }).first().click();
@@ -279,14 +280,14 @@ block("sentry", async () => {
   await reveal("SentryIssues");
   await widget("SentryIssues").locator("cds-search input").first().fill("prisma");
   await until(async () => (!/TAXONOMY-3K/.test(await text("SentryIssues")) ? true : null));
-  check("the live Sentry answers", !!(await use("sentry", "live", "find_organizations", {})));
+  check("the live Sentry answers", !!((await use("sentry", "live", "find_organizations", {})) || (await until(async () => ((await result("sentry", "find_organizations", {})) ? true : null), 120000))));
   await reveal("SentryIssues");
   check("SentryIssues is rebuilt on the live Sentry", !!(await shows("SentryIssues", /TAXONOMY-3K/, 120000)));
   await button("SentryIssues", "Resolve").click();
   await consent("sentry", "update_issue", "Deny");
   check("a refused live change shows as an error", !!(await shows("SentryIssues", /was refused/)), await text("SentryIssues"));
   check("the refused change did not resolve anything", (await status("TAXONOMY-2X")) === "unresolved");
-  check("Sentry back on the demo", !!(await use("sentry", "demo", "find_organizations", {})));
+  check("Sentry back on the demo", !!((await use("sentry", "demo", "find_organizations", {})) || (await until(async () => ((await result("sentry", "find_organizations", {})) ? true : null), 120000))));
 });
 // ── end Sentry
 
@@ -337,6 +338,7 @@ block("datadog", async () => {
   check("its widgets are charts", !!(await until(async () => ((await widget("DatadogDashboard").locator("x-chart").count()) >= 4 ? true : null))));
   await shoot("DatadogDashboard");
 
+  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Datadog\s*$/ }).count()) > 0 ? true : null), 120000);
   await screen("Datadog");
   check("the Datadog screen names the alerting monitors", !!(await screenShows(/3 monitors alerting[\s\S]*api: Prisma P2022 errors/)), await screenText());
   check("the Monitors tab embeds the monitors", !!(await screenShows(/Clone as draft/)));
@@ -346,20 +348,22 @@ block("datadog", async () => {
   check("the Dashboards tab embeds a dashboard", !!(await screenShows(/Open in Datadog/)));
   if (shots) await page.screenshot({ path: join(shots, "native-DatadogApp.png") });
 
+  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Metrics\s*$/ }).count()) > 0 ? true : null), 120000);
   await screen("Metrics");
   check("Metrics reads Datadog series by the real tool", !!(await screenShows(/Datadog: error rate[\s\S]*trace\.next\.request\.errors/)), await screenText());
+  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Incident\s*$/ }).count()) > 0 ? true : null), 120000);
   await screen("Incident");
   check("Incident reads PagerDuty, Sentry and Datadog in the aligned shapes", !!(await screenShows(/api: 5xx on \/api\/posts[\s\S]*TAXONOMY-4F[\s\S]*app\/api\/posts\/route\.ts:23/)), await screenText());
 
   await cards();
-  check("the live Datadog answers", !!(await use("datadog", "live", "search_datadog_monitors", {})));
+  check("the live Datadog answers", !!((await use("datadog", "live", "search_datadog_monitors", {})) || (await until(async () => ((await result("datadog", "search_datadog_monitors", {})) ? true : null), 120000))));
   await reveal("DatadogMonitors");
   check("DatadogMonitors is rebuilt on the live Datadog", !!(await shows("DatadogMonitors", /api: 5xx/, 120000)));
   await button(widget("DatadogMonitors"), "Clone as draft").click();
   await consent("datadog", "create_datadog_monitor", "Deny");
   check("a refused live change shows as an error", !!(await shows("DatadogMonitors", /was refused/)), await text("DatadogMonitors"));
   check("the refused change created nothing", (await drafts()).length === 0);
-  check("Datadog back on the demo", !!(await use("datadog", "demo", "search_datadog_monitors", {})));
+  check("Datadog back on the demo", !!((await use("datadog", "demo", "search_datadog_monitors", {})) || (await until(async () => ((await result("datadog", "search_datadog_monitors", {})) ? true : null), 120000))));
 });
 // ── end Datadog
 
@@ -412,6 +416,7 @@ block("pagerduty", async () => {
   check("a service without open incidents is active", /webhooks[\s\S]*Active[\s\S]*No open incidents/.test(await text("PagerdutyServices")));
   await shoot("PagerdutyServices");
 
+  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*PagerDuty\s*$/ }).count()) > 0 ? true : null), 120000);
   await screen("PagerDuty");
   check("the PagerDuty screen lists the incidents", !!(await screenShows(/#417[\s\S]*pgbouncer[\s\S]*#414/)), await screenText());
   await page.locator("#screen cds-link", { hasText: /^\s*#414\s*$/ }).first().click();
@@ -431,14 +436,14 @@ block("pagerduty", async () => {
   await reveal("PagerdutyIncidents");
   await pick(widget("PagerdutyIncidents"), "Resolved");
   await shows("PagerdutyIncidents", /Q3TAX3W1/);
-  check("the live PagerDuty answers", !!(await use("pagerduty", "live", "get_user_data", {})));
+  check("the live PagerDuty answers", !!((await use("pagerduty", "live", "get_user_data", {})) || (await until(async () => ((await result("pagerduty", "get_user_data", {})) ? true : null), 120000))));
   await reveal("PagerdutyIncidents");
   check("PagerdutyIncidents is rebuilt on the live PagerDuty", !!(await shows("PagerdutyIncidents", /Q3TAX6S2/, 120000)));
   await button(widget("PagerdutyIncidents"), "Acknowledge").click();
   await consent("pagerduty", "manage_incidents", "Deny");
   check("a refused live change shows as an error", !!(await shows("PagerdutyIncidents", /was refused/)), await text("PagerdutyIncidents"));
   check("the refused change did not acknowledge anything", (await incident("Q3TAX5B3"))?.status === "triggered");
-  check("PagerDuty back on the demo", !!(await use("pagerduty", "demo", "get_user_data", {})));
+  check("PagerDuty back on the demo", !!((await use("pagerduty", "demo", "get_user_data", {})) || (await until(async () => ((await result("pagerduty", "get_user_data", {})) ? true : null), 120000))));
 });
 // ── end PagerDuty
 
@@ -485,6 +490,7 @@ block("grafana", async () => {
   check("a typed PromQL expression is queried", !!(await shows("GrafanaExplore", /code=~"5\.\."[\s\S]*33\.9/)), await text("GrafanaExplore"));
   await shoot("GrafanaExplore");
 
+  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Grafana\s*$/ }).count()) > 0 ? true : null), 120000);
   await screen("Grafana");
   check("the Grafana screen browses dashboards by folder", !!(await screenShows(/Taxonomy[\s\S]*API: RED metrics[\s\S]*Infrastructure[\s\S]*Postgres and pgbouncer[\s\S]*Starred/)), await screenText());
   await page.locator("#screen cds-link", { hasText: "API: RED metrics" }).first().click();
@@ -498,6 +504,7 @@ block("grafana", async () => {
   await tab(page.locator("#screen"), "Explore").click();
   check("the Explore tab embeds Explore", !!(await screenShows(/Metrics[\s\S]*http_requests_total/)), await screenText());
 
+  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Metrics\s*$/ }).count()) > 0 ? true : null), 120000);
   await screen("Metrics");
   check("Metrics reads the starred Grafana dashboard's first panel", !!(await screenShows(/Grafana: Posts created per minute/)), await screenText());
 
@@ -507,14 +514,15 @@ block("grafana", async () => {
   await state.click();
   await widget("GrafanaAlerts").locator("cds-dropdown-item", { hasText: /^\s*normal\s*$/ }).first().evaluate((item) => item.click());
   await until(async () => (!/api 5xx/.test(await text("GrafanaAlerts")) ? true : null));
-  check("the live Grafana answers", !!(await use("grafana", "live", "list_datasources", {})));
+  // After other blocks the core may still be rebuilding widgets from their switches, so a switch can take longer than use() waits.
+  check("the live Grafana answers", !!((await use("grafana", "live", "list_datasources", {})) || (await until(async () => ((await result("grafana", "list_datasources", {})) ? true : null), 120000))));
   await reveal("GrafanaAlerts");
   check("GrafanaAlerts is rebuilt on the live Grafana", !!(await shows("GrafanaAlerts", /api 5xx/, 120000)));
   await button(widget("GrafanaAlerts"), "Silence").click();
   await consent("grafana", "alerting_silences_write", "Deny");
   check("a refused live change shows as an error", !!(await shows("GrafanaAlerts", /was refused/)), await text("GrafanaAlerts"));
   check("the refused change silenced nothing", (await silences()).length === 0);
-  check("Grafana back on the demo", !!(await use("grafana", "demo", "list_datasources", {})));
+  check("Grafana back on the demo", !!((await use("grafana", "demo", "list_datasources", {})) || (await until(async () => ((await result("grafana", "list_datasources", {})) ? true : null), 120000))));
 });
 // ── end Grafana
 

@@ -116,6 +116,15 @@ type Outcome
     | Refused Change String
 
 
+{-| Which part of the issue page is shown.
+-}
+type Section
+    = DetailsTab
+    | EventsTab
+    | TagsTab
+    | ActivityTab
+
+
 {-| Whether the last file the person opened from a frame reached the Code screen.
 -}
 type Jump
@@ -141,6 +150,7 @@ type alias Model =
     , query : String
     , outcome : Outcome
     , jumped : Jump
+    , section : Section
     }
 
 
@@ -165,6 +175,7 @@ type Msg
     | Ran Change (Result String Json.Decode.Value)
     | Open String Int Int
     | Opened String (Result String Json.Decode.Value)
+    | Show String
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
@@ -188,6 +199,7 @@ main =
               , query = ""
               , outcome = Quiet
               , jumped = Steady
+              , section = DetailsTab
               }
             , Cmd.none
             )
@@ -436,7 +448,7 @@ update msg model =
                 ( { model | order = label, issues = Feed.Waiting }, Cmd.none )
 
             Pick id ->
-                ( { model | place = Inside id, detail = Feed.Waiting, events = Feed.Waiting, series = Feed.Waiting, tags = [], activity = Feed.Waiting, query = "", outcome = Quiet, jumped = Steady }, Cmd.none )
+                ( { model | place = Inside id, detail = Feed.Waiting, events = Feed.Waiting, series = Feed.Waiting, tags = [], activity = Feed.Waiting, query = "", outcome = Quiet, jumped = Steady, section = DetailsTab }, Cmd.none )
 
             Back ->
                 ( { model | place = Stream, outcome = Quiet }, Cmd.none )
@@ -587,6 +599,25 @@ update msg model =
 
             Opened path (Err why) ->
                 ( { model | jumped = Unopened path why }, Cmd.none )
+
+            Show label ->
+                ( { model
+                    | section =
+                        case label of
+                            "Events" ->
+                                EventsTab
+
+                            "Tags" ->
+                                TagsTab
+
+                            "Activity" ->
+                                ActivityTab
+
+                            _ ->
+                                DetailsTab
+                  }
+                , Cmd.none
+                )
 
 
 shown : (a -> Widget.Widget Msg) -> Feed.Feed a -> Widget.Widget Msg
@@ -939,7 +970,33 @@ view model =
                     :: [ Widget.heading detail.title
                        , Widget.line [ statusTag, Widget.muted detail.culprit ]
                        , Widget.toolbar (triage ++ [ assignment, Widget.dropdown "Priority" [ "high", "medium", "low" ] "" (\level -> Run (Prioritize level)) ])
-                       , Widget.tabs [ ( "Details", details ), ( "Events", events ), ( "Tags", tags ), ( "Activity", activity ) ]
+                       , Widget.tabNav [ "Details", "Events", "Tags", "Activity" ]
+                            (case model.section of
+                                DetailsTab ->
+                                    "Details"
+
+                                EventsTab ->
+                                    "Events"
+
+                                TagsTab ->
+                                    "Tags"
+
+                                ActivityTab ->
+                                    "Activity"
+                            )
+                            Show
+                       , case model.section of
+                            DetailsTab ->
+                                details
+
+                            EventsTab ->
+                                events
+
+                            TagsTab ->
+                                tags
+
+                            ActivityTab ->
+                                activity
                        ]
                 )
 
