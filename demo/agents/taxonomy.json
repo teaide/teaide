@@ -252,7 +252,7 @@
         "",
         "main : Task String String",
         "main =",
-        "    Agents.startGoal { text = \"Fix the posts API crash after the Prisma migration\" }",
+        "    Agents.startGoal { text = \"Fix the posts API crash after the Prisma migration\" } Agents.startGoalOptions",
         "        |> mapErr (\\_ -> \"The goal did not start\")",
         "```"
        ],

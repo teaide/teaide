@@ -1,0 +1,3 @@
+(test
+ (name pbt_assist)
+ (libraries pbt assist protocol yojson qcheck-core))
