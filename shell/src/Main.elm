@@ -1,11 +1,13 @@
 port module Main exposing (main)
 
 import Agents
+import Ask
 import Board exposing (Board, Diff, Hosted, Pending(..), Shown(..))
 import Browser
 import Browser.Dom
 import Browser.Events
 import Code
+import Composer
 import Debugging
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -15,10 +17,11 @@ import Html.Keyed
 import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Notices
 import Palette
 import Pin
 import Portal exposing (Edits(..), File(..), Portal)
-import Protocol exposing (Command(..), ConsentId, DecisionId, DiffId, Grant(..), Inbound(..), Reply(..), Side(..), WidgetId, widgetIdToString)
+import Protocol exposing (Command(..), CommandMode(..), ConsentId, DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), Reply(..), Side(..), WidgetId, widgetIdToString)
 import Queue
 import Task
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
@@ -33,6 +36,9 @@ port outbound : Encode.Value -> Cmd msg
 port reconnect : () -> Cmd msg
 
 
+port browser : Encode.Value -> Cmd msg
+
+
 type Connection
     = Connecting
     | Live
@@ -44,6 +50,15 @@ type Overlay
     | Reviewing Int
     | Searching Palette.Model
     | Viewing Portal
+    | Answering String
+    | Prompting { items : List Composer.Item, text : String }
+
+
+{-| Whether the header's notification panel is open, and how far the viewer had read when it opened.
+-}
+type Panel
+    = PanelShut
+    | PanelOpen Int
 
 
 {-| What fills the screen under the header: the agents board, the widgets, the code editor or a screen widget.
@@ -165,6 +180,15 @@ type alias Model =
     , arguments : Dict String Decode.Value
     , closed : List String
     , focusing : Maybe { id : String, frames : Int }
+    , viewer : String
+    , composer : Composer.Composer
+    , questions : Ask.Questions
+    , notices : Notices.Notices
+    , settings : Notices.Settings
+    , permission : Notices.Permission
+    , attention : Notices.Attention
+    , panel : Panel
+    , calls : Int
     }
 
 
@@ -201,9 +225,24 @@ type Msg
     | Folded String Widget.Fold
     | ShowProblems
     | Refocus
+    | Composed Composer.Msg
+    | Toggled
+    | NoticeOpened Notices.Notice
+    | Allowing
+    | Preferred NoticeKind Notify
+    | Attended Notices.Attention
+    | Permitted Notices.Permission
+    | Clicked Notices.Target
+    | Selected Composer.Item
+    | Prompted String
+    | PromptDropped Int
+    | PromptedAsk
+    | PromptedGoal
+    | Cited Protocol.Citation
+    | Pursued Ask.Question
 
 
-main : Program () Model Msg
+main : Program Decode.Value Model Msg
 main =
     let
         observed before ( after, command ) =
@@ -232,7 +271,11 @@ main =
     in
     Browser.element
         { init =
-            \_ ->
+            \flags ->
+                let
+                    flag key fallback =
+                        Result.withDefault fallback (Decode.decodeValue (Decode.field key Decode.string) flags)
+                in
                 ( { board = Board.empty
                   , draft = ""
                   , note = ""
@@ -252,6 +295,15 @@ main =
                   , arguments = Dict.empty
                   , closed = []
                   , focusing = Nothing
+                  , viewer = flag "viewer" "viewer"
+                  , composer = Composer.empty
+                  , questions = Ask.empty
+                  , notices = Notices.empty
+                  , settings = { mode = GoalMode, muted = [], seen = 0 }
+                  , permission = Notices.permission (flag "permission" "unsupported")
+                  , attention = Notices.attention (flag "attention" "here")
+                  , panel = PanelShut
+                  , calls = 0
                   }
                 , Cmd.none
                 )
@@ -268,7 +320,7 @@ update msg model =
             ( { model | connection = Live }
             , Cmd.batch
                 [ send (LogSince { seq = model.board.last })
-                , send (SourceWatch { sources = [ "integrations", Debugging.stateSource, Debugging.breakpointsSource ] })
+                , send (SourceWatch { sources = [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ] })
                 , send (EditorFocused { path = Code.activePath model.code })
                 ]
             )
@@ -298,6 +350,50 @@ update msg model =
             else if changed.source == Debugging.breakpointsSource then
                 ( { model | code = Code.placed (Debugging.breakpoints changed.value) model.code }, Cmd.none )
 
+            else if changed.source == noticesSource model.viewer then
+                case Decode.decodeValue Notices.decodeFeed changed.value of
+                    Ok feed ->
+                        let
+                            ( notices, fresh ) =
+                                Notices.arrived feed model.notices
+
+                            announced =
+                                case ( model.permission, model.attention ) of
+                                    ( Notices.Granted, Notices.Away ) ->
+                                        List.take 3 (List.filter (\notice -> not (List.member notice.kind model.settings.muted)) fresh)
+
+                                    _ ->
+                                        []
+                        in
+                        ( { model | notices = notices }
+                        , Cmd.batch
+                            (List.map
+                                (\notice ->
+                                    browser
+                                        (Encode.object
+                                            [ ( "action", Encode.string "notify" )
+                                            , ( "title", Encode.string (Notices.title notice) )
+                                            , ( "body", Encode.string (Notices.body notice) )
+                                            , ( "tag", Encode.string ("teaide-" ++ String.fromInt notice.seq) )
+                                            , ( "target", Notices.encodeTarget notice.target )
+                                            ]
+                                        )
+                                )
+                                announced
+                            )
+                        )
+
+                    Err _ ->
+                        ( model, Cmd.none )
+
+            else if changed.source == viewerSource model.viewer then
+                case Decode.decodeValue Notices.decodeSettings changed.value of
+                    Ok settings ->
+                        ( { model | settings = settings, composer = Composer.setMode settings.mode model.composer }, Cmd.none )
+
+                    Err _ ->
+                        ( model, Cmd.none )
+
             else
                 ( model, Cmd.none )
 
@@ -314,6 +410,12 @@ update msg model =
         FromSocket (Received (Logged event)) ->
             ( { model
                 | board = Board.apply event model.board
+                , questions =
+                    if event.seq > model.board.last then
+                        Ask.apply event model.questions
+
+                    else
+                        model.questions
                 , embedding =
                     case event.body of
                         Protocol.WidgetTree drawn ->
@@ -410,6 +512,22 @@ update msg model =
             ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
+            if String.startsWith "mention:" answered.call then
+                ( { model | composer = Maybe.withDefault model.composer (Composer.answered answered.call answered.result model.composer) }, Cmd.none )
+
+            else if String.startsWith "compose:" answered.call then
+                ( notice News
+                    (Result.withDefault "A goal was created."
+                        (Decode.decodeValue (Decode.map (\goal -> "Goal " ++ goal ++ " started with its context.") (Decode.field "goal" Decode.string)) answered.result)
+                    )
+                    model
+                , Cmd.none
+                )
+
+            else if String.startsWith "assist:" answered.call then
+                ( model, Cmd.none )
+
+            else
             case Code.answered answered.call answered.result model.code of
                 Just code ->
                     ( { model | code = code }, Cmd.none )
@@ -467,6 +585,13 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
+            if String.startsWith "mention:" refused.call then
+                ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
+
+            else if String.startsWith "compose:" refused.call || String.startsWith "assist:" refused.call then
+                ( notice Fault (refusalText refused.problem) model, Cmd.none )
+
+            else
             case ( Code.refused refused.call refused.problem model.code, refused.problem ) of
                 ( Just code, Protocol.VersionConflict _ ) ->
                     ( { model | code = code }, Cmd.none )
@@ -485,7 +610,7 @@ update msg model =
                     )
 
         FromSocket (Received (Replied (FileListed listed))) ->
-            Maybe.withDefault ( model, Cmd.none )
+            Maybe.withDefault ( { model | composer = Maybe.withDefault model.composer (Composer.listed listed.query listed.paths model.composer) }, Cmd.none )
                 (Maybe.map
                     (\palette ->
                         let
@@ -516,19 +641,223 @@ update msg model =
             ( notice Fault ("Could not read a frame from the core: " ++ reason) model, Cmd.none )
 
         Drafted text ->
-            ( { model | draft = text }, Cmd.none )
+            let
+                ( composer, commands ) =
+                    Composer.drafted text model.composer
+            in
+            ( { model | draft = text, composer = composer }, Cmd.batch (List.map send commands) )
 
         Submitted ->
-            if String.isEmpty (String.trim model.draft) then
-                ( model, Cmd.none )
+            let
+                text =
+                    String.trim model.draft
 
-            else
-                case Pin.asked (String.trim model.draft) model.pins of
-                    Just ( pins, command ) ->
-                        ( { model | draft = "", pins = pins }, send command )
+                cleared =
+                    { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, calls = model.calls + 1 }
+            in
+            case ( String.isEmpty text, Pin.asked text model.pins, ( model.composer.mode, model.composer.items ) ) of
+                ( True, _, _ ) ->
+                    ( model, Cmd.none )
 
-                    Nothing ->
-                        ( { model | draft = "" }, send (InputSubmit { text = String.trim model.draft }) )
+                ( False, Just ( pins, command ), _ ) ->
+                    ( { model | draft = "", pins = pins }, send command )
+
+                ( False, Nothing, ( AskMode, items ) ) ->
+                    ( { cleared | overlay = Answering text }, send (assisting "ask" cleared.calls [ ( "question", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]) )
+
+                ( False, Nothing, ( GoalMode, [] ) ) ->
+                    ( cleared, send (InputSubmit { text = text }) )
+
+                ( False, Nothing, ( GoalMode, items ) ) ->
+                    ( cleared
+                    , send
+                        (ToolCall
+                            { call = "compose:" ++ String.fromInt cleared.calls
+                            , integration = "agents"
+                            , tool = "start_goal"
+                            , arguments = Encode.object [ ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
+                            }
+                        )
+                    )
+
+        Composed message ->
+            let
+                ( composer, draft ) =
+                    Composer.update (Code.diagnoses model.code) message model.draft model.composer
+
+                settings =
+                    model.settings
+            in
+            ( { model | composer = composer, draft = draft, settings = { settings | mode = composer.mode }, calls = model.calls + 1 }
+            , case message of
+                Composer.Switched mode ->
+                    send
+                        (assisting "set_mode"
+                            model.calls
+                            [ ( "viewer", Encode.string model.viewer )
+                            , ( "mode"
+                              , Encode.string
+                                    (case mode of
+                                        AskMode ->
+                                            "ask"
+
+                                        GoalMode ->
+                                            "goal"
+                                    )
+                              )
+                            ]
+                        )
+
+                _ ->
+                    Cmd.none
+            )
+
+        Toggled ->
+            case model.panel of
+                PanelOpen _ ->
+                    ( { model | panel = PanelShut }, Cmd.none )
+
+                PanelShut ->
+                    let
+                        newest =
+                            List.foldl (\known top -> max top known.seq) 0 (Notices.settled model.notices)
+
+                        settings =
+                            model.settings
+                    in
+                    ( { model | panel = PanelOpen settings.seen, settings = { settings | seen = max settings.seen newest }, calls = model.calls + 1 }
+                    , if newest > settings.seen then
+                        send (assisting "mark_read" model.calls [ ( "viewer", Encode.string model.viewer ), ( "seq", Encode.int newest ) ])
+
+                      else
+                        Cmd.none
+                    )
+
+        NoticeOpened opened ->
+            reached opened.target model
+
+        Clicked target ->
+            reached target model
+
+        Allowing ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "permission" ) ]) )
+
+        Permitted permission ->
+            ( { model | permission = permission }, Cmd.none )
+
+        Attended attention ->
+            ( { model | attention = attention }, Cmd.none )
+
+        Preferred kind choice ->
+            let
+                settings =
+                    model.settings
+            in
+            ( { model
+                | settings =
+                    { settings
+                        | muted =
+                            case choice of
+                                NotifyOff ->
+                                    kind :: List.filter (\muted -> muted /= kind) settings.muted
+
+                                NotifyOn ->
+                                    List.filter (\muted -> muted /= kind) settings.muted
+                    }
+                , calls = model.calls + 1
+              }
+            , send
+                (assisting "notify"
+                    model.calls
+                    [ ( "viewer", Encode.string model.viewer )
+                    , ( "kind", Encode.string (Notices.kindWord kind) )
+                    , ( "choice"
+                      , Encode.string
+                            (case choice of
+                                NotifyOn ->
+                                    "on"
+
+                                NotifyOff ->
+                                    "off"
+                            )
+                      )
+                    ]
+                )
+            )
+
+        Selected item ->
+            ( { model | overlay = Prompting { items = [ item ], text = "" }, focusing = Just { id = "selection-prompt", frames = 6 } }, Cmd.none )
+
+        Prompted text ->
+            case model.overlay of
+                Prompting prompting ->
+                    ( { model | overlay = Prompting { prompting | text = text } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        PromptDropped index ->
+            case model.overlay of
+                Prompting prompting ->
+                    ( { model | overlay = Prompting { prompting | items = List.take index prompting.items ++ List.drop (index + 1) prompting.items } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        PromptedAsk ->
+            case model.overlay of
+                Prompting prompting ->
+                    if String.isEmpty (String.trim prompting.text) then
+                        ( notice Caution "Write what to ask about the selection first." model, Cmd.none )
+
+                    else
+                        ( { model | overlay = Answering (String.trim prompting.text), calls = model.calls + 1 }
+                        , send (assisting "ask" model.calls [ ( "question", Encode.string (String.trim prompting.text) ), ( "context", Encode.list Composer.encode prompting.items ) ])
+                        )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        PromptedGoal ->
+            case model.overlay of
+                Prompting prompting ->
+                    if String.isEmpty (String.trim prompting.text) then
+                        ( notice Caution "Write what the agents should do with the selection first." model, Cmd.none )
+
+                    else
+                        ( { model | overlay = Bare, place = OnBoard, calls = model.calls + 1 }
+                        , send
+                            (ToolCall
+                                { call = "compose:" ++ String.fromInt model.calls
+                                , integration = "agents"
+                                , tool = "start_goal"
+                                , arguments = Encode.object [ ( "text", Encode.string (String.trim prompting.text) ), ( "context", Encode.list Composer.encode prompting.items ) ]
+                                }
+                            )
+                        )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Cited citation ->
+            update (OpenFile citation.path citation.line Nothing) { model | overlay = Bare }
+
+        Pursued question ->
+            let
+                items =
+                    case question.answer of
+                        Ask.Answered answered ->
+                            List.map
+                                (\citation ->
+                                    Maybe.withDefault (Composer.File citation.path)
+                                        (Maybe.map (\line -> Composer.Lines { path = citation.path, first = line, last = line }) citation.line)
+                                )
+                                answered.sources
+
+                        _ ->
+                            []
+            in
+            ( { model | overlay = Bare, draft = question.text, composer = List.foldl Composer.withItem (Composer.setMode GoalMode model.composer) items }, Cmd.none )
 
         Pinned pinning ->
             let
@@ -839,6 +1168,124 @@ searching model =
             Nothing
 
 
+noticesSource : String -> String
+noticesSource viewer =
+    "mcp:agents/notifications?" ++ Encode.encode 0 (Encode.object [ ( "viewer", Encode.string viewer ) ])
+
+
+viewerSource : String -> String
+viewerSource viewer =
+    "mcp:agents/viewer?" ++ Encode.encode 0 (Encode.object [ ( "viewer", Encode.string viewer ) ])
+
+
+assisting : String -> Int -> List ( String, Encode.Value ) -> Command
+assisting tool number fields =
+    ToolCall { call = "assist:" ++ tool ++ ":" ++ String.fromInt number, integration = "agents", tool = tool, arguments = Encode.object fields }
+
+
+reached : Notices.Target -> Model -> ( Model, Cmd Msg )
+reached target model =
+    let
+        closed =
+            { model | panel = PanelShut }
+
+        queued matches =
+            Maybe.withDefault ( { closed | place = OnBoard, overlay = Bare }, Cmd.none )
+                (Maybe.map (\position -> ( { closed | overlay = Reviewing position, note = "" }, Cmd.none ))
+                    (List.head
+                        (List.filterMap
+                            (\( position, pending ) ->
+                                if matches pending then
+                                    Just position
+
+                                else
+                                    Nothing
+                            )
+                            (List.indexedMap Tuple.pair (Board.queue model.board))
+                        )
+                    )
+                )
+    in
+    case target of
+        Notices.OnDecision key ->
+            queued (\pending -> pendingKey pending == "decision:" ++ key)
+
+        Notices.OnConsent key ->
+            queued (\pending -> pendingKey pending == "consent:" ++ key)
+
+        Notices.OnDiff key ->
+            queued (\pending -> pendingKey pending == "diff:" ++ key)
+
+        Notices.OnConflict key ->
+            queued (\pending -> pendingKey pending == "conflict:" ++ key)
+
+        Notices.OnAgent _ ->
+            ( { closed | place = OnBoard, overlay = Bare }, Cmd.none )
+
+        Notices.OnGoal _ ->
+            ( { closed | place = OnBoard, overlay = Bare }, Cmd.none )
+
+        Notices.OnQuestion key ->
+            ( { closed | overlay = Answering (Maybe.withDefault key (Maybe.map .text (Dict.get key model.questions))) }, Cmd.none )
+
+
+pendingKey : Pending -> String
+pendingKey pending =
+    case pending of
+        Board.Question decision ->
+            "decision:" ++ Protocol.decisionIdToString decision.id
+
+        Board.Review diff ->
+            "diff:" ++ Protocol.diffIdToString diff.id
+
+        Board.Permission consent ->
+            "consent:" ++ Protocol.consentIdToString consent.id
+
+        Board.Clash conflict ->
+            "conflict:" ++ Protocol.diffIdToString conflict.diff
+
+
+refusalText : Protocol.Problem -> String
+refusalText problem =
+    let
+        coded =
+            Decode.field "code" Decode.string
+                |> Decode.andThen
+                    (\code ->
+                        case code of
+                            "context_unresolved" ->
+                                Decode.map3
+                                    (\index cause path ->
+                                        "Context item "
+                                            ++ String.fromInt (index + 1)
+                                            ++ " could not be read ("
+                                            ++ String.replace "_" " " cause
+                                            ++ ")"
+                                            ++ Maybe.withDefault "" (Maybe.map (\known -> ": " ++ known) path)
+                                            ++ "."
+                                    )
+                                    (Decode.field "index" Decode.int)
+                                    (Decode.field "cause" Decode.string)
+                                    (Decode.maybe (Decode.oneOf [ Decode.field "path" Decode.string, Decode.field "url" Decode.string, Decode.field "tool" Decode.string ]))
+
+                            "question_failed" ->
+                                Decode.succeed "The question was not answered; the Ask panel says why."
+
+                            "model_not_configured" ->
+                                Decode.succeed "No model is configured: add .teaide/model.json to the project."
+
+                            other ->
+                                Decode.fail other
+                    )
+    in
+    case problem of
+        Protocol.ToolFailed failed ->
+            Result.withDefault (problemText problem) (Decode.decodeString coded failed.report)
+
+        _ ->
+            problemText problem
+
+
 summoned : String -> Model -> ( Model, Cmd Msg )
 summoned prefix model =
     let
@@ -1041,6 +1488,7 @@ paletteContext model =
         , command "cursor-above" "Add a cursor above" "⌥⌘↑" (Order Code.CursorAbove)
         , command "cursor-below" "Add a cursor below" "⌥⌘↓" (Order Code.CursorBelow)
         , command "matching-bracket" "Go to the matching bracket" "⇧⌘\\" (Order Code.MatchingBracket)
+        , command "ask-selection" "Ask agents about the selection" "⌘K" (Order Code.AskSelection)
         , command "fold-all" "Fold all" "⌘K ⌘0" (Order Code.FoldAll)
         , command "unfold-all" "Unfold all" "⌘K ⌘J" (Order Code.UnfoldAll)
         , command "type-definition" "Go to type definition" "" (Order Code.TypeDefinition)
@@ -1077,21 +1525,10 @@ here model current =
         item =
             case model.overlay of
                 Reviewing position ->
-                    case List.head (List.drop (clamp 0 (max 0 (List.length (Board.queue model.board) - 1)) position) (Board.queue model.board)) of
-                        Just (Board.Question decision) ->
-                            Encode.string ("decision:" ++ Protocol.decisionIdToString decision.id)
-
-                        Just (Board.Review diff) ->
-                            Encode.string ("diff:" ++ Protocol.diffIdToString diff.id)
-
-                        Just (Board.Permission consent) ->
-                            Encode.string ("consent:" ++ Protocol.consentIdToString consent.id)
-
-                        Just (Board.Clash conflict) ->
-                            Encode.string ("conflict:" ++ Protocol.diffIdToString conflict.diff)
-
-                        Nothing ->
-                            Encode.null
+                    Maybe.withDefault Encode.null
+                        (Maybe.map (\pending -> Encode.string (pendingKey pending))
+                            (List.head (List.drop (clamp 0 (max 0 (List.length (Board.queue model.board) - 1)) position) (Board.queue model.board)))
+                        )
 
                 _ ->
                     Encode.null
@@ -1456,15 +1893,38 @@ currentReview model =
 subscriptions : Model -> Sub Msg
 subscriptions model =
     let
-        socket value =
-            FromSocket
-                (case Decode.decodeValue frame value of
-                    Ok decoded ->
-                        decoded
+        heard =
+            Decode.field "tag" Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        case tag of
+                            "attention" ->
+                                Decode.map (\state -> Attended (Notices.attention state)) (Decode.field "state" Decode.string)
 
-                    Err error ->
-                        Garbled (Decode.errorToString error)
-                )
+                            "permission" ->
+                                Decode.map (\state -> Permitted (Notices.permission state)) (Decode.field "state" Decode.string)
+
+                            "notified" ->
+                                Decode.map Clicked (Decode.field "target" Notices.decodeTarget)
+
+                            other ->
+                                Decode.fail other
+                    )
+
+        socket value =
+            case Decode.decodeValue heard value of
+                Ok msg ->
+                    msg
+
+                Err _ ->
+                    FromSocket
+                        (case Decode.decodeValue frame value of
+                            Ok decoded ->
+                                decoded
+
+                            Err error ->
+                                Garbled (Decode.errorToString error)
+                        )
 
     in
     Sub.batch
@@ -1694,6 +2154,9 @@ view model =
         tally =
             Agents.tally model.board
 
+        unread =
+            List.length (List.filter (\known -> known.seq > model.settings.seen && not (List.member known.kind model.settings.muted)) (Notices.settled model.notices))
+
         ( built, broken ) =
             List.foldl
                 (\hosted ( live, failed ) ->
@@ -1712,6 +2175,27 @@ view model =
     in
     Html.div
         [ class "app"
+        , Html.Events.on "teaide-ask"
+            (Decode.at [ "detail", "kind" ] Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        case kind of
+                            "selection" ->
+                                Decode.map4 (\path first last text -> Selected (Composer.Selection { path = path, first = first, last = last, text = text }))
+                                    (Decode.at [ "detail", "path" ] Decode.string)
+                                    (Decode.at [ "detail", "first" ] Decode.int)
+                                    (Decode.at [ "detail", "last" ] Decode.int)
+                                    (Decode.at [ "detail", "text" ] Decode.string)
+
+                            "output" ->
+                                Decode.map2 (\terminal text -> Selected (Composer.Output { terminal = terminal, text = text }))
+                                    (Decode.at [ "detail", "terminal" ] Decode.string)
+                                    (Decode.at [ "detail", "text" ] Decode.string)
+
+                            other ->
+                                Decode.fail other
+                    )
+            )
         , Html.Events.on "teaide-open-file"
             (Decode.map3 OpenFile
                 (Decode.at [ "detail", "path" ] Decode.string)
@@ -1724,28 +2208,65 @@ view model =
             [ Html.node "cds-header-menu-button" [ attribute "button-label-active" "Close navigation", attribute "button-label-inactive" "Open navigation" ] []
             , Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ]
             , Html.div [ class "header-command" ]
-                [ Html.node "cds-search"
+                (Html.node "cds-search"
                     [ id "command-line"
                     , attribute "size" "lg"
-                    , attribute "label-text" "Goal for the agents"
-                    , attribute "placeholder" "Give the agents a goal and press Enter"
+                    , attribute "label-text"
+                        (case model.composer.mode of
+                            GoalMode ->
+                                "Goal for the agents"
+
+                            AskMode ->
+                                "Question about the code"
+                        )
+                    , attribute "placeholder"
+                        (case model.composer.mode of
+                            GoalMode ->
+                                "Give the agents a goal and press Enter"
+
+                            AskMode ->
+                                "Ask about the code and press Enter"
+                        )
                     , attribute "close-button-label-text" "Clear"
                     , property "value" (Encode.string model.draft)
                     , Html.Events.on "cds-search-input" (Decode.map Drafted (Decode.at [ "detail", "value" ] Decode.string))
-                    , Html.Events.on "keydown"
+                    , Html.Events.preventDefaultOn "keydown"
                         (Decode.field "key" Decode.string
                             |> Decode.andThen
                                 (\key ->
-                                    if key == "Enter" then
-                                        Decode.succeed Submitted
+                                    case ( key, Composer.chosen (Code.diagnoses model.code) model.composer, Composer.mentioning model.composer ) of
+                                        ( "Enter", Just item, _ ) ->
+                                            Decode.succeed ( Composed (Composer.Picked item), True )
 
-                                    else
-                                        Decode.fail key
+                                        ( "Tab", Just item, _ ) ->
+                                            Decode.succeed ( Composed (Composer.Picked item), True )
+
+                                        ( "ArrowDown", _, Just _ ) ->
+                                            Decode.succeed ( Composed (Composer.Moved 1), True )
+
+                                        ( "ArrowUp", _, Just _ ) ->
+                                            Decode.succeed ( Composed (Composer.Moved -1), True )
+
+                                        ( "Escape", _, Just _ ) ->
+                                            Decode.succeed ( Composed Composer.Dismissed, True )
+
+                                        ( "Enter", Nothing, _ ) ->
+                                            Decode.succeed ( Submitted, False )
+
+                                        _ ->
+                                            Decode.fail key
                                 )
                         )
                     ]
                     []
-                ]
+                    :: (case ( String.isEmpty model.draft, model.composer.items, Composer.mentioning model.composer ) of
+                            ( True, [], Nothing ) ->
+                                []
+
+                            _ ->
+                                [ Composer.view (Code.diagnoses model.code) Composed model.composer ]
+                       )
+                )
             , Html.div [ class "header-actions" ]
                 [ Html.node "x-people"
                     [ id "people"
@@ -1808,8 +2329,30 @@ view model =
                     )
                     [ id "connection" ]
                     []
-                , globalAction ("Waiting for you: " ++ String.fromInt waiting) "notification/20" [ id "queue-action", Html.Events.onClick (OpenQueue 0) ] (badge waiting)
+                , globalAction ("Notifications: " ++ String.fromInt unread ++ " unread")
+                    "notification/20"
+                    [ id "notifications-action"
+                    , Html.Events.onClick Toggled
+                    , property "active"
+                        (Encode.bool
+                            (case model.panel of
+                                PanelOpen _ ->
+                                    True
+
+                                PanelShut ->
+                                    False
+                            )
+                        )
+                    ]
+                    (badge unread)
+                , globalAction ("Waiting for you: " ++ String.fromInt waiting) "task/20" [ id "queue-action", Html.Events.onClick (OpenQueue 0) ] (badge waiting)
                 ]
+            , case model.panel of
+                PanelOpen seen ->
+                    Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices
+
+                PanelShut ->
+                    Html.text ""
             , Html.node "cds-side-nav"
                 [ attribute "aria-label" "Screens", id "screens" ]
                 [ Html.node "cds-side-nav-items"
@@ -1988,6 +2531,73 @@ view model =
                             , staged = ShowStaged
                             }
                             portal
+                        ]
+
+                    Answering text ->
+                        [ Ask.view { close = Pressing Leave, open = Cited, goal = Pursued } (Ask.find text model.questions) text ]
+
+                    Prompting prompting ->
+                        [ Html.node "cds-modal"
+                            [ id "selection-ask"
+                            , class "modal"
+                            , attribute "open" ""
+                            , attribute "size" "sm"
+                            , Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True ))
+                            ]
+                            [ Html.node "cds-modal-header"
+                                []
+                                [ Html.node "cds-modal-close-button" [] []
+                                , Html.node "cds-modal-label" [] [ Html.text "Selection" ]
+                                , Html.node "cds-modal-heading" [] [ Html.text "Ask agents about the selection" ]
+                                ]
+                            , Html.node "cds-modal-body"
+                                []
+                                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                                    [ Html.Keyed.node "div"
+                                        [ class "cds--stack-horizontal cds--stack-scale-3", attribute "aria-label" "Context" ]
+                                        (List.indexedMap
+                                            (\index item ->
+                                                ( Composer.label item
+                                                , Html.node "cds-dismissible-tag"
+                                                    [ attribute "size" "sm"
+                                                    , attribute "type" "gray"
+                                                    , attribute "text" (Composer.label item)
+                                                    , attribute "dismiss-tooltip-label" "Remove from the context"
+                                                    , Html.Events.on "cds-dismissible-tag-closed" (Decode.succeed (PromptDropped index))
+                                                    ]
+                                                    []
+                                                )
+                                            )
+                                            prompting.items
+                                        )
+                                    , Html.node "cds-text-input"
+                                        [ id "selection-prompt"
+                                        , attribute "label" "What should the agents do or answer?"
+                                        , attribute "placeholder" "Why does this fail? / Make this return 503"
+                                        , property "value" (Encode.string prompting.text)
+                                        , Html.Events.on "input" (Decode.map Prompted (Decode.at [ "target", "value" ] Decode.string))
+                                        , Html.Events.on "keydown"
+                                            (Decode.field "key" Decode.string
+                                                |> Decode.andThen
+                                                    (\key ->
+                                                        if key == "Enter" then
+                                                            Decode.succeed PromptedAsk
+
+                                                        else
+                                                            Decode.fail key
+                                                    )
+                                            )
+                                        ]
+                                        []
+                                    , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "Enter asks (read-only, nothing changes). Esc closes." ]
+                                    ]
+                                ]
+                            , Html.node "cds-modal-footer"
+                                []
+                                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick PromptedGoal ] [ Html.text "Start a goal with the selection" ]
+                                , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", Html.Events.onClick PromptedAsk ] [ Html.text "Ask agents about the selection" ]
+                                ]
+                            ]
                         ]
 
                     Bare ->

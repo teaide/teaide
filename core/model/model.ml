@@ -6,12 +6,16 @@ type part = { part : string; turns : turn list; again : turn list }
 (** A recorded goal: found by a piece of its text. *)
 type goal = { goal : string; planner : turn list; parts : part list }
 
+(** A recorded question: found by a piece of its text. *)
+type question = { question : string; replies : turn list }
+
 type t =
   | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Anthropic of { model : string; key : string }  (** The Claude Messages API. *)
-  | Replay of { script : string; goals : goal list }  (** Recorded replies; no tokens are spent. *)
+  | Replay of { script : string; goals : goal list; questions : question list; received : string }
+      (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
 
-type cue = Widget | Planning of { goal : string } | Doing of { goal : string; part : string; round : int }
+type cue = Widget | Planning of { goal : string } | Doing of { goal : string; part : string; round : int } | Asking of { question : string }
 
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
@@ -76,6 +80,12 @@ let read ~project =
                                  (Option.value ~default:[] (to_option to_list (member "parts" goal)));
                            })
                          (Option.value ~default:[] (to_option to_list (member "goals" recorded)));
+                     questions =
+                       List.map
+                         (fun question ->
+                           { question = Option.value ~default:"" (to_string_option (member "question" question)); replies = turns (member "turns" question) })
+                         (Option.value ~default:[] (to_option to_list (member "questions" recorded)));
+                     received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                    }))
       | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
       | None -> Error (`Model Protocol.Provider_missing))
@@ -112,7 +122,7 @@ let turn t ~cue ~system history =
         result)
   @@
   match t with
-  | Replay { goals; _ } ->
+  | Replay { goals; questions; received; _ } ->
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -131,9 +141,36 @@ let turn t ~cue ~system history =
           turns
       in
       let recorded text = List.find_opt (fun (goal : goal) -> within text goal.goal) goals in
+      let label =
+        match cue with
+        | Widget -> "widget"
+        | Planning { goal } -> "planner: " ^ goal
+        | Doing { part; _ } -> "part: " ^ part
+        | Asking { question } -> "question: " ^ question
+      in
+      (match Sys.is_directory (Filename.dirname received) with
+      | exception Sys_error _ -> ( try Sys.mkdir (Filename.dirname received) 0o755 with Sys_error _ -> ())
+      | true | false -> ());
+      (try
+         Out_channel.with_open_gen [ Open_append; Open_creat; Open_text ] 0o644 received (fun channel ->
+             Out_channel.output_string channel
+               (Yojson.Safe.to_string
+                  (`Assoc
+                     [
+                       ("cue", `String label);
+                       ("system", `String system);
+                       ( "prompt",
+                         `String
+                           (Option.fold ~none:"" ~some:(fun (message : Llm.message) -> message.text)
+                              (List.find_opt (fun (message : Llm.message) -> message.role = User) history)) );
+                     ])
+               ^ "\n"))
+       with Sys_error _ -> ());
       Lwt.return
         (match cue with
         | Widget -> Error (`Model Protocol.Replay_for_agents_only)
+        | Asking { question } ->
+            found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
         | Planning { goal } -> found ("planner: " ^ goal) (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
         | Doing { goal; part; round } ->
             found ("part: " ^ part)

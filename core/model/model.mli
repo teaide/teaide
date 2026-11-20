@@ -7,6 +7,7 @@ type cue =
   | Widget  (** A widget the person asked for. *)
   | Planning of { goal : string }  (** The planner of a goal. *)
   | Doing of { goal : string; part : string; round : int }  (** One part of a goal, after [round] returns. *)
+  | Asking of { question : string }  (** A read-only question about the project. *)
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
 val name : t -> string

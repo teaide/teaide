@@ -6,6 +6,15 @@
 type t
 
 val create : Log.t -> session:Protocol.session_id -> project:string -> hub:Integration.Hub.t -> t
-val start : t -> string -> (Protocol.goal_id, Protocol.problem) result
+
+(** What a question found: the answer in Markdown, and the files it rests on. *)
+type answered = { answer : string; sources : Protocol.citation list }
+
+val start : t -> context:Assist.Context.resolved list -> string -> (Protocol.goal_id, Protocol.problem) result
+val ask :
+  t ->
+  context:Assist.Context.resolved list ->
+  string ->
+  (Protocol.question_id * (answered, Protocol.question_fault) result Lwt.t, Protocol.problem) result
 val stop_goal : t -> Protocol.goal_id -> (unit, Protocol.problem) result
 val stop_agent : t -> Protocol.agent_id -> (unit, Protocol.problem) result

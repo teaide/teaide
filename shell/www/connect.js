@@ -1,6 +1,36 @@
 const params = new URLSearchParams(location.search);
 const token = params.get("token");
-const app = Dartea.Main.init({ node: document.getElementById("main") });
+const viewer = (() => {
+  try {
+    const known = localStorage.getItem("teaide-viewer");
+    if (known) return known;
+    const fresh = `v-${crypto.randomUUID()}`;
+    localStorage.setItem("teaide-viewer", fresh);
+    return fresh;
+  } catch {
+    return `v-${Math.random().toString(16).slice(2)}`;
+  }
+})();
+const permission = () => ("Notification" in window ? Notification.permission : "unsupported");
+const attention = () => (document.visibilityState === "visible" && document.hasFocus() ? "here" : "away");
+const app = Dartea.Main.init({ node: document.getElementById("main"), flags: { viewer, permission: permission(), attention: attention() } });
+const attended = () => app.ports.inbound.send({ tag: "attention", state: attention() });
+document.addEventListener("visibilitychange", attended);
+window.addEventListener("focus", attended);
+window.addEventListener("blur", attended);
+app.ports.browser.subscribe(async (order) => {
+  if (order.action === "permission" && "Notification" in window) {
+    const state = await Notification.requestPermission();
+    app.ports.inbound.send({ tag: "permission", state });
+  } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
+    const shown = new Notification(order.title, { body: order.body, tag: order.tag });
+    shown.onclick = () => {
+      window.focus();
+      app.ports.inbound.send({ tag: "notified", target: order.target });
+      shown.close?.();
+    };
+  }
+});
 const trees = new Map();
 let socket = null;
 

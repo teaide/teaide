@@ -75,6 +75,13 @@ scheduleIdToString : ScheduleId -> String
 scheduleIdToString (ScheduleId value) =
     value
 
+type QuestionId
+    = QuestionId String
+
+questionIdToString : QuestionId -> String
+questionIdToString (QuestionId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -85,6 +92,39 @@ hunkDecoder =
         (Decode.field "file" Decode.string)
         (Decode.field "before" Decode.string)
         (Decode.field "after" Decode.string)
+
+type alias ContextItem =
+    { source : ContextSource, fit : Fit, bytes : Int }
+
+contextItemDecoder : Decode.Decoder ContextItem
+contextItemDecoder =
+    Decode.map3
+        (\source fit bytes ->  { source = source, fit = fit, bytes = bytes })
+        (Decode.field "source" contextSourceDecoder)
+        (Decode.field "fit" fitDecoder)
+        (Decode.field "bytes" Decode.int)
+
+type alias RuleApplied =
+    { path : String, scope : RuleScope, reason : RuleReason, fit : Fit }
+
+ruleAppliedDecoder : Decode.Decoder RuleApplied
+ruleAppliedDecoder =
+    Decode.map4
+        (\path scope reason fit ->  { path = path, scope = scope, reason = reason, fit = fit })
+        (Decode.field "path" Decode.string)
+        (Decode.field "scope" ruleScopeDecoder)
+        (Decode.field "reason" ruleReasonDecoder)
+        (Decode.field "fit" fitDecoder)
+
+type alias Citation =
+    { path : String, line : Maybe Int }
+
+citationDecoder : Decode.Decoder Citation
+citationDecoder =
+    Decode.map2
+        (\path line ->  { path = path, line = line })
+        (Decode.field "path" Decode.string)
+        (Decode.field "line" (Decode.nullable Decode.int))
 
 type Author
     = ByAgent AgentId
@@ -992,6 +1032,353 @@ infoDecoder =
                         Decode.fail ("unknown info " ++ tag)
             )
 
+type Fit
+    = Whole
+    | Clipped { kept : Int, total : Int }
+    | LeftOut
+
+fitDecoder : Decode.Decoder Fit
+fitDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "whole" ->
+                        Decode.succeed Whole
+
+                    "clipped" ->
+                        Decode.map2
+                            (\kept total -> Clipped { kept = kept, total = total })
+                            (Decode.field "kept" Decode.int)
+                            (Decode.field "total" Decode.int)
+
+                    "left_out" ->
+                        Decode.succeed LeftOut
+
+                    _ ->
+                        Decode.fail ("unknown fit " ++ tag)
+            )
+
+type ContextSource
+    = OfFile { path : String }
+    | OfLines { path : String, first : Int, last : Int }
+    | OfSelection { path : String, first : Int, last : Int }
+    | OfSymbol { name : String, path : String, line : Int }
+    | OfTerminal { terminal : String }
+    | OfOutput { terminal : String }
+    | OfCommit { hash : String }
+    | OfDiff { path : String }
+    | OfProblem { path : String, line : Int, message : String }
+    | OfUrl { url : String }
+    | OfTool { integration : String, tool : String }
+    | OfGoal { goal : GoalId }
+
+contextSourceDecoder : Decode.Decoder ContextSource
+contextSourceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "file" ->
+                        Decode.map
+                            (\path -> OfFile { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "lines" ->
+                        Decode.map3
+                            (\path first last -> OfLines { path = path, first = first, last = last })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "first" Decode.int)
+                            (Decode.field "last" Decode.int)
+
+                    "selection" ->
+                        Decode.map3
+                            (\path first last -> OfSelection { path = path, first = first, last = last })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "first" Decode.int)
+                            (Decode.field "last" Decode.int)
+
+                    "symbol" ->
+                        Decode.map3
+                            (\name path line -> OfSymbol { name = name, path = path, line = line })
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "line" Decode.int)
+
+                    "terminal" ->
+                        Decode.map
+                            (\terminal -> OfTerminal { terminal = terminal })
+                            (Decode.field "terminal" Decode.string)
+
+                    "output" ->
+                        Decode.map
+                            (\terminal -> OfOutput { terminal = terminal })
+                            (Decode.field "terminal" Decode.string)
+
+                    "commit" ->
+                        Decode.map
+                            (\hash -> OfCommit { hash = hash })
+                            (Decode.field "hash" Decode.string)
+
+                    "diff" ->
+                        Decode.map
+                            (\path -> OfDiff { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "problem" ->
+                        Decode.map3
+                            (\path line message -> OfProblem { path = path, line = line, message = message })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "line" Decode.int)
+                            (Decode.field "message" Decode.string)
+
+                    "url" ->
+                        Decode.map
+                            (\url -> OfUrl { url = url })
+                            (Decode.field "url" Decode.string)
+
+                    "result" ->
+                        Decode.map2
+                            (\integration tool -> OfTool { integration = integration, tool = tool })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "tool" Decode.string)
+
+                    "goal" ->
+                        Decode.map
+                            (\goal -> OfGoal { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown context_source " ++ tag)
+            )
+
+type RuleScope
+    = AppliesAlways
+    | AppliesWithin { directory : String }
+    | AppliesToGlobs { globs : List String }
+    | AppliesOnRequest { description : String }
+
+ruleScopeDecoder : Decode.Decoder RuleScope
+ruleScopeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "always" ->
+                        Decode.succeed AppliesAlways
+
+                    "within" ->
+                        Decode.map
+                            (\directory -> AppliesWithin { directory = directory })
+                            (Decode.field "directory" Decode.string)
+
+                    "globs" ->
+                        Decode.map
+                            (\globs -> AppliesToGlobs { globs = globs })
+                            (Decode.field "globs" (Decode.list Decode.string))
+
+                    "on_request" ->
+                        Decode.map
+                            (\description -> AppliesOnRequest { description = description })
+                            (Decode.field "description" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown rule_scope " ++ tag)
+            )
+
+type RuleReason
+    = BecauseAlways
+    | BecauseInside { path : String, directory : String }
+    | BecauseTouches { path : String, glob : String }
+    | BecauseListed
+
+ruleReasonDecoder : Decode.Decoder RuleReason
+ruleReasonDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "always" ->
+                        Decode.succeed BecauseAlways
+
+                    "inside" ->
+                        Decode.map2
+                            (\path directory -> BecauseInside { path = path, directory = directory })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "directory" Decode.string)
+
+                    "touches" ->
+                        Decode.map2
+                            (\path glob -> BecauseTouches { path = path, glob = glob })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "glob" Decode.string)
+
+                    "listed" ->
+                        Decode.succeed BecauseListed
+
+                    _ ->
+                        Decode.fail ("unknown rule_reason " ++ tag)
+            )
+
+type QuestionFault
+    = AskNeverCompiled { report : String }
+    | AskUnreachable { fault : ModelFault }
+    | AskExhausted
+    | AskUnanswered
+    | AskHoleOpen { question : String }
+    | AskStopped { cause : StopCause }
+
+questionFaultDecoder : Decode.Decoder QuestionFault
+questionFaultDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "program_never_compiled" ->
+                        Decode.map
+                            (\report -> AskNeverCompiled { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "model_unreachable" ->
+                        Decode.map
+                            (\fault -> AskUnreachable { fault = fault })
+                            (Decode.field "fault" modelFaultDecoder)
+
+                    "programs_exhausted" ->
+                        Decode.succeed AskExhausted
+
+                    "reply_missing" ->
+                        Decode.succeed AskUnanswered
+
+                    "hole_open" ->
+                        Decode.map
+                            (\question -> AskHoleOpen { question = question })
+                            (Decode.field "question" Decode.string)
+
+                    "stopped" ->
+                        Decode.map
+                            (\cause -> AskStopped { cause = cause })
+                            (Decode.field "cause" stopCauseDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown question_fault " ++ tag)
+            )
+
+type NoticeKind
+    = AboutQuestion
+    | AboutConsent
+    | AboutDiff
+    | AboutConflict
+    | AboutFinish
+    | AboutFailure
+    | AboutGoalEnd
+    | AboutAnswer
+
+noticeKindDecoder : Decode.Decoder NoticeKind
+noticeKindDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "question" ->
+                        Decode.succeed AboutQuestion
+
+                    "consent" ->
+                        Decode.succeed AboutConsent
+
+                    "diff" ->
+                        Decode.succeed AboutDiff
+
+                    "conflict" ->
+                        Decode.succeed AboutConflict
+
+                    "finished" ->
+                        Decode.succeed AboutFinish
+
+                    "failed" ->
+                        Decode.succeed AboutFailure
+
+                    "goal_ended" ->
+                        Decode.succeed AboutGoalEnd
+
+                    "answered" ->
+                        Decode.succeed AboutAnswer
+
+                    _ ->
+                        Decode.fail ("unknown notice_kind " ++ tag)
+            )
+
+type Notify
+    = NotifyOn
+    | NotifyOff
+
+notifyDecoder : Decode.Decoder Notify
+notifyDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "on" ->
+                        Decode.succeed NotifyOn
+
+                    "off" ->
+                        Decode.succeed NotifyOff
+
+                    _ ->
+                        Decode.fail ("unknown notify " ++ tag)
+            )
+
+type CommandMode
+    = GoalMode
+    | AskMode
+
+commandModeDecoder : Decode.Decoder CommandMode
+commandModeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "goal" ->
+                        Decode.succeed GoalMode
+
+                    "ask" ->
+                        Decode.succeed AskMode
+
+                    _ ->
+                        Decode.fail ("unknown command_mode " ++ tag)
+            )
+
+type ViewerSetting
+    = SetNotify { kind : NoticeKind, choice : Notify }
+    | SetMode { mode : CommandMode }
+    | SetSeen { seq : Int }
+
+viewerSettingDecoder : Decode.Decoder ViewerSetting
+viewerSettingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "notify" ->
+                        Decode.map2
+                            (\kind choice -> SetNotify { kind = kind, choice = choice })
+                            (Decode.field "kind" noticeKindDecoder)
+                            (Decode.field "choice" notifyDecoder)
+
+                    "mode" ->
+                        Decode.map
+                            (\mode -> SetMode { mode = mode })
+                            (Decode.field "mode" commandModeDecoder)
+
+                    "seen" ->
+                        Decode.map
+                            (\seq -> SetSeen { seq = seq })
+                            (Decode.field "seq" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown viewer_setting " ++ tag)
+            )
+
 type Firing
     = Started { goal : GoalId }
     | Refused { problem : Problem }
@@ -1053,6 +1440,13 @@ type Body
     | ScheduleResumed { schedule : ScheduleId }
     | ScheduleDeleted { schedule : ScheduleId }
     | ScheduleFired { schedule : ScheduleId, firing : Firing }
+    | GoalContexted { goal : GoalId, items : List ContextItem }
+    | AgentRuled { agent : AgentId, rules : List RuleApplied }
+    | QuestionAsked { question : QuestionId, text : String, items : List ContextItem }
+    | QuestionStep { question : QuestionId, step : Int, description : String }
+    | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
+    | QuestionFailed { question : QuestionId, fault : QuestionFault }
+    | ViewerSet { viewer : String, setting : ViewerSetting }
     | Unknown String
 
 type Command
@@ -1302,6 +1696,45 @@ bodyDecoder kind =
                 (\schedule firing -> ScheduleFired { schedule = schedule, firing = firing })
                 (Decode.field "schedule" (Decode.map ScheduleId Decode.string))
                 (Decode.field "firing" firingDecoder)
+        "goal.contexted" ->
+            Decode.map2
+                (\goal items -> GoalContexted { goal = goal, items = items })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "items" (Decode.list contextItemDecoder))
+        "agent.ruled" ->
+            Decode.map2
+                (\agent rules -> AgentRuled { agent = agent, rules = rules })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "rules" (Decode.list ruleAppliedDecoder))
+        "question.asked" ->
+            Decode.map3
+                (\question text items -> QuestionAsked { question = question, text = text, items = items })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "text" Decode.string)
+                (Decode.field "items" (Decode.list contextItemDecoder))
+        "question.step" ->
+            Decode.map3
+                (\question step description -> QuestionStep { question = question, step = step, description = description })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "step" Decode.int)
+                (Decode.field "description" Decode.string)
+        "question.answered" ->
+            Decode.map4
+                (\question answer sources tokens -> QuestionAnswered { question = question, answer = answer, sources = sources, tokens = tokens })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "answer" Decode.string)
+                (Decode.field "sources" (Decode.list citationDecoder))
+                (Decode.field "tokens" Decode.int)
+        "question.failed" ->
+            Decode.map2
+                (\question fault -> QuestionFailed { question = question, fault = fault })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "fault" questionFaultDecoder)
+        "viewer.set" ->
+            Decode.map2
+                (\viewer setting -> ViewerSet { viewer = viewer, setting = setting })
+                (Decode.field "viewer" Decode.string)
+                (Decode.field "setting" viewerSettingDecoder)
         _ ->
             Decode.succeed (Unknown kind)
 

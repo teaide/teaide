@@ -73,7 +73,8 @@ let fold events =
         { folded with waiting = folded.waiting @ [ { key; agent; title = question; kind = `Question } ] }
     | Decision_answered { decision = Decision_id key; _ } -> settled key
     | Widget_installed _ | Widget_failed _ | Widget_tree _ | Widget_patch _ | Person_invited _ | Comment_added _
-    | Thread_resolved _ | Schedule_created _ | Schedule_paused _ | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ ->
+    | Thread_resolved _ | Schedule_created _ | Schedule_paused _ | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _
+    | Goal_contexted _ | Agent_ruled _ | Question_asked _ | Question_step _ | Question_answered _ | Question_failed _ | Viewer_set _ ->
         folded
   in
   List.fold_left settle { goals = []; authors = []; agents = []; waiting = [] } events

@@ -62,7 +62,7 @@ let () =
       Result.iter_error
         (fun (`Hub problem) ->
           prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-        (Roster.host log ~session agents hub);
+        (Roster.host log ~session ~project:root_dir agents hub);
       let elsewhere =
         {
           Kernel.widget_event = Widgets.Host.event host;
@@ -85,7 +85,7 @@ let () =
                         (Result.fold
                            ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
                            ~error:(fun problem -> Protocol.Problem { problem })
-                           (Agents.start agents text))));
+                           (Agents.start agents ~context:[] text))));
           widget_create =
             (fun ~name ~integration ~tool ~arguments ->
               Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));

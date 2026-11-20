@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Effect(..), Grouping(..), Model, Msg, Order(..), Position, activePath, openPaths, answered, empty, grouped, open, openChanges, openCommit, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, toggleLayout, unopenable, update, view)
+module Code exposing (Against(..), Effect(..), Grouping(..), Model, Msg, Order(..), Position, activePath, diagnoses, openPaths, answered, empty, grouped, open, openChanges, openCommit, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, toggleLayout, unopenable, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -100,6 +100,7 @@ type Order
     | CursorBelow
     | MatchingBracket
     | FoldAll
+    | AskSelection
     | UnfoldAll
     | TypeDefinition
     | Implementation
@@ -671,6 +672,9 @@ ordered order model =
                 FoldAll ->
                     "foldAll"
 
+                AskSelection ->
+                    "ask"
+
                 UnfoldAll ->
                     "unfoldAll"
 
@@ -868,6 +872,11 @@ tally model =
             List.length (List.filter (\problem -> problem.severity == severity) problems)
     in
     { errors = count Error, warnings = count Warning }
+
+
+diagnoses : Model -> List { path : String, line : Int, message : String }
+diagnoses model =
+    List.concatMap (\( path, found ) -> List.map (\problem -> { path = path, line = problem.line, message = problem.message }) found) (Dict.toList model.problems)
 
 
 outline : Model -> List { name : String, kind : String, path : String, line : Int, column : Int }

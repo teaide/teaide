@@ -1,0 +1,275 @@
+type item =
+  | File of { path : string }
+  | Lines of { path : string; first : int; last : int }
+  | Selection of { path : string; first : int; last : int; text : string }
+  | Symbol of { name : string; path : string; line : int }
+  | Terminal of { terminal : string }
+  | Output of { terminal : string; text : string }
+  | Commit of { hash : string }
+  | Diff of { path : string }
+  | Problem of { path : string; line : int; message : string }
+  | Url of { url : string }
+  | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }
+  | Goal of { goal : Protocol.goal_id }
+
+type error =
+  | Malformed of { index : int; report : string }
+  | Outside of { index : int; path : string }
+  | Unreadable of { index : int; path : string }
+  | Beyond of { index : int; path : string; lines : int }
+  | Refused of { index : int; integration : string; tool : string; report : string }
+  | Changes of { index : int; integration : string; tool : string }
+  | Unfetched of { index : int; url : string; report : string }
+  | Unknown_goal of { index : int; goal : string }
+
+type resolved = { item : item; text : string; fit : Protocol.fit }
+
+let item_cap = 12_000
+let total_cap = 48_000
+
+let parse json =
+  let one index item =
+    let ( let* ) = Result.bind in
+    let malformed report = Error (`Context (Malformed { index; report })) in
+    let field key = match item with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+    let given key pick = Option.fold ~none:(malformed ("missing " ^ key)) ~some:Result.ok (Option.bind (field key) pick) in
+    let text key = given key (function `String text when String.trim text <> "" -> Some text | _ -> None) in
+    let number key = given key (function `Int n when n >= 1 -> Some n | `String text -> Option.bind (int_of_string_opt (String.trim text)) (fun n -> if n >= 1 then Some n else None) | _ -> None) in
+    let path key =
+      let* written = text key in
+      let trimmed = String.trim written in
+      let relative = match String.starts_with ~prefix:"./" trimmed with true -> String.sub trimmed 2 (String.length trimmed - 2) | false -> trimmed in
+      match (Filename.is_relative relative, List.mem ".." (String.split_on_char '/' relative)) with
+      | true, false -> Ok relative
+      | false, _ | _, true -> Error (`Context (Outside { index; path = written }))
+    in
+    let span () =
+      let* first = number "first" in
+      let* last = number "last" in
+      match compare first last with 1 -> malformed "first comes after last" | _ -> Ok (first, last)
+    in
+    let* kind = text "kind" in
+    match kind with
+    | "file" | "folder" ->
+        let* path = path "path" in
+        Ok (File { path })
+    | "lines" | "range" ->
+        let* path = path "path" in
+        let* first, last = span () in
+        Ok (Lines { path; first; last })
+    | "selection" ->
+        let* path = path "path" in
+        let* first, last = span () in
+        let* text = given "text" (function `String text when text <> "" -> Some text | _ -> None) in
+        Ok (Selection { path; first; last; text })
+    | "symbol" ->
+        let* name = text "name" in
+        let* path = path "path" in
+        let* line = number "line" in
+        Ok (Symbol { name; path; line })
+    | "terminal" ->
+        let* terminal = text "terminal" in
+        Ok (Terminal { terminal })
+    | "output" ->
+        let* terminal = text "terminal" in
+        let* text = given "text" (function `String text when text <> "" -> Some text | _ -> None) in
+        Ok (Output { terminal; text })
+    | "commit" ->
+        let* hash = text "hash" in
+        Ok (Commit { hash = String.trim hash })
+    | "diff" ->
+        let* path = path "path" in
+        Ok (Diff { path })
+    | "problem" ->
+        let* path = path "path" in
+        let* line = number "line" in
+        let* message = text "message" in
+        Ok (Problem { path; line; message })
+    | "url" -> (
+        let* url = text "url" in
+        let url = String.trim url in
+        match (String.starts_with ~prefix:"https://" url, String.starts_with ~prefix:"http://" url) with
+        | false, false -> malformed "a URL starts with http:// or https://"
+        | true, _ | _, true -> Ok (Url { url }))
+    | "result" | "tool" ->
+        let* integration = text "integration" in
+        let* tool = text "tool" in
+        Ok (Tool { integration; tool; arguments = Option.value ~default:(`Assoc []) (field "arguments") })
+    | "goal" ->
+        let* goal = text "goal" in
+        Ok (Goal { goal = Protocol.Goal_id (String.trim goal) })
+    | other -> malformed ("unknown kind " ^ other)
+  in
+  let listed =
+    match json with
+    | `Null -> Ok []
+    | `List items -> Ok items
+    | `String text when String.trim text = "" -> Ok []
+    | `String text -> (
+        match Yojson.Safe.from_string text with
+        | exception Yojson.Json_error report -> Error (`Context (Malformed { index = 0; report }))
+        | `List items -> Ok items
+        | _ -> Error (`Context (Malformed { index = 0; report = "context is a list of items" })))
+    | _ -> Error (`Context (Malformed { index = 0; report = "context is a list of items" }))
+  in
+  Result.bind listed (fun items ->
+      Result.map List.rev
+        (List.fold_left
+           (fun parsed (index, item) -> Result.bind parsed (fun done_ -> Result.map (fun item -> item :: done_) (one index item)))
+           (Ok [])
+           (List.mapi (fun index item -> (index, item)) items)))
+
+let capped raw =
+  List.rev
+    (snd
+       (List.fold_left
+          (fun (room, done_) (item, whole) ->
+            let text, fit = Clip.cut ~room:(min item_cap room) whole in
+            (room - String.length text, { item; text; fit } :: done_))
+          (total_cap, []) raw))
+
+let resolve ~project ~hub log items =
+  let file path = match In_channel.with_open_bin (Filename.concat project path) In_channel.input_all with exception Sys_error _ -> None | text -> Some text in
+  let slice index path first last =
+    Option.fold
+      ~none:(Error (`Context (Unreadable { index; path })))
+      ~some:(fun text ->
+        let lines = String.split_on_char '\n' text in
+        match List.length lines with
+        | count when first > count -> Error (`Context (Beyond { index; path; lines = count }))
+        | _ -> Ok (String.concat "\n" (List.filteri (fun at _ -> at + 1 >= first && at + 1 <= last) lines)))
+      (file path)
+  in
+  let called index integration tool arguments =
+    match Integration.Hub.tool hub ~integration ~tool with
+    | Error (`Hub _) -> Lwt.return (Error (`Context (Refused { index; integration; tool; report = "no such tool" })))
+    | Ok { tool = { access = Changes; _ }; _ } -> Lwt.return (Error (`Context (Changes { index; integration; tool })))
+    | Ok { tool = { access = Reads; _ }; _ } ->
+        Lwt.map
+          (Result.map_error (fun error ->
+               `Context (Refused { index; integration; tool; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) })))
+          (Integration.Hub.call hub ~integration ~tool arguments)
+  in
+  let strings key json = match Yojson.Safe.Util.member key json with `List lines -> List.filter_map Yojson.Safe.Util.to_string_option lines | _ -> [] in
+  let read index item =
+    match item with
+    | File { path } -> (
+        match Sys.is_directory (Filename.concat project path) with
+        | exception Sys_error _ -> Lwt.return (Error (`Context (Unreadable { index; path })))
+        | true ->
+            let names = Sys.readdir (Filename.concat project path) in
+            Array.sort compare names;
+            Lwt.return (Ok (String.concat "\n" (Array.to_list names)))
+        | false -> Lwt.return (Option.to_result ~none:(`Context (Unreadable { index; path })) (file path)))
+    | Lines { path; first; last } -> Lwt.return (slice index path first last)
+    | Selection { text; _ } | Output { text; _ } -> Lwt.return (Ok text)
+    | Symbol { path; line; _ } -> Lwt.return (slice index path line (line + 39))
+    | Problem { path; line; message } -> Lwt.return (Result.map (fun around -> message ^ "\n\n" ^ around) (slice index path (max 1 (line - 3)) (line + 3)))
+    | Terminal { terminal } ->
+        Lwt.map
+          (Result.map (fun screen -> String.trim (String.concat "\n" (strings "scrollback" screen @ strings "lines" screen))))
+          (called index "terminal" "pty_screen" (`Assoc [ ("id", `String terminal); ("scrollback", `Int 200) ]))
+    | Commit { hash } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index "git" "git_show" (`Assoc [ ("hash", `String hash) ]))
+    | Diff { path } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index "git" "git_diff" (`Assoc [ ("path", `String path) ]))
+    | Tool { integration; tool; arguments } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index integration tool arguments)
+    | Url { url } ->
+        Lwt.map
+          (function
+            | Ok (response : Integration.Http.response) when response.status >= 200 && response.status < 300 -> Ok response.body
+            | Ok response -> Error (`Context (Unfetched { index; url; report = "HTTP " ^ string_of_int response.status }))
+            | Error (`Http (Integration.Http.Unreachable report)) -> Error (`Context (Unfetched { index; url; report })))
+          (Integration.Http.request Get url)
+    | Goal { goal = Goal_id key as goal } -> (
+        let events = Log.since log 0 in
+        let agents =
+          List.filter_map
+            (fun (event : Protocol.event) -> match event.body with Agent_spawned { agent; goal = owner; _ } when owner = goal -> Some agent | _ -> None)
+            events
+        in
+        let concerned (event : Protocol.event) =
+          match event.body with
+          | Goal_created { goal = owner; _ } | Goal_contexted { goal = owner; _ } | Goal_ended { goal = owner; _ } | Diff_merged { goal = owner; _ } -> owner = goal
+          | Agent_spawned { agent; _ } | Agent_finished { agent; _ } | Agent_faulted { agent; _ } | Agent_failed { agent; _ } | Agent_stopped { agent; _ } ->
+              List.mem agent agents
+          | _ -> false
+        in
+        match List.filter concerned events with
+        | [] -> Lwt.return (Error (`Context (Unknown_goal { index; goal = key })))
+        | found -> Lwt.return (Ok (String.concat "\n" (List.map (fun event -> Yojson.Safe.to_string (Protocol.event_to_json event)) found))))
+  in
+  Lwt.map
+    (Result.map (fun raw -> capped (List.rev raw)))
+    (Lwt_list.fold_left_s
+       (fun found (index, item) ->
+         match found with
+         | Error _ -> Lwt.return found
+         | Ok done_ -> Lwt.map (Result.map (fun text -> (item, text) :: done_)) (read index item))
+       (Ok [])
+       (List.mapi (fun index item -> (index, item)) items))
+
+let paths resolved =
+  List.filter_map
+    (fun { item; _ } ->
+      match item with
+      | File { path } | Lines { path; _ } | Selection { path; _ } | Symbol { path; _ } | Diff { path } | Problem { path; _ } -> Some path
+      | Terminal _ | Output _ | Commit _ | Url _ | Tool _ | Goal _ -> None)
+    resolved
+
+let source item : Protocol.context_source =
+  match item with
+  | File { path } -> Of_file { path }
+  | Lines { path; first; last } -> Of_lines { path; first; last }
+  | Selection { path; first; last; _ } -> Of_selection { path; first; last }
+  | Symbol { name; path; line } -> Of_symbol { name; path; line }
+  | Terminal { terminal } -> Of_terminal { terminal }
+  | Output { terminal; _ } -> Of_output { terminal }
+  | Commit { hash } -> Of_commit { hash }
+  | Diff { path } -> Of_diff { path }
+  | Problem { path; line; message } -> Of_problem { path; line; message }
+  | Url { url } -> Of_url { url }
+  | Tool { integration; tool; _ } -> Of_tool { integration; tool }
+  | Goal { goal } -> Of_goal { goal }
+
+let to_protocol { item; text; fit } : Protocol.context_item = { source = source item; fit; bytes = String.length text }
+
+let prompt resolved =
+  let quoted text = String.concat "&quot;" (String.split_on_char '"' (String.concat " " (String.split_on_char '\n' text))) in
+  match List.filter (fun { fit; _ } -> match fit with Protocol.Left_out -> false | Whole | Clipped _ -> true) resolved with
+  | [] -> ""
+  | shown ->
+      String.concat "\n"
+        (("<context>"
+         :: List.map
+              (fun { item; text; fit } ->
+                let tagged =
+                  match Protocol.context_source_to_json (source item) with
+                  | `Assoc fields ->
+                      List.filter_map
+                        (fun (key, value) ->
+                          match (key, value) with
+                          | "tag", `String kind -> Some ("kind", kind)
+                          | _, `String text -> Some (key, text)
+                          | _, `Int n -> Some (key, string_of_int n)
+                          | _ -> None)
+                        fields
+                  | _ -> []
+                in
+                let clipped = match fit with Protocol.Clipped { kept; total } -> [ ("clipped", Printf.sprintf "%d of %d bytes" kept total) ] | Whole | Left_out -> [] in
+                Printf.sprintf "<item %s>\n%s\n</item>"
+                  (String.concat " " (List.map (fun (key, value) -> Printf.sprintf "%s=\"%s\"" key (quoted value)) (tagged @ clipped)))
+                  text)
+              shown)
+        @ [ "</context>" ])
+
+let json_of_error error =
+  let coded cause index fields = `Assoc ([ ("code", `String "context_unresolved"); ("cause", `String cause); ("index", `Int index) ] @ fields) in
+  match error with
+  | Malformed { index; report } -> coded "malformed" index [ ("report", `String report) ]
+  | Outside { index; path } -> coded "path_outside" index [ ("path", `String path) ]
+  | Unreadable { index; path } -> coded "unreadable" index [ ("path", `String path) ]
+  | Beyond { index; path; lines } -> coded "beyond_end" index [ ("path", `String path); ("lines", `Int lines) ]
+  | Refused { index; integration; tool; report } ->
+      coded "tool_refused" index [ ("integration", `String integration); ("tool", `String tool); ("report", `String report) ]
+  | Changes { index; integration; tool } -> coded "tool_changes" index [ ("integration", `String integration); ("tool", `String tool) ]
+  | Unfetched { index; url; report } -> coded "unfetched" index [ ("url", `String url); ("report", `String report) ]
+  | Unknown_goal { index; goal } -> coded "unknown_goal" index [ ("goal", `String goal) ]

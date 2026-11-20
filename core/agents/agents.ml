@@ -12,6 +12,7 @@ type settings = { budget : int; allowed : string list; skipped : string list }
 type run = {
   model : Model.t;
   settings : settings;
+  context : Assist.Context.resolved list;
   goal : Protocol.goal_id;
   trunk : Worktree.t;
   spent : int ref;
@@ -85,19 +86,60 @@ let create log ~session ~project ~hub =
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
 
+let configured t =
+  let file = List.fold_left Filename.concat t.project [ ".teaide"; "agents.json" ] in
+  let open Yojson.Safe.Util in
+  let json = match Yojson.Safe.from_file file with json -> json | exception (Sys_error _ | Yojson.Json_error _) -> `Assoc [] in
+  let texts key ~default = Option.fold ~none:default ~some:(List.filter_map to_string_option) (to_option to_list (member key json)) in
+  {
+    budget = Option.value ~default:400_000 (to_int_option (member "budget" json));
+    allowed =
+      texts "allow"
+        ~default:[ "npm test"; "npm run lint"; "npx tsc"; "npx vitest"; "dune build"; "dune test"; "git status"; "git diff"; "git log"; "ls"; "cat" ];
+    skipped = texts "skip" ~default:[ "workspace"; "files"; "debug"; "telemetry" ];
+  }
+
+let file t word =
+  match (Filename.is_relative word, List.mem ".." (String.split_on_char '/' word), Sys.is_directory (Filename.concat t.project word)) with
+  | exception Sys_error _ -> `Missing
+  | true, false, false -> `File
+  | _, _, _ -> `Missing
+
+let words text =
+  List.filter (fun word -> word <> "")
+    (String.split_on_char ' ' (String.map (function '\n' | '\t' | '"' | '\'' | '`' | '(' | ')' | '[' | ']' | ',' | ';' -> ' ' | c -> c) text))
+
+let mentioned t text = List.filter (fun word -> file t word = `File) (words text)
+
+let briefed t ~context ~touching system =
+  let applied = Assist.Rules.applying ~cap:Assist.Rules.cap ~touching (Assist.Rules.found ~project:t.project ~touching) in
+  (applied, String.concat "\n\n" (List.filter (fun part -> part <> "") [ system; Assist.Rules.prompt applied; Assist.Context.prompt context ]))
+
+let usable t settings =
+  List.filter
+    (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name settings.skipped)))
+    (Integration.Hub.apis t.hub)
+
 let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls task =
   let (Protocol.Goal_id goal_key) = run.goal and (Protocol.Agent_id agent_key) = agent in
   Telemetry.Span.lwt Nested "agents.session"
     [ ("teaide.goal", `String goal_key); ("teaide.agent", `String agent_key); ("teaide.task", `String task) ]
   @@ fun _ ->
-  let apis =
-    List.filter
-      (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name run.settings.skipped)))
-      (Integration.Hub.apis t.hub)
-  in
+  let apis = usable t run.settings in
   let os = Os.only calls (Os.granted (Worktree.directory tree) ~net:[] ~apis) in
   let workspace = Os.workspace os in
   let fault = ref None and step = ref None and told = ref Llm.unused and span = ref None and staged = ref None in
+  let seen = ref [] and ruled = ref [] in
+  let system_with system =
+    let applied, briefing = briefed t ~context:run.context ~touching:(Assist.Context.paths run.context @ mentioned t task @ List.rev !seen) system in
+    let given = List.map Assist.Rules.to_protocol applied in
+    (match given = !ruled with
+    | true -> ()
+    | false ->
+        ruled := given;
+        append t (Agent_ruled { agent; rules = given }));
+    briefing
+  in
   let consent call = Consent.ask t.log ~session:t.session (For_agent agent) call in
   let awaited pick =
     let from = Log.last t.log in
@@ -131,6 +173,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls
     | { read = []; changed = [] } -> ()
     | { read; changed } ->
         let paths = List.map (fun (path : Tools.Path.t) -> (path :> string)) in
+        seen := List.fold_left (fun known path -> match List.mem path known with true -> known | false -> path :: known) !seen (paths read @ paths changed);
         append t (Agent_touched { agent; read = paths read; changed = paths changed }));
     Lwt.return_unit
   in
@@ -193,7 +236,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls
               | Error (`Model (problem : Protocol.model_fault)) ->
                   fault := Some problem;
                   Error (`Llm (Llm.Transport "model")))
-            (Model.turn run.model ~cue ~system history));
+            (Model.turn run.model ~cue ~system:(system_with system) history));
       approve =
         (fun changes ->
           let diff = Protocol.Diff_id (fresh t "d") in
@@ -267,25 +310,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls
       leave ();
       Lwt.return_unit)
 
-let start t text =
-  let file = List.fold_left Filename.concat t.project [ ".teaide"; "agents.json" ] in
-  let settings =
-    let open Yojson.Safe.Util in
-    let json = match Yojson.Safe.from_file file with json -> json | exception (Sys_error _ | Yojson.Json_error _) -> `Assoc [] in
-    let texts key ~default = Option.fold ~none:default ~some:(List.filter_map to_string_option) (to_option to_list (member key json)) in
-    {
-      budget = Option.value ~default:400_000 (to_int_option (member "budget" json));
-      allowed =
-        texts "allow"
-          ~default:[ "npm test"; "npm run lint"; "npx tsc"; "npx vitest"; "dune build"; "dune test"; "git status"; "git diff"; "git log"; "ls"; "cat" ];
-      skipped = texts "skip" ~default:[ "workspace"; "files"; "debug"; "telemetry" ];
-    }
-  in
+let start t ~context text =
+  let settings = configured t in
   Result.map
     (fun model ->
       let goal = Protocol.Goal_id (fresh t "g") in
       let (Goal_id goal_key) = goal in
       append t (Goal_created { goal; text });
+      (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
       let halt = halted () in
       Hashtbl.replace t.goals goal_key halt;
       let spent = ref 0 and merging = Lwt_mutex.create () and merged = ref 0 in
@@ -362,7 +394,7 @@ let start t text =
                     incr merged;
                     append t (Diff_merged { diff; goal; commit }))
               in
-              let run = { model; settings; goal; trunk = goal_tree; spent; merge } in
+              let run = { model; settings; context; goal; trunk = goal_tree; spent; merge } in
               let planner, cancelled = spawned ~parent:None "Plan the goal" in
               let* planned =
                 solved t run
@@ -452,3 +484,126 @@ let stop_goal t (Protocol.Goal_id key as goal) =
 
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
+
+type answered = { answer : string; sources : Protocol.citation list }
+
+let ask t ~context text =
+  Result.map
+    (fun model ->
+      let question = Protocol.Question_id (fresh t "k") in
+      let (Question_id key) = question in
+      append t (Question_asked { question; text; items = List.map Assist.Context.to_protocol context });
+      let apis = usable t (configured t) in
+      let os = Os.only [ Os.Read; Grep ] (Os.granted t.project ~net:[] ~apis) in
+      let workspace = Os.workspace os in
+      let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
+      let on (event : Session.event) =
+        spent := event.spent.input + event.spent.cached + event.spent.written + event.spent.output;
+        read :=
+          List.fold_left
+            (fun known (path : Tools.Path.t) -> match List.mem (path :> string) known with true -> known | false -> (path :> string) :: known)
+            !read event.touched.read;
+        (match (event.step, !step) with
+        | Some now, Some before when now = before -> ()
+        | Some now, _ ->
+            step := Some now;
+            incr steps;
+            append t (Question_step { question; step = !steps; description = now })
+        | None, _ -> ());
+        Lwt.return_unit
+      in
+      let reading (inner : Handler.Overlay.t Handler.t) =
+        {
+          Handler.perform =
+            (fun tool sources state ->
+              match tool with
+              | Call { name; argument } -> (
+                  match Integration.Hub.bound t.hub ~name argument with
+                  | None -> inner.perform tool sources state
+                  | Some { access = Reads; run = call; _ } -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
+                  | Some { access = Changes; integration; tool; _ } ->
+                      Lwt.return
+                        (Handler.Performed
+                           (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state)))
+              | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> inner.perform tool sources state);
+        }
+      in
+      let world =
+        {
+          Driver.ask =
+            (fun ~system history ->
+              let _, system = briefed t ~context ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) system in
+              Lwt.map
+                (function
+                  | Ok (reply : Llm.reply) -> Ok reply
+                  | Error (`Model (problem : Protocol.model_fault)) ->
+                      fault := Some problem;
+                      Error (`Llm (Llm.Transport "model")))
+                (Model.turn model ~cue:(Asking { question = text }) ~system history));
+          approve = (fun _ -> Lwt.return Driver.Discard);
+          person = (fun _ -> Lwt.return Device.Declines);
+          handler = reading (Handler.staged workspace Contained);
+          commit = (fun _ -> Lwt.return_ok ());
+          keep = (fun ~name:_ _ -> Lwt.return_ok ());
+          os;
+          recorded = [];
+        }
+      in
+      let cited answer =
+        let found =
+          List.filter_map
+            (fun word ->
+              let word = String.concat "" (String.split_on_char '*' word) in
+              let trimmed =
+                match (String.ends_with ~suffix:"." word, String.ends_with ~suffix:":" word) with
+                | true, _ | _, true -> String.sub word 0 (String.length word - 1)
+                | false, false -> word
+              in
+              match String.rindex_opt trimmed ':' with
+              | Some colon -> (
+                  let path = String.sub trimmed 0 colon and rest = String.sub trimmed (colon + 1) (String.length trimmed - colon - 1) in
+                  let digits = String.of_seq (Seq.take_while (fun c -> c >= '0' && c <= '9') (String.to_seq rest)) in
+                  match (int_of_string_opt digits, file t path) with
+                  | Some line, `File -> Some ({ path; line = Some line } : Protocol.citation)
+                  | _, (`File | `Missing) -> None)
+              | None -> ( match file t trimmed with `File -> Some { path = trimmed; line = None } | `Missing -> None))
+            (words answer)
+        in
+        List.fold_left
+          (fun kept (citation : Protocol.citation) ->
+            match (List.mem citation kept, citation.line, List.exists (fun (known : Protocol.citation) -> known.path = citation.path) kept) with
+            | true, _, _ | false, None, true -> kept
+            | false, (Some _ | None), _ -> kept @ [ citation ])
+          [] (found @ List.map (fun path -> ({ path; line = None } : Protocol.citation)) (List.rev !read))
+      in
+      ( question,
+        Telemetry.Span.lwt Entry "agents.ask" [ ("teaide.question", `String key) ] @@ fun _ ->
+        let* () = Integration.Hub.connected t.hub in
+        let+ report =
+          Session.solve world ~on ~cancelled:(fst (Lwt.wait ()))
+            (String.concat "\n\n"
+               [
+                 "Answer this question about the project: " ^ text;
+                 "Read and search the project first; nothing can be changed. Then reply in plain text, without a program: \
+                  the answer in Markdown, citing the files it rests on as path:line.";
+               ])
+        in
+        match report.ending with
+        | Ok answer ->
+            let sources = cited answer in
+            append t (Question_answered { question; answer; sources; tokens = !spent });
+            Ok { answer; sources }
+        | Error stop ->
+            let fault : Protocol.question_fault =
+              match stop with
+              | Cancelled -> Ask_stopped { cause = Person_stopped }
+              | Llm_failed problem ->
+                  Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
+              | Never_compiled report -> Ask_never_compiled { report }
+              | Too_many_programs -> Ask_exhausted
+              | Unanswered | Discarded -> Ask_unanswered
+              | Open_hole hole -> Ask_hole_open { question = hole }
+            in
+            append t (Question_failed { question; fault });
+            Error fault ))
+    (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))

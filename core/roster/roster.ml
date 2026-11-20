@@ -14,6 +14,9 @@ type schedule = {
   phase : phase;
 }
 
+(** What a tool's argument holds, as its JSON Schema says. *)
+type shape = Text | Whole | Items | One_of of string list
+
 (** Where a schedule stands now: firing when due, waiting for its last goal, or done with its runs. *)
 type standing = Due of float | Held of { goal : string; due : float } | Spent
 
@@ -59,7 +62,7 @@ let problem (problem : Protocol.problem) =
   | `Assoc (("tag", tag) :: fields) -> `Assoc (("code", tag) :: fields)
   | other -> failed "refused" [ ("problem", other) ]
 
-let host log ~session agents hub =
+let host log ~session ~project agents hub =
   let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources (Log.since log 0))) in
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let number key arguments =
@@ -70,7 +73,7 @@ let host log ~session agents hub =
   in
   let fire (s : schedule) =
     let firing : Protocol.firing =
-      Result.fold ~ok:(fun goal -> Protocol.Started { goal }) ~error:(fun problem -> Protocol.Refused { problem }) (Agents.start agents s.text)
+      Result.fold ~ok:(fun goal -> Protocol.Started { goal }) ~error:(fun problem -> Protocol.Refused { problem }) (Agents.start agents ~context:[] s.text)
     in
     ignore (Log.append log ~session (Schedule_fired { schedule = Schedule_id s.id; firing }));
     firing
@@ -114,15 +117,159 @@ let host log ~session agents hub =
     `Assoc
       [
         ("type", `String "object");
-        ("properties", `Assoc (List.map (fun (key, kind, about) -> (key, `Assoc [ ("type", `String kind); ("description", `String about) ])) properties));
+        ( "properties",
+          `Assoc
+            (List.map
+               (fun (key, shape, about) ->
+                 ( key,
+                   `Assoc
+                     (("description", `String about)
+                     ::
+                     (match shape with
+                     | Text -> [ ("type", `String "string") ]
+                     | Whole -> [ ("type", `String "integer") ]
+                     | Items -> [ ("type", `String "array"); ("items", `Assoc [ ("type", `String "object") ]) ]
+                     | One_of choices -> [ ("type", `String "string"); ("enum", `List (List.map (fun choice -> `String choice) choices)) ])) ))
+               properties) );
         ("required", `List (List.map (fun key -> `String key) required));
       ]
   in
   let tool name about access properties required serve : Integration.Hub.served =
     { tool = { name; about; access; schema = object_of properties required }; serve }
   in
-  let goal_id = ("goal", "string", "A goal id, such as g12.") in
-  let schedule_id = ("schedule", "string", "A schedule id, such as s40.") in
+  let goal_id = ("goal", Text, "A goal id, such as g12.") in
+  let viewer_id = ("viewer", Text, "The viewer's id, which the shell keeps per browser.") in
+  let context_argument =
+    ( "context",
+      Items,
+      "What to point the agents at: items such as {kind: file, path}, {kind: lines, path, first, last}, {kind: selection, path, \
+       first, last, text}, {kind: symbol, name, path, line}, {kind: terminal, terminal}, {kind: output, terminal, text}, {kind: \
+       commit, hash}, {kind: diff, path}, {kind: problem, path, line, message}, {kind: url, url}, {kind: result, integration, \
+       tool, arguments} or {kind: goal, goal}." )
+  in
+  let resolved arguments found =
+    Lwt.bind
+      (match Assist.Context.parse (Yojson.Safe.Util.member "context" arguments) with
+      | Error error -> Lwt.return_error error
+      | Ok items -> Assist.Context.resolve ~project ~hub log items)
+      (function Ok context -> found context | Error (`Context error) -> Lwt.return_error (Assist.Context.json_of_error error))
+  in
+  let tag_of_kind kind = Yojson.Safe.Util.(to_string (member "tag" (Protocol.notice_kind_to_json kind))) in
+  let questions events =
+    List.filter_map
+      (fun (event : Protocol.event) ->
+        match event.body with
+        | Question_asked { question = Question_id id as question; text; items } ->
+            let later = List.filter (fun (later : Protocol.event) -> later.seq > event.seq) events in
+            let steps =
+              List.filter_map
+                (fun (later : Protocol.event) ->
+                  match later.body with Question_step { question = asked; description; _ } when asked = question -> Some (`String description) | _ -> None)
+                later
+            in
+            let settled =
+              List.find_map
+                (fun (later : Protocol.event) ->
+                  match later.body with
+                  | Question_answered { question = asked; answer; sources; tokens } when asked = question ->
+                      Some
+                        [
+                          ("state", `String "answered");
+                          ("answer", `String answer);
+                          ("sources", `List (List.map Protocol.citation_to_json sources));
+                          ("tokens", `Int tokens);
+                        ]
+                  | Question_failed { question = asked; fault } when asked = question ->
+                      Some [ ("state", `String "failed"); ("fault", Protocol.question_fault_to_json fault) ]
+                  | _ -> None)
+                later
+            in
+            Some
+              (`Assoc
+                ([
+                   ("id", `String id);
+                   ("text", `String text);
+                   ("time", `String (time event.ts));
+                   ("context", `List (List.map Protocol.context_item_to_json items));
+                   ("steps", `List steps);
+                 ]
+                @ Option.value ~default:[ ("state", `String "asking") ] settled))
+        | _ -> None)
+      events
+  in
+  let rules arguments =
+    let events = Log.since log 0 in
+    let applied touching =
+      List.map
+        (fun (applied : Assist.Rules.applied) ->
+          let given = Assist.Rules.to_protocol applied in
+          `Assoc
+            [
+              ("path", `String given.path);
+              ("scope", Protocol.rule_scope_to_json given.scope);
+              ("reason", Protocol.rule_reason_to_json given.reason);
+              ("fit", Protocol.fit_to_json given.fit);
+              ("bytes", `Int (String.length applied.rule.body));
+            ])
+        (Assist.Rules.applying ~cap:Assist.Rules.cap ~touching (Assist.Rules.found ~project ~touching))
+    in
+    match (text "path" arguments, text "goal" arguments) with
+    | Some path, _ -> Lwt.return_ok (`Assoc [ ("path", `String path); ("rules", `List (applied [ path ])) ])
+    | None, Some goal -> (
+        let agents =
+          List.filter_map
+            (fun (event : Protocol.event) ->
+              match event.body with Agent_spawned { agent; goal = Goal_id owner; task; _ } when owner = goal -> Some (agent, task) | _ -> None)
+            events
+        in
+        match agents with
+        | [] -> Lwt.return_error (failed "unknown_goal" [ ("goal", `String goal) ])
+        | _ :: _ ->
+            Lwt.return_ok
+              (`Assoc
+                [
+                  ("goal", `String goal);
+                  ( "rules",
+                    `List
+                      (List.concat_map
+                         (fun (Protocol.Agent_id id as agent, task) ->
+                           List.map
+                             (fun (given : Protocol.rule_applied) ->
+                               `Assoc
+                                 [
+                                   ("agent", `String id);
+                                   ("task", `String task);
+                                   ("path", `String given.path);
+                                   ("scope", Protocol.rule_scope_to_json given.scope);
+                                   ("reason", Protocol.rule_reason_to_json given.reason);
+                                   ("fit", Protocol.fit_to_json given.fit);
+                                 ])
+                             (Option.value ~default:[]
+                                (List.fold_left
+                                   (fun last (event : Protocol.event) ->
+                                     match event.body with Agent_ruled { agent = ruled; rules } when ruled = agent -> Some rules | _ -> last)
+                                   None events)))
+                         agents) );
+                ]))
+    | None, None ->
+        Lwt.return_ok
+          (`Assoc
+            [
+              ( "rules",
+                `List
+                  (List.map
+                     (fun (rule : Assist.Rules.t) ->
+                       `Assoc
+                         [
+                           ("path", `String rule.path);
+                           ("scope", Protocol.rule_scope_to_json (Assist.Rules.described rule));
+                           ("bytes", `Int (String.length rule.body));
+                         ])
+                     (Assist.Rules.everywhere ~project)) );
+            ])
+  in
+
+  let schedule_id = ("schedule", Text, "A schedule id, such as s40.") in
   let timeline arguments =
     needed "id" arguments (fun id ->
         let concerned = Hashtbl.create 8 in
@@ -232,7 +379,7 @@ let host log ~session agents hub =
       tool "goals" "Every goal: its text, agents, how many are done or failed, the tokens spent, its budget and whether it ended." Integration.Client.Reads []
         [] (fun _ -> Lwt.return_ok (`Assoc [ ("goals", rows "goals") ]));
       tool "agents" "Every agent, or only those of one goal: its task, state, current step and tokens." Integration.Client.Reads
-        [ ("goal", "string", "Only the agents of this goal.") ] [] (fun arguments ->
+        [ ("goal", Text, "Only the agents of this goal.") ] [] (fun arguments ->
           let all = match rows "agents" with `List agents -> agents | _ -> [] in
           Lwt.return_ok
             (`Assoc
@@ -246,24 +393,99 @@ let host log ~session agents hub =
       tool "waiting" "What waits for the person in the review queue: questions, diffs, consents and merge conflicts." Integration.Client.Reads [] []
         (fun _ -> Lwt.return_ok (`Assoc [ ("waiting", rows "decisions") ]));
       tool "timeline" "The log of one agent or goal: steps, files touched, questions, diffs, consents, merges and how it ended." Integration.Client.Reads
-        [ ("id", "string", "An agent id (a3) or a goal id (g1).") ] [ "id" ] timeline;
+        [ ("id", Text, "An agent id (a3) or a goal id (g1).") ] [ "id" ] timeline;
       tool "usage" "Tokens spent: in total and per goal, against each goal's budget, with the model that ran it." Integration.Client.Reads [] [] usage;
       tool "wait" "Waits until a goal ends or something of it waits for the person, at most the given seconds." Integration.Client.Reads
-        [ goal_id; ("seconds", "integer", "How long to wait, 1 to 600; 60 by default.") ] [ "goal" ] wait;
+        [ goal_id; ("seconds", Whole, "How long to wait, 1 to 600; 60 by default.") ] [ "goal" ] wait;
       tool "start_goal" "Starts a goal: a planner splits it into parts and an agent per part works in its own worktree." Integration.Client.Changes
-        [ ("text", "string", "What the agents should do.") ] [ "text" ] (fun arguments ->
+        [ ("text", Text, "What the agents should do."); context_argument ] [ "text" ] (fun arguments ->
           needed "text" arguments (fun text ->
-              Lwt.return
-                (Result.fold
-                   ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ]))
-                   ~error:(fun refused -> Error (problem refused))
-                   (Agents.start agents text))));
+              resolved arguments (fun context ->
+                  Lwt.return
+                    (Result.fold
+                       ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ]))
+                       ~error:(fun refused -> Error (problem refused))
+                       (Agents.start agents ~context text)))));
+      tool "ask" "Answers a question about the project from a read-only session: it reads and searches, changes nothing and starts no goal."
+        Integration.Client.Changes
+        [ ("question", Text, "What to find out about the project."); context_argument ]
+        [ "question" ]
+        (fun arguments ->
+          needed "question" arguments (fun question ->
+              resolved arguments (fun context ->
+                  match Agents.ask agents ~context question with
+                  | Error refused -> Lwt.return_error (problem refused)
+                  | Ok (Question_id id, outcome) ->
+                      Lwt.map
+                        (function
+                          | Ok ({ answer; sources } : Agents.answered) ->
+                              Ok
+                                (`Assoc
+                                  [
+                                    ("question", `String id);
+                                    ("answer", `String answer);
+                                    ("sources", `List (List.map Protocol.citation_to_json sources));
+                                  ])
+                          | Error fault -> Error (failed "question_failed" [ ("question", `String id); ("fault", Protocol.question_fault_to_json fault) ]))
+                        outcome)));
+      tool "questions" "Every question asked in Ask mode: its text, context, steps, and the answer with its sources or why it failed."
+        Integration.Client.Reads [] [] (fun _ -> Lwt.return_ok (`Assoc [ ("questions", `List (questions (Log.since log 0))) ]));
+      tool "rules" "Which project rules apply, and why: to a path, to the agents of a goal, or every rule in the project."
+        Integration.Client.Reads
+        [ ("path", Text, "A file, such as app/api/posts/route.ts."); goal_id ]
+        [] rules;
+      tool "notifications" "What the person heard about: questions, consents, diffs, conflicts, agents finishing or failing, goals ending, answers."
+        Integration.Client.Reads
+        [ viewer_id ]
+        [] (fun arguments ->
+          let events = Log.since log 0 in
+          let feed = Assist.Notice.feed events in
+          let state = Assist.Viewer.fold ~viewer:(Option.value ~default:"" (text "viewer" arguments)) events in
+          Lwt.return_ok
+            (`Assoc
+              [
+                ("notifications", `List (List.map (Assist.Notice.json events) feed));
+                ("unread", `Int (List.length (Assist.Viewer.unread state feed)));
+                ("seen", `Int state.seen);
+              ]));
+      tool "viewer" "What one viewer chose: Ask or Goal in the command line, which notices reach them, and how far they read."
+        Integration.Client.Reads [ viewer_id ] [ "viewer" ] (fun arguments ->
+          needed "viewer" arguments (fun viewer -> Lwt.return_ok (Assist.Viewer.json (Assist.Viewer.fold ~viewer (Log.since log 0)))));
+      tool "notify" "Turns one kind of notice on or off for a viewer." Integration.Client.Changes
+        [ viewer_id; ("kind", One_of (List.map tag_of_kind Assist.Notice.kinds), "The kind of notice."); ("choice", One_of [ "on"; "off" ], "on or off.") ]
+        [ "viewer"; "kind"; "choice" ]
+        (fun arguments ->
+          needed "viewer" arguments (fun viewer ->
+              needed "kind" arguments (fun written ->
+                  needed "choice" arguments (fun choice ->
+                      match
+                        ( List.find_opt (fun kind -> tag_of_kind kind = written) Assist.Notice.kinds,
+                          match choice with "on" -> Some Protocol.Notify_on | "off" -> Some Protocol.Notify_off | _ -> None )
+                      with
+                      | Some kind, Some choice ->
+                          appended (Viewer_set { viewer; setting = Set_notify { kind; choice } }) (Assist.Viewer.json (Assist.Viewer.fold ~viewer (Log.since log 0)))
+                      | None, _ -> Lwt.return_error (failed "unknown_kind" [ ("kind", `String written) ])
+                      | _, None -> Lwt.return_error (failed "unknown_choice" [ ("choice", `String choice) ])))));
+      tool "mark_read" "Marks the notices up to a sequence number as read for a viewer." Integration.Client.Changes
+        [ viewer_id; ("seq", Whole, "The newest notice read.") ] [ "viewer"; "seq" ] (fun arguments ->
+          needed "viewer" arguments (fun viewer ->
+              match number "seq" arguments with
+              | Some seq -> appended (Viewer_set { viewer; setting = Set_seen { seq } }) (`Assoc [ ("seen", `Int seq) ])
+              | None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "seq") ])));
+      tool "set_mode" "Chooses whether a viewer's command line asks questions or starts goals." Integration.Client.Changes
+        [ viewer_id; ("mode", One_of [ "goal"; "ask" ], "goal or ask.") ] [ "viewer"; "mode" ] (fun arguments ->
+          needed "viewer" arguments (fun viewer ->
+              needed "mode" arguments (fun written ->
+                  match written with
+                  | "goal" -> appended (Viewer_set { viewer; setting = Set_mode { mode = Goal_mode } }) (`Assoc [ ("mode", `String written) ])
+                  | "ask" -> appended (Viewer_set { viewer; setting = Set_mode { mode = Ask_mode } }) (`Assoc [ ("mode", `String written) ])
+                  | other -> Lwt.return_error (failed "unknown_mode" [ ("mode", `String other) ]))));
       tool "stop_goal" "Stops a running goal and all of its agents." Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
           needed "goal" arguments (fun goal ->
               Lwt.return
                 (Result.fold ~ok:(fun () -> Ok (`Assoc [ ("goal", `String goal) ])) ~error:(fun refused -> Error (problem refused))
                    (Agents.stop_goal agents (Goal_id goal)))));
-      tool "stop_agent" "Stops one running agent." Integration.Client.Changes [ ("agent", "string", "An agent id, such as a3.") ] [ "agent" ]
+      tool "stop_agent" "Stops one running agent." Integration.Client.Changes [ ("agent", Text, "An agent id, such as a3.") ] [ "agent" ]
         (fun arguments ->
           needed "agent" arguments (fun agent ->
               Lwt.return
@@ -276,9 +498,9 @@ let host log ~session agents hub =
       tool "schedule_goal" "Starts the same goal again every given number of minutes, a new goal each time, until it has run the given times."
         Integration.Client.Changes
         [
-          ("text", "string", "What the agents should do on each run.");
-          ("every_minutes", "integer", "Minutes between runs, at least 1.");
-          ("runs", "integer", "Stop after this many runs; forever when left out.");
+          ("text", Text, "What the agents should do on each run.");
+          ("every_minutes", Whole, "Minutes between runs, at least 1.");
+          ("runs", Whole, "Stop after this many runs; forever when left out.");
         ]
         [ "text"; "every_minutes" ]
         (fun arguments ->

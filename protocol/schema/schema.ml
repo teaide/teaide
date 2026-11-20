@@ -49,10 +49,25 @@ let protocol =
       carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest));
     }
   in
+  let named tag constructor fields =
+    { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
+  in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question" ];
     records =
-      [ { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] } ];
+      [
+        { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
+        {
+          name = "context_item";
+          fields = [ field "source" (Variant "context_source"); field "fit" (Variant "fit"); field "bytes" Int ];
+        };
+        {
+          name = "rule_applied";
+          fields =
+            [ field "path" String; field "scope" (Variant "rule_scope"); field "reason" (Variant "rule_reason"); field "fit" (Variant "fit") ];
+        };
+        { name = "citation"; fields = [ field "path" String; field "line" (Option Int) ] };
+      ];
     variants =
       [
         {
@@ -252,6 +267,85 @@ let protocol =
             ];
         };
         {
+          name = "fit";
+          cases = [ case "whole" []; case "clipped" [ field "kept" Int; field "total" Int ]; case "left_out" [] ];
+        };
+        {
+          name = "context_source";
+          cases =
+            [
+              named "file" "of_file" [ field "path" String ];
+              named "lines" "of_lines" [ field "path" String; field "first" Int; field "last" Int ];
+              named "selection" "of_selection" [ field "path" String; field "first" Int; field "last" Int ];
+              named "symbol" "of_symbol" [ field "name" String; field "path" String; field "line" Int ];
+              named "terminal" "of_terminal" [ field "terminal" String ];
+              named "output" "of_output" [ field "terminal" String ];
+              named "commit" "of_commit" [ field "hash" String ];
+              named "diff" "of_diff" [ field "path" String ];
+              named "problem" "of_problem" [ field "path" String; field "line" Int; field "message" String ];
+              named "url" "of_url" [ field "url" String ];
+              named "result" "of_tool" [ field "integration" String; field "tool" String ];
+              named "goal" "of_goal" [ field "goal" (Id "goal") ];
+            ];
+        };
+        {
+          name = "rule_scope";
+          cases =
+            [
+              named "always" "applies_always" [];
+              named "within" "applies_within" [ field "directory" String ];
+              named "globs" "applies_to_globs" [ field "globs" (List String) ];
+              named "on_request" "applies_on_request" [ field "description" String ];
+            ];
+        };
+        {
+          name = "rule_reason";
+          cases =
+            [
+              named "always" "because_always" [];
+              named "inside" "because_inside" [ field "path" String; field "directory" String ];
+              named "touches" "because_touches" [ field "path" String; field "glob" String ];
+              named "listed" "because_listed" [];
+            ];
+        };
+        {
+          name = "question_fault";
+          cases =
+            [
+              named "program_never_compiled" "ask_never_compiled" [ field "report" String ];
+              named "model_unreachable" "ask_unreachable" [ field "fault" (Variant "model_fault") ];
+              named "programs_exhausted" "ask_exhausted" [];
+              named "reply_missing" "ask_unanswered" [];
+              named "hole_open" "ask_hole_open" [ field "question" String ];
+              named "stopped" "ask_stopped" [ field "cause" (Variant "stop_cause") ];
+            ];
+        };
+        {
+          name = "notice_kind";
+          cases =
+            [
+              named "question" "about_question" [];
+              named "consent" "about_consent" [];
+              named "diff" "about_diff" [];
+              named "conflict" "about_conflict" [];
+              named "finished" "about_finish" [];
+              named "failed" "about_failure" [];
+              named "goal_ended" "about_goal_end" [];
+              named "answered" "about_answer" [];
+            ];
+        };
+        { name = "notify"; cases = [ named "on" "notify_on" []; named "off" "notify_off" [] ] };
+        { name = "command_mode"; cases = [ named "goal" "goal_mode" []; named "ask" "ask_mode" [] ] };
+        {
+          name = "viewer_setting";
+          cases =
+            [
+              named "notify" "set_notify" [ field "kind" (Variant "notice_kind"); field "choice" (Variant "notify") ];
+              named "mode" "set_mode" [ field "mode" (Variant "command_mode") ];
+              named "seen" "set_seen" [ field "seq" Int ];
+            ];
+        };
+        {
           name = "firing";
           cases = [ case "started" [ field "goal" (Id "goal") ]; case "refused" [ field "problem" (Variant "problem") ] ];
         };
@@ -367,6 +461,28 @@ let protocol =
         { kind = "schedule.resumed"; fields = [ field "schedule" (Id "schedule") ] };
         { kind = "schedule.deleted"; fields = [ field "schedule" (Id "schedule") ] };
         { kind = "schedule.fired"; fields = [ field "schedule" (Id "schedule"); field "firing" (Variant "firing") ] };
+        { kind = "goal.contexted"; fields = [ field "goal" (Id "goal"); field "items" (List (Record "context_item")) ] };
+        { kind = "agent.ruled"; fields = [ field "agent" (Id "agent"); field "rules" (List (Record "rule_applied")) ] };
+        {
+          kind = "question.asked";
+          fields = [ field "question" (Id "question"); field "text" String; field "items" (List (Record "context_item")) ];
+        };
+        {
+          kind = "question.step";
+          fields = [ field "question" (Id "question"); field "step" Int; field "description" String ];
+        };
+        {
+          kind = "question.answered";
+          fields =
+            [
+              field "question" (Id "question");
+              field "answer" String;
+              field "sources" (List (Record "citation"));
+              field "tokens" Int;
+            ];
+        };
+        { kind = "question.failed"; fields = [ field "question" (Id "question"); field "fault" (Variant "question_fault") ] };
+        { kind = "viewer.set"; fields = [ field "viewer" String; field "setting" (Variant "viewer_setting") ] };
       ];
     commands =
       [

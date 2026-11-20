@@ -60,6 +60,9 @@ end = struct
       "branch";
       "plug";
       "notification/20";
+      "task/20";
+      "rule";
+      "chat";
       "bot/20";
       "meter/20";
       "connect/20";
