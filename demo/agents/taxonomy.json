@@ -16,7 +16,7 @@
       "",
       "main : Task String String",
       "main =",
-      "    Sentry.searchIssues",
+      "    Sentry.searchIssues { organizationSlug = \"taxonomy\" } Sentry.searchIssuesOptions",
       "        |> mapErr (\\_ -> \"Sentry did not answer\")",
       "        |> andThen",
       "            (\\issues ->",
@@ -56,7 +56,11 @@
         "",
         "main : Task String String",
         "main =",
-        "    Sentry.getIssueDetails { issueId = \"TAXONOMY-4F\" }",
+        "    let",
+        "        options =",
+        "            Sentry.getIssueDetailsOptions",
+        "    in",
+        "    Sentry.getIssueDetails { options | organizationSlug = Just \"taxonomy\", issueId = Just \"TAXONOMY-4F\" }",
         "        |> mapErr (\\_ -> \"Sentry did not answer\")",
         "        |> andThen",
         "            (\\issue ->",
@@ -184,10 +188,11 @@
         "",
         "main : Task String String",
         "main =",
-        "    Slack.slackPostMessage",
+        "    Slack.slackSendMessage",
         "        { channelId = \"C01\"",
-        "        , text = \"GET /api/posts fails with TAXONOMY-4F: prod still runs the 1.3.2 Prisma client after the author_id migration. A fix that answers 503 instead of crashing is in review in TeaIDE.\"",
+        "        , message = \"GET /api/posts fails with TAXONOMY-4F: prod still runs the 1.3.2 Prisma client after the author_id migration. A fix that answers 503 instead of crashing is in review in TeaIDE.\"",
         "        }",
+        "        { threadTs = Nothing, replyBroadcast = Nothing, draftId = Nothing }",
         "        |> mapErr (\\_ -> \"Slack did not take the message\")",
         "```"
        ],
@@ -196,7 +201,7 @@
       },
       {
        "reply": [
-        "The summary for #taxonomy-dev went through Slack.slackPostMessage; the value above says whether Slack took it."
+        "The summary for #taxonomy-dev went through Slack.slackSendMessage; the value above says whether Slack took it."
        ],
        "input": 6500,
        "output": 80

@@ -28,7 +28,7 @@ type Origin
 {-| How a failed event is started again.
 -}
 type Fix
-    = Redeploy String
+    = Redeploy Rebuild
     | Rerun Int
     | Retry Int
 
@@ -41,6 +41,10 @@ type Verdict
     | Passed
     | Stopped
     | Failed Fix
+
+
+type alias Rebuild =
+    { team : String, id : String, project : String, target : String }
 
 
 type alias Event =
@@ -68,9 +72,11 @@ type Outcome
 
 
 type alias Model =
-    { vercel : Feed (List Event)
+    { team : Maybe String
+    , vercel : Feed (List Event)
     , actions : Feed (List Event)
     , gitlab : Feed (List Event)
+    , projects : List String
     , focus : Focus
     , jobs : Feed (List Job)
     , log : Feed (List String)
@@ -79,9 +85,11 @@ type alias Model =
 
 
 type Msg
-    = GotVercel (Feed (List Event))
+    = GotTeam (Maybe String)
+    | GotVercel (Feed (List Event))
     | GotActions (Feed (List Event))
     | GotGitlab (Feed (List Event))
+    | GotProjects (List String)
     | GotJobs (Feed (List Job))
     | GotLog (Feed (List String))
     | Inspect Int
@@ -92,9 +100,11 @@ type Msg
 main =
     Live.program
         { init =
-            ( { vercel = Waiting
+            ( { team = Nothing
+              , vercel = Waiting
               , actions = Waiting
               , gitlab = Waiting
+              , projects = []
               , focus = LatestFailure
               , jobs = Waiting
               , log = Waiting
@@ -172,20 +182,37 @@ subscriptions model =
                 _ ->
                     Nothing
 
-        deployment =
+        clock newest created =
+            let
+                minutes =
+                    created // 60000
+
+                pad n =
+                    String.padLeft 2 '0' (String.fromInt n)
+
+                hhmm =
+                    pad (modBy 1440 minutes // 60) ++ ":" ++ pad (modBy 60 minutes)
+            in
+            if created // 86400000 == newest // 86400000 then
+                hhmm
+
+            else
+                "earlier " ++ hhmm
+
+        deployment team newest =
             Decode.map7
                 (\id project state target branch commit ( author, created ) ->
-                    { time = created
+                    { time = clock newest created
                     , origin = FromVercel
                     , title = project ++ ": " ++ commit
-                    , ref = branch ++ " → " ++ target
+                    , ref = branch ++ " → " ++ Maybe.withDefault "preview" target
                     , author = author
-                    , verdict = state id
+                    , verdict = state { team = team, id = id, project = project, target = Maybe.withDefault "preview" target }
                     }
                 )
-                (Decode.field "id" Decode.string)
-                (Decode.field "project" Decode.string)
-                (Decode.field "state"
+                (Decode.field "uid" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "readyState"
                     (chosen
                         (\tag ->
                             case tag of
@@ -213,10 +240,23 @@ subscriptions model =
                         Decode.string
                     )
                 )
-                (Decode.field "target" Decode.string)
-                (Decode.field "branch" Decode.string)
-                (Decode.field "commit" Decode.string)
-                (Decode.map2 Tuple.pair (Decode.field "author" Decode.string) (Decode.field "created" Decode.string))
+                (Decode.field "target" (Decode.nullable Decode.string))
+                (Decode.oneOf [ Decode.at [ "meta", "githubCommitRef" ] Decode.string, Decode.succeed "" ])
+                (Decode.oneOf [ Decode.at [ "meta", "githubCommitMessage" ] Decode.string, Decode.succeed "" ])
+                (Decode.map2 Tuple.pair
+                    (Decode.oneOf [ Decode.at [ "meta", "githubCommitAuthorName" ] Decode.string, Decode.at [ "creator", "username" ] Decode.string ])
+                    (Decode.field "created" Decode.int)
+                )
+
+        vercelFeed value =
+            GotVercel
+                (feed
+                    (Decode.field "deployments" (Decode.list (Decode.field "created" Decode.int))
+                        |> Decode.map (List.foldl max 0)
+                        |> Decode.andThen (\newest -> Decode.field "deployments" (Decode.list (deployment (Maybe.withDefault "" model.team) newest)))
+                    )
+                    value
+                )
 
         workflowRun =
             Decode.map7
@@ -260,11 +300,11 @@ subscriptions model =
                 (Decode.field "started" Decode.string)
 
         pipeline =
-            Decode.map6
-                (\id branch state stage author created ->
+            Decode.map5
+                (\id branch state author created ->
                     { time = created
                     , origin = FromGitlab
-                    , title = "Pipeline #" ++ String.fromInt id ++ " · " ++ stage
+                    , title = "Pipeline #" ++ String.fromInt id
                     , ref = branch
                     , author = author
                     , verdict = state id
@@ -300,9 +340,8 @@ subscriptions model =
                         Decode.string
                     )
                 )
-                (Decode.field "stage" Decode.string)
-                (Decode.field "author" Decode.string)
-                (Decode.field "created" Decode.string)
+                (Decode.oneOf [ Decode.at [ "user", "name" ] Decode.string, Decode.succeed "" ])
+                (Decode.field "created_at" Decode.string)
 
         job =
             Decode.map3 Job
@@ -311,10 +350,53 @@ subscriptions model =
                 (Decode.field "failed_step" (Decode.nullable Decode.string))
     in
     Sub.batch
-        ([ Vercel.listDeploymentsFeed none (\value -> GotVercel (feed (Decode.field "deployments" (Decode.list deployment)) value))
+        ([ Vercel.listTeamsFeed none (\value -> GotTeam (Decode.decodeValue (Decode.field "teams" (Decode.index 0 (Decode.field "id" Decode.string))) value |> Result.toMaybe))
          , Actions.listWorkflowRunsFeed none (\value -> GotActions (feed (Decode.field "workflow_runs" (Decode.list workflowRun)) value))
-         , Gitlab.listPipelinesFeed none (\value -> GotGitlab (feed (Decode.field "pipelines" (Decode.list pipeline)) value))
+         , Gitlab.listProjectsFeed none
+            (\value ->
+                GotProjects
+                    (Result.withDefault []
+                        (Decode.decodeValue
+                            (Decode.field "projects" (Decode.list (Decode.oneOf [ Decode.field "fullPath" Decode.string, Decode.field "path_with_namespace" Decode.string ])))
+                            value
+                        )
+                    )
+            )
          ]
+            ++ (model.team
+                    |> Maybe.map (\team -> [ Vercel.listDeploymentsFeed (Encode.object [ ( "teamId", Encode.string team ), ( "limit", Encode.int 20 ) ]) vercelFeed ])
+                    |> Maybe.withDefault []
+               )
+            ++ List.map
+                (\project -> Gitlab.listPipelinesFeed (Encode.object [ ( "id", Encode.string project ) ]) (\value ->
+                        GotGitlab
+                            (feed
+                                (Decode.list pipeline
+                                    |> Decode.map
+                                        (\events ->
+                                            let
+                                                today =
+                                                    List.maximum (List.map (\event -> String.left 10 event.time) events)
+                                            in
+                                            List.map
+                                                (\event ->
+                                                    { event
+                                                        | time =
+                                                            if Just (String.left 10 event.time) == today then
+                                                                String.slice 11 16 event.time
+
+                                                            else
+                                                                "earlier " ++ String.slice 11 16 event.time
+                                                    }
+                                                )
+                                                events
+                                        )
+                                )
+                                value
+                            )
+                    )
+                )
+                (List.take 1 model.projects)
             ++ (run
                     |> Maybe.map (\id -> [ Actions.listWorkflowJobsFeed (Encode.object [ ( "run_id", Encode.int id ) ]) (\value -> GotJobs (feed (Decode.field "jobs" (Decode.list job)) value)) ])
                     |> Maybe.withDefault []
@@ -329,6 +411,9 @@ subscriptions model =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        GotTeam team ->
+            ( { model | team = team }, Cmd.none )
+
         GotVercel events ->
             ( { model | vercel = events }, Cmd.none )
 
@@ -337,6 +422,9 @@ update msg model =
 
         GotGitlab events ->
             ( { model | gitlab = events }, Cmd.none )
+
+        GotProjects projects ->
+            ( { model | projects = projects }, Cmd.none )
 
         GotJobs jobs ->
             ( { model | jobs = jobs }, Cmd.none )
@@ -351,14 +439,30 @@ update msg model =
             ( { model | outcome = Asking fix }
             , Live.attempt (Ran fix)
                 (case fix of
-                    Redeploy id ->
-                        Vercel.redeploy (Encode.object [ ( "deploymentId", Encode.string id ) ])
+                    Redeploy rebuild ->
+                        Vercel.createDeployment
+                            (Encode.object
+                                [ ( "teamId", Encode.string rebuild.team )
+                                , ( "requestBody"
+                                  , Encode.object
+                                        [ ( "name", Encode.string rebuild.project )
+                                        , ( "deploymentId", Encode.string rebuild.id )
+                                        , ( "target", Encode.string rebuild.target )
+                                        ]
+                                  )
+                                ]
+                            )
 
                     Rerun id ->
                         Actions.rerunFailedJobs (Encode.object [ ( "run_id", Encode.int id ) ])
 
                     Retry id ->
-                        Gitlab.retryPipeline (Encode.object [ ( "pipeline_id", Encode.int id ) ])
+                        Gitlab.savePipeline
+                            (Encode.object
+                                (List.map (\project -> ( "project_id", Encode.string project )) (List.take 1 model.projects)
+                                    ++ [ ( "pipeline_id", Encode.int id ), ( "action", Encode.string "retry" ) ]
+                                )
+                            )
                 )
             )
 
@@ -377,8 +481,8 @@ view model =
 
         described fix =
             case fix of
-                Redeploy id ->
-                    "Vercel: redeploy " ++ id
+                Redeploy rebuild ->
+                    "Vercel: redeploy " ++ rebuild.id
 
                 Rerun id ->
                     "Actions: rerun the failed jobs of run " ++ String.fromInt id

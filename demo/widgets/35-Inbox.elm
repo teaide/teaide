@@ -71,7 +71,7 @@ main =
         , subscriptions =
             \model ->
                 Sub.batch
-                    ([ Gmail.searchEmailsFeed (Json.Encode.object []) GotMail
+                    ([ Gmail.searchThreadsFeed (Json.Encode.object [ ( "query", Json.Encode.string "in:inbox" ) ]) GotMail
                      , Zendesk.getTicketsFeed (Json.Encode.object []) GotTickets
                      , Intercom.searchConversationsFeed (Json.Encode.object []) GotConversations
                      , Telegram.getChatsFeed (Json.Encode.object []) GotChats
@@ -123,8 +123,10 @@ update msg model =
         GotMail value ->
             ( { model
                 | mail =
-                    received "messages"
-                        (Json.Decode.map5
+                    received "threads"
+                        (Json.Decode.andThen
+                            (\messages -> Maybe.withDefault (Json.Decode.fail "a thread without messages") (Maybe.map Json.Decode.succeed (List.head (List.reverse messages))))
+                            (Json.Decode.field "messages" (Json.Decode.list (Json.Decode.map5
                             (\( day, time ) from subject snippet labels ->
                                 { source = Mail
                                 , day = day
@@ -147,10 +149,11 @@ update msg model =
                                 }
                             )
                             (stamp "date")
-                            (text "from")
+                            (text "sender")
                             (text "subject")
                             (text "snippet")
-                            (Json.Decode.field "labels" (Json.Decode.list Json.Decode.string))
+                            (Json.Decode.field "labelIds" (Json.Decode.list Json.Decode.string))
+                        )))
                         )
                         value
               }

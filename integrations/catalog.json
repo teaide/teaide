@@ -264,7 +264,7 @@
       },
       "live": {
         "transport": "http",
-        "url": "https://mcp.atlassian.com/v2/mcp",
+        "url": "https://mcp.atlassian.com/v2/mcp?tools=all",
         "auth": "oauth"
       },
       "needs": [],
@@ -465,7 +465,7 @@
       },
       "live": {
         "transport": "http",
-        "url": "https://mcp.atlassian.com/v2/mcp",
+        "url": "https://mcp.atlassian.com/v2/mcp?tools=all",
         "auth": "oauth"
       },
       "needs": [],

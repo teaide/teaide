@@ -29,7 +29,7 @@ type Status
 
 
 type alias Incident =
-    { id : String, title : String, status : Status, service : String, urgency : String, created : String, assignee : String }
+    { id : String, title : String, status : Status, service : String, created : String, assignee : String }
 
 
 type alias Oncall =
@@ -37,7 +37,7 @@ type alias Oncall =
 
 
 type alias Issue =
-    { id : String, title : String, culprit : String, count : Int, users : Int, level : String, lastSeen : String }
+    { id : String, title : String, culprit : String, count : Int, users : Int, lastSeen : String }
 
 
 {-| One frame of a Sentry stack trace: file, function, line, column.
@@ -51,7 +51,7 @@ type alias Channel =
 
 
 type alias Pod =
-    { name : String, status : String, ready : String, restarts : Int, age : String, node : String }
+    { name : String, status : String, ready : String, restarts : Int, namespace : String, node : String }
 
 
 type alias Tail =
@@ -87,8 +87,10 @@ type Outcome
 
 type alias Model =
     { incidents : Feed (List Incident)
+    , urgent : Feed (List Incident)
     , oncalls : Feed (List Oncall)
     , errors : Feed (List Widget.Point)
+    , sentryOrg : Feed String
     , issues : Feed (List Issue)
     , pods : Feed (List Pod)
     , watched : Watched
@@ -110,8 +112,10 @@ type Jump
 
 type Msg
     = GotIncidents (Feed (List Incident))
+    | GotUrgent (Feed (List Incident))
     | GotOncalls (Feed (List Oncall))
     | GotErrors (Feed (List Widget.Point))
+    | GotSentryOrg (Feed String)
     | GotIssues (Feed (List Issue))
     | GotPods (Feed (List Pod))
     | GotTail (Feed Tail)
@@ -129,8 +133,10 @@ main =
     Live.program
         { init =
             ( { incidents = Waiting
+              , urgent = Waiting
               , oncalls = Waiting
               , errors = Waiting
+              , sentryOrg = Waiting
               , issues = Waiting
               , pods = Waiting
               , watched = Crashing
@@ -161,7 +167,7 @@ feed decoder value =
 
 incident : Decode.Decoder Incident
 incident =
-    Decode.map7 Incident
+    Decode.map6 Incident
         (Decode.field "id" Decode.string)
         (Decode.field "title" Decode.string)
         (Decode.field "status"
@@ -183,17 +189,16 @@ incident =
                     )
             )
         )
-        (Decode.field "service" Decode.string)
-        (Decode.field "urgency" Decode.string)
-        (Decode.field "created" Decode.string)
-        (Decode.field "assignee" Decode.string)
+        (Decode.at [ "service", "summary" ] Decode.string)
+        (Decode.field "created_at" (Decode.map (String.slice 11 16) Decode.string))
+        (Decode.oneOf [ Decode.field "assignments" (Decode.index 0 (Decode.at [ "assignee", "summary" ] Decode.string)), Decode.succeed "nobody" ])
 
 
 headline : Model -> Maybe Incident
 headline model =
-    case model.incidents of
+    case model.urgent of
         Ready incidents ->
-            incidents |> List.filter (\one -> one.urgency == "high" && one.status /= Resolved) |> List.head
+            incidents |> List.filter (\one -> one.status /= Resolved) |> List.head
 
         _ ->
             Nothing
@@ -248,31 +253,52 @@ subscriptions model =
                         _ ->
                             Nothing
 
-        tail =
-            Decode.map2 Tail
-                (Decode.field "pod" Decode.string)
-                (Decode.field "lines" (Decode.list Decode.string))
+        namespaceOf name =
+            case model.pods of
+                Ready pods ->
+                    pods |> List.filter (\one -> one.name == name) |> List.head |> Maybe.map .namespace |> Maybe.withDefault ""
+
+                _ ->
+                    ""
+
+        tail name =
+            Decode.map (\log -> Tail name (String.lines log)) Decode.string
+
+        cell key =
+            Decode.oneOf [ Decode.field key Decode.string, Decode.field key Decode.int |> Decode.map String.fromInt, Decode.succeed "" ]
+
+        podRow =
+            Decode.map6 Pod
+                (Decode.field "Name" Decode.string)
+                (cell "Status")
+                (cell "Ready")
+                (cell "Restarts" |> Decode.map (\shown -> String.words shown |> List.head |> Maybe.andThen String.toInt |> Maybe.withDefault 0))
+                (cell "Namespace")
+                (cell "Node")
     in
     Sub.batch
-        ([ Pagerduty.listIncidentsFeed none (\value -> GotIncidents (feed (Decode.field "incidents" (Decode.list incident)) value))
+        ([ Pagerduty.listIncidentsFeed none (\value -> GotIncidents (feed (Decode.field "response" (Decode.list incident)) value))
+         , Pagerduty.listIncidentsFeed
+            (Encode.object [ ( "urgencies", Encode.list Encode.string [ "high" ] ), ( "statuses", Encode.list Encode.string [ "triggered", "acknowledged" ] ) ])
+            (\value -> GotUrgent (feed (Decode.field "response" (Decode.list incident)) value))
          , Pagerduty.listOncallsFeed none
             (\value ->
                 GotOncalls
                     (feed
-                        (Decode.field "oncalls"
+                        (Decode.field "response"
                             (Decode.list
                                 (Decode.map4 Oncall
-                                    (Decode.field "schedule" Decode.string)
-                                    (Decode.field "level" Decode.int)
-                                    (Decode.field "user" Decode.string)
-                                    (Decode.field "end" Decode.string)
+                                    (Decode.oneOf [ Decode.at [ "schedule", "summary" ] Decode.string, Decode.succeed "Always" ])
+                                    (Decode.field "escalation_level" Decode.int)
+                                    (Decode.at [ "user", "summary" ] Decode.string)
+                                    (Decode.oneOf [ Decode.field "end" (Decode.map (String.left 10) Decode.string), Decode.succeed "further notice" ])
                                 )
                             )
                         )
                         value
                     )
             )
-         , Datadog.queryMetricsFeed (Encode.object [ ( "query", Encode.string ("error " ++ service model) ) ])
+         , Datadog.getDatadogMetricFeed (Encode.object [ ( "queries", Encode.list Encode.string [ "error " ++ service model ] ), ( "from", Encode.string "now-2h" ), ( "to", Encode.string "now" ) ])
             (\value ->
                 GotErrors
                     (feed
@@ -280,52 +306,16 @@ subscriptions model =
                             (\unit points -> List.map (\( time, rate ) -> { group = unit, key = time, value = rate }) points)
                             (Decode.field "unit" Decode.string)
                             (Decode.field "points"
-                                (Decode.list (Decode.map2 Tuple.pair (Decode.field "time" Decode.string) (Decode.field "value" Decode.float)))
+                                (Decode.list (Decode.map2 Tuple.pair (Decode.field "time" (Decode.map (String.slice 11 16) Decode.string)) (Decode.field "value" Decode.float)))
                             )
                         )
                         value
                     )
             )
-         , Sentry.searchIssuesFeed none
-            (\value ->
-                GotIssues
-                    (feed
-                        (Decode.field "issues"
-                            (Decode.list
-                                (Decode.map7 Issue
-                                    (Decode.field "id" Decode.string)
-                                    (Decode.field "title" Decode.string)
-                                    (Decode.field "culprit" Decode.string)
-                                    (Decode.field "count" Decode.int)
-                                    (Decode.field "users" Decode.int)
-                                    (Decode.field "level" Decode.string)
-                                    (Decode.field "lastSeen" Decode.string)
-                                )
-                            )
-                        )
-                        value
-                    )
-            )
-         , Kubernetes.podsListFeed none
-            (\value ->
-                GotPods
-                    (feed
-                        (Decode.field "pods"
-                            (Decode.list
-                                (Decode.map6 Pod
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "status" Decode.string)
-                                    (Decode.field "ready" Decode.string)
-                                    (Decode.field "restarts" Decode.int)
-                                    (Decode.field "age" Decode.string)
-                                    (Decode.field "node" Decode.string)
-                                )
-                            )
-                        )
-                        value
-                    )
-            )
-         , Slack.slackListChannelsFeed none
+         , Sentry.findOrganizationsFeed none (\value -> GotSentryOrg (feed (Decode.field "organizations" (Decode.index 0 (Decode.field "slug" Decode.string))) value))
+         , Kubernetes.resourcesListFeed (Encode.object [ ( "apiVersion", Encode.string "v1" ), ( "kind", Encode.string "Pod" ) ])
+            (\value -> GotPods (feed (Decode.oneOf [ Decode.field "items" (Decode.list podRow), Decode.list podRow ]) value))
+         , Slack.slackSearchChannelsFeed (Encode.object [ ( "query", Encode.string "" ) ])
             (\value ->
                 GotChannels
                     (feed
@@ -337,16 +327,27 @@ subscriptions model =
             ++ (incidentChannel model
                     |> Maybe.map
                         (\channel ->
-                            [ Slack.slackGetChannelHistoryFeed (Encode.object [ ( "channel_id", Encode.string channel.id ), ( "limit", Encode.int 20 ) ])
+                            [ Slack.slackReadChannelFeed (Encode.object [ ( "channel_id", Encode.string channel.id ), ( "limit", Encode.int 20 ) ])
                                 (\value ->
                 GotMessages
                     (feed
                         (Decode.field "messages"
-                            (Decode.list
-                                (Decode.map3 Message
-                                    (Decode.field "ts" Decode.string)
-                                    (Decode.field "user" Decode.string)
-                                    (Decode.field "text" Decode.string)
+                            (Decode.map List.reverse
+                                (Decode.list
+                                    (Decode.map3 Message
+                                        (Decode.map
+                                            (\ts ->
+                                                let
+                                                    seconds =
+                                                        Maybe.withDefault 0 (String.toInt (Maybe.withDefault "" (List.head (String.split "." ts))))
+                                                in
+                                                String.padLeft 2 '0' (String.fromInt (modBy 24 (seconds // 3600))) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 (seconds // 60)))
+                                            )
+                                            (Decode.field "ts" Decode.string)
+                                        )
+                                        (Decode.field "user_name" Decode.string)
+                                        (Decode.field "text" Decode.string)
+                                    )
                                 )
                             )
                         )
@@ -358,36 +359,73 @@ subscriptions model =
                     |> Maybe.withDefault []
                )
             ++ (pod
-                    |> Maybe.map (\name -> [ Kubernetes.podsLogFeed (Encode.object [ ( "name", Encode.string name ) ]) (\value -> GotTail (feed tail value)) ])
+                    |> Maybe.map (\name -> [ Kubernetes.podsLogFeed (Encode.object [ ( "name", Encode.string name ), ( "namespace", Encode.string (namespaceOf name) ), ( "tail", Encode.int 50 ) ]) (\value -> GotTail (feed (tail name) value)) ])
                     |> Maybe.withDefault []
                )
-            ++ (case model.issues of
-                    Ready issues ->
-                        issues
-                            |> List.filter (\one -> one.level == "error")
-                            |> List.head
-                            |> Maybe.map
-                                (\one ->
-                                    [ Sentry.getIssueDetailsFeed (Encode.object [ ( "issueId", Encode.string one.id ) ])
-                                        (\value ->
-                                            GotStack
-                                                (feed
-                                                    (Decode.field "stacktrace"
-                                                        (Decode.list
-                                                            (Decode.map4 Frame
-                                                                (Decode.field "filename" Decode.string)
-                                                                (Decode.field "function" Decode.string)
-                                                                (Decode.field "lineno" Decode.int)
-                                                                (Decode.field "colno" Decode.int)
-                                                            )
-                                                        )
-                                                    )
-                                                    value
+            ++ (case model.sentryOrg of
+                    Ready org ->
+                        Sentry.searchIssuesFeed
+                            (Encode.object
+                                [ ( "organizationSlug", Encode.string org )
+                                , ( "query", Encode.string "is:unresolved level:error" )
+                                , ( "sort", Encode.string "freq" )
+                                , ( "limit", Encode.int 5 )
+                                ]
+                            )
+                            (\value ->
+                                GotIssues
+                                    (feed
+                                        (Decode.field "issues"
+                                            (Decode.list
+                                                (Decode.map6 Issue
+                                                    (Decode.field "shortId" Decode.string)
+                                                    (Decode.field "title" Decode.string)
+                                                    (Decode.oneOf [ Decode.field "culprit" Decode.string, Decode.succeed "" ])
+                                                    (Decode.field "occurrences" Decode.int)
+                                                    (Decode.field "usersImpacted" Decode.int)
+                                                    (Decode.oneOf [ Decode.field "lastSeen" Decode.string, Decode.succeed "" ])
                                                 )
+                                            )
                                         )
-                                    ]
-                                )
-                            |> Maybe.withDefault []
+                                        value
+                                    )
+                            )
+                            :: (case model.issues of
+                                    Ready issues ->
+                                        issues
+                                            |> List.head
+                                            |> Maybe.map
+                                                (\one ->
+                                                    [ Sentry.getIssueDetailsFeed (Encode.object [ ( "organizationSlug", Encode.string org ), ( "issueId", Encode.string one.id ) ])
+                                                        (\value ->
+                                                            GotStack
+                                                                (feed
+                                                                    (Decode.at [ "event", "exceptions" ]
+                                                                        (Decode.index 0
+                                                                            (Decode.at [ "stacktrace", "frames" ]
+                                                                                (Decode.map List.reverse
+                                                                                    (Decode.list
+                                                                                        (Decode.map4 Frame
+                                                                                            (Decode.field "filename" Decode.string)
+                                                                                            (Decode.field "function" Decode.string)
+                                                                                            (Decode.field "lineNo" Decode.int)
+                                                                                            (Decode.field "colNo" Decode.int)
+                                                                                        )
+                                                                                    )
+                                                                                )
+                                                                            )
+                                                                        )
+                                                                    )
+                                                                    value
+                                                                )
+                                                        )
+                                                    ]
+                                                )
+                                            |> Maybe.withDefault []
+
+                                    _ ->
+                                        []
+                               )
 
                     _ ->
                         []
@@ -401,11 +439,17 @@ update msg model =
         GotIncidents incidents ->
             ( { model | incidents = incidents }, Cmd.none )
 
+        GotUrgent urgent ->
+            ( { model | urgent = urgent }, Cmd.none )
+
         GotOncalls oncalls ->
             ( { model | oncalls = oncalls }, Cmd.none )
 
         GotErrors errors ->
             ( { model | errors = errors }, Cmd.none )
+
+        GotSentryOrg org ->
+            ( { model | sentryOrg = org }, Cmd.none )
 
         GotIssues issues ->
             ( { model | issues = issues }, Cmd.none )
@@ -428,38 +472,25 @@ update msg model =
         Run action ->
             ( { model | outcome = Asking action }
             , Live.attempt (Ran action)
-                (case action of
-                    Acknowledge id ->
-                        Pagerduty.acknowledgeIncident (Encode.object [ ( "incident_id", Encode.string id ) ])
+                (Pagerduty.manageIncidents
+                    (Encode.object
+                        [ ( "manage_request"
+                          , Encode.object
+                                (case action of
+                                    Acknowledge id ->
+                                        [ ( "incident_ids", Encode.list Encode.string [ id ] ), ( "status", Encode.string "acknowledged" ) ]
 
-                    Resolve id ->
-                        Pagerduty.resolveIncident (Encode.object [ ( "incident_id", Encode.string id ) ])
+                                    Resolve id ->
+                                        [ ( "incident_ids", Encode.list Encode.string [ id ] ), ( "status", Encode.string "resolved" ) ]
+                                )
+                          )
+                        ]
+                    )
                 )
             )
 
-        Ran action (Ok value) ->
-            ( { model
-                | outcome = Did action
-                , incidents =
-                    case ( model.incidents, Decode.decodeValue incident value ) of
-                        ( Ready incidents, Ok changed ) ->
-                            Ready
-                                (List.map
-                                    (\one ->
-                                        if one.id == changed.id then
-                                            changed
-
-                                        else
-                                            one
-                                    )
-                                    incidents
-                                )
-
-                        _ ->
-                            model.incidents
-              }
-            , Cmd.none
-            )
+        Ran action (Ok _) ->
+            ( { model | outcome = Did action }, Cmd.none )
 
         Ran action (Err why) ->
             ( { model | outcome = Refused action why }, Cmd.none )
@@ -519,20 +550,7 @@ view model =
                     [ Widget.notification Widget.Error (described action) why ]
 
         culprit issues =
-            issues |> List.filter (\one -> one.level == "error") |> List.head
-
-        place written =
-            case List.reverse (String.split ":" written) of
-                number :: rest ->
-                    case String.toInt number of
-                        Just line ->
-                            Widget.link written (Open (String.join ":" (List.reverse rest)) line 1)
-
-                        Nothing ->
-                            Widget.code written
-
-                [] ->
-                    Widget.code written
+            List.head issues
 
         frames =
             case model.stack of
@@ -675,7 +693,7 @@ view model =
                                                         (\one ->
                                                             Widget.column
                                                                 [ Widget.notification Widget.Error one.id one.title
-                                                                , Widget.line [ Widget.muted "Where", place one.culprit ]
+                                                                , Widget.line [ Widget.muted "Where", Widget.text one.culprit ]
                                                                 , frames
                                                                 , case model.jumped of
                                                                     Steady ->

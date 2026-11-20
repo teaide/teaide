@@ -96,7 +96,7 @@ await page.waitForTimeout(500);
 await cdp.send("Profiler.start");
 const press = await measured(async () => {
   await page.evaluate(() => document.querySelector("#w-Counter cds-button").click());
-  await page.waitForTimeout(400);
+  await page.waitForFunction(() => /count: 1/.test(document.querySelector("#w-Counter")?.innerText ?? ""), null, { timeout: 10000 }).catch(() => {});
 });
 {
   const { profile } = await cdp.send("Profiler.stop");

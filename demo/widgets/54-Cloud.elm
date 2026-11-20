@@ -30,7 +30,7 @@ type Power
 
 
 type alias Instance =
-    { id : String, name : String, kind : String, zone : String, cpu : Int, power : Power }
+    { id : String, name : String, kind : String, zone : String, address : String, power : Power }
 
 
 type alias Zone =
@@ -42,7 +42,7 @@ type alias Container =
 
 
 type alias Deployment =
-    { name : String, replicas : Int, ready : Int, image : String }
+    { name : String, replicas : Int, ready : Int, namespace : String }
 
 
 {-| What the person asked the cloud to do.
@@ -51,7 +51,7 @@ type Action
     = Start String
     | Purge String
     | Restart String
-    | Scale String Int
+    | Scale Deployment Int
 
 
 {-| The last action and how it ended.
@@ -74,8 +74,7 @@ type alias Model =
 
 
 type Msg
-    = GotAlarms (Feed (List Alarm))
-    | GotInstances (Feed (List Instance))
+    = GotAws (Result String Decode.Value)
     | GotZones (Feed (List Zone))
     | GotContainers (Feed (List Container))
     | GotDeployments (Feed (List Deployment))
@@ -87,12 +86,23 @@ main =
     Live.program
         { init =
             ( { alarms = Waiting, instances = Waiting, zones = Waiting, containers = Waiting, deployments = Waiting, outcome = Quiet }
-            , Cmd.none
+            , Live.attempt GotAws (Aws.awsRunScript (Encode.object [ ( "code", Encode.string inventory ) ]))
             )
         , update = update
         , view = view
         , subscriptions = subscriptions
         }
+
+
+inventory : String
+inventory =
+    String.join "\n"
+        [ "result = {"
+        , "  \"instances\": await call_boto3(service_name=\"ec2\", operation_name=\"DescribeInstances\"),"
+        , "  \"alarms\": await call_boto3(service_name=\"cloudwatch\", operation_name=\"DescribeAlarms\", params={\"StateValue\": \"ALARM\"}),"
+        , "}"
+        , "result"
+        ]
 
 
 feed : Decode.Decoder a -> Decode.Value -> Feed a
@@ -112,54 +122,7 @@ subscriptions _ =
             Encode.object []
     in
     Sub.batch
-        [ Aws.getActiveAlarmsFeed none
-            (\value ->
-                GotAlarms
-                    (feed
-                        (Decode.field "alarms"
-                            (Decode.list
-                                (Decode.map5 Alarm
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "namespace" Decode.string)
-                                    (Decode.field "metric" Decode.string)
-                                    (Decode.field "threshold" Decode.string)
-                                    (Decode.field "since" Decode.string)
-                                )
-                            )
-                        )
-                        value
-                    )
-            )
-        , Aws.describeInstancesFeed none
-            (\value ->
-                GotInstances
-                    (feed
-                        (Decode.field "instances"
-                            (Decode.list
-                                (Decode.map6 Instance
-                                    (Decode.field "id" Decode.string)
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "type" Decode.string)
-                                    (Decode.field "az" Decode.string)
-                                    (Decode.field "cpu" Decode.int)
-                                    (Decode.field "state" Decode.string
-                                        |> Decode.map
-                                            (\state ->
-                                                case state of
-                                                    "running" ->
-                                                        Up
-
-                                                    _ ->
-                                                        Down state
-                                            )
-                                    )
-                                )
-                            )
-                        )
-                        value
-                    )
-            )
-        , Cloudflare.zonesListFeed none
+        [ Cloudflare.zonesListFeed none
             (\value ->
                 GotZones
                     (feed
@@ -177,51 +140,40 @@ subscriptions _ =
                         value
                     )
             )
-        , Docker.listContainersFeed none
+        , Docker.listContainersFeed (Encode.object [ ( "all", Encode.bool True ) ])
             (\value ->
-                GotContainers
-                    (feed
-                        (Decode.field "containers"
-                            (Decode.list
-                                (Decode.map5 Container
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "image" Decode.string)
-                                    (Decode.field "status" Decode.string)
-                                    (Decode.field "ports" Decode.string)
-                                    (Decode.map2
-                                        (\state status ->
-                                            case state of
-                                                "running" ->
-                                                    Up
+                let
+                    container =
+                        Decode.map5 Container
+                            (Decode.field "name" Decode.string)
+                            (Decode.oneOf [ Decode.at [ "config", "image" ] Decode.string, Decode.succeed "" ])
+                            (Decode.field "status" Decode.string)
+                            (Decode.oneOf [ Decode.at [ "state", "StartedAt" ] Decode.string |> Decode.map (\stamp -> String.left 16 (String.replace "T" " " stamp)), Decode.succeed "" ])
+                            (Decode.map2
+                                (\status code ->
+                                    case status of
+                                        "running" ->
+                                            Up
 
-                                                _ ->
-                                                    Down status
-                                        )
-                                        (Decode.field "state" Decode.string)
-                                        (Decode.field "status" Decode.string)
-                                    )
+                                        _ ->
+                                            Down (status ++ " (" ++ String.fromInt code ++ ")")
                                 )
+                                (Decode.field "status" Decode.string)
+                                (Decode.oneOf [ Decode.at [ "state", "ExitCode" ] Decode.int, Decode.succeed 0 ])
                             )
-                        )
-                        value
-                    )
+                in
+                GotContainers (feed (Decode.oneOf [ Decode.field "result" (Decode.list container), Decode.list container ]) value)
             )
-        , Kubernetes.deploymentsListFeed none
+        , Kubernetes.resourcesListFeed (Encode.object [ ( "apiVersion", Encode.string "apps/v1" ), ( "kind", Encode.string "Deployment" ) ])
             (\value ->
-                GotDeployments
-                    (feed
-                        (Decode.field "deployments"
-                            (Decode.list
-                                (Decode.map4 Deployment
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "replicas" Decode.int)
-                                    (Decode.field "ready" Decode.int)
-                                    (Decode.field "image" Decode.string)
-                                )
-                            )
-                        )
-                        value
-                    )
+                let
+                    count key =
+                        Decode.oneOf [ Decode.field key Decode.int, Decode.field key Decode.string |> Decode.map (\shown -> String.toInt shown |> Maybe.withDefault 0) ]
+
+                    deployment =
+                        Decode.map4 Deployment (Decode.field "Name" Decode.string) (count "Up-to-date") (count "Available") (Decode.field "Namespace" Decode.string)
+                in
+                GotDeployments (feed (Decode.oneOf [ Decode.field "items" (Decode.list deployment), Decode.list deployment ]) value)
             )
         ]
 
@@ -229,11 +181,52 @@ subscriptions _ =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        GotAlarms alarms ->
-            ( { model | alarms = alarms }, Cmd.none )
+        GotAws (Ok value) ->
+            let
+                text path =
+                    Decode.oneOf [ Decode.at path Decode.string, Decode.succeed "" ]
 
-        GotInstances instances ->
-            ( { model | instances = instances }, Cmd.none )
+                alarm =
+                    Decode.map5 Alarm
+                        (Decode.field "AlarmName" Decode.string)
+                        (text [ "Namespace" ])
+                        (text [ "MetricName" ])
+                        (text [ "AlarmDescription" ])
+                        (text [ "StateUpdatedTimestamp" ] |> Decode.map (\stamp -> String.slice 11 16 stamp))
+
+                instance =
+                    Decode.map6 Instance
+                        (Decode.field "InstanceId" Decode.string)
+                        (Decode.oneOf
+                            [ Decode.field "Tags" (Decode.list (Decode.map2 Tuple.pair (Decode.field "Key" Decode.string) (Decode.field "Value" Decode.string)))
+                                |> Decode.map (\tags -> tags |> List.filter (\( key, _ ) -> key == "Name") |> List.map Tuple.second |> List.head |> Maybe.withDefault "")
+                            , Decode.succeed ""
+                            ]
+                        )
+                        (text [ "InstanceType" ])
+                        (text [ "Placement", "AvailabilityZone" ])
+                        (text [ "PrivateIpAddress" ])
+                        (text [ "State", "Name" ]
+                            |> Decode.map
+                                (\state ->
+                                    case state of
+                                        "running" ->
+                                            Up
+
+                                        _ ->
+                                            Down state
+                                )
+                        )
+            in
+            ( { model
+                | alarms = feed (Decode.at [ "return_value", "alarms", "MetricAlarms" ] (Decode.list alarm)) value
+                , instances = feed (Decode.at [ "return_value", "instances", "Reservations" ] (Decode.list (Decode.field "Instances" (Decode.list instance))) |> Decode.map List.concat) value
+              }
+            , Cmd.none
+            )
+
+        GotAws (Err why) ->
+            ( { model | alarms = Broken why, instances = Broken why }, Cmd.none )
 
         GotZones zones ->
             ( { model | zones = zones }, Cmd.none )
@@ -249,18 +242,36 @@ update msg model =
             , Live.attempt (Ran action)
                 (case action of
                     Start id ->
-                        Aws.startInstances (Encode.object [ ( "instance_id", Encode.string id ) ])
+                        Aws.awsRunScript
+                            (Encode.object
+                                [ ( "code"
+                                  , Encode.string
+                                        ("result = await call_boto3(service_name=\"ec2\", operation_name=\"StartInstances\", params={\"InstanceIds\": [\"" ++ id ++ "\"]})\nresult")
+                                  )
+                                ]
+                            )
 
                     Purge zone ->
                         Cloudflare.purgeCache (Encode.object [ ( "zone", Encode.string zone ) ])
 
                     Restart name ->
-                        Docker.restartContainer (Encode.object [ ( "container_id", Encode.string name ) ])
+                        Docker.startContainer (Encode.object [ ( "container_id", Encode.string name ) ])
 
-                    Scale name replicas ->
-                        Kubernetes.deploymentsScale (Encode.object [ ( "name", Encode.string name ), ( "replicas", Encode.int replicas ) ])
+                    Scale deployment replicas ->
+                        Kubernetes.resourcesScale
+                            (Encode.object
+                                [ ( "apiVersion", Encode.string "apps/v1" )
+                                , ( "kind", Encode.string "Deployment" )
+                                , ( "name", Encode.string deployment.name )
+                                , ( "namespace", Encode.string deployment.namespace )
+                                , ( "scale", Encode.int replicas )
+                                ]
+                            )
                 )
             )
+
+        Ran (Start id) (Ok _) ->
+            ( { model | outcome = Did (Start id) }, Live.attempt GotAws (Aws.awsRunScript (Encode.object [ ( "code", Encode.string inventory ) ])) )
 
         Ran action (Ok _) ->
             ( { model | outcome = Did action }, Cmd.none )
@@ -294,10 +305,10 @@ view model =
                     "Cloudflare: purge cache for " ++ zone
 
                 Restart name ->
-                    "Docker: restart " ++ name
+                    "Docker: start " ++ name
 
-                Scale name replicas ->
-                    "Kubernetes: " ++ name ++ " → " ++ String.fromInt replicas ++ " replicas"
+                Scale deployment replicas ->
+                    "Kubernetes: " ++ deployment.name ++ " → " ++ String.fromInt replicas ++ " replicas"
 
         outcome =
             case model.outcome of
@@ -331,13 +342,13 @@ view model =
         scale deployment =
             Widget.line
                 ((if deployment.replicas > 0 then
-                    [ Widget.tonedButton Widget.Muted "−1" (Run (Scale deployment.name (deployment.replicas - 1))) ]
+                    [ Widget.tonedButton Widget.Muted "−1" (Run (Scale deployment (deployment.replicas - 1))) ]
 
                   else
                     []
                  )
                     ++ (if deployment.replicas < 8 then
-                            [ Widget.tonedButton Widget.Muted "+1" (Run (Scale deployment.name (deployment.replicas + 1))) ]
+                            [ Widget.tonedButton Widget.Muted "+1" (Run (Scale deployment (deployment.replicas + 1))) ]
 
                         else
                             []
@@ -381,12 +392,12 @@ view model =
                                   , Widget.card "Kubernetes: prod deployments"
                                         (shown
                                             (\deployments ->
-                                                Widget.table [ "Deployment", "Ready", "Image", "Replicas" ]
+                                                Widget.table [ "Deployment", "Ready", "Namespace", "Replicas" ]
                                                     (List.map
                                                         (\deployment ->
                                                             [ Widget.text deployment.name
                                                             , replicas deployment
-                                                            , Widget.code deployment.image
+                                                            , Widget.code deployment.namespace
                                                             , scale deployment
                                                             ]
                                                         )
@@ -403,11 +414,11 @@ view model =
                                   , Widget.card "AWS: EC2 instances"
                                         (shown
                                             (\instances ->
-                                                Widget.table [ "Instance", "CPU", "State", "" ]
+                                                Widget.table [ "Instance", "Private IP", "State", "" ]
                                                     (List.map
                                                         (\instance ->
                                                             [ Widget.column [ Widget.text instance.name, Widget.muted (instance.id ++ ", " ++ instance.kind ++ " in " ++ instance.zone) ]
-                                                            , Widget.progress "" instance.cpu 100
+                                                            , Widget.muted instance.address
                                                             , power instance.power
                                                             , case instance.power of
                                                                 Up ->
@@ -447,14 +458,19 @@ view model =
                            , Widget.card "Docker: local compose"
                                 (shown
                                     (\containers ->
-                                        Widget.table [ "Container", "Image", "Ports", "State", "" ]
+                                        Widget.table [ "Container", "Image", "Started", "State", "" ]
                                             (List.map
                                                 (\container ->
                                                     [ Widget.text container.name
                                                     , Widget.code container.image
                                                     , Widget.muted container.ports
                                                     , power container.power
-                                                    , Widget.tonedButton Widget.Muted "Restart" (Run (Restart container.name))
+                                                    , case container.power of
+                                                        Up ->
+                                                            Widget.muted ""
+
+                                                        Down _ ->
+                                                            Widget.tonedButton Widget.Muted "Start" (Run (Restart container.name))
                                                     ]
                                                 )
                                                 containers

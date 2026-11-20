@@ -137,7 +137,7 @@ Recording every operation would drown the files: the hub polls every widget sour
 | `agents.goal` | core, `Agents.start` | `Entry` (under `command input.submit`) | `teaide.goal`; the root of a goal's trace |
 | `agents.session` | core, `Agents` | `Nested` | `teaide.goal`, `teaide.agent`, `teaide.task`; one teagent session (the planner, a part, a rework) |
 | `agents.step` | core, `Agents` | manual, under the session | `teaide.agent`, `teaide.step`; from one `step` the model names to the next |
-| `agents.call` | core, `Agents` | `Nested` | `teaide.agent`, `teaide.call` (`read`, `edit`, `api.Slack.slackPostMessage`, …); teagent's `handler.call` nests under it |
+| `agents.call` | core, `Agents` | `Nested` | `teaide.agent`, `teaide.call` (`read`, `edit`, `api.Slack.slackSendMessage`, …); teagent's `handler.call` nests under it |
 
 Logs: `widget.failed` (error, with `teaide.widget` and `teaide.failure`), and every `trace` message from libraries.
 

@@ -36,6 +36,10 @@ Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
 
 The layout rules of `docs/design.md` on every screen and state of the demo at 1440×900, 1920×1080, 1280×800 and 1024×768 (runs `demo/run.sh --project taxonomy`, so it needs `$DARTEA` and the taxonomy submodule; `TEAIDE_LAYOUT_URL=<address>` checks a demo that is already running instead; a directory as the argument keeps a screenshot of each state): `cd test/e2e && node layout.mjs [shots]`.
 
+Native integrations (every product's widgets on the taxonomy demo world, and a denied consent card for a live write on each): `cd test/e2e && node integrations-native.mjs [build] [shots] [--only jira,slack,…]`. Blocks are named after the product (`jira`, `linear`, `slack`, `sentry`, `notion`, `confluence`, `vercel`, `datadog`, `pagerduty`, `grafana`, `stripe`, `postgres`, `kubernetes`, `docker`, `aws`, `launchdarkly`, `posthog`, `gitlab`, `google`, `zoom-discord`, `cross`); all of them take about half an hour. Run it on a quiet machine and never `dune build` during a run: it replaces the binaries the run uses. Each demo/live switch rebuilds every widget; `use()` waits until the `Modes` helper shows the integration's link ready in the new mode, and `quietLive()` denies the cards that AWS and Postgres widgets raise as they start on a live integration.
+
+The demo servers live in `integrations/demo_<product>.ml` (Slack, Google, Zoom and Discord in `demo_comms.ml`; Jira's JQL and Confluence's CQL in `jql.ml`). To try one by hand, pipe JSON-RPC lines into `TEAIDE_DEMO_WORLD=taxonomy _build/default/integrations/teaide_mcp.exe <server>`.
+
 The command palette (commands, tools with their forms and Auto results, files, `@` and `:`; run with the opam environment so the OCaml server answers `@`): `cd test/e2e && node palette.mjs`.
 
 Find in files, replace, the Explorer's file operations, the Timeline and the palette's workspace commands on a taxonomy clone (needs the taxonomy submodule, no npm packages): `cd test/e2e && node workspace.mjs`.

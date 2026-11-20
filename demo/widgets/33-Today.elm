@@ -33,7 +33,6 @@ type alias Model =
 type Msg
     = GotEvents Json.Decode.Value
     | GotMeetings Json.Decode.Value
-    | GotAgenda Int Json.Decode.Value
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
@@ -69,24 +68,11 @@ paired events meetings =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions model =
-    let
-        today =
-            case ( model.events, model.meetings ) of
-                ( Ready events, Ready meetings ) ->
-                    List.filterMap Tuple.second (paired events meetings)
-
-                _ ->
-                    []
-    in
+subscriptions _ =
     Sub.batch
-        ([ Calendar.listEventsFeed (Json.Encode.object []) GotEvents
-         , Zoom.listMeetingsFeed (Json.Encode.object []) GotMeetings
-         ]
-            ++ List.map
-                (\meeting -> Zoom.getMeetingFeed (Json.Encode.object [ ( "meetingId", Json.Encode.int meeting.id ) ]) (GotAgenda meeting.id))
-                today
-        )
+        [ Calendar.listEventsFeed (Json.Encode.object []) GotEvents
+        , Zoom.searchMeetingsFeed (Json.Encode.object []) GotMeetings
+        ]
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -96,14 +82,29 @@ update msg model =
             ( { model
                 | events =
                     received
-                        (Json.Decode.field "events"
-                            (Json.Decode.list
-                                (Json.Decode.map5 Event
-                                    (Json.Decode.field "start" Json.Decode.string)
-                                    (Json.Decode.field "end" Json.Decode.string)
-                                    (Json.Decode.field "title" Json.Decode.string)
-                                    (Json.Decode.field "attendees" Json.Decode.string)
-                                    (Json.Decode.field "place" Json.Decode.string)
+                        (Json.Decode.map
+                            (\dated ->
+                                List.map Tuple.second
+                                    (List.filter (\( day, _ ) -> Just day == Maybe.map Tuple.first (List.head dated)) dated)
+                            )
+                            (Json.Decode.field "events"
+                                (Json.Decode.list
+                                    (Json.Decode.map2 Tuple.pair
+                                        (Json.Decode.map (String.left 10) (Json.Decode.at [ "start", "dateTime" ] Json.Decode.string))
+                                        (Json.Decode.map5 Event
+                                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "start", "dateTime" ] Json.Decode.string))
+                                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "end", "dateTime" ] Json.Decode.string))
+                                            (Json.Decode.field "summary" Json.Decode.string)
+                                            (Json.Decode.map (String.join ", ")
+                                        (Json.Decode.field "attendees"
+                                            (Json.Decode.list
+                                                (Json.Decode.map (\name -> Maybe.withDefault name (List.head (String.words name))) (Json.Decode.field "displayName" Json.Decode.string))
+                                            )
+                                        )
+                                    )
+                                            (Json.Decode.field "location" Json.Decode.string)
+                                        )
+                                    )
                                 )
                             )
                         )
@@ -129,15 +130,17 @@ update msg model =
                             )
                         )
                         value
+                , agendas =
+                    Dict.fromList
+                        (Result.withDefault []
+                            (Json.Decode.decodeValue
+                                (Json.Decode.field "meetings"
+                                    (Json.Decode.list (Json.Decode.map2 Tuple.pair (Json.Decode.field "id" Json.Decode.int) (Json.Decode.field "agenda" Json.Decode.string)))
+                                )
+                                value
+                            )
+                        )
               }
-            , Cmd.none
-            )
-
-        GotAgenda id value ->
-            ( Result.withDefault model
-                (Result.map (\agenda -> { model | agendas = Dict.insert id agenda model.agendas })
-                    (Json.Decode.decodeValue (Json.Decode.field "agenda" Json.Decode.string) value)
-                )
             , Cmd.none
             )
 

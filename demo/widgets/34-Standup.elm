@@ -53,6 +53,7 @@ type alias Model =
     , boards : Feed (List Named)
     , messages : Feed (List Message)
     , issues : Feed (List Issue)
+    , sites : List String
     , stickies : Feed (List Sticky)
     , events : Feed (List Event)
     , pulls : Feed (List Pull)
@@ -65,6 +66,7 @@ type Msg
     = GotChannels Json.Decode.Value
     | GotBoards Json.Decode.Value
     | GotMessages Json.Decode.Value
+    | GotSites Json.Decode.Value
     | GotIssues Json.Decode.Value
     | GotStickies Json.Decode.Value
     | GotEvents Json.Decode.Value
@@ -78,7 +80,7 @@ main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
         { init =
-            ( { channels = Waiting, boards = Waiting, messages = Waiting, issues = Waiting, stickies = Waiting, events = Waiting, pulls = Waiting, failing = [], outbox = Quiet }
+            ( { channels = Waiting, boards = Waiting, messages = Waiting, issues = Waiting, sites = [], stickies = Waiting, events = Waiting, pulls = Waiting, failing = [], outbox = Quiet }
             , Cmd.none
             )
         , update = update
@@ -86,15 +88,28 @@ main =
         , subscriptions =
             \model ->
                 Sub.batch
-                    ([ Slack.slackListChannelsFeed (Json.Encode.object []) GotChannels
+                    ([ Slack.slackSearchChannelsFeed (Json.Encode.object [ ( "query", Json.Encode.string "" ) ]) GotChannels
                      , Miro.boardListFeed (Json.Encode.object []) GotBoards
-                     , Jira.searchJiraIssuesUsingJqlFeed (Json.Encode.object []) GotIssues
+                     , Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotSites
                      , Calendar.listEventsFeed (Json.Encode.object []) GotEvents
                      , Github.searchPullRequestsFeed (Json.Encode.object [ ( "query", Json.Encode.string "is:pr is:open" ) ]) GotPulls
                      , Github.searchPullRequestsFeed (Json.Encode.object [ ( "query", Json.Encode.string "is:pr is:open status:failure" ) ]) GotFailing
                      ]
-                        ++ List.map (\channel -> Slack.slackGetChannelHistoryFeed (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ) ]) GotMessages)
+                        ++ List.map (\channel -> Slack.slackReadChannelFeed (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ) ]) GotMessages)
                             (List.filterMap identity [ development model ])
+                        ++ List.map
+                            (\cloud ->
+                                Jira.searchJiraIssuesUsingJqlFeed
+                                    (Json.Encode.object
+                                        [ ( "cloudId", Json.Encode.string cloud )
+                                        , ( "jql", Json.Encode.string "sprint in openSprints() AND sprint not in futureSprints() ORDER BY rank" )
+                                        , ( "fields", Json.Encode.list Json.Encode.string [ "summary", "status", "issuetype", "priority", "assignee", "customfield_10016" ] )
+                                        , ( "maxResults", Json.Encode.int 100 )
+                                        ]
+                                    )
+                                    GotIssues
+                            )
+                            (List.take 1 model.sites)
                         ++ List.map (\board -> Miro.boardListItemsFeed (Json.Encode.object [ ( "board_id", Json.Encode.string board.id ) ]) GotStickies)
                             (List.filterMap identity [ retro model ])
                     )
@@ -146,13 +161,36 @@ update msg model =
             ( { model | boards = received "boards" (Json.Decode.map2 Named (text "id") (text "name")) value }, Cmd.none )
 
         GotMessages value ->
-            ( { model | messages = received "messages" (Json.Decode.map3 Message (text "ts") (text "user") (text "text")) value }, Cmd.none )
+            ( { model
+                | messages =
+                    received "messages"
+                        (Json.Decode.map3 Message
+                            (Json.Decode.map
+                                (\ts ->
+                                    let
+                                        seconds =
+                                            Maybe.withDefault 0 (String.toInt (Maybe.withDefault "" (List.head (String.split "." ts))))
+                                    in
+                                    String.padLeft 2 '0' (String.fromInt (modBy 24 (seconds // 3600))) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 (seconds // 60)))
+                                )
+                                (text "ts")
+                            )
+                            (Json.Decode.map (\name -> Maybe.withDefault name (List.head (String.words name))) (text "user_name"))
+                            (text "text")
+                        )
+                        value
+              }
+            , Cmd.none
+            )
+
+        GotSites value ->
+            ( { model | sites = Result.withDefault [] (Json.Decode.decodeValue (Json.Decode.list (Json.Decode.field "id" Json.Decode.string)) value) }, Cmd.none )
 
         GotIssues value ->
             ( { model
                 | issues =
                     received "issues"
-                        (Json.Decode.map6 Issue (text "key") (text "type") (text "summary") (text "status") (text "assignee") (text "priority"))
+                        (Json.Decode.map6 Issue (Json.Decode.field "key" Json.Decode.string) (Json.Decode.at [ "fields", "issuetype", "name" ] Json.Decode.string) (Json.Decode.at [ "fields", "summary" ] Json.Decode.string) (Json.Decode.at [ "fields", "status", "name" ] Json.Decode.string) (Json.Decode.at [ "fields", "assignee" ] (Json.Decode.nullable (Json.Decode.field "displayName" Json.Decode.string)) |> Json.Decode.map (Maybe.withDefault "Unassigned")) (Json.Decode.at [ "fields", "priority", "name" ] Json.Decode.string))
                         value
               }
             , Cmd.none
@@ -167,7 +205,19 @@ update msg model =
             ( { model
                 | events =
                     received "events"
-                        (Json.Decode.map5 Event (text "start") (text "end") (text "title") (text "attendees") (text "place"))
+                        (Json.Decode.map5 Event
+                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "start", "dateTime" ] Json.Decode.string))
+                            (Json.Decode.map (String.slice 11 16) (Json.Decode.at [ "end", "dateTime" ] Json.Decode.string))
+                            (text "summary")
+                            (Json.Decode.map (String.join ", ")
+                                        (Json.Decode.field "attendees"
+                                            (Json.Decode.list
+                                                (Json.Decode.map (\name -> Maybe.withDefault name (List.head (String.words name))) (Json.Decode.field "displayName" Json.Decode.string))
+                                            )
+                                        )
+                                    )
+                            (text "location")
+                        )
                         value
               }
             , Cmd.none
@@ -197,8 +247,8 @@ update msg model =
                     (\channel ->
                         ( { model | outbox = Posting }
                         , Live.attempt Shared
-                            (Slack.slackPostMessage
-                                (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ), ( "text", Json.Encode.string summary ) ])
+                            (Slack.slackSendMessage
+                                (Json.Encode.object [ ( "channel_id", Json.Encode.string channel.id ), ( "message", Json.Encode.string summary ) ])
                             )
                         )
                     )
@@ -235,7 +285,7 @@ view model =
                     Widget.loading Widget.Errored name
 
         messages =
-            listed model.messages
+            List.reverse (listed model.messages)
 
         channel =
             Maybe.withDefault "the team channel" (Maybe.map (\one -> "#" ++ one.name) (development model))
