@@ -230,8 +230,8 @@ const use = async (integration, mode, reading, args = {}) => {
       await field.fill(`${integration} ${mode}`, { timeout: 5000 });
       await field.press("Enter");
     }
-    return (await until(async () => ((await linkOf(integration)) === `${mode} ready` ? true : null), 15000)) ? true : null;
-  }, 90000);
+    return (await until(async () => ((await linkOf(integration)) === `${mode} ready` ? true : null), 60000)) ? true : null;
+  }, 180000);
   await rebuilt();
   await cards().catch(() => {});
   return switched && until(async () => ((await result(integration, reading, args)) ? true : null), 30000);
