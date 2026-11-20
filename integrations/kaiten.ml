@@ -1389,24 +1389,64 @@ let world =
       };
     vercel =
       {
-        World.Vercel.repository = "github.com/kaiten/app";
+        World.Vercel.team = { team_id = "team_K4iten9pZ"; slug = "kaiten"; team_name = "Kaiten" };
+        projects =
+          (let env key targets secrecy = { World.Vercel.key; value = ""; targets; secrecy; updated = "2026-10-20T12:00" } in
+           [
+             {
+               World.Vercel.project_id = "prj_K4itenWeb1";
+               name = "kaiten-web";
+               framework = "nextjs";
+               repo = "kaiten/app";
+               updated = "2026-11-18T09:41";
+               domains =
+                 [
+                   { domain = "kaiten.app"; serves = Production_domain };
+                   { domain = "www.kaiten.app"; serves = Redirect "kaiten.app" };
+                   { domain = "beta.kaiten.app"; serves = Branch "release/2.4" };
+                 ];
+               envs =
+                 [
+                   env "DATABASE_URL" [ Production; Preview ] Sensitive;
+                   env "SBP_MERCHANT_ID" [ Production; Preview ] Encrypted;
+                   env "SBP_SECRET" [ Production ] Sensitive;
+                   env "NEXT_PUBLIC_MAPS_KEY" [ Production; Preview ] Plain;
+                 ];
+             };
+             {
+               World.Vercel.project_id = "prj_K4itenLnd2";
+               name = "kaiten-landing";
+               framework = "astro";
+               repo = "kaiten/landing";
+               updated = "2026-11-17T12:30";
+               domains = [ { domain = "go.kaiten.app"; serves = Production_domain } ];
+               envs = [ env "PUBLIC_PROMO" [ Production; Preview ] Plain ];
+             };
+           ]);
         deployments =
-          [
-            ("dpl_4Dj8sK", "kaiten-web", "BUILDING", "preview", "fix/ios-push", "Fix push notifications on iOS 18 (#216)", "Misha", "09:41");
-            ("dpl_6Fp1aZ", "kaiten-web", "ERROR", "preview", "feat/onboarding-screens", "Onboarding: screens 1–3 (#215)", "Lena", "09:22");
-            ("dpl_5Ek9mQ", "kaiten-web", "READY", "preview", "fix/sbp-payments", "SBP: payments and refunds (#212)", "Igor", "09:02");
-            ("dpl_7Hq2wR", "kaiten-web", "READY", "production", "main", "Release 2.4-rc3: new checkout", "Igor", "08:46");
-            ("dpl_3Ci7tY", "kaiten-web", "READY", "production", "main", "Cuisine filter (#209)", "Igor", "yesterday 18:10");
-            ("dpl_2Bh6uP", "kaiten-landing", "READY", "production", "main", "Friday promo banner", "Anya", "yesterday 12:30");
-            ("dpl_1Ag5vN", "kaiten-landing", "CANCELED", "preview", "promo-copy", "Promo copy", "Anya", "yesterday 11:05");
-          ];
+          (let deployment id project state target branch sha message author created seconds =
+             { World.Vercel.id; project; state; target; branch; sha; message; author; created; seconds }
+           in
+           [
+             deployment "dpl_4Dj8sK" "kaiten-web" Building Preview "fix/ios-push" "8e1f0a2" "Fix push notifications on iOS 18 (#216)" "Misha" "2026-11-18T09:41" 0;
+             deployment "dpl_6Fp1aZ" "kaiten-web" Error Preview "feat/onboarding-screens" "3c7d9b1" "Onboarding: screens 1–3 (#215)" "Lena" "2026-11-18T09:22" 52;
+             deployment "dpl_5Ek9mQ" "kaiten-web" Ready Preview "fix/sbp-payments" "f2a6e40" "SBP: payments and refunds (#212)" "Igor" "2026-11-18T09:02" 88;
+             deployment "dpl_7Hq2wR" "kaiten-web" Ready Production "main" "a1b9c37" "Release 2.4-rc3: new checkout" "Igor" "2026-11-18T08:46" 94;
+             deployment "dpl_3Ci7tY" "kaiten-web" Ready Production "main" "6d2e8f5" "Cuisine filter (#209)" "Igor" "2026-11-17T18:10" 90;
+             deployment "dpl_2Bh6uP" "kaiten-landing" Ready Production "main" "0b4c1d9" "Friday promo banner" "Anya" "2026-11-17T12:30" 31;
+             deployment "dpl_1Ag5vN" "kaiten-landing" Canceled Preview "promo-copy" "9a3f7e6" "Promo copy" "Anya" "2026-11-17T11:05" 9;
+           ]);
         failures =
           [
-            ( "dpl_6Fp1aZ",
-              [
-                "src/onboarding/AddressStep.tsx(42,7): error TS2322: Type 'string | undefined' is not assignable to type 'string'.";
-                "Error: Command \"npm run build\" exited with 2";
-              ] );
+            {
+              failed = "dpl_6Fp1aZ";
+              cause = Code;
+              log =
+                [
+                  "src/onboarding/AddressStep.tsx(42,7): error TS2322: Type 'string | undefined' is not assignable to type 'string'.";
+                  "Error: Command \"npm run build\" exited with 2";
+                ];
+            };
           ];
       };
     datadog =
@@ -1622,17 +1662,30 @@ let world =
        });
     kubernetes =
       {
-        World.Kubernetes.namespace = "kaiten-prod";
+        World.Kubernetes.cluster = "kaiten-prod";
+        nodes = [ "node-1"; "node-2"; "node-3" ];
+        namespaces = [ ("kaiten-prod", "400d"); ("kube-system", "400d"); ("default", "400d") ];
         deployments =
+          (let deployment name hash image age replicas = { World.Kubernetes.name; namespace = "kaiten-prod"; hash; image; age; replicas } in
+           [
+             deployment "api" "7d9f8b6c5" "registry.kaiten.ru/api:2.4.0-rc3" "1h" 4;
+             deployment "checkout" "5c4b7f9d8" "registry.kaiten.ru/checkout:2.4.0-rc3" "1h" 3;
+             deployment "payments" "6f8d9c7b4" "registry.kaiten.ru/payments:2.3.7" "3d" 2;
+             deployment "push" "84b6c9d7f" "registry.kaiten.ru/push:2.3.9" "3d" 2;
+             deployment "web" "9b7c6d5f4" "registry.kaiten.ru/web:2.4.0-rc3" "1h" 2;
+             deployment "sbp-gateway" "78c5d4b9f" "registry.kaiten.ru/sbp-gateway:1.8.2" "12d" 1;
+           ]);
+        troubles =
           [
-            ("api", "7d9f8b6c5", "registry.kaiten.ru/api:2.4.0-rc3", "1h", 4);
-            ("checkout", "5c4b7f9d8", "registry.kaiten.ru/checkout:2.4.0-rc3", "1h", 3);
-            ("payments", "6f8d9c7b4", "registry.kaiten.ru/payments:2.3.7", "3d", 2);
-            ("push", "84b6c9d7f", "registry.kaiten.ru/push:2.3.9", "3d", 2);
-            ("web", "9b7c6d5f4", "registry.kaiten.ru/web:2.4.0-rc3", "1h", 2);
-            ("sbp-gateway", "78c5d4b9f", "registry.kaiten.ru/sbp-gateway:1.8.2", "12d", 1);
+            { owner = "checkout"; index = 1; health = Crashing { reason = "CrashLoopBackOff"; exit_code = 1; restarts = 14 } };
+            { owner = "sbp-gateway"; index = 0; health = Restarted 3 };
           ];
-        troubles = [ ("checkout", 1, "CrashLoopBackOff", "0/1", 14); ("sbp-gateway", 0, "Running", "1/1", 3) ];
+        events =
+          [
+            { about = "checkout"; pod = 1; severity = Warning; reason = "BackOff"; message = "Back-off restarting failed container checkout in pod {pod}"; age = "1m"; count = 61 };
+            { about = "sbp-gateway"; pod = 0; severity = Warning; reason = "Unhealthy"; message = "Liveness probe failed: HTTP probe failed with statuscode: 504"; age = "6m"; count = 3 };
+            { about = "checkout"; pod = 1; severity = Normal; reason = "Scheduled"; message = "Successfully assigned kaiten-prod/{pod} to {node}"; age = "1h"; count = 1 };
+          ];
         logs =
           [
             ( "checkout",
@@ -1664,7 +1717,21 @@ let world =
     postgres =
       {
         World.Postgres.database = "kaiten";
+        version = "PostgreSQL 16.4";
         tables =
+          List.map
+            (fun (name, columns, rows) ->
+              {
+                World.Postgres.table = name;
+                columns =
+                  List.map
+                    (fun (column, kind) -> { World.Postgres.column; kind; nullability = (if column = "id" then Not_null else Nullable); default = None })
+                    columns;
+                indexes = [ { index = name ^ "_pkey"; on = [ "id" ]; uniqueness = Primary } ];
+                references =
+                  (if name = "orders" then [ { constraint_name = "orders_user_id_fkey"; from = "user_id"; target = "users"; target_column = "id" } ] else []);
+                rows;
+              })
           [
             ( "orders",
               [ ("id", "integer"); ("user_id", "integer"); ("total", "integer"); ("status", "order_status"); ("payment", "payment_method"); ("created_at", "timestamp") ],
@@ -1692,7 +1759,7 @@ let world =
                 [ `Int 7; `String "Olga Belova"; `String "Saint Petersburg"; `String "android"; `String "20 Rubinshteyna St"; `String "2026-08-05" ];
                 [ `Int 8; `String "Nikita Zuev"; `String "Moscow"; `String "web"; `String "7 Tsvetnoy Blvd"; `String "2026-10-19" ];
               ] );
-          ];
+          ]
       };
     stripe =
       (let nov19 = 1_795_046_400 in
@@ -1733,6 +1800,14 @@ let world =
     aws =
       {
         World.Aws.account = "kaiten-prod";
+        account_id = "730918264455";
+        region = "eu-central-1";
+        functions =
+          [
+            { function_name = "kaiten-receipts"; runtime = "python3.12"; memory = 512; timeout = 30; modified = "2026-11-12T11:00:00Z" };
+            { function_name = "kaiten-push-fanout"; runtime = "nodejs20.x"; memory = 256; timeout = 15; modified = "2026-11-15T09:30:00Z" };
+          ];
+        buckets = [ { bucket = "kaiten-prod-menus"; created = "2025-02-01T08:00:00Z" }; { bucket = "kaiten-prod-receipts"; created = "2025-02-01T08:05:00Z" } ];
         instances =
           [
             ("i-0a1f3c9e2b7d40001", "kaiten-eks-node-1", "m6i.xlarge", "eu-central-1a", 71);

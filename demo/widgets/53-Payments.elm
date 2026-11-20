@@ -67,7 +67,7 @@ type Msg
     | GotRefunds Json.Decode.Value
     | GotNames Json.Decode.Value
     | GotGrouping Json.Decode.Value
-    | GotSlices Json.Decode.Value
+    | GotSlices Grouping (Result String Json.Decode.Value)
     | Refund String
     | Refunding String (Result String Json.Decode.Value)
 
@@ -135,7 +135,6 @@ subscriptions model =
                     _ ->
                         []
                )
-            ++ List.map (\grouping -> Postgres.queryFeed (Json.Encode.object [ ( "sql", Json.Encode.string (sql grouping) ) ]) GotSlices) (grouped model)
         )
 
 
@@ -225,49 +224,43 @@ update msg model =
         GotGrouping value ->
             let
                 scalar =
-                    [ "text", "integer", "bigint", "numeric", "date", "timestamp", "jsonb", "uuid" ]
+                    [ "text", "integer", "bigint", "numeric", "date", "timestamp", "jsonb", "uuid", "character" ]
 
-                categorical name columns types =
-                    List.filter (\column -> List.any (\( typed, kind ) -> typed == column && not (List.member kind scalar)) types) columns
+                categorical name columns =
+                    List.filter (\( _, kind ) -> not (List.any (\prefix -> String.startsWith prefix kind) scalar)) columns
                         |> List.head
-                        |> Maybe.map (Grouping name)
-            in
-            ( { model
-                | grouping =
-                    Feed.decode
-                        (Json.Decode.field "tables"
-                            (Json.Decode.list
-                                (Json.Decode.map3 categorical
-                                    (Json.Decode.field "name" Json.Decode.string)
-                                    (Json.Decode.field "columns" (Json.Decode.list Json.Decode.string))
-                                    (Json.Decode.field "types" (Json.Decode.list (Json.Decode.map2 Tuple.pair (Json.Decode.field "column" Json.Decode.string) (Json.Decode.field "type" Json.Decode.string))))
-                                )
-                            )
-                            |> Json.Decode.map (List.filterMap identity >> List.head)
+                        |> Maybe.map (\( column, _ ) -> Grouping name column)
+
+                table =
+                    Json.Decode.map2 categorical
+                        (Json.Decode.field "object_name" Json.Decode.string)
+                        (Json.Decode.at [ "object_details", "columns" ]
+                            (Json.Decode.list (Json.Decode.map2 Tuple.pair (Json.Decode.field "column_name" Json.Decode.string) (Json.Decode.field "data_type" Json.Decode.string)))
                         )
-                        value
-              }
-            , Cmd.none
+
+                found =
+                    Feed.decode (Json.Decode.oneOf [ Json.Decode.list table, Json.Decode.map List.singleton table ] |> Json.Decode.map (List.filterMap identity >> List.head)) value
+            in
+            ( { model | grouping = found }
+            , case ( found, found == model.grouping ) of
+                ( Feed.Ready (Just grouping), False ) ->
+                    Live.attempt (GotSlices grouping) (Postgres.executeSql (Json.Encode.object [ ( "sql", Json.Encode.string (sql grouping) ) ]))
+
+                _ ->
+                    Cmd.none
             )
 
-        GotSlices value ->
-            ( { model
-                | slices =
-                    Feed.decode
-                        (Json.Decode.field "rows"
-                            (Json.Decode.list
-                                (Json.Decode.map2 Slice
-                                    (Json.Decode.field (Maybe.withDefault "status" (Maybe.map .column (List.head (grouped model))))
-                                        (Json.Decode.oneOf [ Json.Decode.string, Json.Decode.map (Json.Encode.encode 0) Json.Decode.value ])
-                                    )
-                                    (Json.Decode.field "count" Json.Decode.int)
-                                )
-                            )
-                        )
-                        value
-              }
-            , Cmd.none
-            )
+        GotSlices grouping (Ok value) ->
+            let
+                slice =
+                    Json.Decode.map2 Slice
+                        (Json.Decode.field grouping.column (Json.Decode.oneOf [ Json.Decode.string, Json.Decode.map (Json.Encode.encode 0) Json.Decode.value ]))
+                        (Json.Decode.field "count" (Json.Decode.oneOf [ Json.Decode.int, Json.Decode.string |> Json.Decode.map (\shown -> String.toInt shown |> Maybe.withDefault 0) ]))
+            in
+            ( { model | slices = Feed.decode (Json.Decode.oneOf [ Json.Decode.list slice, Json.Decode.map List.singleton slice ]) value }, Cmd.none )
+
+        GotSlices _ (Err why) ->
+            ( { model | slices = Feed.Garbled why }, Cmd.none )
 
         Refund id ->
             case model.account of

@@ -322,12 +322,12 @@ let connect endpoint =
 let call t tool arguments =
   let meta = `Assoc [ ("traceparent", `String (Telemetry.Context.traceparent (Telemetry.Context.current ()))) ] in
   Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments); ("_meta", meta) ])) (fun result ->
-      let text =
-        String.concat "\n"
-          (List.filter_map
-             (fun part -> match field "text" part with Some (`String text) -> Some text | _ -> None)
-             (match field "content" result with Some (`List parts) -> parts | _ -> []))
+      let texts =
+        List.filter_map
+          (fun part -> match field "text" part with Some (`String text) -> Some text | _ -> None)
+          (match field "content" result with Some (`List parts) -> parts | _ -> [])
       in
+      let text = String.concat "\n" texts in
       let resources =
         List.filter_map
           (fun part ->
@@ -351,5 +351,8 @@ let call t tool arguments =
         | _, Some (`Assoc _ as structured) -> Ok (with_resources structured)
         | _ -> (
             match Yojson.Safe.from_string text with
-            | exception Yojson.Json_error _ -> Ok (with_resources (`String text))
-            | json -> Ok (with_resources json))))
+            | json -> Ok (with_resources json)
+            | exception Yojson.Json_error _ -> (
+                match List.map Yojson.Safe.from_string texts with
+                | _ :: _ :: _ as rows -> Ok (with_resources (`List rows))
+                | _ | (exception Yojson.Json_error _) -> Ok (with_resources (`String text))))))
