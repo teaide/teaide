@@ -1,4 +1,4 @@
-module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, context, drafted, empty, encode, label, listed, mentioning, answered, setMode, sourceLabel, suggestions, update, view, withItem)
+module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, drafted, empty, encode, label, listed, mentioning, answered, setMode, sourceLabel, update, view, withItem)
 
 {-| The command line's composer: Ask or Goal, the context items the person attached, and the @-mention list that offers files, symbols, terminals, commits and problems.
 -}
@@ -276,11 +276,6 @@ update problems msg draft composer =
 
         Dismissed ->
             ( { composer | mentioning = Quiet }, draft )
-
-
-context : Composer -> Encode.Value
-context composer =
-    Encode.list encode composer.items
 
 
 encode : Item -> Encode.Value

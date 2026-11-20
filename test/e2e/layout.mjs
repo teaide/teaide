@@ -343,7 +343,10 @@ if (screens.includes("Search")) {
 // The Explorer's danger modal.
 await go("Widgets");
 const explored = await page.evaluate(() => !!document.querySelector("#w-Explorer"));
-if (explored) await page.locator('#w-Explorer cds-tree-node[data-branch="README.md"]').locator("#label").first().click();
+if (explored) {
+  await page.locator('#w-Explorer cds-tree-node[data-branch="README.md"]').locator("#label").first().click();
+  await settled(() => !document.querySelector("#code").hidden, null, 10000);
+}
 await go("Widgets");
 for (let attempt = 0; explored && attempt < 5 && !(await page.evaluate(() => !!document.querySelector("#w-Explorer cds-modal[open][danger]"))); attempt++) {
   await settled(() => !!document.querySelector("#w-Explorer cds-overflow-menu"), null, 10000);
