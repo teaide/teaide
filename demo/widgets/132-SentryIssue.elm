@@ -823,7 +823,8 @@ view model =
                 (Widget.column (banner ++ jump)
                     :: [ Widget.heading detail.title
                        , Widget.line [ statusTag, Widget.muted detail.culprit ]
-                       , Widget.toolbar (triage ++ [ assignment, Widget.dropdown "Priority" [ "high", "medium", "low" ] "" (\level -> Run (Prioritize level)) ])
+                       , Widget.toolbar triage
+                       , Widget.grid [ ( 8, assignment ), ( 8, Widget.dropdown "Priority" [ "high", "medium", "low" ] "" (\level -> Run (Prioritize level)) ) ]
                        , Widget.tabNav [ "Details", "Events", "Tags", "Activity" ]
                             (case model.section of
                                 DetailsTab ->

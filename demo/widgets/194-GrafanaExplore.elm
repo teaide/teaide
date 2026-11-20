@@ -160,7 +160,7 @@ view model =
               , Widget.card "Metrics"
                     (case model.metrics of
                         Feed.Ready names ->
-                            Widget.list "" (List.map (\name -> Widget.link name (Ask name)) names)
+                            Widget.table [ "Metric" ] (List.map (\name -> [ Widget.link name (Ask name) ]) names)
 
                         Feed.Waiting ->
                             Widget.skeleton 4
