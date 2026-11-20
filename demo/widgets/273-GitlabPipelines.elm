@@ -323,8 +323,8 @@ view model =
                , Widget.label ("Jobs" ++ Maybe.withDefault "" (Maybe.map (\id -> " of #" ++ String.fromInt id) (focused model)))
                , shown
                     (\jobs ->
-                        Widget.table [ "Stage", "Job", "Status", "Duration", "" ]
-                            (List.map (\job -> [ Widget.text job.stage, Widget.text job.name, runTag job.run, Widget.muted (String.fromInt job.seconds ++ " s"), Widget.link "Log" (Read job.id) ]) jobs)
+                        Widget.table [ "Job", "Status", "Duration", "" ]
+                            (List.map (\job -> [ Widget.column [ Widget.text job.name, Widget.muted job.stage ], runTag job.run, Widget.muted (String.fromInt job.seconds ++ " s"), Widget.link "Log" (Read job.id) ]) jobs)
                     )
                     model.jobs
                , case model.job of

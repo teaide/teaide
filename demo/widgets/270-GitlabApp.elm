@@ -690,9 +690,9 @@ view model =
                                     []
                            )
                     )
-                , Widget.table [ "Stage", "Job", "Status", "Duration", "" ]
+                , Widget.table [ "Job", "Status", "Duration", "" ]
                     (List.map
-                        (\job -> [ Widget.text job.stage, Widget.text job.name, runTag job.run, Widget.muted (String.fromInt job.seconds ++ " s"), Widget.link "Log" (Go (AtPipeline id (Just job.id))) ])
+                        (\job -> [ Widget.column [ Widget.text job.name, Widget.muted job.stage ], runTag job.run, Widget.muted (String.fromInt job.seconds ++ " s"), Widget.link "Log" (Go (AtPipeline id (Just job.id))) ])
                         jobs
                     )
                 , case picked of

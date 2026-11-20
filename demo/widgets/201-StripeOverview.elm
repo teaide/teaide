@@ -1023,21 +1023,22 @@ screen model =
                 (\customers ->
                     Widget.column
                         [ Widget.search "Search customers" Find
-                        , Widget.table [ "Name", "Email", "Description", "Subscriptions", "Created" ]
+                        , Widget.table [ "Customer", "Description", "Subscriptions" ]
                             (List.map
                                 (\customer ->
-                                    [ Widget.link
-                                        (if String.isEmpty customer.name then
-                                            customer.email
+                                    [ Widget.column
+                                        [ Widget.link
+                                            (if String.isEmpty customer.name then
+                                                customer.email
 
-                                         else
-                                            customer.name
-                                        )
-                                        (Go (CustomerPage customer.id))
-                                    , Widget.muted customer.email
-                                    , Widget.muted customer.description
+                                             else
+                                                customer.name
+                                            )
+                                            (Go (CustomerPage customer.id))
+                                        , Widget.muted customer.email
+                                        ]
+                                    , Widget.column [ Widget.muted customer.description, Widget.muted ("since " ++ date customer.created) ]
                                     , Widget.text (String.fromInt (List.length (List.filter (\subscription -> subscription.customer == customer.id && isLive subscription) (Feed.withDefault [] model.subscriptions))))
-                                    , Widget.muted (date customer.created)
                                     ]
                                 )
                                 (List.filter (\customer -> String.contains (String.toLower model.query) (String.toLower (customer.name ++ " " ++ customer.email ++ " " ++ customer.description))) customers)

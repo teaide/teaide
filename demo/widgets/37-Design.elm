@@ -441,8 +441,7 @@ view model =
                 )
 
         thread note =
-            [ Widget.tag Widget.Purple note.frame
-            , Widget.line [ Widget.avatar note.author, Widget.text note.author ]
+            [ Widget.column [ Widget.tag Widget.Purple note.frame, Widget.line [ Widget.avatar note.author, Widget.text note.author ] ]
             , Widget.text note.message
             , case note.thread of
                 Open ->
@@ -461,7 +460,7 @@ view model =
                     Widget.notification Widget.Error "Could not read Figma comments" error
 
                 Ready list ->
-                    Widget.structuredList [ "Frame", "Who", "Comment", "" ] (List.map thread (List.sortBy .frame list))
+                    Widget.structuredList [ "Frame and who", "Comment", "" ] (List.map thread (List.sortBy .frame list))
 
         outbox =
             case model.outbox of
