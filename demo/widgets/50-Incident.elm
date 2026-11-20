@@ -704,7 +704,7 @@ view model =
                                                                 , Widget.keyValue
                                                                     [ ( "Events", String.fromInt one.count )
                                                                     , ( "Users", String.fromInt one.users )
-                                                                    , ( "Last seen", one.lastSeen )
+                                                                    , ( "Last seen", String.replace "T" " " (String.left 16 one.lastSeen) )
                                                                     ]
                                                                 ]
                                                         )

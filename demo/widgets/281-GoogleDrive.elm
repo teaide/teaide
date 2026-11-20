@@ -336,8 +336,7 @@ view model =
 
                 _ ->
                     Widget.link one.title (Open one)
-            , Widget.muted one.owner
-            , Widget.muted (String.left 10 one.modified)
+            , Widget.column [ Widget.muted one.owner, Widget.muted (String.left 10 one.modified) ]
             ]
 
         place =
@@ -389,7 +388,7 @@ view model =
                                 Widget.emptyState Widget.NoData "Nothing here" "This folder is empty, or nothing matches" []
 
                             _ ->
-                                Widget.structuredList [ "", "Name", "Owner", "Modified" ] (List.map row files)
+                                Widget.structuredList [ "", "Name", "Owner, modified" ] (List.map row files)
                     )
                     model.files
                 ]

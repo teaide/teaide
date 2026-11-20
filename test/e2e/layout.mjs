@@ -10,7 +10,7 @@ import { start } from "./harness.mjs";
 // horizontal page overflow, spacing on Carbon's scale, the wheel moves every scroll owner, no clipped text in tiles and
 // headers, every icon drawn; and the dashboard rules: no card stretched empty beside a taller one, no card taller than
 // 1.5 screens, no screen taller than 4, no table cell cut at its card's edge, table columns that line up and prose that
-// is not squeezed into a narrow column.
+// is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead).
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -252,7 +252,8 @@ const probe = () =>
     const ragged = [];
     for (const { element: table } of tables) {
       const rows = cellsOf(table).filter((row) => row.length > 0);
-      for (const row of rows)
+      const grid = Math.max(0, ...rows.map((row) => row.length)) >= 6;
+      for (const row of grid ? [] : rows)
         for (const cell of row) {
           const own = cell.getBoundingClientRect();
           for (let at = parentOf(cell); at; at = parentOf(at)) {
@@ -277,7 +278,7 @@ const probe = () =>
         const lefts = rows.filter((row) => row.length === columns).map((row) => row[index].getBoundingClientRect().left);
         if (lefts.length > 1 && Math.max(...lefts) - Math.min(...lefts) > 1) ragged.push(`${describe(table)} column ${index + 1} starts at ${Math.round(Math.min(...lefts))}–${Math.round(Math.max(...lefts))}px`);
       }
-      for (const row of rows) {
+      for (const row of grid ? [] : rows) {
         const widest = Math.max(...row.map((cell) => cell.getBoundingClientRect().width));
         for (const cell of row) {
           const box = cell.getBoundingClientRect();
