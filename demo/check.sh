@@ -12,17 +12,21 @@ for file in "$@"; do cp "$file" "$work/widgets/$(strip "$file").elm"; done
 "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www" > "$work/.out" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; rm -rf "$work"' EXIT
+# A widget that imports an integration's module fails until that integration is up, then builds again: the verdict
+# is the latest one, and a failure counts once the integrations had 20 s to start.
 for file in "$@"; do
   name=$(strip "$file")
   verdict=""
   for i in $(seq 1 60); do
     log="$work/.teaide/log/events.jsonl"
     if [ -f "$log" ]; then
-      if grep -q "\"widget.failed\",\"payload\":{\"widget\":\"$name\"" "$log"; then
-        verdict="FAIL"; break
-      fi
-      if grep -q "\"widget.tree\",\"payload\":{\"widget\":\"$name\"" "$log"; then
+      failed=$(grep -n "\"widget.failed\",\"payload\":{\"widget\":\"$name\"" "$log" | tail -1 | cut -d: -f1)
+      drawn=$(grep -n "\"widget.tree\",\"payload\":{\"widget\":\"$name\"" "$log" | tail -1 | cut -d: -f1)
+      if [ -n "$drawn" ] && [ "${drawn:-0}" -gt "${failed:-0}" ]; then
         verdict="OK"; break
+      fi
+      if [ -n "$failed" ] && [ "$i" -ge 40 ]; then
+        verdict="FAIL"; break
       fi
     fi
     sleep 0.5

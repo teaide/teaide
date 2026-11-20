@@ -63,7 +63,7 @@ else
   git clone -q "$source" "$built"
   git -C "$built" apply "$patch"
 fi
-(cd "$built" && opam exec --switch "$switch" -- dune build --root . @check @default 2>&1 | tail -20)
+(cd "$built" && opam exec --switch "$switch" -- dune build --root . @check @default @ocaml-index 2>&1 | tail -20)
 echo "$stamp" > "$built/.teaide-stamp"
 took
 echo "ready: demo/run.sh --step 2"

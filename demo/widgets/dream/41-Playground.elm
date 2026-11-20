@@ -359,13 +359,10 @@ view (Model model) =
                         , Widget.editor "response" "" answer.body
                         ]
     in
-    Widget.screen "Playground"
-        (Widget.page
-            { title = "HTTP playground"
-            , subtitle = "Run one of the project's example apps through the terminal integration and send it requests."
-            , actions = [ control ]
-            , body =
-                Widget.grid
+    Widget.panel "HTTP playground"
+        [ Widget.muted "Run one of the project's example apps through the terminal integration and send it requests."
+        , Widget.line [ control ]
+        , Widget.grid
                     [ ( 6
                       , Widget.column
                             [ Widget.panel "App"
@@ -410,5 +407,4 @@ view (Model model) =
                             ]
                       )
                     ]
-            }
-        )
+        ]

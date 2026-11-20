@@ -107,7 +107,7 @@ view (Model model) =
 
             Ready spots ->
                 Widget.column
-                    [ Widget.chart Widget.BarChart "Score (commits × lines)" (List.map (\spot -> { group = "score", key = spot.path, value = toFloat spot.score }) (List.take 10 spots))
+                    [ Widget.chart Widget.LollipopChart "Score (commits × lines)" (List.map (\spot -> { group = "score", key = spot.path, value = toFloat spot.score }) (List.take 10 spots))
                     , Widget.table [ "File", "Commits", "Lines", "Score" ]
                         (List.map
                             (\spot ->
