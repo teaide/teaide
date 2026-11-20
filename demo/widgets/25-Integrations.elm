@@ -333,12 +333,11 @@ view model =
                     Widget.muted "Tools appear once connected"
 
                 listed ->
-                    Widget.structuredList [ "Tool", "What it does", "Access", "" ]
+                    Widget.structuredList [ "Tool", "What it does", "" ]
                         (List.map
                             (\one ->
-                                [ Widget.code one.name
+                                [ Widget.column [ Widget.code one.name, accessTag one.access ]
                                 , Widget.text one.about
-                                , accessTag one.access
                                 , Widget.tonedButton Widget.Normal "Make widget" (Make integration.name one.name)
                                 ]
                             )

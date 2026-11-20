@@ -275,13 +275,11 @@ waterfall all =
         total =
             all |> List.map (\span -> span.offsetMs + span.durationMs) |> List.maximum |> Maybe.withDefault 1
     in
-    Widget.table [ "Span", "Service", "Starts at", "Took", "", "Status" ]
+    Widget.table [ "Span", "Took", "", "Status" ]
         (List.map
             (\span ->
-                [ Widget.text (String.repeat (depth all span) "· " ++ span.name)
-                , Widget.muted span.service
-                , Widget.muted ("+" ++ milliseconds span.offsetMs)
-                , Widget.text (milliseconds span.durationMs)
+                [ Widget.column [ Widget.text (String.repeat (depth all span) "· " ++ span.name), Widget.muted span.service ]
+                , Widget.column [ Widget.text (milliseconds span.durationMs), Widget.muted ("at +" ++ milliseconds span.offsetMs) ]
                 , Widget.progress "" (round span.durationMs) (max 1 (round total))
                 , case span.status of
                     Fine ->
@@ -305,12 +303,11 @@ view model =
                         Widget.emptyState Widget.NoData "No traces yet" "Work in the IDE and its traces show up here." []
 
                     else
-                        Widget.table [ "Trace", "Service", "Took", "Status" ]
+                        Widget.table [ "Trace", "Took", "Status" ]
                             (List.map
                                 (\trace ->
-                                    [ Widget.link trace.root (Pick trace.id)
-                                    , Widget.muted (trace.service ++ " at " ++ String.slice 11 19 trace.start)
-                                    , Widget.text (milliseconds trace.durationMs ++ " · " ++ String.fromInt trace.spans ++ " spans")
+                                    [ Widget.column [ Widget.link trace.root (Pick trace.id), Widget.muted (trace.service ++ " at " ++ String.slice 11 19 trace.start) ]
+                                    , Widget.column [ Widget.text (milliseconds trace.durationMs), Widget.muted (String.fromInt trace.spans ++ " spans") ]
                                     , badge trace.status
                                     ]
                                 )

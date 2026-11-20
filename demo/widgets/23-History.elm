@@ -142,14 +142,12 @@ view model =
                     Widget.muted "No commits yet"
 
                 Loaded commits ->
-                    Widget.table [ "Commit", "Branch", "Message", "Author", "When" ]
+                    Widget.table [ "Commit", "Message", "Author" ]
                         (List.indexedMap
                             (\index commit ->
-                                [ Widget.code commit.hash
-                                , tips index
+                                [ Widget.column [ Widget.code commit.hash, tips index ]
                                 , Widget.text commit.subject
-                                , Widget.muted commit.author
-                                , Widget.muted commit.date
+                                , Widget.column [ Widget.muted commit.author, Widget.muted commit.date ]
                                 ]
                             )
                             commits

@@ -529,14 +529,11 @@ view model =
                                         Widget.skeleton 6
 
                                     else
-                                        Widget.table [ "Time", "Where", "What", "Branch", "Author", "Status", "" ]
+                                        Widget.table [ "When", "What", "Status", "" ]
                                             (List.map
                                                 (\event ->
-                                                    [ Widget.muted event.time
-                                                    , Widget.text (origin event)
-                                                    , Widget.text event.title
-                                                    , Widget.code event.ref
-                                                    , Widget.muted event.author
+                                                    [ Widget.column [ Widget.muted event.time, Widget.text (origin event) ]
+                                                    , Widget.column [ Widget.text event.title, Widget.line [ Widget.code event.ref, Widget.muted event.author ] ]
                                                     , verdict event
                                                     , action event
                                                     ]

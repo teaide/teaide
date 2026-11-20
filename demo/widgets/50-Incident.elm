@@ -639,13 +639,11 @@ view model =
                                   , Widget.card "PagerDuty"
                                         (shown
                                             (\incidents ->
-                                                Widget.table [ "Incident", "Service", "Status", "Created", "" ]
+                                                Widget.table [ "Incident", "Status", "" ]
                                                     (List.map
                                                         (\one ->
-                                                            [ Widget.text one.title
-                                                            , Widget.muted one.service
+                                                            [ Widget.column [ Widget.text one.title, Widget.muted (one.service ++ " · " ++ one.created) ]
                                                             , statusTag one.status
-                                                            , Widget.muted one.created
                                                             , Widget.line (buttons one)
                                                             ]
                                                         )
@@ -705,13 +703,12 @@ view model =
                                         (Widget.column
                                             [ shown
                                                 (\pods ->
-                                                    Widget.table [ "Pod", "Status", "Ready", "Node", "" ]
+                                                    Widget.table [ "Pod", "Status", "Ready", "" ]
                                                         (List.map
                                                             (\one ->
-                                                                [ Widget.text one.name
+                                                                [ Widget.column [ Widget.text one.name, Widget.muted one.node ]
                                                                 , podTag one.status
                                                                 , Widget.muted (one.ready ++ ", " ++ String.fromInt one.restarts ++ " restarts")
-                                                                , Widget.muted one.node
                                                                 , Widget.link "Log" (Watch one.name)
                                                                 ]
                                                             )

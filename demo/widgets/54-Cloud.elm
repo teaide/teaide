@@ -363,13 +363,11 @@ view model =
                                   , Widget.card "AWS: alarms firing"
                                         (shown
                                             (\alarms ->
-                                                Widget.table [ "Alarm", "Metric", "Threshold", "Since" ]
+                                                Widget.table [ "Alarm", "Metric" ]
                                                     (List.map
                                                         (\alarm ->
-                                                            [ Widget.line [ Widget.tag Widget.Red "ALARM", Widget.text alarm.name ]
-                                                            , Widget.muted (alarm.namespace ++ " · " ++ alarm.metric)
-                                                            , Widget.text alarm.threshold
-                                                            , Widget.muted alarm.since
+                                                            [ Widget.column [ Widget.line [ Widget.tag Widget.Red "ALARM", Widget.text alarm.name ], Widget.muted ("since " ++ alarm.since) ]
+                                                            , Widget.column [ Widget.text (alarm.metric ++ " " ++ alarm.threshold), Widget.muted alarm.namespace ]
                                                             ]
                                                         )
                                                         alarms
@@ -405,11 +403,10 @@ view model =
                                   , Widget.card "AWS: EC2 instances"
                                         (shown
                                             (\instances ->
-                                                Widget.table [ "Instance", "Type and zone", "CPU", "State", "" ]
+                                                Widget.table [ "Instance", "CPU", "State", "" ]
                                                     (List.map
                                                         (\instance ->
-                                                            [ Widget.column [ Widget.text instance.name, Widget.muted instance.id ]
-                                                            , Widget.muted (instance.kind ++ " in " ++ instance.zone)
+                                                            [ Widget.column [ Widget.text instance.name, Widget.muted (instance.id ++ ", " ++ instance.kind ++ " in " ++ instance.zone) ]
                                                             , Widget.progress "" instance.cpu 100
                                                             , power instance.power
                                                             , case instance.power of
@@ -431,12 +428,11 @@ view model =
                                   , Widget.card "Cloudflare: zones"
                                         (shown
                                             (\zones ->
-                                                Widget.table [ "Zone", "A day", "Cache purged", "" ]
+                                                Widget.table [ "Zone", "A day", "" ]
                                                     (List.map
                                                         (\zone ->
                                                             [ Widget.column [ Widget.text zone.name, Widget.tag Widget.Blue zone.plan ]
-                                                            , Widget.text (String.fromInt zone.requests ++ " requests, " ++ String.fromInt zone.threats ++ " threats")
-                                                            , Widget.muted zone.lastPurge
+                                                            , Widget.column [ Widget.text (String.fromInt zone.requests ++ " requests, " ++ String.fromInt zone.threats ++ " threats"), Widget.muted ("cache purged " ++ zone.lastPurge) ]
                                                             , Widget.tonedButton Widget.Attention "Purge cache" (Run (Purge zone.name))
                                                             ]
                                                         )

@@ -543,8 +543,7 @@ view model =
                     Widget.tag Widget.WarmGray "cancelled"
 
         runRow run =
-            [ Widget.text run.name
-            , Widget.muted run.branch
+            [ Widget.column [ Widget.text run.name, Widget.muted run.branch ]
             , outcomeTag run.outcome
             , Widget.muted (run.actor ++ " · " ++ run.started)
             , case ( run.outcome, model.rerun ) of
@@ -632,7 +631,7 @@ view model =
                             )
                       )
                     , ( "GitHub Actions"
-                      , Widget.table [ "Workflow", "Branch", "Result", "Who", "" ] (List.map runRow (listed model.runs))
+                      , Widget.table [ "Workflow", "Result", "Who", "" ] (List.map runRow (listed model.runs))
                       )
                     , ( "Notion: " ++ named ++ " checklist"
                       , Widget.column

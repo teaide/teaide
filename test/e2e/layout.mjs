@@ -281,16 +281,16 @@ const probe = () =>
         const widest = Math.max(...row.map((cell) => cell.getBoundingClientRect().width));
         for (const cell of row) {
           const box = cell.getBoundingClientRect();
-          const tops = new Set();
+          let lines = 0;
           const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent.trim()) continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            for (const rect of range.getClientRects()) if (rect.width > 0) tops.add(Math.round(rect.top));
+            lines = Math.max(lines, new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size);
           }
-          if (tops.size > 3 && box.width < width / 3 && widest > box.width * 1.5)
-            ragged.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" wraps over ${tops.size} lines in ${Math.round(box.width)}px while a column beside it takes ${Math.round(widest)}px`);
+          if (lines > 3 && box.width < width / 3 && widest > box.width * 1.5)
+            ragged.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" wraps over ${lines} lines in ${Math.round(box.width)}px while a column beside it takes ${Math.round(widest)}px`);
         }
       }
     }

@@ -322,9 +322,7 @@ view model =
 
         row item =
             [ badge item.source
-            , Widget.muted (when item)
-            , Widget.text item.who
-            , Widget.column [ Widget.text item.title, Widget.muted item.detail ]
+            , Widget.column [ Widget.text item.title, Widget.muted item.detail, Widget.muted (item.who ++ " · " ++ when item) ]
             , case item.attention of
                 Fresh ->
                     Widget.tag Widget.Magenta item.note
@@ -338,7 +336,7 @@ view model =
                 Widget.muted "Empty"
 
             else
-                Widget.table [ "", "When", "From", "Subject", "" ] (List.map row items)
+                Widget.table [ "", "Subject", "" ] (List.map row items)
 
         only source =
             List.filter (\item -> item.source == source) everything

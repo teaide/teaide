@@ -2982,16 +2982,13 @@ runsPage model =
                                 Widget.emptyState Widget.NotFound "No runs match" "Change the filters." []
 
                             else
-                                Widget.table [ "Status", "Run", "Workflow", "Branch", "Event", "Actor", "Started" ]
+                                Widget.table [ "Status", "Run", "Branch", "Trigger" ]
                                     (List.map
                                         (\run ->
                                             [ runState run.status run.conclusion
-                                            , Widget.link run.title (Go (RunAt run.id Nothing))
-                                            , Widget.muted (run.name ++ " #" ++ String.fromInt run.number)
+                                            , Widget.column [ Widget.link run.title (Go (RunAt run.id Nothing)), Widget.muted (run.name ++ " #" ++ String.fromInt run.number) ]
                                             , Widget.code run.branch
-                                            , Widget.muted run.event
-                                            , Widget.muted run.actor
-                                            , Widget.muted (when run.started)
+                                            , Widget.muted (run.event ++ " by " ++ run.actor ++ ", " ++ when run.started)
                                             ]
                                         )
                                         runs

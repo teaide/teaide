@@ -399,11 +399,10 @@ view model =
                                   , Widget.card "Stripe: payments"
                                         (shown
                                             (\intents ->
-                                                Widget.table [ "Payment", "Customer", "Amount", "Status", "Details", "" ]
+                                                Widget.table [ "Payment", "Amount", "Status", "Details", "" ]
                                                     (List.map
                                                         (\intent ->
-                                                            [ Widget.code intent.id
-                                                            , Widget.text intent.customer
+                                                            [ Widget.column [ Widget.text intent.customer, Widget.code intent.id ]
                                                             , Widget.text (money currency intent.amount)
                                                             , state intent
                                                             , detail intent
