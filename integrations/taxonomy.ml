@@ -513,58 +513,394 @@ let world =
            ];
        });
     sentry =
-      {
-        World.Sentry.project = "taxonomy";
-        issues =
-          [
-            ("TAXONOMY-4F", "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.", "app/api/posts/route.ts:23", 1240, 386, "error", "2 min ago");
-            ("TAXONOMY-4G", "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.", "app/api/posts/[postId]/route.ts:85", 212, 94, "error", "6 min ago");
-            ( "TAXONOMY-3Z",
-              "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42'; a similar object exists in test mode, but a live mode key was used",
-              "app/(dashboard)/dashboard/billing/page.tsx:37",
-              58,
-              21,
-              "error",
-              "1 h ago" );
-            ("TAXONOMY-3K", "Error: element with ID «editor» is missing. Pass correct holder's ID.", "components/editor.tsx:48", 214, 97, "error", "12 min ago");
-            ("TAXONOMY-3P", "Error: Missing template id", "lib/auth.ts:45", 31, 29, "error", "3 h ago");
-            ("TAXONOMY-2X", "Warning: Prop `className` did not match. Server: \"light\" Client: \"dark\"", "components/mode-toggle.tsx:16", 3120, 1402, "warning", "1 min ago");
-            ("TAXONOMY-2M", "ZodError: heading: Required", "app/api/og/route.tsx:21", 12, 9, "warning", "yesterday");
-          ];
-        frames =
-          [
-            ( "TAXONOMY-4F",
-              [
-                ("node_modules/@prisma/client/runtime/library.js", "In.handleRequestError", 123, 6877, "throw new PrismaClientKnownRequestError(message, { code, clientVersion, meta })");
-                ("app/api/posts/route.ts", "GET", 23, 33, "const posts = await db.post.findMany({");
-                ("node_modules/next/dist/server/future/route-modules/app-route/module.js", "AppRouteRouteModule.execute", 247, 28, "const res = await handler(request, context)");
-              ] );
-            ( "TAXONOMY-4G",
-              [
-                ("node_modules/@prisma/client/runtime/library.js", "In.handleRequestError", 123, 6877, "throw new PrismaClientKnownRequestError(message, { code, clientVersion, meta })");
-                ("app/api/posts/[postId]/route.ts", "verifyCurrentUserHasAccessToPost", 85, 31, "const count = await db.post.count({");
-                ("app/api/posts/[postId]/route.ts", "PATCH", 53, 17, "if (!(await verifyCurrentUserHasAccessToPost(params.postId))) {");
-              ] );
-            ( "TAXONOMY-3Z",
-              [
-                ("node_modules/stripe/cjs/RequestSender.js", "IncomingMessage.<anonymous>", 112, 23, "throw StripeError.generate(jsonResponse.error)");
-                ("app/(dashboard)/dashboard/billing/page.tsx", "BillingPage", 37, 51, "const stripePlan = await stripe.subscriptions.retrieve(");
-              ] );
-            ( "TAXONOMY-3K",
-              [
-                ("node_modules/@editorjs/editorjs/dist/editorjs.mjs", "Ui.make", 2412, 13, "throw Error(`element with ID «${holder}» is missing. Pass correct holder's ID.`)");
-                ("components/editor.tsx", "initializeEditor", 48, 22, "const editor = new EditorJS({");
-                ("components/editor.tsx", "Editor.useEffect", 77, 7, "initializeEditor()");
-              ] );
-            ( "TAXONOMY-3P",
-              [
-                ("lib/auth.ts", "Object.sendVerificationRequest", 45, 11, "throw new Error(\"Missing template id\")");
-                ("node_modules/next-auth/core/lib/email/signin.js", "email", 41, 19, "await provider.sendVerificationRequest({ identifier, token, expires, url, provider, theme })");
-              ] );
-            ("TAXONOMY-2X", [ ("components/mode-toggle.tsx", "ModeToggle", 16, 24, "const { setTheme } = useTheme()"); ("components/theme-provider.tsx", "ThemeProvider", 9, 10, "return <NextThemesProvider {...props}>{children}</NextThemesProvider>") ]);
-            ("TAXONOMY-2M", [ ("app/api/og/route.tsx", "GET", 21, 34, "const values = ogImageSchema.parse(Object.fromEntries(url.searchParams))") ]);
-          ];
-      };
+      (let frame file call line column code = { World.Sentry.file; call; line; column; code; before = []; after = [] } in
+       let prisma =
+         frame "node_modules/@prisma/client/runtime/library.js" "In.handleRequestError" 123 6877
+           "throw new PrismaClientKnownRequestError(message, { code, clientVersion, meta })"
+       in
+       let renamed =
+         {
+           World.Sentry.sha = "a41c9e27d0b3f5e8c2a6b1d94f7e03c58b2d6a10";
+           message = "Prisma: map Post.authorId to author_id (#85)";
+           author = "Igor";
+           date = "2026-11-17T15:12:00Z";
+         }
+       in
+       let stripe =
+         {
+           World.Sentry.sha = "c93b0e1f4a7d2c68e5b9f03a1d74c2e8b6f05d39";
+           message = "Stripe API 2023-10-16 and STRIPE_PRO_PRICE_ID (#87)";
+           author = "Igor";
+           date = "2026-11-18T08:31:00Z";
+         }
+       in
+       let redirect =
+         {
+           World.Sentry.sha = "5e2d8a0c7b4f1e93d6a2c5b8f0e7d14a3c9b6e27";
+           message = "Middleware: keep ?from= on the login redirect (#84)";
+           author = "Misha";
+           date = "2026-11-17T16:48:00Z";
+         }
+       in
+       let browsers total =
+         ("browser", [ ("Chrome 131", total * 52 / 100); ("Safari 18.1", total * 27 / 100); ("Firefox 132", total * 14 / 100); ("Edge 131", total * 7 / 100) ])
+       in
+       {
+         World.Sentry.organization = "taxonomy";
+         region = "https://us.sentry.io";
+         project = "taxonomy";
+         tracker = "https://taxonomy.atlassian.net";
+         you = { id = "2000"; name = "You"; email = "you@taxonomy.dev" };
+         members =
+           [
+             { id = "2001"; name = "Anya"; email = "anya@taxonomy.dev" };
+             { id = "2002"; name = "Igor"; email = "igor@taxonomy.dev" };
+             { id = "2003"; name = "Lena"; email = "lena@taxonomy.dev" };
+             { id = "2004"; name = "Misha"; email = "misha@taxonomy.dev" };
+             { id = "2005"; name = "Oleg"; email = "oleg@taxonomy.dev" };
+           ];
+         teams = [ ("backend", "41"); ("frontend", "42") ];
+         reporters =
+           [
+             ("Devon King", "devon@writersguild.io", "Berlin");
+             ("Sam Lee", "sam.lee@example.com", "Toronto");
+             ("Tom Becker", "tom@becker.dev", "Munich");
+             ("Priya Nair", "priya@inkwell.app", "Bengaluru");
+             ("Ana Souza", "ana.souza@example.com", "Lisbon");
+             ("Kenji Ito", "kenji@notes.jp", "Osaka");
+           ];
+         issues =
+           [
+             {
+               id = "TAXONOMY-4F";
+               title = "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.";
+               culprit = "app/api/posts/route.ts in GET";
+               level = Error;
+               status = Unresolved;
+               priority = High;
+               assignee = Some "Igor";
+               events = 1240;
+               users = 386;
+               first_seen = "2026-11-18T08:45:12Z";
+               last_seen = "2026-11-18T09:58:40Z";
+               release = "taxonomy@1.3.2";
+               request = "GET https://taxonomy.dev/api/posts";
+               frames =
+                 [
+                   frame "node_modules/next/dist/server/future/route-modules/app-route/module.js" "AppRouteRouteModule.execute" 247 28
+                     "const res = await handler(request, context)";
+                   {
+                     (frame "app/api/posts/route.ts" "GET" 23 33 "    const posts = await db.post.findMany({") with
+                     before = [ "    }"; ""; "    const { user } = session" ];
+                     after = [ "      select: {"; "        id: true,"; "        title: true," ];
+                   };
+                   prisma;
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 1240) ]);
+                   ("release", [ ("taxonomy@1.3.2", 1240) ]);
+                   ("url", [ ("https://taxonomy.dev/api/posts", 1240) ]);
+                   browsers 1240;
+                   ("runtime", [ ("node 20.11.1", 1240) ]);
+                   ("prisma.client", [ ("5.6.0", 1240) ]);
+                 ];
+               cause =
+                 Some
+                   "Migration 20261118083500 renamed posts.authorId to author_id at 08:40, but the production build dpl_9Kx2mT failed on \
+                    STRIPE_PRO_PRICE_ID, so release 1.3.2 still runs a Prisma client that selects posts.authorId in db.post.findMany \
+                    (app/api/posts/route.ts:23).";
+               suspect = Some renamed;
+               ticket = Some "TAX-131";
+               notes =
+                 [
+                   { author = "Igor"; time = "2026-11-18T09:05:00Z"; text = "Paged by PagerDuty Q3TAX8P1. Same column as TAXONOMY-4G, tracking it in TAX-131." };
+                   { author = "Igor"; time = "2026-11-18T09:22:00Z"; text = "PR #92 reads author_id with a fallback; the real fix is a green production build with STRIPE_PRO_PRICE_ID set." };
+                 ];
+             };
+             {
+               id = "TAXONOMY-4G";
+               title = "PrismaClientKnownRequestError: The column `posts.authorId` does not exist in the current database.";
+               culprit = "app/api/posts/[postId]/route.ts in verifyCurrentUserHasAccessToPost";
+               level = Error;
+               status = Unresolved;
+               priority = High;
+               assignee = None;
+               events = 212;
+               users = 94;
+               first_seen = "2026-11-18T08:46:03Z";
+               last_seen = "2026-11-18T09:54:18Z";
+               release = "taxonomy@1.3.2";
+               request = "PATCH https://taxonomy.dev/api/posts/clp2x9k0w0001";
+               frames =
+                 [
+                   {
+                     (frame "app/api/posts/[postId]/route.ts" "PATCH" 53 17 "    if (!(await verifyCurrentUserHasAccessToPost(params.postId))) {") with
+                     before = [ ""; "    // Check if the user has access to this post." ];
+                     after = [ "      return new Response(null, { status: 403 })"; "    }" ];
+                   };
+                   {
+                     (frame "app/api/posts/[postId]/route.ts" "verifyCurrentUserHasAccessToPost" 85 31 "  const count = await db.post.count({") with
+                     before = [ "async function verifyCurrentUserHasAccessToPost(postId: string) {"; "  const session = await getServerSession(authOptions)" ];
+                     after = [ "    where: {"; "      id: postId," ];
+                   };
+                   prisma;
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 212) ]);
+                   ("release", [ ("taxonomy@1.3.2", 212) ]);
+                   ("url", [ ("https://taxonomy.dev/api/posts/[postId]", 212) ]);
+                   browsers 212;
+                   ("runtime", [ ("node 20.11.1", 212) ]);
+                 ];
+               cause = Some "The same rename as TAXONOMY-4F: db.post.count in verifyCurrentUserHasAccessToPost filters on posts.authorId, which no longer exists.";
+               suspect = Some renamed;
+               ticket = Some "TAX-131";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-2X";
+               title = "Warning: Prop `className` did not match. Server: \"light\" Client: \"dark\"";
+               culprit = "components/mode-toggle.tsx in ModeToggle";
+               level = Warning;
+               status = Unresolved;
+               priority = Low;
+               assignee = Some "Lena";
+               events = 3120;
+               users = 1402;
+               first_seen = "2026-11-02T11:20:00Z";
+               last_seen = "2026-11-18T09:59:30Z";
+               release = "taxonomy@1.3.0";
+               request = "GET https://taxonomy.dev/dashboard";
+               frames =
+                 [
+                   frame "components/theme-provider.tsx" "ThemeProvider" 9 10 "  return <NextThemesProvider {...props}>{children}</NextThemesProvider>";
+                   {
+                     (frame "components/mode-toggle.tsx" "ModeToggle" 16 24 "  const { setTheme } = useTheme()") with
+                     before = [ ""; "export function ModeToggle() {" ];
+                     after = [ ""; "  return (" ];
+                   };
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 2980); ("preview", 140) ]);
+                   ("release", [ ("taxonomy@1.3.2", 1710); ("taxonomy@1.3.1", 1090); ("taxonomy@1.3.0", 320) ]);
+                   ("url", [ ("https://taxonomy.dev/dashboard", 2240); ("https://taxonomy.dev/editor", 880) ]);
+                   browsers 3120;
+                   ("os", [ ("macOS 15.1", 1530); ("Windows 11", 1090); ("iOS 18.1", 500) ]);
+                 ];
+               cause = None;
+               suspect = None;
+               ticket = Some "TAX-136";
+               notes = [ { author = "Lena"; time = "2026-11-17T10:40:00Z"; text = "Goes away with the header ModeToggle in PR #90." } ];
+             };
+             {
+               id = "TAXONOMY-3K";
+               title = "Error: element with ID «editor» is missing. Pass correct holder's ID.";
+               culprit = "components/editor.tsx in initializeEditor";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = Some "Misha";
+               events = 214;
+               users = 97;
+               first_seen = "2026-11-10T14:02:00Z";
+               last_seen = "2026-11-18T09:47:55Z";
+               release = "taxonomy@1.3.1";
+               request = "GET https://taxonomy.dev/editor/clp2x9k0w0001";
+               frames =
+                 [
+                   frame "components/editor.tsx" "Editor.useEffect" 77 7 "      initializeEditor()";
+                   {
+                     (frame "components/editor.tsx" "initializeEditor" 48 22 "      const editor = new EditorJS({") with
+                     before = [ ""; "    if (!ref.current) {" ];
+                     after = [ "        holder: \"editor\","; "        onReady() {" ];
+                   };
+                   frame "node_modules/@editorjs/editorjs/dist/editorjs.mjs" "Ui.make" 2412 13
+                     "throw Error(`element with ID «${holder}» is missing. Pass correct holder's ID.`)";
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 198); ("preview", 16) ]);
+                   ("release", [ ("taxonomy@1.3.2", 121); ("taxonomy@1.3.1", 93) ]);
+                   ("url", [ ("https://taxonomy.dev/editor/[postId]", 214) ]);
+                   browsers 214;
+                 ];
+               cause = Some "React 18 strict mode mounts Editor twice; the second EditorJS instance starts before the holder div is in the DOM.";
+               suspect = None;
+               ticket = Some "TAX-129";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-3Z";
+               title = "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42'; a similar object exists in test mode, but a live mode key was used";
+               culprit = "app/(dashboard)/dashboard/billing/page.tsx in BillingPage";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = None;
+               events = 58;
+               users = 21;
+               first_seen = "2026-11-17T17:31:00Z";
+               last_seen = "2026-11-18T08:52:10Z";
+               release = "taxonomy@1.3.2";
+               request = "GET https://taxonomy.dev/dashboard/billing";
+               frames =
+                 [
+                   {
+                     (frame "app/(dashboard)/dashboard/billing/page.tsx" "BillingPage" 37 51 "    const stripePlan = await stripe.subscriptions.retrieve(") with
+                     before = [ "  let isCanceled = false"; "  if (subscriptionPlan.isPro && subscriptionPlan.stripeSubscriptionId) {" ];
+                     after = [ "      subscriptionPlan.stripeSubscriptionId"; "    )" ];
+                   };
+                   frame "node_modules/stripe/cjs/RequestSender.js" "IncomingMessage.<anonymous>" 112 23 "throw StripeError.generate(jsonResponse.error)";
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 58) ]);
+                   ("release", [ ("taxonomy@1.3.2", 58) ]);
+                   ("url", [ ("https://taxonomy.dev/dashboard/billing", 58) ]);
+                   browsers 58;
+                 ];
+               cause = None;
+               suspect = Some redirect;
+               ticket = Some "TAX-138";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-3P";
+               title = "Error: Missing template id";
+               culprit = "lib/auth.ts in Object.sendVerificationRequest";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = None;
+               events = 31;
+               users = 29;
+               first_seen = "2026-11-16T09:10:00Z";
+               last_seen = "2026-11-18T07:02:44Z";
+               release = "taxonomy@1.4.0-rc1";
+               request = "POST https://taxonomy-git-feat-editor-autosave.vercel.app/api/auth/signin/email";
+               frames =
+                 [
+                   frame "node_modules/next-auth/core/lib/email/signin.js" "email" 41 19
+                     "await provider.sendVerificationRequest({ identifier, token, expires, url, provider, theme })";
+                   {
+                     (frame "lib/auth.ts" "Object.sendVerificationRequest" 45 11 "          throw new Error(\"Missing template id\")") with
+                     before = [ "          : env.POSTMARK_ACTIVATION_TEMPLATE"; "        if (!templateId) {" ];
+                     after = [ "        }"; "" ];
+                   };
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("preview", 31) ]);
+                   ("release", [ ("taxonomy@1.4.0-rc1", 31) ]);
+                   ("url", [ ("https://taxonomy-git-feat-editor-autosave.vercel.app/api/auth/signin/email", 31) ]);
+                   browsers 31;
+                 ];
+               cause = Some "POSTMARK_SIGN_IN_TEMPLATE is not set in preview deployments, so sendVerificationRequest has no template id.";
+               suspect = None;
+               ticket = Some "TAX-133";
+               notes = [];
+             };
+             {
+               id = "TAXONOMY-2M";
+               title = "ZodError: heading: Required";
+               culprit = "app/api/og/route.tsx in GET";
+               level = Warning;
+               status = Ignored;
+               priority = Low;
+               assignee = None;
+               events = 12;
+               users = 9;
+               first_seen = "2026-11-12T08:00:00Z";
+               last_seen = "2026-11-17T21:14:00Z";
+               release = "taxonomy@1.3.1";
+               request = "GET https://taxonomy.dev/api/og";
+               frames =
+                 [
+                   {
+                     (frame "app/api/og/route.tsx" "GET" 21 34 "    const values = ogImageSchema.parse(Object.fromEntries(url.searchParams))") with
+                     before = [ ""; "    const url = new URL(req.url)" ];
+                     after = [ "    const heading ="; "      values.heading.length > 140" ];
+                   };
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 12) ]);
+                   ("release", [ ("taxonomy@1.3.2", 7); ("taxonomy@1.3.1", 5) ]);
+                   ("url", [ ("https://taxonomy.dev/api/og", 12) ]);
+                   browsers 12;
+                 ];
+               cause = None;
+               suspect = None;
+               ticket = Some "TAX-137";
+               notes = [ { author = "Lena"; time = "2026-11-13T09:30:00Z"; text = "Crawlers calling /api/og without a heading. Ignoring until it escalates." } ];
+             };
+           ];
+         releases =
+           [
+             {
+               version = "taxonomy@1.4.0-rc2";
+               created = "2026-11-18T08:38:00Z";
+               released = None;
+               commits = [ stripe; renamed ];
+               deploys = [ { environment = "preview"; started = "2026-11-18T08:33:00Z"; finished = "2026-11-18T08:37:40Z" } ];
+             };
+             {
+               version = "taxonomy@1.4.0-rc1";
+               created = "2026-11-16T08:55:00Z";
+               released = None;
+               commits =
+                 [
+                   {
+                     sha = "8b1f6d3e0a9c4b72e5d8f1a03c6b9e2d7f40a5c1";
+                     message = "Billing page with the renewal date (#80)";
+                     author = "Misha";
+                     date = "2026-11-15T17:40:00Z";
+                   };
+                 ];
+               deploys = [ { environment = "preview"; started = "2026-11-16T08:50:00Z"; finished = "2026-11-16T08:54:30Z" } ];
+             };
+             {
+               version = "taxonomy@1.3.2";
+               created = "2026-11-17T17:10:00Z";
+               released = Some "2026-11-17T17:20:00Z";
+               commits = [ redirect ];
+               deploys = [ { environment = "production"; started = "2026-11-17T17:16:00Z"; finished = "2026-11-17T17:20:00Z" } ];
+             };
+             {
+               version = "taxonomy@1.3.1";
+               created = "2026-11-10T12:00:00Z";
+               released = Some "2026-11-10T12:09:00Z";
+               commits =
+                 [
+                   {
+                     sha = "f04a2c7e9d1b5e38a6c0f2d74b9e1a5c3d8f6b20";
+                     message = "Editor: lazy-load Editor.js tools (#78)";
+                     author = "Misha";
+                     date = "2026-11-10T10:30:00Z";
+                   };
+                 ];
+               deploys = [ { environment = "production"; started = "2026-11-10T12:05:00Z"; finished = "2026-11-10T12:09:00Z" } ];
+             };
+             {
+               version = "taxonomy@1.3.0";
+               created = "2026-11-02T10:00:00Z";
+               released = Some "2026-11-02T10:12:00Z";
+               commits =
+                 [
+                   {
+                     sha = "2c7e1b9f5a3d0e84c6b2f9a1d7e3c05b8a4f6d12";
+                     message = "Dark mode with next-themes (#71)";
+                     author = "Lena";
+                     date = "2026-11-01T16:20:00Z";
+                   };
+                 ];
+               deploys = [ { environment = "production"; started = "2026-11-02T10:08:00Z"; finished = "2026-11-02T10:12:00Z" } ];
+             };
+           ];
+       });
     notion =
       (let id n = Printf.sprintf "2f6e1c9a7b3d4e58a0c4b1d2e3f4%04d" n in
        let wiki = id 1 and checklist = id 2 and postmortem = id 3 and research = id 4 and rota = id 5 and billing = id 6 and runbook = id 7 and launch = id 50 in
@@ -1660,108 +1996,467 @@ let world =
           ];
       };
     datadog =
-      {
-        World.Datadog.monitors =
-          [
-            (5101, "api: 5xx on /api/posts > 5%", "api", "sum(last_5m):trace.next.request.errors{service:api,resource_name:get_/api/posts} / hits > 0.05", "P1", "08:52");
-            (5102, "api: Prisma P2022 errors", "api", "logs(\"P2022\").index(\"*\").rollup(\"count\").last(\"5m\") > 20", "P2", "08:53");
-            (5103, "api: PATCH /api/posts/[postId] p95 > 1s", "api", "p95(last_10m):trace.next.request.duration{resource_name:patch_/api/posts/_postid_} > 1", "P3", "09:10");
-            (5104, "webhooks: Stripe signature failures", "webhooks", "sum(last_15m):stripe.webhook.signature_failed{env:prod} > 5", "P2", "yesterday 21:15");
-            (5105, "web: LCP p75 > 2.5s on /dashboard", "web", "p75(last_30m):rum.lcp{view:/dashboard} > 2500", "P3", "2 days ago");
-            (5106, "db: pgbouncer clients waiting > 30", "db", "max(last_5m):pgbouncer.pools.cl_waiting{env:prod} > 30", "P2", "09:02");
-          ];
-        statuses = [ (5101, "Alert"); (5102, "Alert"); (5103, "Warn"); (5104, "OK"); (5105, "OK"); (5106, "Alert") ];
-        metrics =
-          ( ( [ "error"; "5xx"; "posts"; "api" ],
-              "sum:trace.next.request.errors{service:api,resource_name:get_/api/posts}.as_rate() / hits * 100",
-              "%",
-              [ 0.3; 0.2; 0.3; 0.4; 0.3; 0.2; 0.3; 0.4; 0.3; 14.8; 38.2; 41.5; 40.9; 39.7; 42.3; 40.1; 37.8; 36.2; 35.9; 34.4; 33.8; 30.2; 28.7; 27.9 ] ),
-            [
-              ( [ "latency"; "p95"; "prisma"; "db" ],
-                "p95:prisma.query.duration{service:api,env:prod}",
-                "ms",
-                [ 38.; 41.; 40.; 42.; 39.; 44.; 43.; 40.; 45.; 180.; 640.; 910.; 1220.; 1310.; 1280.; 1190.; 1050.; 980.; 940.; 870.; 820.; 760.; 700.; 690. ] );
-              ( [ "rps"; "hits"; "requests" ],
-                "sum:trace.next.request.hits{service:api}.as_rate()",
-                "req/s",
-                [ 42.; 45.; 49.; 53.; 58.; 61.; 66.; 70.; 74.; 79.; 88.; 96.; 101.; 99.; 104.; 108.; 112.; 109.; 115.; 118.; 121.; 119.; 124.; 127. ] );
-            ] );
-        logs =
-          [
-            ("09:41", "api", "error", "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts");
-            ("09:40", "api", "error", "PrismaClientKnownRequestError P2022 in verifyCurrentUserHasAccessToPost, PATCH /api/posts/clp8x2k0a0001");
-            ("09:38", "web", "warn", "Hydration mismatch in ThemeProvider: server light, client dark");
-            ("09:35", "webhooks", "info", "POST /api/webhooks/stripe 200 invoice.payment_succeeded");
-            ("09:31", "db", "warn", "pgbouncer: 38 clients waiting, pool size 40");
-            ("09:20", "billing", "warn", "Two active subscriptions for customer cus_PaperplaneRita (TAX-138)");
-            ("09:06", "api", "error", "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42' in BillingPage");
-            ("08:58", "api", "error", "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts");
-            ("08:41", "deploy", "info", "prisma migrate deploy: applied 20261118083500_posts_author_id_snake_case");
-          ];
-      };
+      (let errors = "sum:trace.next.request.errors{service:api,resource_name:get_/api/posts}.as_rate() / sum:trace.next.request.hits{service:api,resource_name:get_/api/posts}.as_rate() * 100" in
+       let latency = "p95:prisma.query.duration{service:api,env:prod}" in
+       let hits = "sum:trace.next.request.hits{service:api}.as_rate()" in
+       let waiting = "max:pgbouncer.pools.cl_waiting{env:prod}" in
+       let log time service status host message = { World.Datadog.time; service; status; host; message } in
+       {
+         World.Datadog.site = "https://app.datadoghq.com";
+         start = "2026-11-18T08:00:00Z";
+         monitors =
+           [
+             {
+               id = 5101;
+               name = "api: 5xx on /api/posts > 5%";
+               kind = "metric alert";
+               service = "api";
+               query = "sum(last_5m):sum:trace.next.request.errors{service:api,resource_name:get_/api/posts}.as_count() / sum:trace.next.request.hits{service:api,resource_name:get_/api/posts}.as_count() > 0.05";
+               message = "GET /api/posts is failing. Runbook: Notion \"Postmortem draft: posts API 500s\". @pagerduty-api";
+               priority = 1;
+               state = Alert;
+               sound = Notifying;
+               triggered = Some "2026-11-18T08:52:00Z";
+             };
+             {
+               id = 5102;
+               name = "api: Prisma P2022 errors";
+               kind = "log alert";
+               service = "api";
+               query = "logs(\"service:api P2022\").index(\"*\").rollup(\"count\").last(\"5m\") > 20";
+               message = "The Prisma client queries a column that does not exist. Check the last migration. @slack-incidents";
+               priority = 2;
+               state = Alert;
+               sound = Notifying;
+               triggered = Some "2026-11-18T08:53:00Z";
+             };
+             {
+               id = 5106;
+               name = "db: pgbouncer clients waiting > 30";
+               kind = "metric alert";
+               service = "db";
+               query = "max(last_5m):max:pgbouncer.pools.cl_waiting{env:prod} > 30";
+               message = "Clients queue for a connection. @pagerduty-db";
+               priority = 2;
+               state = Alert;
+               sound = Notifying;
+               triggered = Some "2026-11-18T09:02:00Z";
+             };
+             {
+               id = 5103;
+               name = "api: PATCH /api/posts/[postId] p95 > 1s";
+               kind = "metric alert";
+               service = "api";
+               query = "percentile(last_10m):p95:trace.next.request.duration{resource_name:patch_/api/posts/_postid_} > 1";
+               message = "Saving a post is slow. @slack-taxonomy-dev";
+               priority = 3;
+               state = Warn;
+               sound = Notifying;
+               triggered = Some "2026-11-18T09:10:00Z";
+             };
+             {
+               id = 5104;
+               name = "webhooks: Stripe signature failures";
+               kind = "metric alert";
+               service = "webhooks";
+               query = "sum(last_15m):sum:stripe.webhook.signature_failed{env:prod}.as_count() > 5";
+               message = "Stripe webhooks fail signature checks. @pagerduty-webhooks";
+               priority = 2;
+               state = Ok;
+               sound = Notifying;
+               triggered = Some "2026-11-17T20:15:00Z";
+             };
+             {
+               id = 5105;
+               name = "web: LCP p75 > 2.5s on /dashboard";
+               kind = "rum alert";
+               service = "web";
+               query = "rum(\"@view.url_path:/dashboard\").rollup(\"pc75\", \"@view.largest_contentful_paint\").last(\"30m\") > 2500000000";
+               message = "The dashboard paints slowly. @slack-design";
+               priority = 3;
+               state = Ok;
+               sound = Muted;
+               triggered = Some "2026-11-17T02:10:00Z";
+             };
+             {
+               id = 5107;
+               name = "billing: checkout sessions created";
+               kind = "metric alert";
+               service = "billing";
+               query = "sum(last_1h):sum:stripe.checkout.session.created{env:prod}.as_count() < 1";
+               message = "Nobody started a checkout for an hour.";
+               priority = 4;
+               state = No_data;
+               sound = Notifying;
+               triggered = None;
+             };
+           ];
+         metrics =
+           ( {
+               words = [ "error"; "5xx" ];
+               query = errors;
+               name = "trace.next.request.errors";
+               unit = "%";
+               values = [ 0.3; 0.2; 0.3; 0.4; 0.3; 0.2; 0.3; 0.4; 0.3; 14.8; 38.2; 41.5; 40.9; 39.7; 42.3; 40.1; 37.8; 36.2; 35.9; 34.4; 33.8; 30.2; 28.7; 27.9 ];
+             },
+             [
+               {
+                 words = [ "latency"; "p95"; "prisma"; "duration" ];
+                 query = latency;
+                 name = "prisma.query.duration";
+                 unit = "ms";
+                 values = [ 38.; 41.; 40.; 42.; 39.; 44.; 43.; 40.; 45.; 180.; 640.; 910.; 1220.; 1310.; 1280.; 1190.; 1050.; 980.; 940.; 870.; 820.; 760.; 700.; 690. ];
+               };
+               {
+                 words = [ "rps"; "hits"; "requests" ];
+                 query = hits;
+                 name = "trace.next.request.hits";
+                 unit = "req/s";
+                 values = [ 42.; 45.; 49.; 53.; 58.; 61.; 66.; 70.; 74.; 79.; 88.; 96.; 101.; 99.; 104.; 108.; 112.; 109.; 115.; 118.; 121.; 119.; 124.; 127. ];
+               };
+               {
+                 words = [ "pgbouncer"; "waiting" ];
+                 query = waiting;
+                 name = "pgbouncer.pools.cl_waiting";
+                 unit = "clients";
+                 values = [ 0.; 0.; 1.; 0.; 0.; 1.; 0.; 2.; 1.; 9.; 21.; 30.; 34.; 38.; 37.; 36.; 36.; 35.; 34.; 33.; 33.; 32.; 31.; 31. ];
+               };
+             ] );
+         logs =
+           [
+             log "2026-11-18T09:41:12Z" "api" "error" "vercel-fra1" "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts";
+             log "2026-11-18T09:40:03Z" "api" "error" "vercel-fra1" "PrismaClientKnownRequestError P2022 in verifyCurrentUserHasAccessToPost, PATCH /api/posts/clp8x2k0a0001";
+             log "2026-11-18T09:38:40Z" "web" "warn" "vercel-edge" "Hydration mismatch in ThemeProvider: server light, client dark";
+             log "2026-11-18T09:35:21Z" "webhooks" "info" "vercel-fra1" "POST /api/webhooks/stripe 200 invoice.payment_succeeded";
+             log "2026-11-18T09:31:02Z" "db" "warn" "pgbouncer-0" "pgbouncer: 38 clients waiting, pool size 40";
+             log "2026-11-18T09:20:44Z" "billing" "warn" "vercel-fra1" "Two active subscriptions for customer cus_PaperplaneRita (TAX-138)";
+             log "2026-11-18T09:06:10Z" "api" "error" "vercel-fra1" "StripeInvalidRequestError: No such subscription: 'sub_1OdTest42' in BillingPage";
+             log "2026-11-18T08:58:33Z" "api" "error" "vercel-fra1" "PrismaClientKnownRequestError P2022: The column `posts.authorId` does not exist in the current database. GET /api/posts";
+             log "2026-11-18T08:44:05Z" "deploy" "error" "vercel-build" "dpl_9Kx2mT: Invalid environment variables: STRIPE_PRO_PRICE_ID Required";
+             log "2026-11-18T08:41:00Z" "deploy" "info" "github-actions" "prisma migrate deploy: applied 20261118083500_posts_author_id_snake_case";
+           ];
+         dashboards =
+           [
+             {
+               id = "tax-api-red";
+               title = "Taxonomy API: requests, errors, latency";
+               about = "The API routes of release 1.4";
+               author = "Igor";
+               modified = "2026-11-17T16:00:00Z";
+               tiles =
+                 [
+                   { title = "Error rate on GET /api/posts"; query = errors };
+                   { title = "Requests per second"; query = hits };
+                   { title = "Prisma query p95"; query = latency };
+                   { title = "pgbouncer clients waiting"; query = waiting };
+                 ];
+             };
+             { id = "tax-db-pool"; title = "Postgres and pgbouncer"; about = "Connection pool health"; author = "Igor"; modified = "2026-11-10T11:00:00Z"; tiles = [ { title = "pgbouncer clients waiting"; query = waiting }; { title = "Prisma query p95"; query = latency } ] };
+             { id = "tax-release"; title = "Release 1.4 rollout"; about = "What the go/no-go looks at"; author = "Anya"; modified = "2026-11-18T08:30:00Z"; tiles = [ { title = "Error rate on GET /api/posts"; query = errors }; { title = "Requests per second"; query = hits } ] };
+           ];
+       });
     pagerduty =
       {
-        World.Pagerduty.incidents =
+        World.Pagerduty.you = "PUSER00";
+        users =
           [
-            ("Q3TAX8P1", "[Datadog] api: 5xx on /api/posts > 5%", "api", "high", "08:52", "Igor");
-            ("Q3TAX6S2", "[Sentry] TAXONOMY-4F PrismaClientKnownRequestError in GET /api/posts", "api", "high", "08:55", "Igor");
-            ("Q3TAX7D4", "[Datadog] db: pgbouncer clients waiting > 30", "db", "low", "09:02", "Igor");
-            ("Q3TAX4V9", "[Vercel] Production deployment failed on taxonomy", "web", "high", "08:44", "Igor");
-            ("Q3TAX5B3", "[Sentry] TAXONOMY-3Z StripeInvalidRequestError in BillingPage", "billing", "low", "09:07", "Misha");
-            ("Q3TAX3W1", "webhooks: Stripe signature failures", "webhooks", "high", "yesterday 21:15", "Igor");
-            ("Q3TAX2K8", "web: LCP p75 > 2.5s on /dashboard", "web", "low", "yesterday 03:10", "Misha");
+            { id = "PUSER00"; name = "You"; email = "you@taxonomy.dev"; role = "admin"; title = "Engineer"; team = "PTEAM01" };
+            { id = "PUSER01"; name = "Anya"; email = "anya@taxonomy.dev"; role = "owner"; title = "Product manager"; team = "PTEAM03" };
+            { id = "PUSER02"; name = "Igor"; email = "igor@taxonomy.dev"; role = "admin"; title = "Backend engineer"; team = "PTEAM01" };
+            { id = "PUSER03"; name = "Lena"; email = "lena@taxonomy.dev"; role = "limited_user"; title = "Designer"; team = "PTEAM02" };
+            { id = "PUSER04"; name = "Misha"; email = "misha@taxonomy.dev"; role = "user"; title = "Frontend engineer"; team = "PTEAM02" };
+            { id = "PUSER05"; name = "Oleg"; email = "oleg@taxonomy.dev"; role = "user"; title = "QA engineer"; team = "PTEAM03" };
           ];
-        statuses =
+        teams =
           [
-            ("Q3TAX8P1", "triggered");
-            ("Q3TAX6S2", "triggered");
-            ("Q3TAX7D4", "acknowledged");
-            ("Q3TAX4V9", "acknowledged");
-            ("Q3TAX5B3", "triggered");
-            ("Q3TAX3W1", "resolved");
-            ("Q3TAX2K8", "resolved");
+            { id = "PTEAM01"; name = "Backend"; about = "API routes, Prisma, Postgres and webhooks" };
+            { id = "PTEAM02"; name = "Frontend"; about = "Dashboard, editor and marketing pages" };
+            { id = "PTEAM03"; name = "Release"; about = "Release 1.4 go/no-go and QA" };
           ];
-        oncalls =
+        policies =
           [
-            ("Taxonomy: backend", 1, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: backend", 2, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: frontend", 1, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: frontend", 2, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Taxonomy: release QA", 1, "Oleg", "18.11 09:00", "21.11 09:00");
-            ("Taxonomy: escalation", 3, "Anya", "01.11 00:00", "01.12 00:00");
+            {
+              id = "PPOL001";
+              name = "Taxonomy: backend";
+              about = "Backend on-call, then frontend, then Anya";
+              rules = [ { minutes = 15; targets = [ Rota "PSCHED1" ] }; { minutes = 15; targets = [ Rota "PSCHED2" ] }; { minutes = 30; targets = [ Person "PUSER01" ] } ];
+            };
+            {
+              id = "PPOL002";
+              name = "Taxonomy: frontend";
+              about = "Frontend on-call, then backend, then Anya";
+              rules = [ { minutes = 15; targets = [ Rota "PSCHED2" ] }; { minutes = 15; targets = [ Rota "PSCHED1" ] }; { minutes = 30; targets = [ Person "PUSER01" ] } ];
+            };
+            { id = "PPOL003"; name = "Taxonomy: release QA"; about = "QA during the 1.4 freeze"; rules = [ { minutes = 30; targets = [ Rota "PSCHED3" ] }; { minutes = 30; targets = [ Person "PUSER01" ] } ] };
+          ];
+        schedules =
+          [
+            { id = "PSCHED1"; name = "Taxonomy: backend"; about = "Weekly, hands off Monday 10:00"; zone = "Europe/Berlin"; turn = 7; since = "2026-11-16T09:00:00Z"; rota = [ "PUSER02"; "PUSER04"; "PUSER00" ]; handoff = "2026-11-23T09:00:00Z" };
+            { id = "PSCHED2"; name = "Taxonomy: frontend"; about = "Weekly, hands off Monday 10:00"; zone = "Europe/Berlin"; turn = 7; since = "2026-11-16T09:00:00Z"; rota = [ "PUSER04"; "PUSER02"; "PUSER03" ]; handoff = "2026-11-23T09:00:00Z" };
+            { id = "PSCHED3"; name = "Taxonomy: release QA"; about = "For the 1.4 freeze"; zone = "Europe/Berlin"; turn = 3; since = "2026-11-18T08:00:00Z"; rota = [ "PUSER05"; "PUSER01" ]; handoff = "2026-11-21T08:00:00Z" };
+          ];
+        services =
+          [
+            { id = "PSVCAPI"; name = "api"; about = "Next.js API routes: /api/posts, /api/users, /api/og"; policy = "PPOL001"; team = "PTEAM01" };
+            { id = "PSVCDB0"; name = "db"; about = "Postgres and pgbouncer"; policy = "PPOL001"; team = "PTEAM01" };
+            { id = "PSVCWEB"; name = "web"; about = "Dashboard, editor and marketing pages on Vercel"; policy = "PPOL002"; team = "PTEAM02" };
+            { id = "PSVCBIL"; name = "billing"; about = "Stripe checkout and the billing page"; policy = "PPOL002"; team = "PTEAM02" };
+            { id = "PSVCWHK"; name = "webhooks"; about = "Stripe webhooks"; policy = "PPOL001"; team = "PTEAM01" };
+          ];
+        incidents =
+          [
+            {
+              id = "Q3TAX5B3";
+              number = 418;
+              title = "[Sentry] TAXONOMY-3Z StripeInvalidRequestError in BillingPage";
+              service = "PSVCBIL";
+              urgency = Low;
+              status = Triggered;
+              created = "2026-11-18T09:07:00Z";
+              assignee = "PUSER04";
+              priority = Some "P3";
+              notes = [];
+            };
+            {
+              id = "Q3TAX7D4";
+              number = 417;
+              title = "[Datadog] db: pgbouncer clients waiting > 30";
+              service = "PSVCDB0";
+              urgency = Low;
+              status = Acknowledged "2026-11-18T09:04:00Z";
+              created = "2026-11-18T09:02:00Z";
+              assignee = "PUSER02";
+              priority = Some "P3";
+              notes = [ ("PUSER02", "2026-11-18T09:04:30Z", "Side effect of the failing /api/posts queries retrying; watching it.") ];
+            };
+            {
+              id = "Q3TAX8P1";
+              number = 416;
+              title = "[Datadog] api: 5xx on /api/posts > 5%";
+              service = "PSVCAPI";
+              urgency = High;
+              status = Triggered;
+              created = "2026-11-18T08:52:00Z";
+              assignee = "PUSER02";
+              priority = Some "P1";
+              notes =
+                [
+                  ("PUSER02", "2026-11-18T09:03:00Z", "Migration 20261118083500 renamed posts.authorId to author_id; the production build dpl_9Kx2mT failed on STRIPE_PRO_PRICE_ID, so the 1.3.2 Prisma client is still live.");
+                  ("PUSER02", "2026-11-18T09:20:00Z", "Fix: add STRIPE_PRO_PRICE_ID in Vercel and redeploy. PR #92 keeps posts working whichever client runs. Jira TAX-131, Sentry TAXONOMY-4F.");
+                ];
+            };
+            {
+              id = "Q3TAX6S2";
+              number = 415;
+              title = "[Sentry] TAXONOMY-4F PrismaClientKnownRequestError in GET /api/posts";
+              service = "PSVCAPI";
+              urgency = High;
+              status = Triggered;
+              created = "2026-11-18T08:50:00Z";
+              assignee = "PUSER02";
+              priority = Some "P1";
+              notes = [];
+            };
+            {
+              id = "Q3TAX4V9";
+              number = 414;
+              title = "[Vercel] Production deployment failed on taxonomy";
+              service = "PSVCWEB";
+              urgency = High;
+              status = Acknowledged "2026-11-18T08:47:00Z";
+              created = "2026-11-18T08:44:00Z";
+              assignee = "PUSER02";
+              priority = Some "P2";
+              notes = [ ("PUSER02", "2026-11-18T08:48:00Z", "dpl_9Kx2mT: Invalid environment variables, STRIPE_PRO_PRICE_ID is required.") ];
+            };
+            {
+              id = "Q3TAX3W1";
+              number = 409;
+              title = "webhooks: Stripe signature failures";
+              service = "PSVCWHK";
+              urgency = High;
+              status = Resolved "2026-11-17T20:52:00Z";
+              created = "2026-11-17T20:15:00Z";
+              assignee = "PUSER02";
+              priority = Some "P2";
+              notes = [ ("PUSER02", "2026-11-17T20:50:00Z", "Rotated STRIPE_WEBHOOK_SECRET after the Stripe API upgrade.") ];
+            };
+            {
+              id = "Q3TAX2K8";
+              number = 402;
+              title = "web: LCP p75 > 2.5s on /dashboard";
+              service = "PSVCWEB";
+              urgency = Low;
+              status = Resolved "2026-11-17T04:30:00Z";
+              created = "2026-11-17T02:10:00Z";
+              assignee = "PUSER04";
+              priority = None;
+              notes = [];
+            };
           ];
       };
     grafana =
-      {
-        World.Grafana.dashboards =
-          [
-            ("tax-api", "API: RED metrics for /api/*", "Taxonomy", [ "api"; "sre" ]);
-            ("tax-posts", "Posts: created, updated, published", "Taxonomy", [ "posts" ]);
-            ("tax-billing", "Billing: Stripe checkout and webhooks", "Taxonomy", [ "billing"; "stripe" ]);
-            ("tax-db", "Postgres and pgbouncer", "Infrastructure", [ "db" ]);
-            ("tax-release", "Release 1.4: rollout", "Releases", [ "release"; "1.4" ]);
-            ("tax-web", "Web vitals: dashboard and editor", "Taxonomy", [ "web" ]);
-            ("tax-business", "Signups and PRO subscriptions", "Business", [ "pro" ]);
-          ];
-        queries =
-          ( ([ "post" ], "sum(rate(taxonomy_posts_created_total[5m])) * 60", "posts/min", [ 18.; 21.; 24.; 26.; 29.; 9.; 2.; 1.; 1.; 2.; 1.; 1. ]),
-            [
-              ( [ "5xx"; "error"; "api" ],
-                "sum(rate(http_requests_total{service=\"api\",code=~\"5..\"}[5m]))",
-                "req/s",
-                [ 0.1; 0.1; 0.2; 0.1; 0.2; 18.4; 31.2; 33.9; 32.6; 30.8; 29.4; 27.7 ] );
-              ([ "pro"; "subscription" ], "sum(taxonomy_pro_subscriptions)", "subscriptions", [ 412.; 412.; 413.; 413.; 414.; 414.; 415.; 416.; 416.; 417.; 418.; 418. ]);
-            ] );
-        rules =
-          [
-            ("ar-api-5xx", "api 5xx > 1 req/s", "firing", "api", "5m");
-            ("ar-posts-drop", "Fewer than 5 posts per minute", "firing", "api", "10m");
-            ("ar-pgbouncer-waiting", "pgbouncer clients waiting > 30", "firing", "db", "5m");
-            ("ar-webhook-lag", "Stripe webhook lag > 60 s", "pending", "webhooks", "10m");
-            ("ar-og-latency", "OG image p95 > 2 s", "pending", "web", "15m");
-            ("ar-dashboard-lcp", "Dashboard LCP > 2.5 s", "normal", "web", "30m");
-          ];
-      };
+      (let posts = "sum(rate(taxonomy_posts_created_total[5m])) * 60" in
+       let errors = "sum(rate(http_requests_total{service=\"api\",code=~\"5..\"}[5m]))" in
+       let requests = "sum(rate(http_requests_total{service=\"api\"}[5m]))" in
+       let latency = "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{route=\"/api/posts\"}[5m])) by (le))" in
+       let waiting = "max(pgbouncer_pools_client_waiting_connections{database=\"taxonomy\"})" in
+       let subscriptions = "sum(taxonomy_pro_subscriptions)" in
+       let lag = "max(stripe_webhook_lag_seconds)" in
+       let lcp = "histogram_quantile(0.75, sum(rate(web_vitals_lcp_seconds_bucket{view=\"/dashboard\"}[30m])) by (le))" in
+       {
+         World.Grafana.site = "https://taxonomy.grafana.net";
+         start = "2026-11-18T08:00:00Z";
+         datasources = [ { uid = "prom-prod"; name = "Prometheus (prod)"; kind = "prometheus" }; { uid = "loki-prod"; name = "Loki (prod)"; kind = "loki" } ];
+         folders = [ ("f-taxonomy", "Taxonomy"); ("f-infra", "Infrastructure"); ("f-releases", "Releases"); ("f-business", "Business") ];
+         dashboards =
+           [
+             {
+               uid = "tax-api";
+               title = "API: RED metrics for /api/*";
+               about = "Rate, errors and duration of the Next.js API routes";
+               folder = "f-taxonomy";
+               tags = [ "api"; "sre" ];
+               pin = Plain;
+               panels =
+                 [
+                   { title = "Requests per second"; drawing = Timeseries; expr = requests; unit = "reqps" };
+                   { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" };
+                   { title = "GET /api/posts p95"; drawing = Timeseries; expr = latency; unit = "s" };
+                   { title = "pgbouncer clients waiting"; drawing = Stat; expr = waiting; unit = "short" };
+                 ];
+             };
+             {
+               uid = "tax-posts";
+               title = "Posts: created, updated, published";
+               about = "What writers do in the editor";
+               folder = "f-taxonomy";
+               tags = [ "posts" ];
+               pin = Plain;
+               panels = [ { title = "Posts created per minute"; drawing = Timeseries; expr = posts; unit = "short" }; { title = "GET /api/posts p95"; drawing = Timeseries; expr = latency; unit = "s" } ];
+             };
+             {
+               uid = "tax-billing";
+               title = "Billing: Stripe checkout and webhooks";
+               about = "PRO subscriptions and the webhook queue";
+               folder = "f-taxonomy";
+               tags = [ "billing"; "stripe" ];
+               pin = Plain;
+               panels = [ { title = "PRO subscriptions"; drawing = Stat; expr = subscriptions; unit = "short" }; { title = "Stripe webhook lag"; drawing = Timeseries; expr = lag; unit = "s" } ];
+             };
+             {
+               uid = "tax-db";
+               title = "Postgres and pgbouncer";
+               about = "Connections and waiting clients";
+               folder = "f-infra";
+               tags = [ "db" ];
+               pin = Plain;
+               panels = [ { title = "pgbouncer clients waiting"; drawing = Timeseries; expr = waiting; unit = "short" } ];
+             };
+             {
+               uid = "tax-release";
+               title = "Release 1.4: rollout";
+               about = "Errors and posts while 1.4 rolls out";
+               folder = "f-releases";
+               tags = [ "release"; "1.4" ];
+               pin = Plain;
+               panels = [ { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" }; { title = "Posts created per minute"; drawing = Timeseries; expr = posts; unit = "short" } ];
+             };
+             {
+               uid = "tax-web";
+               title = "Web vitals: dashboard and editor";
+               about = "LCP of the dashboard";
+               folder = "f-taxonomy";
+               tags = [ "web" ];
+               pin = Plain;
+               panels = [ { title = "Dashboard LCP p75"; drawing = Timeseries; expr = lcp; unit = "s" } ];
+             };
+             {
+               uid = "tax-business";
+               title = "Signups and PRO subscriptions";
+               about = "The numbers the go/no-go looks at";
+               folder = "f-business";
+               tags = [ "pro" ];
+               pin = Starred;
+               panels = [ { title = "Posts created per minute"; drawing = Timeseries; expr = posts; unit = "short" }; { title = "PRO subscriptions"; drawing = Stat; expr = subscriptions; unit = "short" } ];
+             };
+           ];
+         series =
+           ( { words = [ "post" ]; expr = posts; metric = "taxonomy_posts_created_total"; labels = [ ("service", "api") ]; values = [ 18.; 21.; 24.; 26.; 29.; 9.; 2.; 1.; 1.; 2.; 1.; 1. ] },
+             [
+               {
+                 words = [ "5.."; "5xx"; "error" ];
+                 expr = errors;
+                 metric = "http_requests_total";
+                 labels = [ ("service", "api"); ("code", "500") ];
+                 values = [ 0.1; 0.1; 0.2; 0.1; 0.2; 18.4; 31.2; 33.9; 32.6; 30.8; 29.4; 27.7 ];
+               };
+               { words = [ "duration"; "latency" ]; expr = latency; metric = "http_request_duration_seconds_bucket"; labels = [ ("route", "/api/posts") ]; values = [ 0.04; 0.04; 0.05; 0.04; 0.05; 0.64; 1.22; 1.31; 1.19; 0.98; 0.87; 0.76 ] };
+               { words = [ "pgbouncer"; "waiting" ]; expr = waiting; metric = "pgbouncer_pools_client_waiting_connections"; labels = [ ("database", "taxonomy") ]; values = [ 0.; 0.; 1.; 0.; 2.; 21.; 34.; 38.; 36.; 35.; 33.; 31. ] };
+               { words = [ "pro"; "subscription" ]; expr = subscriptions; metric = "taxonomy_pro_subscriptions"; labels = []; values = [ 412.; 412.; 413.; 413.; 414.; 414.; 415.; 416.; 416.; 417.; 418.; 418. ] };
+               { words = [ "webhook"; "lag" ]; expr = lag; metric = "stripe_webhook_lag_seconds"; labels = [ ("service", "webhooks") ]; values = [ 2.; 3.; 2.; 4.; 3.; 12.; 38.; 52.; 47.; 41.; 36.; 30. ] };
+               { words = [ "lcp"; "vitals" ]; expr = lcp; metric = "web_vitals_lcp_seconds_bucket"; labels = [ ("view", "/dashboard") ]; values = [ 1.8; 1.9; 1.8; 2.0; 1.9; 2.1; 2.2; 2.1; 2.0; 2.1; 2.0; 1.9 ] };
+               { words = [ "http_requests_total"; "rps" ]; expr = requests; metric = "http_requests_total"; labels = [ ("service", "api") ]; values = [ 42.; 49.; 58.; 66.; 74.; 88.; 101.; 104.; 112.; 115.; 121.; 127. ] };
+             ] );
+         rules =
+           [
+             {
+               uid = "ar-api-5xx";
+               title = "api 5xx > 1 req/s";
+               state = Firing;
+               folder = "f-taxonomy";
+               group = "api";
+               wait = "5m0s";
+               expr = errors ^ " > 1";
+               labels = [ ("service", "api"); ("severity", "critical") ];
+               summary = "GET /api/posts answers 500 since the 08:40 migration";
+             };
+             {
+               uid = "ar-posts-drop";
+               title = "Fewer than 5 posts per minute";
+               state = Firing;
+               folder = "f-taxonomy";
+               group = "api";
+               wait = "10m0s";
+               expr = posts ^ " < 5";
+               labels = [ ("service", "api"); ("severity", "warning") ];
+               summary = "Writers cannot load or save posts";
+             };
+             {
+               uid = "ar-pgbouncer-waiting";
+               title = "pgbouncer clients waiting > 30";
+               state = Firing;
+               folder = "f-infra";
+               group = "db";
+               wait = "5m0s";
+               expr = waiting ^ " > 30";
+               labels = [ ("service", "db"); ("severity", "warning") ];
+               summary = "Failing queries are retried and hold connections";
+             };
+             {
+               uid = "ar-webhook-lag";
+               title = "Stripe webhook lag > 60 s";
+               state = Pending;
+               folder = "f-taxonomy";
+               group = "billing";
+               wait = "10m0s";
+               expr = lag ^ " > 60";
+               labels = [ ("service", "webhooks"); ("severity", "warning") ];
+               summary = "Webhooks queue behind the slow database";
+             };
+             {
+               uid = "ar-dashboard-lcp";
+               title = "Dashboard LCP > 2.5 s";
+               state = Normal;
+               folder = "f-taxonomy";
+               group = "web";
+               wait = "30m0s";
+               expr = lcp ^ " > 2.5";
+               labels = [ ("service", "web"); ("severity", "info") ];
+               summary = "The dashboard paints slowly";
+             };
+           ];
+       });
     kubernetes =
       {
         World.Kubernetes.namespace = "taxonomy-prod";

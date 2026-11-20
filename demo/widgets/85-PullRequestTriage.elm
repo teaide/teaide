@@ -33,6 +33,7 @@ type alias Model =
     , chosen : Maybe Int
     , files : Feed (List String)
     , checks : Feed (List ( String, String ))
+    , sentryOrg : Feed String
     , known : Feed (List String)
     , crashes : List Crash
     , suites : Feed (List Suite)
@@ -45,6 +46,7 @@ type Msg
     | GotPulls Decode.Value
     | GotFiles Decode.Value
     | GotChecks Decode.Value
+    | GotSentryOrg Decode.Value
     | GotKnown Decode.Value
     | GotCrash Decode.Value
     | GotSuites Decode.Value
@@ -56,7 +58,7 @@ type Msg
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { repo = Nothing, pulls = Waiting, chosen = Nothing, files = Waiting, checks = Waiting, known = Waiting, crashes = [], suites = Waiting, ran = "" }, Cmd.none )
+        { init = ( { repo = Nothing, pulls = Waiting, chosen = Nothing, files = Waiting, checks = Waiting, sentryOrg = Waiting, known = Waiting, crashes = [], suites = Waiting, ran = "" }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = subscriptions
@@ -85,7 +87,7 @@ subscriptions model =
     in
     Sub.batch
         ([ Git.gitRemotesFeed (Encode.object []) GotRemotes
-         , Sentry.searchIssuesFeed (Encode.object []) GotKnown
+         , Sentry.findOrganizationsFeed (Encode.object []) GotSentryOrg
          , Tests.testsDiscoverFeed (Encode.object []) GotSuites
          ]
             ++ (case model.repo of
@@ -104,7 +106,14 @@ subscriptions model =
                     Nothing ->
                         []
                )
-            ++ List.map (\id -> Sentry.getIssueDetailsFeed (Encode.object [ ( "issueId", Encode.string id ) ]) GotCrash) (mentioned model)
+            ++ (case model.sentryOrg of
+                    Ready org ->
+                        Sentry.searchIssuesFeed (Encode.object [ ( "organizationSlug", Encode.string org ), ( "query", Encode.string "is:unresolved" ), ( "limit", Encode.int 25 ) ]) GotKnown
+                            :: List.map (\id -> Sentry.getIssueDetailsFeed (Encode.object [ ( "organizationSlug", Encode.string org ), ( "issueId", Encode.string id ) ]) GotCrash) (mentioned model)
+
+                    _ ->
+                        []
+               )
         )
 
 
@@ -147,18 +156,27 @@ update msg model =
         GotChecks value ->
             ( { model | checks = Feed.decode (Decode.oneOf [ Decode.field "check_runs" (Decode.list (Decode.map2 Tuple.pair (Decode.field "name" Decode.string) (Decode.oneOf [ Decode.field "conclusion" Decode.string, Decode.field "status" Decode.string ]))), Decode.succeed [] ]) value }, Cmd.none )
 
+        GotSentryOrg value ->
+            ( { model | sentryOrg = Feed.decode (Decode.field "organizations" (Decode.index 0 (Decode.field "slug" Decode.string))) value }, Cmd.none )
+
         GotKnown value ->
-            ( { model | known = Feed.decode (Decode.field "issues" (Decode.list (Decode.field "id" Decode.string))) value }, Cmd.none )
+            ( { model | known = Feed.decode (Decode.field "issues" (Decode.list (Decode.field "shortId" Decode.string))) value }, Cmd.none )
 
         GotCrash value ->
             case
                 Decode.decodeValue
                     (Decode.map5 Crash
-                        (Decode.field "id" Decode.string)
-                        (Decode.field "title" Decode.string)
-                        (Decode.field "count" Decode.int)
-                        (Decode.field "users" Decode.int)
-                        (Decode.field "stacktrace" (Decode.list (Decode.map2 Tuple.pair (Decode.field "filename" Decode.string) (Decode.field "lineno" Decode.int))))
+                        (Decode.at [ "issue", "shortId" ] Decode.string)
+                        (Decode.at [ "issue", "title" ] Decode.string)
+                        (Decode.at [ "issue", "occurrences" ] Decode.int)
+                        (Decode.at [ "issue", "usersImpacted" ] Decode.int)
+                        (Decode.at [ "event", "exceptions" ]
+                            (Decode.index 0
+                                (Decode.at [ "stacktrace", "frames" ]
+                                    (Decode.map List.reverse (Decode.list (Decode.map2 Tuple.pair (Decode.field "filename" Decode.string) (Decode.field "lineNo" Decode.int))))
+                                )
+                            )
+                        )
                     )
                     value
             of

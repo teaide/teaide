@@ -391,34 +391,136 @@ let world =
            ];
        });
     sentry =
-      {
-        World.Sentry.project = "kaiten";
-        issues =
-          [
-            ("S-881", "TypeError: Cannot read properties of undefined (reading 'street')", "checkout.ts:88", 312, 140, "error", "5 min ago");
-            ("S-874", "PaymentTimeout: SBP gateway 504", "payments/sbp.ts:41", 48, 31, "error", "1 h ago");
-            ("S-860", "Push token is not registered", "ios/PushService.swift:120", 1290, 610, "warning", "3 min ago");
-          ];
-        frames =
-          [
-            ( "S-881",
-              [
-                ("src/checkout.ts", "buildDelivery", 88, 31, "const street = order.address.street.trim()");
-                ("src/checkout.ts", "placeOrder", 142, 12, "const delivery = buildDelivery(order)");
-                ("src/routes/checkout.ts", "handler", 27, 5, "return placeOrder(await readOrder(req))");
-              ] );
-            ( "S-874",
-              [
-                ("payments/sbp.ts", "createQr", 41, 11, "const qr = await gateway.post(\"/qr\", { order, amount })");
-                ("payments/index.ts", "pay", 63, 9, "return method === \"sbp\" ? createQr(order) : chargeCard(order)");
-              ] );
-            ( "S-860",
-              [
-                ("ios/PushService.swift", "register(token:)", 120, 9, "try await api.registerToken(token, platform: .ios)");
-                ("ios/AppDelegate.swift", "application(_:didRegisterForRemoteNotificationsWithDeviceToken:)", 54, 7, "PushService.shared.register(token: deviceToken)");
-              ] );
-          ];
-      };
+      (let frame file call line column code = { World.Sentry.file; call; line; column; code; before = []; after = [] } in
+       let address =
+         { World.Sentry.sha = "71c0e9a4d2b8f3e65a1c7d09b4e2f8a3c6d51e90"; message = "Checkout: delivery from the saved address (#208)"; author = "Igor"; date = "2026-11-16T14:05:00Z" }
+       in
+       {
+         World.Sentry.organization = "kaiten";
+         region = "https://de.sentry.io";
+         project = "kaiten";
+         tracker = "https://kaiten.atlassian.net";
+         you = { id = "1000"; name = "You"; email = "you@kaiten.example" };
+         members =
+           [
+             { id = "1001"; name = "Anya"; email = "anya@kaiten.example" };
+             { id = "1002"; name = "Igor"; email = "igor@kaiten.example" };
+             { id = "1003"; name = "Lena"; email = "lena@kaiten.example" };
+             { id = "1004"; name = "Misha"; email = "misha@kaiten.example" };
+             { id = "1005"; name = "Oleg"; email = "oleg@kaiten.example" };
+           ];
+         teams = [ ("web", "11"); ("mobile", "12") ];
+         reporters = [ ("Pavel Orlov", "pavel@example.org", "Moscow"); ("Daria Kim", "daria.kim@example.org", "Kazan"); ("Ilya Sokolov", "ilya@example.org", "Saint Petersburg") ];
+         issues =
+           [
+             {
+               id = "S-881";
+               title = "TypeError: Cannot read properties of undefined (reading 'street')";
+               culprit = "src/checkout.ts in buildDelivery";
+               level = Error;
+               status = Unresolved;
+               priority = High;
+               assignee = Some "Igor";
+               events = 312;
+               users = 140;
+               first_seen = "2026-11-18T08:21:00Z";
+               last_seen = "2026-11-18T09:55:00Z";
+               release = "kaiten@2.3.4";
+               request = "POST https://kaiten.app/api/checkout";
+               frames =
+                 [
+                   frame "src/routes/checkout.ts" "handler" 27 5 "  return placeOrder(await readOrder(req))";
+                   frame "src/checkout.ts" "placeOrder" 142 12 "  const delivery = buildDelivery(order)";
+                   frame "src/checkout.ts" "buildDelivery" 88 31 "  const street = order.address.street.trim()";
+                 ];
+               tags =
+                 [
+                   ("environment", [ ("production", 290); ("staging", 22) ]);
+                   ("release", [ ("kaiten@2.3.4", 312) ]);
+                   ("url", [ ("https://kaiten.app/api/checkout", 312) ]);
+                   ("browser", [ ("Chrome 131", 170); ("Safari 18.1", 102); ("Yandex 24.10", 40) ]);
+                 ];
+               cause = Some "Orders placed before the address step have no address; buildDelivery reads order.address.street without a guard.";
+               suspect = Some address;
+               ticket = Some "KAI-111";
+               notes = [ { author = "Igor"; time = "2026-11-18T09:02:00Z"; text = "Same as KAI-111, the empty address on staging." } ];
+             };
+             {
+               id = "S-874";
+               title = "PaymentTimeout: SBP gateway 504";
+               culprit = "payments/sbp.ts in createQr";
+               level = Error;
+               status = Unresolved;
+               priority = Medium;
+               assignee = None;
+               events = 48;
+               users = 31;
+               first_seen = "2026-11-17T12:40:00Z";
+               last_seen = "2026-11-18T08:58:00Z";
+               release = "kaiten@2.3.4";
+               request = "POST https://kaiten.app/api/pay";
+               frames =
+                 [
+                   frame "payments/index.ts" "pay" 63 9 "  return method === \"sbp\" ? createQr(order) : chargeCard(order)";
+                   frame "payments/sbp.ts" "createQr" 41 11 "  const qr = await gateway.post(\"/qr\", { order, amount })";
+                 ];
+               tags = [ ("environment", [ ("production", 48) ]); ("release", [ ("kaiten@2.3.4", 48) ]); ("bank", [ ("Sber", 30); ("T-Bank", 18) ]) ];
+               cause = None;
+               suspect = None;
+               ticket = Some "KAI-104";
+               notes = [];
+             };
+             {
+               id = "S-860";
+               title = "Push token is not registered";
+               culprit = "ios/PushService.swift in register(token:)";
+               level = Warning;
+               status = Unresolved;
+               priority = Medium;
+               assignee = Some "Misha";
+               events = 1290;
+               users = 610;
+               first_seen = "2026-11-12T07:00:00Z";
+               last_seen = "2026-11-18T09:57:00Z";
+               release = "kaiten@2.3.3";
+               request = "POST https://api.kaiten.app/v1/push/register";
+               frames =
+                 [
+                   frame "ios/AppDelegate.swift" "application(_:didRegisterForRemoteNotificationsWithDeviceToken:)" 54 7 "PushService.shared.register(token: deviceToken)";
+                   frame "ios/PushService.swift" "register(token:)" 120 9 "try await api.registerToken(token, platform: .ios)";
+                 ];
+               tags = [ ("environment", [ ("production", 1290) ]); ("release", [ ("kaiten@2.3.4", 820); ("kaiten@2.3.3", 470) ]); ("os", [ ("iOS 18.1", 1100); ("iOS 18.0", 190) ]) ];
+               cause = None;
+               suspect = None;
+               ticket = Some "KAI-108";
+               notes = [];
+             };
+           ];
+         releases =
+           [
+             {
+               version = "kaiten@2.4.0-rc1";
+               created = "2026-11-18T07:30:00Z";
+               released = None;
+               commits = [];
+               deploys = [ { environment = "staging"; started = "2026-11-18T07:31:00Z"; finished = "2026-11-18T07:39:00Z" } ];
+             };
+             {
+               version = "kaiten@2.3.4";
+               created = "2026-11-17T11:00:00Z";
+               released = Some "2026-11-17T11:20:00Z";
+               commits = [ address ];
+               deploys = [ { environment = "production"; started = "2026-11-17T11:10:00Z"; finished = "2026-11-17T11:20:00Z" } ];
+             };
+             {
+               version = "kaiten@2.3.3";
+               created = "2026-11-11T10:00:00Z";
+               released = Some "2026-11-11T10:15:00Z";
+               commits = [];
+               deploys = [ { environment = "production"; started = "2026-11-11T10:05:00Z"; finished = "2026-11-11T10:15:00Z" } ];
+             };
+           ];
+       });
     notion =
       (let id n = Printf.sprintf "7c3a9e1b5d2f4a68b0e2c4d6f8a1%04d" n in
        let checklist = id 1 and research = id 2 and rota = id 3 and launch = id 50 in
@@ -1308,112 +1410,216 @@ let world =
           ];
       };
     datadog =
-      {
-        World.Datadog.monitors =
-          [
-            (4101, "Checkout: error rate > 5%", "checkout", "sum(last_5m):errors{service:checkout} / hits{service:checkout} > 0.05", "P1", "08:56");
-            (4107, "Checkout: orders without an address", "checkout", "logs(\"reading 'street'\").index(\"*\").rollup(\"count\").last(\"5m\") > 50", "P2", "08:58");
-            (4102, "Payments: SBP p95 > 3s", "payments", "p95(last_10m):sbp.request.duration{env:prod} > 3000", "P2", "09:04");
-            (4103, "Push: APNs delivery < 90%", "push", "avg(last_15m):push.delivered{platform:ios} / push.sent{platform:ios} < 0.9", "P3", "07:40");
-            (4104, "API: 5xx > 1%", "api", "sum(last_5m):http.5xx{service:api} / http.requests{service:api} > 0.01", "P2", "yesterday 21:15");
-            (4105, "Web: LCP p75 > 2.5s", "web", "p75(last_30m):rum.lcp{service:web} > 2500", "P3", "2 days ago");
-            (4106, "Postgres: replica lag > 30s", "api", "max(last_5m):postgresql.replication_delay{env:prod} > 30", "P2", "yesterday 03:10");
-          ];
-        statuses = [ (4101, "Alert"); (4107, "Alert"); (4102, "Alert"); (4103, "Warn"); (4104, "OK"); (4105, "OK"); (4106, "OK") ];
-        metrics =
-          ( ( [ "error"; "checkout" ],
-              "sum:trace.http.request.errors{service:checkout}.as_rate() / hits * 100",
-              "%",
-              [ 0.4; 0.5; 0.4; 0.6; 0.5; 0.4; 0.5; 0.6; 0.5; 0.4; 0.7; 6.8; 8.4; 9.1; 8.7; 7.9; 8.2; 7.6; 7.1; 6.9; 7.4; 6.8; 6.5; 6.2 ] ),
-            [
-            ( [ "sbp"; "latency"; "payments"; "p95" ],
-              "p95:sbp.request.duration{env:prod}",
-              "ms",
-              [ 410.; 430.; 420.; 450.; 440.; 460.; 430.; 470.; 520.; 610.; 890.; 1400.; 2900.; 4800.; 5100.; 5000.; 4700.; 3900.; 3200.; 2600.; 2100.; 1800.; 1500.; 1300. ] );
-            ( [ "rps"; "hits"; "requests"; "api" ],
-              "sum:trace.http.request.hits{service:api}.as_rate()",
-              "req/s",
-              [ 180.; 192.; 205.; 220.; 236.; 251.; 262.; 270.; 284.; 296.; 301.; 315.; 322.; 330.; 341.; 338.; 352.; 360.; 371.; 366.; 380.; 392.; 401.; 410. ] );
-            ] );
-        logs =
-          [
-            ("09:41", "checkout", "error", "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88");
-            ("09:40", "payments", "error", "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1047");
-            ("09:38", "push", "warn", "APNs: BadDeviceToken for 212 tokens, batch=ios-7731");
-            ("09:35", "api", "info", "GET /v1/restaurants 200 84ms");
-            ("09:31", "checkout", "error", "Order 1050 rejected: delivery address is empty");
-            ("09:20", "payments", "warn", "Duplicate capture detected for order 1049 (KAI-113)");
-            ("09:06", "payments", "error", "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1044");
-            ("08:58", "checkout", "error", "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88");
-            ("08:46", "web", "info", "Deployed web 2.4.0-rc3 (dpl_7Hq2wR)");
-          ];
-      };
+      (let errors = "sum:trace.http.request.errors{service:checkout}.as_rate() / sum:trace.http.request.hits{service:checkout}.as_rate() * 100" in
+       let sbp = "p95:sbp.request.duration{env:prod}" in
+       let hits = "sum:trace.http.request.hits{service:api}.as_rate()" in
+       let monitor id name kind service query priority state triggered =
+         { World.Datadog.id; name; kind; service; query; message = name ^ ". @pagerduty-" ^ service; priority; state; sound = Notifying; triggered }
+       in
+       let log time service status message = { World.Datadog.time; service; status; host = "prod-" ^ service ^ "-1"; message } in
+       {
+         World.Datadog.site = "https://app.datadoghq.eu";
+         start = "2026-11-18T08:00:00Z";
+         monitors =
+           [
+             monitor 4101 "Checkout: error rate > 5%" "metric alert" "checkout" "sum(last_5m):sum:trace.http.request.errors{service:checkout}.as_count() / sum:trace.http.request.hits{service:checkout}.as_count() > 0.05" 1 Alert (Some "2026-11-18T08:56:00Z");
+             monitor 4107 "Checkout: orders without an address" "log alert" "checkout" "logs(\"reading 'street'\").index(\"*\").rollup(\"count\").last(\"5m\") > 50" 2 Alert (Some "2026-11-18T08:58:00Z");
+             monitor 4102 "Payments: SBP p95 > 3s" "metric alert" "payments" "percentile(last_10m):p95:sbp.request.duration{env:prod} > 3000" 2 Alert (Some "2026-11-18T09:04:00Z");
+             monitor 4103 "Push: APNs delivery < 90%" "metric alert" "push" "avg(last_15m):avg:push.delivered{platform:ios} / avg:push.sent{platform:ios} < 0.9" 3 Warn (Some "2026-11-18T07:40:00Z");
+             monitor 4104 "API: 5xx > 1%" "metric alert" "api" "sum(last_5m):sum:http.5xx{service:api}.as_count() / sum:http.requests{service:api}.as_count() > 0.01" 2 Ok (Some "2026-11-17T21:15:00Z");
+             monitor 4105 "Web: LCP p75 > 2.5s" "rum alert" "web" "rum(\"service:web\").rollup(\"pc75\", \"@view.largest_contentful_paint\").last(\"30m\") > 2500000000" 3 Ok (Some "2026-11-16T10:00:00Z");
+             monitor 4106 "Postgres: replica lag > 30s" "metric alert" "api" "max(last_5m):max:postgresql.replication_delay{env:prod} > 30" 2 Ok (Some "2026-11-17T03:10:00Z");
+           ];
+         metrics =
+           ( {
+               words = [ "error"; "checkout" ];
+               query = errors;
+               name = "trace.http.request.errors";
+               unit = "%";
+               values = [ 0.4; 0.5; 0.4; 0.6; 0.5; 0.4; 0.5; 0.6; 0.5; 0.4; 0.7; 6.8; 8.4; 9.1; 8.7; 7.9; 8.2; 7.6; 7.1; 6.9; 7.4; 6.8; 6.5; 6.2 ];
+             },
+             [
+               {
+                 words = [ "sbp"; "latency"; "payments"; "p95" ];
+                 query = sbp;
+                 name = "sbp.request.duration";
+                 unit = "ms";
+                 values = [ 410.; 430.; 420.; 450.; 440.; 460.; 430.; 470.; 520.; 610.; 890.; 1400.; 2900.; 4800.; 5100.; 5000.; 4700.; 3900.; 3200.; 2600.; 2100.; 1800.; 1500.; 1300. ];
+               };
+               {
+                 words = [ "rps"; "hits"; "requests"; "api" ];
+                 query = hits;
+                 name = "trace.http.request.hits";
+                 unit = "req/s";
+                 values = [ 180.; 192.; 205.; 220.; 236.; 251.; 262.; 270.; 284.; 296.; 301.; 315.; 322.; 330.; 341.; 338.; 352.; 360.; 371.; 366.; 380.; 392.; 401.; 410. ];
+               };
+             ] );
+         logs =
+           [
+             log "2026-11-18T09:41:00Z" "checkout" "error" "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88";
+             log "2026-11-18T09:40:00Z" "payments" "error" "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1047";
+             log "2026-11-18T09:38:00Z" "push" "warn" "APNs: BadDeviceToken for 212 tokens, batch=ios-7731";
+             log "2026-11-18T09:35:00Z" "api" "info" "GET /v1/restaurants 200 84ms";
+             log "2026-11-18T09:31:00Z" "checkout" "error" "Order 1050 rejected: delivery address is empty";
+             log "2026-11-18T09:20:00Z" "payments" "warn" "Duplicate capture detected for order 1049 (KAI-113)";
+             log "2026-11-18T09:06:00Z" "payments" "error" "SBP gateway responded 504 Gateway Timeout after 30000ms, order=1044";
+             log "2026-11-18T08:58:00Z" "checkout" "error" "TypeError: Cannot read properties of undefined (reading 'street') at checkout.ts:88";
+             log "2026-11-18T08:46:00Z" "web" "info" "Deployed web 2.4.0-rc3 (dpl_7Hq2wR)";
+           ];
+         dashboards =
+           [
+             {
+               id = "kai-checkout";
+               title = "Kaiten checkout";
+               about = "Errors and payments";
+               author = "Igor";
+               modified = "2026-11-17T12:00:00Z";
+               tiles = [ { title = "Checkout error rate"; query = errors }; { title = "SBP p95"; query = sbp }; { title = "API requests per second"; query = hits } ];
+             };
+           ];
+       });
     pagerduty =
       {
-        World.Pagerduty.incidents =
+        World.Pagerduty.you = "PKAI000";
+        users =
           [
-            ("Q1KAI8C3", "[Datadog] Checkout: error rate > 5%", "checkout", "high", "08:57", "Igor");
-            ("Q1KAI6F9", "[Sentry] S-881 TypeError in checkout.ts:88", "checkout", "high", "09:00", "Igor");
-            ("Q1KAI7P2", "[Datadog] Payments: SBP p95 > 3s", "payments", "high", "09:05", "Igor");
-            ("Q1KAI4B1", "[CloudWatch] RDS CPU > 80%", "api", "low", "09:16", "Igor");
-            ("Q1KAI5D4", "[Datadog] Push: APNs delivery < 90%", "push", "low", "07:41", "Misha");
-            ("Q1KAI3Z7", "Web: 5xx on /menu", "web", "high", "yesterday 21:15", "Igor");
-            ("Q1KAI2X5", "Postgres: replica lag > 30s", "api", "low", "yesterday 03:10", "Misha");
+            { id = "PKAI000"; name = "You"; email = "you@kaiten.example"; role = "admin"; title = "Engineer"; team = "PKTEAM1" };
+            { id = "PKAI001"; name = "Anya"; email = "anya@kaiten.example"; role = "owner"; title = "Product manager"; team = "PKTEAM3" };
+            { id = "PKAI002"; name = "Igor"; email = "igor@kaiten.example"; role = "admin"; title = "Backend engineer"; team = "PKTEAM1" };
+            { id = "PKAI004"; name = "Misha"; email = "misha@kaiten.example"; role = "user"; title = "Mobile engineer"; team = "PKTEAM2" };
+            { id = "PKAI005"; name = "Oleg"; email = "oleg@kaiten.example"; role = "user"; title = "QA engineer"; team = "PKTEAM3" };
           ];
-        statuses =
+        teams =
           [
-            ("Q1KAI8C3", "triggered");
-            ("Q1KAI6F9", "triggered");
-            ("Q1KAI7P2", "acknowledged");
-            ("Q1KAI4B1", "triggered");
-            ("Q1KAI5D4", "acknowledged");
-            ("Q1KAI3Z7", "resolved");
-            ("Q1KAI2X5", "resolved");
+            { id = "PKTEAM1"; name = "Backend"; about = "Checkout, payments and the API" };
+            { id = "PKTEAM2"; name = "Mobile"; about = "iOS and Android apps, push" };
+            { id = "PKTEAM3"; name = "Release"; about = "Release 2.4 and QA" };
           ];
-        oncalls =
+        policies =
           [
-            ("Kaiten: backend", 1, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: backend", 2, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: mobile", 1, "Misha", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: mobile", 2, "Igor", "16.11 10:00", "23.11 10:00");
-            ("Kaiten: release QA", 1, "Oleg", "18.11 09:00", "21.11 09:00");
-            ("Kaiten: escalation", 3, "Anya", "01.11 00:00", "01.12 00:00");
+            { id = "PKPOL01"; name = "Kaiten: backend"; about = "Backend on-call, then mobile, then Anya"; rules = [ { minutes = 15; targets = [ Rota "PKSCH01" ] }; { minutes = 15; targets = [ Rota "PKSCH02" ] }; { minutes = 30; targets = [ Person "PKAI001" ] } ] };
+            { id = "PKPOL02"; name = "Kaiten: mobile"; about = "Mobile on-call, then backend"; rules = [ { minutes = 15; targets = [ Rota "PKSCH02" ] }; { minutes = 15; targets = [ Rota "PKSCH01" ] } ] };
+          ];
+        schedules =
+          [
+            { id = "PKSCH01"; name = "Kaiten: backend"; about = "Weekly"; zone = "Europe/Moscow"; turn = 7; since = "2026-11-16T07:00:00Z"; rota = [ "PKAI002"; "PKAI004"; "PKAI000" ]; handoff = "2026-11-23T07:00:00Z" };
+            { id = "PKSCH02"; name = "Kaiten: mobile"; about = "Weekly"; zone = "Europe/Moscow"; turn = 7; since = "2026-11-16T07:00:00Z"; rota = [ "PKAI004"; "PKAI002" ]; handoff = "2026-11-23T07:00:00Z" };
+            { id = "PKSCH03"; name = "Kaiten: release QA"; about = "For the 2.4 freeze"; zone = "Europe/Moscow"; turn = 3; since = "2026-11-18T06:00:00Z"; rota = [ "PKAI005"; "PKAI001" ]; handoff = "2026-11-21T06:00:00Z" };
+          ];
+        services =
+          [
+            { id = "PKSVC01"; name = "checkout"; about = "Cart and order placement"; policy = "PKPOL01"; team = "PKTEAM1" };
+            { id = "PKSVC02"; name = "payments"; about = "SBP and cards"; policy = "PKPOL01"; team = "PKTEAM1" };
+            { id = "PKSVC03"; name = "api"; about = "Public API and Postgres"; policy = "PKPOL01"; team = "PKTEAM1" };
+            { id = "PKSVC04"; name = "push"; about = "APNs and FCM delivery"; policy = "PKPOL02"; team = "PKTEAM2" };
+            { id = "PKSVC05"; name = "web"; about = "The web menu"; policy = "PKPOL01"; team = "PKTEAM1" };
+          ];
+        incidents =
+          [
+            { id = "Q1KAI4B1"; number = 231; title = "[CloudWatch] RDS CPU > 80%"; service = "PKSVC03"; urgency = Low; status = Triggered; created = "2026-11-18T09:16:00Z"; assignee = "PKAI002"; priority = Some "P3"; notes = [] };
+            {
+              id = "Q1KAI7P2";
+              number = 230;
+              title = "[Datadog] Payments: SBP p95 > 3s";
+              service = "PKSVC02";
+              urgency = High;
+              status = Acknowledged "2026-11-18T09:08:00Z";
+              created = "2026-11-18T09:05:00Z";
+              assignee = "PKAI002";
+              priority = Some "P2";
+              notes = [ ("PKAI002", "2026-11-18T09:09:00Z", "The bank gateway answers 504; asked their support.") ];
+            };
+            { id = "Q1KAI6F9"; number = 229; title = "[Sentry] S-881 TypeError in checkout.ts:88"; service = "PKSVC01"; urgency = High; status = Triggered; created = "2026-11-18T09:00:00Z"; assignee = "PKAI002"; priority = Some "P1"; notes = [] };
+            {
+              id = "Q1KAI8C3";
+              number = 228;
+              title = "[Datadog] Checkout: error rate > 5%";
+              service = "PKSVC01";
+              urgency = High;
+              status = Triggered;
+              created = "2026-11-18T08:57:00Z";
+              assignee = "PKAI002";
+              priority = Some "P1";
+              notes = [ ("PKAI002", "2026-11-18T09:01:00Z", "Orders without an address crash buildDelivery, KAI-111.") ];
+            };
+            { id = "Q1KAI5D4"; number = 227; title = "[Datadog] Push: APNs delivery < 90%"; service = "PKSVC04"; urgency = Low; status = Acknowledged "2026-11-18T07:45:00Z"; created = "2026-11-18T07:41:00Z"; assignee = "PKAI004"; priority = Some "P3"; notes = [] };
+            { id = "Q1KAI3Z7"; number = 221; title = "Web: 5xx on /menu"; service = "PKSVC05"; urgency = High; status = Resolved "2026-11-17T21:40:00Z"; created = "2026-11-17T21:15:00Z"; assignee = "PKAI002"; priority = Some "P2"; notes = [] };
+            { id = "Q1KAI2X5"; number = 214; title = "Postgres: replica lag > 30s"; service = "PKSVC03"; urgency = Low; status = Resolved "2026-11-17T03:50:00Z"; created = "2026-11-17T03:10:00Z"; assignee = "PKAI004"; priority = None; notes = [] };
           ];
       };
     grafana =
-      {
-        World.Grafana.dashboards =
-          [
-            ("kaiten-checkout", "Checkout: errors and latency", "Kaiten", [ "checkout"; "sre" ]);
-            ("kaiten-payments", "Payments: SBP and cards", "Kaiten", [ "payments"; "sbp" ]);
-            ("kaiten-api", "API: RED metrics", "Kaiten", [ "api"; "sre" ]);
-            ("kaiten-push", "Push: APNs and FCM delivery", "Kaiten", [ "push"; "mobile" ]);
-            ("kaiten-release", "Release 2.4: canary", "Releases", [ "release"; "2.4" ]);
-            ("kaiten-k8s", "Prod cluster: nodes and pods", "Infrastructure", [ "kubernetes" ]);
-            ("kaiten-business", "Orders and revenue", "Business", [ "orders" ]);
-          ];
-        queries =
-          ( ([ "order" ], "sum(rate(orders_created_total[5m])) * 60", "orders/min", [ 42.; 48.; 55.; 61.; 66.; 52.; 38.; 35.; 37.; 40.; 43.; 45. ]),
-            [
-            ( [ "5xx"; "error"; "checkout" ],
-              "sum(rate(http_requests_total{service=\"checkout\",code=~\"5..\"}[5m]))",
-              "req/s",
-              [ 0.1; 0.1; 0.2; 0.1; 0.2; 3.4; 4.1; 3.8; 3.6; 3.9; 3.2; 3.0 ] );
-            ( [ "cpu" ],
-              "sum(rate(container_cpu_usage_seconds_total{pod=~\"checkout-.*\"}[5m]))",
-              "cores",
-              [ 0.8; 0.9; 1.0; 1.1; 1.2; 1.9; 2.3; 2.2; 2.1; 2.4; 2.0; 1.9 ] );
-            ] );
-        rules =
-          [
-            ("ar-checkout-5xx", "Checkout 5xx > 1 req/s", "firing", "checkout", "5m");
-            ("ar-orders-drop", "Fewer than 40 orders per minute", "firing", "api", "10m");
-            ("ar-sbp-latency", "SBP p95 > 3 s", "firing", "payments", "5m");
-            ("ar-checkout-cpu", "Checkout CPU > 2 cores", "pending", "checkout", "15m");
-            ("ar-push-backlog", "Push queue > 5000", "pending", "push", "10m");
-            ("ar-web-lcp", "Web LCP > 2.5 s", "normal", "web", "30m");
-          ];
-      };
+      (let orders = "sum(rate(orders_created_total[5m])) * 60" in
+       let errors = "sum(rate(http_requests_total{service=\"checkout\",code=~\"5..\"}[5m]))" in
+       let cpu = "sum(rate(container_cpu_usage_seconds_total{pod=~\"checkout-.*\"}[5m]))" in
+       let sbp = "histogram_quantile(0.95, sum(rate(sbp_request_duration_seconds_bucket[5m])) by (le))" in
+       {
+         World.Grafana.site = "https://kaiten.grafana.net";
+         start = "2026-11-18T08:00:00Z";
+         datasources = [ { uid = "prom-prod"; name = "Prometheus (prod)"; kind = "prometheus" }; { uid = "loki-prod"; name = "Loki (prod)"; kind = "loki" } ];
+         folders = [ ("f-kaiten", "Kaiten"); ("f-infra", "Infrastructure"); ("f-releases", "Releases"); ("f-business", "Business") ];
+         dashboards =
+           [
+             {
+               uid = "kaiten-checkout";
+               title = "Checkout: errors and latency";
+               about = "Order placement";
+               folder = "f-kaiten";
+               tags = [ "checkout"; "sre" ];
+               pin = Plain;
+               panels = [ { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" }; { title = "Checkout CPU"; drawing = Timeseries; expr = cpu; unit = "short" } ];
+             };
+             {
+               uid = "kaiten-payments";
+               title = "Payments: SBP and cards";
+               about = "Gateway latency";
+               folder = "f-kaiten";
+               tags = [ "payments"; "sbp" ];
+               pin = Plain;
+               panels = [ { title = "SBP p95"; drawing = Timeseries; expr = sbp; unit = "s" } ];
+             };
+             {
+               uid = "kaiten-release";
+               title = "Release 2.4: canary";
+               about = "Errors and orders during the canary";
+               folder = "f-releases";
+               tags = [ "release"; "2.4" ];
+               pin = Plain;
+               panels = [ { title = "5xx per second"; drawing = Timeseries; expr = errors; unit = "reqps" }; { title = "Orders per minute"; drawing = Timeseries; expr = orders; unit = "short" } ];
+             };
+             {
+               uid = "kaiten-k8s";
+               title = "Prod cluster: nodes and pods";
+               about = "CPU of the checkout pods";
+               folder = "f-infra";
+               tags = [ "kubernetes" ];
+               pin = Plain;
+               panels = [ { title = "Checkout CPU"; drawing = Timeseries; expr = cpu; unit = "short" } ];
+             };
+             {
+               uid = "kaiten-business";
+               title = "Orders and revenue";
+               about = "Orders per minute";
+               folder = "f-business";
+               tags = [ "orders" ];
+               pin = Starred;
+               panels = [ { title = "Orders per minute"; drawing = Timeseries; expr = orders; unit = "short" } ];
+             };
+           ];
+         series =
+           ( { words = [ "order" ]; expr = orders; metric = "orders_created_total"; labels = [ ("service", "checkout") ]; values = [ 42.; 48.; 55.; 61.; 66.; 52.; 38.; 35.; 37.; 40.; 43.; 45. ] },
+             [
+               { words = [ "5.."; "5xx"; "error" ]; expr = errors; metric = "http_requests_total"; labels = [ ("service", "checkout"); ("code", "500") ]; values = [ 0.1; 0.1; 0.2; 0.1; 0.2; 3.4; 4.1; 3.8; 3.6; 3.9; 3.2; 3.0 ] };
+               { words = [ "cpu" ]; expr = cpu; metric = "container_cpu_usage_seconds_total"; labels = [ ("pod", "checkout") ]; values = [ 0.8; 0.9; 1.0; 1.1; 1.2; 1.9; 2.3; 2.2; 2.1; 2.4; 2.0; 1.9 ] };
+               { words = [ "sbp"; "latency" ]; expr = sbp; metric = "sbp_request_duration_seconds_bucket"; labels = [ ("env", "prod") ]; values = [ 0.4; 0.4; 0.5; 0.6; 0.9; 2.9; 4.8; 5.1; 4.7; 3.2; 2.1; 1.5 ] };
+             ] );
+         rules =
+           [
+             { uid = "ar-checkout-5xx"; title = "Checkout 5xx > 1 req/s"; state = Firing; folder = "f-kaiten"; group = "checkout"; wait = "5m0s"; expr = errors ^ " > 1"; labels = [ ("service", "checkout"); ("severity", "critical") ]; summary = "Orders without an address crash checkout" };
+             { uid = "ar-orders-drop"; title = "Fewer than 40 orders per minute"; state = Firing; folder = "f-kaiten"; group = "checkout"; wait = "10m0s"; expr = orders ^ " < 40"; labels = [ ("service", "api"); ("severity", "warning") ]; summary = "Orders dropped after the checkout errors" };
+             { uid = "ar-sbp-latency"; title = "SBP p95 > 3 s"; state = Firing; folder = "f-kaiten"; group = "payments"; wait = "5m0s"; expr = sbp ^ " > 3"; labels = [ ("service", "payments"); ("severity", "warning") ]; summary = "The bank gateway is slow" };
+             { uid = "ar-checkout-cpu"; title = "Checkout CPU > 2 cores"; state = Pending; folder = "f-infra"; group = "checkout"; wait = "15m0s"; expr = cpu ^ " > 2"; labels = [ ("service", "checkout"); ("severity", "info") ]; summary = "Retries burn CPU" };
+           ];
+       });
     kubernetes =
       {
         World.Kubernetes.namespace = "kaiten-prod";

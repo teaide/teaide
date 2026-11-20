@@ -72,55 +72,9 @@ let miro { World.Miro.boards; items } =
     };
   ]
 
-let sentry { World.Sentry.project; issues; frames } =
-  let summary (id, title, culprit, count, users, level, seen) =
-    [
-      ("id", `String id);
-      ("title", `String title);
-      ("culprit", `String culprit);
-      ("count", `Int count);
-      ("users", `Int users);
-      ("level", `String level);
-      ("lastSeen", `String seen);
-    ]
-  in
-  [
-    {
-      Tool.name = "search_issues";
-      about = "Unresolved errors in the " ^ project ^ " project over the last day.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("issues", `List (List.map (fun issue -> `Assoc (summary issue)) issues)) ]));
-    };
-    {
-      name = "get_issue_details";
-      about = "One error with its stack trace, innermost frame first.";
-      access = Tool.Reads;
-      fields = [ Tool.required "issueId" `String "Issue id" ];
-      run =
-        (fun arguments ->
-          Result.bind (Tool.given arguments "issueId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "issue" (`String id))
-                (Option.map
-                   (fun issue ->
-                     `Assoc
-                       (summary issue
-                       @ [
-                           ( "stacktrace",
-                             `List
-                               (List.map
-                                  (fun (file, name, line, column, code) ->
-                                    `Assoc
-                                      [ ("filename", `String file); ("function", `String name); ("lineno", `Int line); ("colno", `Int column); ("context", `String code) ])
-                                  (Option.value ~default:[] (List.assoc_opt id frames))) );
-                         ]))
-                   (List.find_opt (fun (i, _, _, _, _, _, _) -> i = id) issues))));
-    };
-  ]
-
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
     ("miro", fun () -> miro world.World.miro);
-    ("sentry", fun () -> sentry world.World.sentry);
+    ("sentry", fun () -> Demo_sentry.tools world.World.sentry);
     ("notion", fun () -> Demo_notion.tools world.World.notion);
   ]

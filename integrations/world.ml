@@ -251,10 +251,78 @@ module Calendar = struct
 end
 
 module Sentry = struct
+  (** One stack frame; a trace lists its frames outermost first and the crashing one last, as Sentry does. *)
+  type frame = {
+    file : string;
+    call : string;  (** The function. *)
+    line : int;
+    column : int;
+    code : string;  (** The source line. *)
+    before : string list;  (** Source lines above it, nearest last. *)
+    after : string list;  (** Source lines below it, nearest first. *)
+  }
+
+  (** Where an issue stands when the story starts. *)
+  type status = Unresolved | Ignored | Resolved
+
+  (** How urgent Sentry thinks an issue is. *)
+  type priority = High | Medium | Low
+
+  (** The level of an issue's events. *)
+  type level = Fatal | Error | Warning
+
+  (** A person in the organization; [update_issue] takes [user:<id>]. *)
+  type member = { id : string; name : string; email : string }
+
+  (** A commit Sentry knows from the repository. *)
+  type commit = { sha : string; message : string; author : string; date : string }
+
+  (** A comment on an issue. *)
+  type note = { author : string; time : string; text : string }
+
+  type issue = {
+    id : string;  (** The short id, e.g. TAXONOMY-4F. *)
+    title : string;
+    culprit : string;  (** Where Sentry groups it, e.g. "app/api/posts/route.ts in GET". *)
+    level : level;
+    status : status;
+    priority : priority;
+    assignee : string option;  (** A member's name or a team's slug. *)
+    events : int;
+    users : int;
+    first_seen : string;  (** ISO 8601 in UTC, like every time here. *)
+    last_seen : string;
+    release : string;  (** The version it was first seen in. *)
+    request : string;  (** Method and URL of the failing request. *)
+    frames : frame list;
+    tags : (string * (string * int) list) list;  (** Tag key and its values with their event counts, most frequent first. *)
+    cause : string option;  (** Seer's root cause. *)
+    suspect : commit option;
+    ticket : string option;  (** The Jira key linked to it. *)
+    notes : note list;  (** Oldest first. *)
+  }
+
+  type deploy = { environment : string; started : string; finished : string }
+
+  type release = {
+    version : string;
+    created : string;
+    released : string option;  (** When it reached production, if it did. *)
+    commits : commit list;  (** Newest first. *)
+    deploys : deploy list;  (** Newest first. *)
+  }
+
   type t = {
+    organization : string;  (** The organization slug. *)
+    region : string;  (** Its region URL. *)
     project : string;
-    issues : (string * string * string * int * int * string * string) list;  (** Id, title, culprit, events, users, level, last seen. *)
-    frames : (string * (string * string * int * int * string) list) list;  (** Issue id and its stack, innermost first: file, function, line, column, source line. *)
+    tracker : string;  (** The Jira site of the project, for links to tickets. *)
+    you : member;  (** Who [whoami] says is signed in. *)
+    members : member list;
+    teams : (string * string) list;  (** Slug, id. *)
+    reporters : (string * string * string) list;  (** People whose requests fail: name, email, city. *)
+    issues : issue list;
+    releases : release list;  (** Newest first. *)
   }
 end
 
@@ -547,33 +615,158 @@ module Vercel = struct
 end
 
 module Datadog = struct
-  (** Words that pick it, query, unit, 5-minute points from 08:00. *)
-  type metric = string list * string * string * float list
+  (** One time series a metric query answers with. *)
+  type metric = {
+    words : string list;  (** A query that mentions any of them gets this series. *)
+    query : string;  (** The metric query it stands for. *)
+    name : string;  (** The metric name, as [search_datadog_metrics] lists it. *)
+    unit : string;
+    values : float list;  (** 5-minute points from [start]. *)
+  }
+
+  (** Where a monitor stands. *)
+  type state = Alert | Warn | Ok | No_data
+
+  (** Whether a monitor notifies. *)
+  type sound = Notifying | Muted
+
+  type monitor = {
+    id : int;
+    name : string;
+    kind : string;  (** metric alert, log alert… *)
+    service : string;
+    query : string;
+    message : string;
+    priority : int;  (** 1 to 5. *)
+    state : state;
+    sound : sound;
+    triggered : string option;  (** When it last triggered, ISO 8601 in UTC like every time here. *)
+  }
+
+  type log = { time : string; service : string; status : string; host : string; message : string }
+
+  (** A dashboard widget: its title and the metric query it draws. *)
+  type tile = { title : string; query : string }
+
+  type dashboard = { id : string; title : string; about : string; author : string; modified : string; tiles : tile list }
 
   type t = {
-    monitors : (int * string * string * string * string * string) list;  (** Id, name, service, query, priority, last triggered. *)
-    statuses : (int * string) list;  (** Monitor id, status. *)
-    metrics : metric * metric list;  (** The default metric first. *)
-    logs : (string * string * string * string) list;  (** Time, service, status, message. *)
+    site : string;  (** The Datadog app URL. *)
+    start : string;  (** When every series starts. *)
+    monitors : monitor list;
+    metrics : metric * metric list;  (** The series of a query nothing else matches first. *)
+    logs : log list;  (** Newest first. *)
+    dashboards : dashboard list;
   }
 end
 
 module Pagerduty = struct
+  type user = { id : string; name : string; email : string; role : string; title : string; team : string  (** A team's id. *) }
+  type team = { id : string; name : string; about : string }
+
+  (** Who a rule of an escalation policy pages. *)
+  type target = Person of string  (** A user's id. *) | Rota of string  (** A schedule's id. *)
+
+  (** One level of an escalation policy: who is paged and how long until the next level. *)
+  type rule = { minutes : int; targets : target list }
+
+  type policy = { id : string; name : string; about : string; rules : rule list  (** Level 1 first. *) }
+
+  type schedule = {
+    id : string;
+    name : string;
+    about : string;
+    zone : string;  (** IANA time zone. *)
+    turn : int;  (** Days one person stays on call. *)
+    since : string;  (** When the rotation started, ISO 8601 in UTC like every time here. *)
+    rota : string list;  (** User ids in rotation order; the first is on call now. *)
+    handoff : string;  (** When the shift of the one on call ends. *)
+  }
+
+  type service = { id : string; name : string; about : string; policy : string  (** An escalation policy's id. *); team : string }
+
+  (** Where an incident stands when the story starts. *)
+  type status = Triggered | Acknowledged of string  (** When. *) | Resolved of string  (** When. *)
+
+  type urgency = High | Low
+
+  type incident = {
+    id : string;
+    number : int;
+    title : string;
+    service : string;  (** A service's id. *)
+    urgency : urgency;
+    status : status;
+    created : string;
+    assignee : string;  (** A user's id. *)
+    priority : string option;  (** P1 to P5. *)
+    notes : (string * string * string) list;  (** Author's user id, when, text; oldest first. *)
+  }
+
   type t = {
-    incidents : (string * string * string * string * string * string) list;  (** Id, title, service, urgency, created, assignee. *)
-    statuses : (string * string) list;  (** Incident id, status. *)
-    oncalls : (string * int * string * string * string) list;  (** Schedule, level, user, start, end. *)
+    you : string;  (** The signed-in user's id. *)
+    users : user list;
+    teams : team list;
+    policies : policy list;
+    schedules : schedule list;
+    services : service list;
+    incidents : incident list;  (** Newest first. *)
   }
 end
 
 module Grafana = struct
-  (** Words that pick it, PromQL, unit, 10-minute points from 08:00. *)
-  type query = string list * string * string * float list
+  (** One time series a PromQL expression answers with. *)
+  type series = {
+    words : string list;  (** An expression that mentions any of them gets this series. *)
+    expr : string;  (** The PromQL it stands for. *)
+    metric : string;  (** The metric name, as [list_prometheus_metric_names] lists it. *)
+    labels : (string * string) list;
+    values : float list;  (** 10-minute points from [start]. *)
+  }
+
+  (** How a panel draws its query. *)
+  type drawing = Timeseries | Stat
+
+  type panel = { title : string; drawing : drawing; expr : string; unit : string  (** A Grafana unit id, e.g. reqps. *) }
+
+  (** Whether the person starred a dashboard. *)
+  type pin = Starred | Plain
+
+  type dashboard = {
+    uid : string;
+    title : string;
+    about : string;
+    folder : string;  (** A folder's uid. *)
+    tags : string list;
+    pin : pin;
+    panels : panel list;
+  }
+
+  (** Where an alert rule stands. *)
+  type state = Firing | Pending | Normal
+
+  type rule = {
+    uid : string;
+    title : string;
+    state : state;
+    folder : string;  (** A folder's uid. *)
+    group : string;
+    wait : string;  (** The pending period as a Go duration, e.g. 5m0s. *)
+    expr : string;
+    labels : (string * string) list;
+    summary : string;
+  }
+
+  type datasource = { uid : string; name : string; kind : string  (** prometheus, loki… *) }
 
   type t = {
-    dashboards : (string * string * string * string list) list;  (** Uid, title, folder, tags. *)
-    queries : query * query list;  (** The default query first. *)
-    rules : (string * string * string * string * string) list;  (** Uid, title, state, service, pending period. *)
+    site : string;  (** The Grafana base URL. *)
+    start : string;  (** When every series starts, ISO 8601 in UTC. *)
+    datasources : datasource list;  (** The default one first. *)
+    folders : (string * string) list;  (** Uid, title. *)
+    dashboards : dashboard list;
+    series : series * series list;  (** The series of an expression nothing else matches first. *)
+    rules : rule list;
   }
 end
 
