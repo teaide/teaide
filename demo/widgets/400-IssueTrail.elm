@@ -22,7 +22,7 @@ type alias Frame =
     { file : String, line : Int, column : Int, function : String, origin : Origin }
 
 
-{-| A Sentry issue with the Jira ticket it links to when it has one.
+{-| A Sentry issue, newest first, with the Jira ticket it links to when it has one.
 -}
 type alias Crash =
     { id : String, title : String, culprit : String, events : Int, users : Int, status : String, frames : List Frame, ticket : Maybe String }
@@ -154,7 +154,7 @@ subscriptions model =
         ([ Sentry.findOrganizationsFeed (Json.Encode.object []) GotOrg
          , Jira.getAccessibleAtlassianResourcesFeed (Json.Encode.object []) GotCloud
          ]
-            ++ List.map (\arguments -> Sentry.searchIssuesFeed arguments GotIssues) (located [ ( "query", Json.Encode.string "is:unresolved" ) ])
+            ++ List.map (\arguments -> Sentry.searchIssuesFeed arguments GotIssues) (located [ ( "query", Json.Encode.string "is:unresolved" ), ( "sort", Json.Encode.string "new" ) ])
             ++ List.concatMap (\id -> List.map (\arguments -> Sentry.getIssueDetailsFeed arguments GotCrash) (located [ ( "issueId", Json.Encode.string id ) ])) (List.concat (ready model.recent))
             ++ List.map (\arguments -> Jira.getJiraIssueFeed arguments GotTicket) (withCloud [])
             ++ List.map (\arguments -> Jira.listJiraIssueTransitionsFeed arguments GotTransitions) (withCloud [])

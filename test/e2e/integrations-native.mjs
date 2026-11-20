@@ -188,21 +188,52 @@ const result = async (integration, name, args) => {
   const answer = await tool(integration, name, args);
   return answer.kind === "tool.answered" ? answer.payload.result : null;
 };
-// Switches an integration between demo and live through the hosted Integration module, and waits until a reading
-// tool of it answers again.
+// Waits until the core has installed no widget for 5 s, as after a demo/live switch rebuilds them all.
+const rebuilt = async () => {
+  const { readFileSync } = await import("node:fs");
+  const installed = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split('"widget.installed"').length;
+  let seen = { count: installed(), at: Date.now() };
+  await until(async () => {
+    const count = installed();
+    if (count !== seen.count) seen = { count, at: Date.now() };
+    return Date.now() - seen.at > 5000 ? true : null;
+  }, 180000);
+};
+// The integration's mode and link as the core's `integrations` source says, read over a socket of its own, so it
+// answers even while the widget host waits on a consent card.
+const linkOf = (integration) =>
+  page.evaluate(async (integration) => {
+    const token = new URL(location.href).searchParams.get("token");
+    const socket = new WebSocket(`ws://${location.host}/ws?token=${token}`);
+    await new Promise((opened) => (socket.onopen = opened));
+    const value = await new Promise((answered) => {
+      socket.onmessage = (message) => {
+        const frame = JSON.parse(message.data);
+        if (frame.reply?.kind === "source.changed" && frame.reply.payload.source === "integrations") answered(frame.reply.payload.value);
+      };
+      socket.send(JSON.stringify({ kind: "source.watch", payload: { sources: ["integrations"] } }));
+      setTimeout(() => answered(null), 5000);
+    });
+    socket.close();
+    const entry = (value ?? []).find((one) => one.name === integration);
+    return entry ? `${entry.mode} ${entry.link?.tag}` : "";
+  }, integration);
+// Switches an integration between demo and live through the hosted Integration module, waits until its link is ready
+// in that mode, the widgets are rebuilt, and a reading tool of it answers.
 const use = async (integration, mode, reading, args = {}) => {
-  const linked = new RegExp(`link ${integration} ${mode} ready`);
   const switched = await until(async () => {
-    await cards();
-    await reveal("Modes");
-    if (linked.test(await text("Modes"))) return true;
-    if (!/switching/.test(await text("Modes"))) {
+    if ((await linkOf(integration)) === `${mode} ready`) return true;
+    if (!(await linkOf(integration)).startsWith(mode)) {
+      await cards();
+      await reveal("Modes");
       const field = page.locator("#w-Modes cds-text-input input, #w-Modes input").first();
       await field.fill(`${integration} ${mode}`, { timeout: 5000 });
       await field.press("Enter");
     }
-    return (await shows("Modes", linked, 15000)) ? true : null;
+    return (await until(async () => ((await linkOf(integration)) === `${mode} ready` ? true : null), 15000)) ? true : null;
   }, 90000);
+  await rebuilt();
+  await cards().catch(() => {});
   return switched && until(async () => ((await result(integration, reading, args)) ? true : null), 30000);
 };
 const queueHeading = () => page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "");
@@ -759,18 +790,6 @@ block("confluence", async () => {
 // ── Vercel
 // A live changing call from a card: triggers it until its consent card is up (a widget rebuilt by the switch to live
 // loses the first press), denies every card of that tool, and waits for the widget to show the refusal.
-// A switch of an integration rebuilds every widget, one after another, which resets their state: the rebuild has
-// passed when the core's log has installed no widget for a while.
-const rebuilt = async () => {
-  const { readFileSync } = await import("node:fs");
-  const installed = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split('"widget.installed"').length;
-  let seen = { count: installed(), at: Date.now() };
-  await until(async () => {
-    const count = installed();
-    if (count !== seen.count) seen = { count, at: Date.now() };
-    return Date.now() - seen.at > 5000 ? true : null;
-  }, 180000);
-};
 // Does a navigation until the screen shows its result and keeps showing it, so a late rebuild cannot undo it.
 const steady = async (act, pattern) => {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -1914,14 +1933,20 @@ block("cross", async () => {
   const sites = await result("jira", "getAccessibleAtlassianResources", {});
   const cloudId = sites?.[0]?.id;
   const status = async (key) => (await result("jira", "getJiraIssue", { cloudId, issueIdOrKey: key }))?.fields?.status?.name;
+  const seen = (pattern, timeout = 30000) =>
+    until(async () => {
+      await widget("IssueTrail").scrollIntoViewIfNeeded().catch(() => {});
+      return pattern.test(await text("IssueTrail")) ? true : null;
+    }, timeout);
   await cards();
   await reveal("IssueTrail");
   check(
-    "IssueTrail joins the busiest Sentry issue, the Jira ticket it links and the Slack thread that names it",
-    !!(await shows("IssueTrail", /TAXONOMY-4F[\s\S]*TAX-131[\s\S]*Thread in #taxonomy-dev/, 60000)),
+    "IssueTrail joins the newest Sentry issue that links a ticket, the Jira ticket and the Slack thread that names it",
+    !!(await seen(/TAXONOMY-4[FG][\s\S]*TAX-131[\s\S]*Thread in #taxonomy-dev/, 60000)),
     (await text("IssueTrail")).slice(0, 400),
   );
-  check("IssueTrail shows the thread's replies", !!(await shows("IssueTrail", /Is it every post or only the dashboard list\?/)), (await text("IssueTrail")).slice(0, 600));
+  const shown = (await text("IssueTrail")).match(/TAXONOMY-4[FG]/)?.[0];
+  check("IssueTrail shows the thread's replies", !!(await seen(/Is it every post or only the dashboard list\?/)), (await text("IssueTrail")).slice(0, 600));
   await shoot("IssueTrail");
   await widget("IssueTrail")
     .locator("cds-dropdown")
@@ -1932,19 +1957,34 @@ block("cross", async () => {
   await area.click();
   await page.keyboard.type("TAX-131 is in review: the redeploy with STRIPE_PRO_PRICE_ID is out");
   await page.keyboard.press("Meta+Enter");
-  check("IssueTrail replies in the Slack thread", !!(await shows("IssueTrail", /the redeploy with STRIPE_PRO_PRICE_ID is out/)), (await text("IssueTrail")).slice(0, 600));
-  await widget("IssueTrail").locator("cds-link", { hasText: "app/api/posts/route.ts:23" }).first().click();
+  check("IssueTrail replies in the Slack thread", !!(await seen(/the redeploy with STRIPE_PRO_PRICE_ID is out/)), (await text("IssueTrail")).slice(0, 600));
+  await widget("IssueTrail").locator("cds-link", { hasText: /route\.ts:\d+/ }).first().click();
   check(
     "IssueTrail opens the crashing frame in Code",
-    !!(await until(async () => ((await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value"))) === "app/api/posts/route.ts" ? true : null), 15000)),
+    !!(await until(async () => (/^app\/api\/posts\/.*route\.ts$/.test((await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value"))) ?? "") ? true : null), 15000)),
   );
   await cards();
   await reveal("IssueTrail");
+  await seen(/Resolve/);
   await widget("IssueTrail").locator("cds-button", { hasText: /^\s*Resolve\s*$/ }).first().click();
   check(
     "IssueTrail resolves the Sentry issue",
-    !!(await until(async () => ((await result("sentry", "get_issue_details", { organizationSlug: "taxonomy", issueId: "TAXONOMY-4F" }))?.issue?.status === "resolved" ? true : null))),
+    !!(await until(async () => ((await result("sentry", "get_issue_details", { organizationSlug: "taxonomy", issueId: shown }))?.issue?.status === "resolved" ? true : null))),
+    String(shown),
   );
+  check("cross: Slack on the live side", !!(await use("slack", "live", "slack_search_channels", { query: "" })));
+  await reveal("IssueTrail");
+  await seen(/Thread in #taxonomy-dev/, 60000);
+  await widget("IssueTrail").locator("cds-textarea textarea, cds-textarea").first().click();
+  await page.keyboard.type("Posting from a live widget");
+  await page.keyboard.press("Meta+Enter");
+  await consent("slack", "slack_send_message", "Deny");
+  check(
+    "cross: a denied reply shows as an error notification",
+    !!(await until(async () => ((await page.locator("#w-IssueTrail .cds--inline-notification--error", { hasText: "was not done" }).count()) > 0 ? true : null))),
+    (await text("IssueTrail")).slice(0, 300),
+  );
+  check("cross: Slack back on the demo side", !!(await use("slack", "demo", "slack_search_channels", { query: "" })));
 });
 // ── end Cross-product
 
