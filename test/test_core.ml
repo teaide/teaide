@@ -166,7 +166,7 @@ let () =
     (if Workspace.list project ~query:"sa" = [ "src/a.ml" ] then Ok () else Error "wrong list");
   Result.iter
     (fun log ->
-      let kernel = Kernel.create log project ~session in
+      let kernel = Kernel.create log project ~toolchain:(Toolchain.inherited ()) ~session in
       let unrouted ~reply:_ = Lwt.return_unit in
       let elsewhere =
         {

@@ -13,11 +13,13 @@ let () =
           (fun (name, tools) -> (name, (Rpc.Sequential, tools)))
           ([ ("workspace", fun () -> Files.tools root); ("git", fun () -> Git.tools root) ]
           @ Demo.servers world @ Demo_comms.servers world @ Demo_github.servers ~root world @ Demo_jira.servers world @ Demo_linear.servers world @ Demo_confluence.servers world
-          @ Demo_gitlab.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Tests.servers @ Debug.servers @ Telemetry_server.servers)
+          @ Demo_gitlab.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Tests.servers @ Debug.servers @ Telemetry_server.servers @ Ocaml.servers @ Http.servers)
         @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (Lsp.servers @ Terminal.servers)
       in
       match arguments with
       | [ _; name ] when List.mem_assoc name servers ->
+          if List.mem name [ "lsp"; "terminal"; "tests"; "debug"; "ocaml" ] then
+            Result.iter Toolchain.apply (Toolchain.detect root);
           let calls, tools = List.assoc name servers in
           Rpc.serve ~name ~calls (tools ())
       | _ ->

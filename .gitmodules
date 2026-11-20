@@ -4,3 +4,6 @@
 [submodule "demo/projects/taxonomy"]
 	path = demo/projects/taxonomy
 	url = https://github.com/shadcn-ui/taxonomy.git
+[submodule "demo/projects/dream"]
+	path = demo/projects/dream
+	url = https://github.com/aantron/dream.git

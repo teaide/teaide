@@ -1052,6 +1052,7 @@ paletteContext model =
         , command "supertypes" "Show type hierarchy: supertypes" "" (Order Code.ShowSupertypes)
         , command "subtypes" "Show type hierarchy: subtypes" "" (Order Code.ShowSubtypes)
         , command "inlay-hints" "Toggle inlay hints" "" (Order Code.InlayHints)
+        , command "switch-file" "Switch between implementation and interface (.ml, .mli)" "⌥O" (Order Code.SwitchFile)
         , command "blame" "Toggle inline blame" "" Blame
         , command "problems" "Show problems" "" Problems
         , command "terminal" "Toggle the terminal" "" Terminal

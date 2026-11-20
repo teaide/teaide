@@ -130,6 +130,56 @@
       "notes": "Built in: finds and runs the project's tests (dune tests and inline tests, Vitest, Jest, Playwright, pytest, Gradle and Maven through JUnit XML), with live results, failure diffs, run history and coverage."
     },
     {
+      "name": "ocaml",
+      "title": "OCaml project (dune, opam)",
+      "category": "Code",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "ocaml"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "ocaml"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "https://dune.readthedocs.io/",
+      "license": "built in",
+      "verified": true,
+      "notes": "Built in: the project's toolchain (an opam switch named in .teaide/toolchain.json, a local _opam, or the inherited environment), dune builds with their errors as data, a build watch, dune describe, dune promote and the switch's opam packages. Every tool runs in the project's toolchain."
+    },
+    {
+      "name": "http",
+      "title": "HTTP (local app)",
+      "category": "Code",
+      "use": "demo",
+      "demo": {
+        "command": "teaide-mcp",
+        "args": [
+          "http"
+        ]
+      },
+      "live": {
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "http"
+        ],
+        "env": {}
+      },
+      "needs": [],
+      "docs": "",
+      "license": "built in",
+      "verified": true,
+      "notes": "Built in: requests to the app running on this machine (loopback only, through curl) and the routes its Dream routers declare."
+    },
+    {
       "name": "debug",
       "title": "Debugger (DAP)",
       "category": "Code",

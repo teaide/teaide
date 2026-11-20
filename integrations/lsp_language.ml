@@ -82,6 +82,12 @@ let options = function
   | Ocaml -> `Assoc [ ("inlayHints", `Assoc [ ("hintLetBindings", `Bool true); ("hintPatternVariables", `Bool false) ]) ]
   | Python | Clang | Elm -> `Null
 
+let settings = function
+  | Ocaml ->
+      `Assoc
+        [ ("inlayHints", `Assoc [ ("hintLetBindings", `Bool true); ("hintPatternVariables", `Bool false); ("hintFunctionParams", `Bool true) ]) ]
+  | Typescript | Python | Clang | Elm -> `Null
+
 let markers = function
   | Ocaml -> [ "dune-project"; "dune" ]
   | Typescript -> [ "tsconfig.json"; "jsconfig.json"; "package.json" ]

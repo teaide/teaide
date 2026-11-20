@@ -50,6 +50,7 @@ type t = {
   documents : (string, document) Hashtbl.t;
   diagnostics : (string, report) Hashtbl.t;
   answers : (int, awaited) Hashtbl.t;  (** Requests in flight. *)
+  timings : (string, float list) Hashtbl.t;  (** The last answers' round trips per method, in seconds, newest first. *)
 }
 
 let rec failure error =
@@ -140,7 +141,8 @@ let request ?(seconds = 30.) t meth params =
         Hashtbl.replace t.answers id Pending;
         id)
   in
-  let deadline = Unix.gettimeofday () +. seconds in
+  let started = Unix.gettimeofday () in
+  let deadline = started +. seconds in
   let settled =
     Result.bind
       (Mutex.protect t.writing (fun () -> send t (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int id); ("method", `String meth); ("params", params) ])))
@@ -157,7 +159,13 @@ let request ?(seconds = 30.) t meth params =
             in
             wait ()))
   in
-  Mutex.protect t.lock (fun () -> Hashtbl.remove t.answers id);
+  Mutex.protect t.lock (fun () ->
+      Hashtbl.remove t.answers id;
+      match settled with
+      | Ok _ ->
+          let earlier = Option.value ~default:[] (Hashtbl.find_opt t.timings meth) in
+          Hashtbl.replace t.timings meth (List.filteri (fun index _ -> index < 50) ((Unix.gettimeofday () -. started) :: earlier))
+      | Error _ -> ());
   (match settled with
   | Error (`Session (Silent _)) -> ignore (Mutex.protect t.writing (fun () -> notify t "$/cancelRequest" (`Assoc [ ("id", `Int id) ])))
   | Ok _ | Error _ -> ());
@@ -170,7 +178,7 @@ let stop t =
   (try ignore (Unix.waitpid [ Unix.WNOHANG ] t.pid) with Unix.Unix_error _ -> ());
   try Sys.remove t.log with Sys_error _ -> ()
 
-let start ~root ~name ~options (invocation : Lsp_language.invocation) =
+let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) =
   let log = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-lsp-%s-%d.log" name (Unix.getpid ())) in
   match
     let server_reads, client_writes = Unix.pipe ~cloexec:true () and client_reads, server_writes = Unix.pipe ~cloexec:true () in
@@ -195,6 +203,7 @@ let start ~root ~name ~options (invocation : Lsp_language.invocation) =
       documents = Hashtbl.create 16;
       diagnostics = Hashtbl.create 16;
       answers = Hashtbl.create 16;
+      timings = Hashtbl.create 16;
     }
   with
   | exception Unix.Unix_error (error, _, _) ->
@@ -329,7 +338,13 @@ let start ~root ~name ~options (invocation : Lsp_language.invocation) =
             Option.map
               (fun name -> String.concat " " (Lsp_json.text name :: Option.to_list (Option.map Lsp_json.text (Lsp_json.present (Lsp_json.member "version" (Lsp_json.member "serverInfo" reply))))))
               (Lsp_json.present (Lsp_json.member "name" (Lsp_json.member "serverInfo" reply)));
-          Result.map (fun () -> t) (Mutex.protect t.writing (fun () -> notify t "initialized" (`Assoc [])))
+          Result.map
+            (fun () -> t)
+            (Mutex.protect t.writing (fun () ->
+                 Result.bind (notify t "initialized" (`Assoc [])) (fun () ->
+                     Option.fold ~none:(Ok ())
+                       ~some:(fun given -> notify t "workspace/didChangeConfiguration" (`Assoc [ ("settings", given) ]))
+                       (Lsp_json.present settings))))
       | Error (`Session cause) ->
           let tail = tail log in
           stop t;
@@ -416,3 +431,5 @@ let sync t ~uri ~language ~revision text =
                ]))
 
 let text t uri = Mutex.protect t.lock (fun () -> Option.map (fun held -> held.text) (Hashtbl.find_opt t.documents uri))
+
+let timings t = Mutex.protect t.lock (fun () -> Hashtbl.fold (fun meth taken found -> (meth, taken) :: found) t.timings [])

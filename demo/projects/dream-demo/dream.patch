@@ -1,0 +1,22 @@
+diff --git a/example/dune b/example/dune
+new file mode 100644
+--- /dev/null
++++ b/example/dune
+@@ -0,0 +1,2 @@
++(dirs 1-hello 2-middleware 3-router 4-counter 5-promise 6-echo 7-template 8-debug 9-error a-log b-session c-cookie
++ d-form e-json f-static g-upload h-sql i-graphql j-stream k-websocket w-flash w-query)
+diff --git a/src/dune b/src/dune
+--- a/src/dune
++++ b/src/dune
+@@ -19,3 +19,5 @@
+   mirage-crypto-rng.unix
+   ptime.clock.os
+  ))
++
++(dirs :standard \ mirage)
+diff --git a/test/dune b/test/dune
+new file mode 100644
+--- /dev/null
++++ b/test/dune
+@@ -0,0 +1,1 @@
++(dirs unit expect)
