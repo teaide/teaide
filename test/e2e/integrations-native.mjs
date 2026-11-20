@@ -1507,6 +1507,42 @@ block("zoom-discord", async () => {
 // ── end Zoom, Discord
 
 // ── Cross-product
+block("cross", async () => {
+  const sites = await result("jira", "getAccessibleAtlassianResources", {});
+  const cloudId = sites?.[0]?.id;
+  const status = async (key) => (await result("jira", "getJiraIssue", { cloudId, issueIdOrKey: key }))?.fields?.status?.name;
+  await cards();
+  await reveal("IssueTrail");
+  check(
+    "IssueTrail joins the busiest Sentry issue, the Jira ticket it links and the Slack thread that names it",
+    !!(await shows("IssueTrail", /TAXONOMY-4F[\s\S]*TAX-131[\s\S]*Thread in #taxonomy-dev/, 60000)),
+    (await text("IssueTrail")).slice(0, 400),
+  );
+  check("IssueTrail shows the thread's replies", !!(await shows("IssueTrail", /Is it every post or only the dashboard list\?/)), (await text("IssueTrail")).slice(0, 600));
+  await shoot("IssueTrail");
+  await widget("IssueTrail")
+    .locator("cds-dropdown")
+    .first()
+    .evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "In Review" } }, bubbles: true })));
+  check("IssueTrail transitions the Jira ticket", !!(await until(async () => ((await status("TAX-131")) === "In Review" ? true : null))));
+  const area = widget("IssueTrail").locator("cds-textarea textarea, cds-textarea").first();
+  await area.click();
+  await page.keyboard.type("TAX-131 is in review: the redeploy with STRIPE_PRO_PRICE_ID is out");
+  await page.keyboard.press("Meta+Enter");
+  check("IssueTrail replies in the Slack thread", !!(await shows("IssueTrail", /the redeploy with STRIPE_PRO_PRICE_ID is out/)), (await text("IssueTrail")).slice(0, 600));
+  await widget("IssueTrail").locator("cds-link", { hasText: "app/api/posts/route.ts:23" }).first().click();
+  check(
+    "IssueTrail opens the crashing frame in Code",
+    !!(await until(async () => ((await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value"))) === "app/api/posts/route.ts" ? true : null), 15000)),
+  );
+  await cards();
+  await reveal("IssueTrail");
+  await widget("IssueTrail").locator("cds-button", { hasText: /^\s*Resolve\s*$/ }).first().click();
+  check(
+    "IssueTrail resolves the Sentry issue",
+    !!(await until(async () => ((await result("sentry", "get_issue_details", { organizationSlug: "taxonomy", issueId: "TAXONOMY-4F" }))?.issue?.status === "resolved" ? true : null))),
+  );
+});
 // ── end Cross-product
 
 // ── Rest of the catalog
