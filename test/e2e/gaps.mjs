@@ -27,7 +27,19 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await page.addInitScript(() => {
   const shown = [];
   window.teaideNotified = shown;
-  window.Notification = Object.assign((title) => shown.push(title), { permission: "granted", requestPermission: async () => "granted" });
+  window.Notification = class {
+    static permission = "granted";
+    static requestPermission = async () => "granted";
+    constructor(title) {
+      shown.push(title);
+    }
+    close() {}
+  };
+  window.teaideHide = (hidden) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+    document.hasFocus = () => !hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
 });
 await page.goto(url);
 await page.waitForFunction(() => document.querySelectorAll("cds-side-nav-link").length >= 3, null, { timeout: 60000 });
@@ -66,6 +78,7 @@ for (let attempt = 0; attempt < 5 && (await page.locator("#pin[open]").count()) 
 
 const agentNodes = () => page.evaluate(() => document.querySelectorAll(".node.agent").length);
 const before = await agentNodes();
+await page.evaluate(() => window.teaideHide(true));
 await page.locator("#command-line input").fill("Fix the posts API crash after the Prisma migration");
 await page.locator("#command-line input").press("Enter");
 if ((await settled((count) => document.querySelectorAll(".node.agent").length >= count + 4, before, 60000)) === "timed out")
@@ -76,6 +89,7 @@ const branched = await page.evaluate(() => [...document.querySelectorAll(".node.
 await settled(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0") >= 3, null, 60000);
 const badge = await page.evaluate(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0"));
 const notified = await page.evaluate(() => window.teaideNotified.length);
+await page.evaluate(() => window.teaideHide(false));
 await page.click("#queue-action");
 await page.waitForSelector("#queue");
 const cards = new Map();

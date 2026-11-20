@@ -1,6 +1,7 @@
 module Agents exposing (Event(..), Tally, canvas, endingText, faultText, header, stopText, tally)
 
 import Board exposing (Agent, Course(..), Diff, Goal, Pending(..), Phase(..))
+import Composer
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -149,7 +150,22 @@ canvas goals agents diffs decisions consents conflicts order =
         detail tone text =
             Html.p [ class ("cds--type-body-compact-01 " ++ tone) ] [ Html.text text ]
 
+        ruled agent =
+            case List.filter (\rule -> rule.fit /= Protocol.LeftOut) agent.rules of
+                [] ->
+                    Html.text ""
+
+                given ->
+                    Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted node-rules", attribute "title" "Project rules this agent was given" ]
+                        [ Widget.icon "rule" [], Html.span [ class "cds--type-label-01" ] [ Html.text (String.join " · " (List.map .path given)) ] ]
+
         spent agent =
+            Html.div [ class "cds--stack-vertical cds--stack-scale-2" ]
+                [ ruled agent
+                , footing agent
+                ]
+
+        footing agent =
             Html.div [ class "cds--stack-horizontal cds--stack-scale-3 node-foot" ]
                 (Html.p [ class "cds--type-label-01 tone-muted" ]
                     [ Html.text
@@ -276,6 +292,13 @@ canvas goals agents diffs decisions consents conflicts order =
                         (Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted" ]
                             [ Widget.icon "flag" [], Html.span [ class "cds--type-label-01" ] [ Html.text "Goal" ] ]
                             :: Html.p [ class "cds--type-heading-compact-02" ] [ Html.text goal.text ]
+                            :: (if List.isEmpty goal.context then
+                                    Html.text ""
+
+                                else
+                                    Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted node-context", attribute "title" "Context the goal was given" ]
+                                        [ Widget.icon "document" [], Html.span [ class "cds--type-label-01" ] [ Html.text (String.join " · " (List.map (\item -> Composer.sourceLabel item.source) goal.context)) ] ]
+                               )
                             :: (case goal.course of
                                     Written ->
                                         [ Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text (counting (List.length mine) "agent") ] ]

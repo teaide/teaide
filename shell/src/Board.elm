@@ -22,7 +22,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), ConsentCall, ConsentId, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, Side, StopCause, WidgetFailure, WidgetId, agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
+import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, RuleApplied, Side, StopCause, WidgetFailure, WidgetId, agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
 
 
 type Phase
@@ -35,7 +35,7 @@ type Phase
 
 
 type alias Agent =
-    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int, touched : List String }
+    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied }
 
 
 {-| How far a goal got: only written down, run by agents on a branch with a token budget, or ended.
@@ -47,7 +47,7 @@ type Course
 
 
 type alias Goal =
-    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int }
+    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem }
 
 
 type Resolution
@@ -147,7 +147,13 @@ settle body board =
     in
     case body of
         GoalCreated goal ->
-            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0 } ] }
+            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [] } ] }
+
+        GoalContexted contexted ->
+            goalOf contexted.goal (\g -> { g | context = contexted.items })
+
+        AgentRuled ruled ->
+            agent ruled.agent (\a -> { a | rules = ruled.rules })
 
         GoalLaunched launched ->
             goalOf launched.goal (\g -> { g | course = Launched { budget = launched.budget, branch = launched.branch, model = launched.model } })
@@ -292,6 +298,7 @@ settle body board =
                         , phase = Spawned
                         , tokens = 0
                         , touched = []
+                        , rules = []
                         }
                         board.agents
             }
@@ -415,6 +422,21 @@ settle body board =
             board
 
         ScheduleFired _ ->
+            board
+
+        QuestionAsked _ ->
+            board
+
+        QuestionStep _ ->
+            board
+
+        QuestionAnswered _ ->
+            board
+
+        QuestionFailed _ ->
+            board
+
+        ViewerSet _ ->
             board
 
         Unknown _ ->
