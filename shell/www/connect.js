@@ -59,7 +59,7 @@ const channel = TeaideDisplay.create({
 TeaideDisplay.channel = channel;
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, workspace, permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { viewer, form: coarse.matches ? (narrow.matches ? "phone" : "tablet") : "desktop", workspace, permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });

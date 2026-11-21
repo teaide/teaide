@@ -488,6 +488,9 @@ settle body board =
         LayoutCommitted _ ->
             board
 
+        ArrangementCommitted _ ->
+            board
+
         PackInstalled installed ->
             { board | packs = Dict.insert (widgetIdToString installed.widget) installed.pack board.packs }
 

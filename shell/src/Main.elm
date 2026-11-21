@@ -232,7 +232,7 @@ type alias Model =
     , workspace : Workspace
     , arranged : Arrange.Arrangement
     , restoring : Restoring
-    , committing : Int
+    , form : Protocol.DeviceForm
     , arrangement : Arrangement
     , mobile : Mobile.Model
     , session : Phone.Session
@@ -289,6 +289,7 @@ type Msg
     | PromptedGoal
     | Cited Protocol.Citation
     | Rearranged String (List Arrange.Change)
+    | SaveLayout
     | Resplit String String (Maybe Msg)
     | Acted Widget.Act
     | Ruled Widget.Ruling
@@ -435,7 +436,16 @@ main =
                                 Packed name
                   , arranged = Arrange.empty
                   , restoring = Awaiting
-                  , committing = 0
+                  , form =
+                        case flag "form" "desktop" of
+                            "phone" ->
+                                Protocol.PhoneForm
+
+                            "tablet" ->
+                                Protocol.TabletForm
+
+                            _ ->
+                                Protocol.DesktopForm
                   , arrangement =
                         if flag "arrangement" "workbench" == "mobile" then
                             Pocket
@@ -469,8 +479,31 @@ update msg model =
                 [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
                 , send (EditorFocused { path = Code.activePath model.code })
+                , case model.workspace of
+                    Packed _ ->
+                        send (Arrange.attach { device = model.viewer, form = model.form })
+
+                    Builtin ->
+                        Cmd.none
                 ]
             )
+
+        FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
+            ( { model
+                | arranged = Arrange.loaded arrangement
+                , restoring =
+                    case model.restoring of
+                        Awaiting ->
+                            Read
+
+                        other ->
+                            other
+              }
+            , Cmd.none
+            )
+
+        FromSocket (Received (Replied (LayoutSaved layout))) ->
+            ( notice News ("Saved the layout " ++ layout.name ++ " as code in " ++ layout.path ++ ". Edit it like any Elm; it replaces the pack's " ++ layout.name ++ " for you.") model, Cmd.none )
 
         FromSocket (Received (Replied (SourceChanged changed))) ->
             if changed.source == "integrations" then
@@ -531,38 +564,6 @@ update msg model =
                         )
 
                     Err _ ->
-                        ( model, Cmd.none )
-
-            else if changed.source == Arrange.source model.viewer then
-                case ( Decode.decodeValue Arrange.decoder changed.value, model.committing ) of
-                    ( Ok arranged, 0 ) ->
-                        ( { model
-                            | arranged = arranged
-                            , restoring =
-                                case model.restoring of
-                                    Awaiting ->
-                                        Read
-
-                                    other ->
-                                        other
-                          }
-                        , Cmd.none
-                        )
-
-                    ( Ok _, _ ) ->
-                        ( { model
-                            | restoring =
-                                case model.restoring of
-                                    Awaiting ->
-                                        Read
-
-                                    other ->
-                                        other
-                          }
-                        , Cmd.none
-                        )
-
-                    ( Err _, _ ) ->
                         ( model, Cmd.none )
 
             else if Just changed.source == Maybe.map Conversation.source (talking model) then
@@ -737,9 +738,6 @@ update msg model =
             else if String.startsWith "assist:" answered.call then
                 ( model, Cmd.none )
 
-            else if String.startsWith "layout:" answered.call then
-                ( { model | committing = max 0 (model.committing - 1) }, Cmd.none )
-
             else if String.startsWith "threads:export:" answered.call then
                 ( model
                 , Result.withDefault Cmd.none
@@ -821,10 +819,7 @@ update msg model =
                     ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            if String.startsWith "layout:" refused.call then
-                ( { model | committing = max 0 (model.committing - 1) }, Cmd.none )
-
-            else if String.startsWith "hosts:" refused.call then
+            if String.startsWith "hosts:" refused.call then
                 hostsDid (Hosts.answered refused.call (Err (problemText refused.problem)) model.hosts) model
 
             else if String.startsWith "mention:" refused.call then
@@ -1447,6 +1442,46 @@ update msg model =
         Rearranged layout changes ->
             rearranged layout changes model
 
+        SaveLayout ->
+            case model.workspace of
+                Packed pack ->
+                    ( model
+                    , Maybe.withDefault Cmd.none
+                        (Maybe.map
+                            (\current ->
+                                send
+                                    (LayoutSave
+                                        { pack = pack
+                                        , name = current.layout.name
+                                        , frame =
+                                            Chrome.saved current
+                                                model.arranged
+                                                (List.filterMap
+                                                    (\key ->
+                                                        if String.startsWith "doc:review:" key then
+                                                            Just (Widget.ReviewRef (String.dropLeft 11 key))
+
+                                                        else if String.startsWith "doc:widget:" key then
+                                                            Just (Widget.HostedRef (String.dropLeft 11 key))
+
+                                                        else if String.contains ":" key then
+                                                            Nothing
+
+                                                        else
+                                                            Just (Widget.FileRef key)
+                                                    )
+                                                    (List.concatMap .tabs (Code.tabGroups model.code).groups)
+                                                )
+                                        }
+                                    )
+                            )
+                            (sceneOf model)
+                        )
+                    )
+
+                Builtin ->
+                    ( model, Cmd.none )
+
         Resplit key text told ->
             let
                 sizes =
@@ -1846,17 +1881,13 @@ layoutName model =
 
 rearranged : String -> List Arrange.Change -> Model -> ( Model, Cmd Msg )
 rearranged layout changes model =
-    ( { model
-        | arranged = List.foldl (Arrange.apply layout) model.arranged changes
-        , committing = model.committing + List.length changes
-        , calls = model.calls + List.length changes
-      }
-    , Cmd.batch
-        (List.indexedMap
-            (\index change -> send (Arrange.commit { viewer = model.viewer, layout = layout, call = "layout:" ++ String.fromInt (model.calls + index) } change))
-            changes
+    if List.isEmpty changes then
+        ( model, Cmd.none )
+
+    else
+        ( { model | arranged = List.foldl (Arrange.apply layout) model.arranged changes }
+        , send (Arrange.commit { device = model.viewer, form = model.form, layout = layout } changes)
         )
-    )
 
 
 compositor : Model -> Widget.Compositor Msg
@@ -1900,8 +1931,8 @@ compositor model =
 
 desktopOf : String -> Model -> Maybe (Chrome.Desktop Msg)
 desktopOf name model =
-    Maybe.andThen
-        (\hosted ->
+    let
+        decoded hosted =
             Maybe.andThen
                 (\tree ->
                     Result.toMaybe
@@ -1911,8 +1942,29 @@ desktopOf name model =
                         )
                 )
                 hosted.tree
-        )
-        (Dict.get (packId name) model.board.hosted)
+
+        layers =
+            List.filterMap
+                (\( widget, pack ) ->
+                    if pack == name && String.startsWith (packId name ++ "Layout") widget then
+                        Maybe.andThen decoded (Dict.get widget model.board.hosted)
+
+                    else
+                        Nothing
+                )
+                (Dict.toList model.board.packs)
+    in
+    Maybe.map (Chrome.layered layers) (Maybe.andThen decoded (Dict.get (packId name) model.board.hosted))
+
+
+sceneOf : Model -> Maybe Chrome.Scene
+sceneOf model =
+    case model.workspace of
+        Packed name ->
+            Maybe.andThen (Chrome.scene (layoutName model) model.arranged) (desktopOf name model)
+
+        Builtin ->
+            Nothing
 
 
 reopened : Chrome.Desktop Msg -> Model -> ( Model, Cmd Msg )
@@ -1935,22 +1987,14 @@ reopened desktop model =
                     ( next, Cmd.batch [ commands, more ] )
                 )
                 ( { model | restoring = Restored }, Cmd.none )
-                (Maybe.withDefault [] (Maybe.map (\layout -> layout.frame.center) (Chrome.current (layoutName model) desktop)))
+                (Maybe.withDefault [] (Maybe.map (\current -> current.layout.frame.center) (Chrome.scene (layoutName model) model.arranged desktop)))
 
 
 acted : Widget.Act -> Model -> ( Model, Cmd Msg )
 acted act model =
     let
-        placed =
-            case model.workspace of
-                Packed name ->
-                    Maybe.andThen (\desktop -> Chrome.current (layoutName model) desktop) (desktopOf name model)
-
-                Builtin ->
-                    Nothing
-
         arranging changesOf =
-            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\layout -> rearranged layout.name (changesOf layout) model) placed)
+            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (changesOf current) model) (sceneOf model))
     in
     case act of
         Widget.ShowView viewId ->
@@ -1960,7 +2004,7 @@ acted act model =
             arranging (Chrome.hiding viewId)
 
         Widget.ToggleView key ->
-            arranging (\layout -> Chrome.toggling key layout model.arranged)
+            arranging (\current -> Chrome.toggling key current model.arranged)
 
         Widget.OpenRef ref ->
             case ref of
@@ -1987,7 +2031,7 @@ acted act model =
                 entered =
                     case model.workspace of
                         Packed pack ->
-                            Maybe.withDefault [] (Maybe.map (\layout -> layout.frame.center) (Maybe.andThen (Chrome.current name) (desktopOf pack model)))
+                            Maybe.withDefault [] (Maybe.map (\current -> current.layout.frame.center) (Maybe.andThen (Chrome.scene name model.arranged) (desktopOf pack model)))
 
                         Builtin ->
                             []
@@ -2117,9 +2161,17 @@ packView model name =
                         { drawing | compositor = Nothing }
             in
             case Maybe.map (\hosted -> Decode.decodeValue (Chrome.decoder (wiring drawing ("w-" ++ id_) hosted)) tree) (Dict.get id_ model.board.hosted) of
-                Just (Ok desktop) ->
-                    case Chrome.current (layoutName model) desktop of
-                        Just layout ->
+                Just (Ok own) ->
+                    let
+                        desktop =
+                            Maybe.withDefault own (desktopOf name model)
+                    in
+                    case Chrome.scene (layoutName model) model.arranged desktop of
+                        Just current ->
+                            let
+                                layout =
+                                    current.layout
+                            in
                             let
                                 documents =
                                     Dict.fromList
@@ -2165,15 +2217,20 @@ packView model name =
 
                                 counts =
                                     Code.tally model.code
+
+                                editing =
+                                    Code.workbench FromCode documents model.code
                             in
                             [ Chrome.view
                                 { act = Acted
-                                , arrange = \change -> Rearranged layout.name [ change ]
+                                , arrange = Rearranged layout.name
+                                , save = SaveLayout
                                 , palette = Pressing (Summon "")
                                 , queue = OpenQueue 0
                                 , notices = Toggled
                                 }
-                                { editors = Code.workbench FromCode documents model.code
+                                { editors = editing.area
+                                , surfaces = editing.surfaces
                                 , evidence = Review.evidence model.board active
                                 , board = Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
                                 , widget = \widget -> Maybe.map (\hosted -> drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) (Dict.get widget model.board.hosted)
@@ -2217,7 +2274,7 @@ packView model name =
                                         (Code.activePath model.code)
                                 }
                                 model.arranged
-                                layout
+                                current
                                 desktop
                             ]
 
@@ -2265,13 +2322,6 @@ sources model =
 
                 _ ->
                     []
-           )
-        ++ (case model.workspace of
-                Builtin ->
-                    []
-
-                Packed _ ->
-                    [ Arrange.source model.viewer ]
            )
 
 
@@ -3025,6 +3075,12 @@ problemText problem =
 
         Protocol.ThreadsUnwritable p ->
             "Threads could not be written to " ++ p.path ++ ": " ++ p.report
+
+        Protocol.LayoutUnreadable p ->
+            "The layout was not saved: the frame did not read (" ++ p.report ++ ")."
+
+        Protocol.LayoutUnsaved p ->
+            "The layout was not saved to " ++ p.path ++ ": " ++ p.report
 
 
 infoText : Protocol.Info -> String

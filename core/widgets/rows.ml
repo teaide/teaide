@@ -153,7 +153,7 @@ let fold events =
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
     | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
     | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_asked _ | Question_step _
-    | Question_answered _ | Question_failed _ | Viewer_set _ | Layout_committed _ | Device_paired _ | Device_revoked _
+    | Question_answered _ | Question_failed _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ ->
         folded
   in

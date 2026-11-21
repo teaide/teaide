@@ -1,12 +1,12 @@
-module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, commit, decoder, empty, kept, marked, picked, source, visibility)
+module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, picked, placed, placements, size, visibility)
 
-{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review) and across layouts (the open documents). The core keeps it as a fold of `layout.committed` (`core/layout/arrangement.ml`); the shell applies a change at once and commits it once per gesture.
+{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
 -}
 
 import Dict exposing (Dict)
-import Json.Decode as Decode
 import Json.Encode as Encode
-import Protocol exposing (Command(..))
+import Placement
+import Protocol exposing (Command(..), DeviceForm, FramePane, LayoutChange(..), LayoutFold(..), LayoutPlace(..), ViewedMark(..))
 
 
 {-| Whether a dock or a pane shows.
@@ -28,6 +28,8 @@ type alias Sheet =
     , shown : Dict String Visibility
     , picks : Dict String String
     , marks : Dict String (List String)
+    , placed : Dict String Placement.Place
+    , maximized : Maybe FramePane
     }
 
 
@@ -41,7 +43,7 @@ type alias Arrangement =
     { sheets : Dict String Sheet, documents : Maybe Documents }
 
 
-{-| One finished gesture.
+{-| One change of a finished gesture.
 -}
 type Change
     = Resized String (List ( String, Int ))
@@ -49,6 +51,11 @@ type Change
     | Picked String String
     | Arranged Documents
     | Marked String String Mark
+    | Placed String Placement.Place
+    | Unplaced String
+    | Maximized FramePane
+    | Restored
+    | Reset
 
 
 empty : Arrangement
@@ -59,13 +66,11 @@ empty =
 apply : String -> Change -> Arrangement -> Arrangement
 apply layout change arrangement =
     let
+        blank =
+            { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty, placed = Dict.empty, maximized = Nothing }
+
         sheet edit =
-            { arrangement
-                | sheets =
-                    Dict.insert layout
-                        (edit (Maybe.withDefault { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty } (Dict.get layout arrangement.sheets)))
-                        arrangement.sheets
-            }
+            { arrangement | sheets = Dict.insert layout (edit (Maybe.withDefault blank (Dict.get layout arrangement.sheets))) arrangement.sheets }
     in
     case change of
         Resized split sizes ->
@@ -94,6 +99,21 @@ apply layout change arrangement =
                     }
                 )
 
+        Placed view place ->
+            sheet (\found -> { found | placed = Dict.insert view place found.placed })
+
+        Unplaced view ->
+            sheet (\found -> { found | placed = Dict.remove view found.placed })
+
+        Maximized pane ->
+            sheet (\found -> { found | maximized = Just pane })
+
+        Restored ->
+            sheet (\found -> { found | maximized = Nothing })
+
+        Reset ->
+            sheet (\found -> { blank | marks = found.marks })
+
         Arranged arranged ->
             { arrangement | documents = Just arranged }
 
@@ -121,125 +141,129 @@ marked layout review arrangement =
     Maybe.withDefault [] (Maybe.andThen (\found -> Dict.get review found.marks) (Dict.get layout arrangement.sheets))
 
 
-source : String -> String
-source viewer =
-    "mcp:layout/arrangement?" ++ Encode.encode 0 (Encode.object [ ( "viewer", Encode.string viewer ) ])
+placements : String -> Arrangement -> List ( String, Placement.Place )
+placements layout arrangement =
+    Maybe.withDefault [] (Maybe.map (\found -> Dict.toList found.placed) (Dict.get layout arrangement.sheets))
 
 
-commit : { viewer : String, layout : String, call : String } -> Change -> Command
-commit at change =
-    ToolCall
-        { call = at.call
-        , integration = "layout"
-        , tool = "commit"
-        , arguments =
-            Encode.object
-                [ ( "viewer", Encode.string at.viewer )
-                , ( "layout", Encode.string at.layout )
-                , ( "change"
-                  , Encode.object
-                        (case change of
-                            Resized split sizes ->
-                                [ ( "tag", Encode.string "resized" )
-                                , ( "split", Encode.string split )
-                                , ( "sizes", Encode.list (\( pane, size ) -> Encode.object [ ( "pane", Encode.string pane ), ( "size", Encode.int size ) ]) sizes )
-                                ]
+placed : String -> String -> Arrangement -> Maybe Placement.Place
+placed layout view arrangement =
+    Maybe.andThen (\found -> Dict.get view found.placed) (Dict.get layout arrangement.sheets)
 
-                            Toggled pane shown ->
-                                [ ( "tag", Encode.string "folded" )
-                                , ( "pane", Encode.string pane )
-                                , ( "fold"
-                                  , Encode.object
-                                        [ ( "tag"
-                                          , Encode.string
-                                                (case shown of
-                                                    Shown ->
-                                                        "open"
 
-                                                    Hidden ->
-                                                        "shut"
-                                                )
-                                          )
-                                        ]
-                                  )
-                                ]
+maximized : String -> Arrangement -> Maybe FramePane
+maximized layout arrangement =
+    Maybe.andThen .maximized (Dict.get layout arrangement.sheets)
 
-                            Picked host item ->
-                                [ ( "tag", Encode.string "picked" ), ( "host", Encode.string host ), ( "item", Encode.string item ) ]
 
-                            Arranged arranged ->
-                                [ ( "tag", Encode.string "arranged" )
-                                , ( "groups", Encode.list (\group -> Encode.object [ ( "tabs", Encode.list Encode.string group.tabs ), ( "active", Encode.string group.active ) ]) arranged.groups )
-                                , ( "focused", Encode.int arranged.focused )
-                                ]
+attach : { device : String, form : DeviceForm } -> Command
+attach at =
+    LayoutAttach { device = at.device, form = at.form }
 
-                            Marked review file mark ->
-                                [ ( "tag", Encode.string "marked" )
-                                , ( "review", Encode.string review )
-                                , ( "file", Encode.string file )
-                                , ( "mark"
-                                  , Encode.object
-                                        [ ( "tag"
-                                          , Encode.string
-                                                (case mark of
-                                                    Viewed ->
-                                                        "viewed"
 
-                                                    Unviewed ->
-                                                        "unviewed"
-                                                )
-                                          )
-                                        ]
-                                  )
-                                ]
-                        )
-                  )
-                ]
+commit : { device : String, form : DeviceForm, layout : String } -> List Change -> Command
+commit at changes =
+    LayoutCommit
+        { device = at.device
+        , form = at.form
+        , layout = at.layout
+        , changes =
+            List.map
+                (\change ->
+                    case change of
+                        Resized split sizes ->
+                            LayoutResized { split = split, sizes = List.map (\( pane, size ) -> { pane = pane, size = size }) sizes }
+
+                        Toggled pane Shown ->
+                            LayoutFolded { pane = pane, fold = PaneOpen }
+
+                        Toggled pane Hidden ->
+                            LayoutFolded { pane = pane, fold = PaneShut }
+
+                        Picked host item ->
+                            LayoutPicked { host = host, item = item }
+
+                        Arranged arranged ->
+                            LayoutArranged { groups = arranged.groups, focused = arranged.focused }
+
+                        Marked review file Viewed ->
+                            LayoutMarked { review = review, file = file, mark = FileViewed }
+
+                        Marked review file Unviewed ->
+                            LayoutMarked { review = review, file = file, mark = FileUnviewed }
+
+                        Placed view (Placement.InStack stack index) ->
+                            LayoutPlaced { view = view, place = PlacedInStack { stack = stack, index = index } }
+
+                        Placed view (Placement.Floating rect) ->
+                            LayoutPlaced { view = view, place = PlacedFloating rect }
+
+                        Unplaced view ->
+                            LayoutUnplaced { view = view }
+
+                        Maximized pane ->
+                            LayoutMaximized { pane = pane }
+
+                        Restored ->
+                            LayoutRestored
+
+                        Reset ->
+                            LayoutReset
+                )
+                changes
         }
 
 
-decoder : Decode.Decoder Arrangement
-decoder =
-    let
-        listed field value =
-            Decode.oneOf
-                [ Decode.list (Decode.map2 Tuple.pair (Decode.field field Decode.string) value) |> Decode.map Dict.fromList
-                , Decode.succeed Dict.empty
-                ]
+loaded : { sheets : List Protocol.LayoutSheet, documents : Maybe Protocol.TabDocuments } -> Arrangement
+loaded arranged =
+    { sheets =
+        Dict.fromList
+            (List.map
+                (\sheet ->
+                    ( sheet.name
+                    , { sizes = Dict.fromList (List.map (\split -> ( split.split, Dict.fromList (List.map (\pane -> ( pane.pane, pane.size )) split.panes) )) sheet.sizes)
+                      , shown =
+                            Dict.fromList
+                                (List.map
+                                    (\pane ->
+                                        ( pane.pane
+                                        , case pane.fold of
+                                            PaneOpen ->
+                                                Shown
 
-        sheetOf =
-            Decode.map5 (\name sizes shown picks marks -> ( name, { sizes = sizes, shown = shown, picks = picks, marks = marks } ))
-                (Decode.field "name" Decode.string)
-                (Decode.field "sizes" (listed "split" (Decode.field "panes" (listed "pane" (Decode.field "size" Decode.int)))))
-                (Decode.field "shown"
-                    (listed "pane"
-                        (Decode.field "fold"
-                            (Decode.map
-                                (\fold ->
-                                    if fold == "shut" then
-                                        Hidden
-
-                                    else
-                                        Shown
+                                            PaneShut ->
+                                                Hidden
+                                        )
+                                    )
+                                    sheet.shown
                                 )
-                                Decode.string
-                            )
-                        )
+                      , picks = Dict.fromList (List.map (\pick -> ( pick.host, pick.item )) sheet.picks)
+                      , marks = Dict.fromList (List.map (\marks -> ( marks.review, marks.files )) sheet.marks)
+                      , placed =
+                            Dict.fromList
+                                (List.map
+                                    (\place ->
+                                        ( place.view
+                                        , case place.place of
+                                            PlacedInStack stack ->
+                                                Placement.InStack stack.stack stack.index
+
+                                            PlacedFloating rect ->
+                                                Placement.Floating rect
+                                        )
+                                    )
+                                    sheet.placed
+                                )
+                      , maximized = sheet.maximized
+                      }
                     )
                 )
-                (Decode.field "picks" (listed "host" (Decode.field "item" Decode.string)))
-                (Decode.field "marks" (listed "review" (Decode.field "files" (Decode.list Decode.string))))
-    in
-    Decode.map2 Arrangement
-        (Decode.oneOf [ Decode.field "layouts" (Decode.map Dict.fromList (Decode.list sheetOf)), Decode.succeed Dict.empty ])
-        (Decode.oneOf
-            [ Decode.field "documents"
-                (Decode.nullable
-                    (Decode.map2 Documents
-                        (Decode.field "groups" (Decode.list (Decode.map2 (\tabs active -> { tabs = tabs, active = active }) (Decode.field "tabs" (Decode.list Decode.string)) (Decode.field "active" Decode.string))))
-                        (Decode.field "focused" Decode.int)
-                    )
-                )
-            , Decode.succeed Nothing
-            ]
-        )
+                arranged.sheets
+            )
+    , documents = Maybe.map (\documents -> { groups = documents.groups, focused = documents.focused }) arranged.documents
+    }
+
+
+size : String -> String -> String -> Arrangement -> Maybe Int
+size layout split pane arrangement =
+    Maybe.andThen (\found -> Maybe.andThen (Dict.get pane) (Dict.get split found.sizes)) (Dict.get layout arrangement.sheets)

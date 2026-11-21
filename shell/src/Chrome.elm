@@ -1,9 +1,11 @@
-module Chrome exposing (Desktop, Grid(..), Handlers, Indicator(..), Layout, Link(..), Parts, Shows(..), View, current, decoder, hiding, showing, toggling, view)
+module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Scene, Shows(..), View, decoder, floating, hiding, layered, moving, saved, scene, showing, toggling, view, zooming)
 
-{-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, and the status bar. Every resize, switch and toggle happens here at once and is committed once per gesture; the pack only says what exists and where it starts.
+{-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 -}
 
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
+import Placement
+import Protocol exposing (FramePane(..))
 import Dict
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -46,12 +48,7 @@ type alias Frame =
 
 
 type alias Dock =
-    { grid : Maybe Grid, size : Int, shown : Visibility }
-
-
-type Grid
-    = Split Widget.Axis (List ( Int, Grid ))
-    | Stack (List String) String (List String)
+    { grid : Maybe Placement.Grid, size : Int, shown : Visibility }
 
 
 {-| A side of the status bar.
@@ -97,11 +94,12 @@ type Head msg
     | People
 
 
-{-| What the chrome asks of the shell when the person acts on it.
+{-| What the chrome asks of the shell when the person acts on it; a gesture's changes arrive together and are committed once.
 -}
 type alias Handlers msg =
     { act : Act -> msg
-    , arrange : Change -> msg
+    , arrange : List Change -> msg
+    , save : msg
     , palette : msg
     , queue : msg
     , notices : msg
@@ -112,6 +110,7 @@ type alias Handlers msg =
 -}
 type alias Parts msg =
     { editors : Html msg
+    , surfaces : List ( String, Html msg )
     , evidence : Html msg
     , board : Html msg
     , widget : String -> Maybe (Widget msg)
@@ -328,7 +327,7 @@ decoder wiring =
         (Decode.field "header" (indexed headOf))
 
 
-gridDecoder : Decode.Decoder Grid
+gridDecoder : Decode.Decoder Placement.Grid
 gridDecoder =
     Decode.index 0 Decode.string
         |> Decode.andThen
@@ -339,68 +338,106 @@ gridDecoder =
                 in
                 case tag of
                     "Split" ->
-                        Decode.map4 (\axis first second rest -> Split axis (first :: second :: rest))
-                            (Decode.index 1 (Decode.map (\name -> if name == "Down" then Widget.Down else Widget.Across) Decode.string))
+                        Decode.map4 (\axis first second rest -> Placement.Split axis (first :: second :: rest))
+                            (Decode.index 1 (Decode.map (\name -> if name == "Down" then Placement.Down else Placement.Across) Decode.string))
                             (Decode.index 2 part)
                             (Decode.index 3 part)
                             (Decode.index 4 (Decode.list part))
 
                     _ ->
-                        Decode.map3 Stack (Decode.index 1 (Decode.list Decode.string)) (Decode.index 2 Decode.string) (Decode.index 3 (Decode.list Decode.string))
+                        Decode.map3 Placement.Stack (Decode.index 1 (Decode.list Decode.string)) (Decode.index 2 Decode.string) (Decode.index 3 (Decode.list Decode.string))
             )
 
 
-current : String -> Desktop msg -> Maybe Layout
-current name desktop =
-    case List.filter (\layout -> layout.name == name) desktop.layouts of
-        found :: _ ->
-            Just found
-
-        [] ->
-            List.head desktop.layouts
+{-| A named layout of the desktop with the person's arrangement on top: where every view stands now.
+-}
+type alias Scene =
+    { layout : Layout, placed : Placement.Placed }
 
 
-{-| Where a view stands in a layout: the dock that holds it, the key its stack keeps the person's pick under, and the view the stack shows by default.
+scene : String -> Arrangement -> Desktop msg -> Maybe Scene
+scene name arrangement desktop =
+    Maybe.map
+        (\layout ->
+            { layout = layout
+            , placed =
+                Placement.effective (List.map .id desktop.views)
+                    (Arrange.placements layout.name arrangement)
+                    { left = layout.frame.left.grid, right = layout.frame.right.grid, bottom = layout.frame.bottom.grid }
+            }
+        )
+        (case List.filter (\layout -> layout.name == name) desktop.layouts of
+            found :: _ ->
+                Just found
+
+            [] ->
+                List.head desktop.layouts
+        )
+
+
+{-| The pack's desktop with the person's saved layouts (programs of the person's layer whose desktops hold only layouts): one of the same name replaces the pack's, a new one comes after the pack's.
+-}
+layered : List (Desktop msg) -> Desktop msg -> Desktop msg
+layered layers desktop =
+    let
+        saved =
+            List.concatMap .layouts layers
+
+        savedAs name =
+            List.head (List.filter (\layout -> layout.name == name) saved)
+    in
+    { desktop
+        | layouts =
+            List.map (\layout -> Maybe.withDefault layout (savedAs layout.name)) desktop.layouts
+                ++ List.filter (\layout -> not (List.any (\own -> own.name == layout.name) desktop.layouts)) saved
+    }
+
+
+docksOf : Placement.Placed -> List ( String, Maybe Placement.Tree )
+docksOf placed =
+    [ ( "left", placed.left ), ( "right", placed.right ), ( "bottom", placed.bottom ) ]
+
+
+{-| Where a view stands in a scene: the dock that holds it, its stack's key, and the view the stack shows by default.
 -}
 type alias Place =
     { dock : String, stack : String, default : String }
 
 
-placeOf : String -> Layout -> Maybe Place
-placeOf viewId layout =
+placeOf : String -> Scene -> Maybe Place
+placeOf viewId current =
     let
-        found dockName path grid =
-            case grid of
-                Stack before shown after ->
-                    if List.member viewId (before ++ shown :: after) then
-                        Just { dock = dockName, stack = dockName ++ path, default = shown }
+        found dockName tree =
+            case tree of
+                Placement.Stacked stack ->
+                    if List.member viewId (stack.before ++ stack.shown :: stack.after) then
+                        Just { dock = dockName, stack = stack.key, default = stack.shown }
 
                     else
                         Nothing
 
-                Split _ parts ->
-                    List.head (List.filterMap identity (List.indexedMap (\index ( _, inner ) -> found dockName (path ++ "/" ++ String.fromInt index) inner) parts))
+                Placement.Parted split ->
+                    List.head (List.filterMap (\( _, part ) -> found dockName part) split.parts)
     in
-    List.head
-        (List.filterMap
-            (\( name, dock ) -> Maybe.andThen (found name "") dock.grid)
-            [ ( "left", layout.frame.left ), ( "right", layout.frame.right ), ( "bottom", layout.frame.bottom ) ]
-        )
+    List.head (List.filterMap (\( name, tree ) -> Maybe.andThen (found name) tree) (docksOf current.placed))
 
 
-showing : String -> Layout -> List Change
-showing viewId layout =
-    Maybe.withDefault [] (Maybe.map (\place -> [ Picked place.stack viewId, Toggled place.dock Shown ]) (placeOf viewId layout))
+showing : String -> Scene -> List Change
+showing viewId current =
+    Maybe.withDefault [] (Maybe.map (\place -> [ Picked place.stack viewId, Toggled place.dock Shown ]) (placeOf viewId current))
 
 
-hiding : String -> Layout -> List Change
-hiding viewId layout =
-    Maybe.withDefault [] (Maybe.map (\place -> [ Toggled place.dock Hidden ]) (placeOf viewId layout))
+hiding : String -> Scene -> List Change
+hiding viewId current =
+    Maybe.withDefault [] (Maybe.map (\place -> [ Toggled place.dock Hidden ]) (placeOf viewId current))
 
 
-toggling : String -> Layout -> Arrangement -> List Change
-toggling key layout arrangement =
+toggling : String -> Scene -> Arrangement -> List Change
+toggling key current arrangement =
     let
+        layout =
+            current.layout
+
         visibilityOf dockName =
             Maybe.withDefault
                 (case dockName of
@@ -435,17 +472,175 @@ toggling key layout arrangement =
                             [ Toggled place.dock Hidden ]
 
                         _ ->
-                            showing key layout
+                            showing key current
                 )
-                (placeOf key layout)
+                (placeOf key current)
             )
 
 
-view : Handlers msg -> Parts msg -> Arrangement -> Layout -> Desktop msg -> Html msg
-view handlers parts arrangement layout desktop =
+{-| Moves a view to the end of a stack (by its key) or of a dock (by its name: its first stack, or a new one when the dock is empty), shows it there and the dock with it.
+-}
+moving : String -> String -> Scene -> List Change
+moving viewId target current =
     let
+        dockName =
+            Maybe.withDefault target (List.head (String.split "/" target))
+
+        stack =
+            if List.member target [ "left", "right", "bottom" ] then
+                Maybe.withDefault target
+                    (List.head (Placement.stackKeys (Maybe.andThen Tuple.second (List.head (List.filter (\( name, _ ) -> name == target) (docksOf current.placed))))))
+
+            else
+                target
+    in
+    [ Placed viewId (Placement.InStack stack 999), Picked stack viewId, Toggled dockName Shown ]
+
+
+floating : String -> List Change
+floating viewId =
+    [ Placed viewId (Placement.Floating { x = 96, y = 64, width = 420, height = 360 }) ]
+
+
+zooming : FramePane -> Scene -> Arrangement -> List Change
+zooming pane current arrangement =
+    if Arrange.maximized current.layout.name arrangement == Just pane then
+        [ Restored ]
+
+    else
+        [ Maximized pane ]
+
+
+{-| The scene as the frame a pack writes (the wire shape of `Desktop.Frame`): each stack showing what the person picked, each split weighted by the sizes the person left, each dock at its size and shown or not, the centre opening the given documents. Floating views have no place in a frame and are left out.
+-}
+saved : Scene -> Arrangement -> List Widget.Ref -> Encode.Value
+saved current arrangement center =
+    let
+        name =
+            current.layout.name
+
+        frame =
+            current.layout.frame
+
+        strings =
+            Encode.list Encode.string
+
+        tree found =
+            case found of
+                Placement.Stacked stack ->
+                    let
+                        views =
+                            stack.before ++ stack.shown :: stack.after
+
+                        front =
+                            Maybe.withDefault stack.shown (Maybe.andThen (\pick -> if List.member pick views then Just pick else Nothing) (Arrange.picked name stack.key arrangement))
+
+                        ( before, after, _ ) =
+                            List.foldl
+                                (\view ( earlier, later, seen ) ->
+                                    if view == front then
+                                        ( earlier, later, True )
+
+                                    else if seen then
+                                        ( earlier, later ++ [ view ], seen )
+
+                                    else
+                                        ( earlier ++ [ view ], later, seen )
+                                )
+                                ( [], [], False )
+                                views
+                    in
+                    Encode.list identity [ Encode.string "Stack", strings before, Encode.string front, strings after ]
+
+                Placement.Parted split ->
+                    let
+                        sized =
+                            List.indexedMap (\index ( weight, part ) -> ( Maybe.withDefault weight (Arrange.size name split.key (String.fromInt index) arrangement), part )) split.parts
+
+                        part ( weight, inner ) =
+                            Encode.list identity [ Encode.int (max 1 weight), tree inner ]
+                    in
+                    case sized of
+                        first :: second :: rest ->
+                            Encode.list identity
+                                [ Encode.string "Split"
+                                , Encode.string
+                                    (case split.axis of
+                                        Placement.Across ->
+                                            "Across"
+
+                                        Placement.Down ->
+                                            "Down"
+                                    )
+                                , part first
+                                , part second
+                                , Encode.list part rest
+                                ]
+
+                        _ ->
+                            Maybe.withDefault Encode.null (Maybe.map (\( _, only ) -> tree only) (List.head sized))
+
+        dock dockName split declared placedTree =
+            Encode.object
+                [ ( "grid", Maybe.withDefault (Encode.string "Nothing") (Maybe.map (\found -> Encode.list identity [ Encode.string "Just", tree found ]) placedTree) )
+                , ( "size", Encode.int (Maybe.withDefault declared.size (Arrange.size name split dockName arrangement)) )
+                , ( "shown"
+                  , Encode.string
+                        (case Maybe.withDefault declared.shown (Arrange.visibility name dockName arrangement) of
+                            Shown ->
+                                "Shown"
+
+                            Hidden ->
+                                "Hidden"
+                        )
+                  )
+                ]
+    in
+    Encode.object
+        [ ( "rail", strings frame.rail )
+        , ( "foot", strings frame.foot )
+        , ( "left", dock "left" "frame" frame.left current.placed.left )
+        , ( "right", dock "right" "frame" frame.right current.placed.right )
+        , ( "bottom", dock "bottom" "center" frame.bottom current.placed.bottom )
+        , ( "center"
+          , Encode.list identity
+                [ Encode.string "Documents"
+                , Encode.list
+                    (\ref ->
+                        case ref of
+                            Widget.FileRef path ->
+                                Encode.list identity [ Encode.string "File", Encode.string path ]
+
+                            Widget.LineRef path line ->
+                                Encode.list identity [ Encode.string "Line", Encode.string path, Encode.int line ]
+
+                            Widget.ReviewRef diff ->
+                                Encode.list identity [ Encode.string "Review", Encode.string diff ]
+
+                            Widget.HostedRef widget ->
+                                Encode.list identity [ Encode.string "Hosted", Encode.string widget ]
+                    )
+                    center
+                ]
+          )
+        ]
+
+
+
+view : Handlers msg -> Parts msg -> Arrangement -> Scene -> Desktop msg -> Html msg
+view handlers parts arrangement current desktop =
+    let
+        layout =
+            current.layout
+
         frame =
             layout.frame
+
+        zoomed =
+            Arrange.maximized layout.name arrangement
+
+        arrange =
+            handlers.arrange
 
         viewOf viewId =
             List.head (List.filter (\found -> found.id == viewId) desktop.views)
@@ -466,9 +661,9 @@ view handlers parts arrangement layout desktop =
                     fallback
 
         leftShown =
-            case Maybe.map (\grid -> ( grid, shownOf "left" frame.left )) frame.left.grid of
-                Just ( Stack before shown after, Shown ) ->
-                    Just (pickOf "left" (before ++ shown :: after) shown)
+            case ( current.placed.left, shownOf "left" frame.left ) of
+                ( Just (Placement.Stacked stack), Shown ) ->
+                    Just (pickOf stack.key (stack.before ++ stack.shown :: stack.after) stack.shown)
 
                 _ ->
                     Nothing
@@ -558,61 +753,109 @@ view handlers parts arrangement layout desktop =
                         , ( "kept", Arrange.kept layout.name splitKey arrangement )
                         ]
                     )
-                , Html.Events.on "split-resized" (Decode.map (\text -> handlers.arrange (Resized splitKey (sizes text))) (Decode.at [ "detail", "sizes" ] Decode.string))
+                , Html.Events.on "split-resized" (Decode.map (\text -> arrange [ Resized splitKey (sizes text) ]) (Decode.at [ "detail", "sizes" ] Decode.string))
                 ]
                 (List.map (\pane -> ( pane.key, Html.div [ class "wb-pane", attribute "slot" ("pane-" ++ pane.key), attribute "data-pane" pane.key ] [ pane.body ] )) panes)
 
-        bar title actions extra =
-            Html.div [ class "wb-pane-header" ]
-                [ Html.h2 [ class "cds--type-heading-compact-01 wb-pane-title" ] [ Html.text title ]
-                , Html.div [ class "wb-pane-actions" ] (List.map Widget.view actions ++ extra)
-                ]
-
         closer dockName label =
             Html.node "cds-icon-button"
-                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-dock-close", Html.Events.onClick (handlers.arrange (Toggled dockName Hidden)) ]
+                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-dock-close", Html.Events.onClick (arrange [ Toggled dockName Hidden ]) ]
                 [ Widget.icon "close" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
 
-        stacked dockName tabbed members chosen =
+        paneOf dockName =
+            case dockName of
+                "left" ->
+                    LeftPane
+
+                "right" ->
+                    RightPane
+
+                _ ->
+                    BottomPane
+
+        dockTitle dockName =
+            case dockName of
+                "left" ->
+                    "the left dock"
+
+                "right" ->
+                    "the right dock"
+
+                _ ->
+                    "the bottom panel"
+
+        menu dockName viewId =
+            Html.node "cds-overflow-menu"
+                [ attribute "enable-v12-overflowmenu" "", attribute "label" "View actions", attribute "size" "sm", attribute "align" "bottom-right", class "wb-view-menu", attribute "data-view-menu" viewId ]
+                [ Widget.icon "overflow-menu--vertical" [ attribute "slot" "icon" ]
+                , Html.node "cds-menu"
+                    []
+                    (List.map
+                        (\( label, changes ) -> Html.node "cds-menu-item" [ attribute "label" label, attribute "data-action" label, Html.Events.onClick (arrange changes) ] [])
+                        (List.filterMap
+                            (\other ->
+                                if other == dockName then
+                                    Nothing
+
+                                else
+                                    Just ( "Move to " ++ dockTitle other, moving viewId other current )
+                            )
+                            [ "left", "right", "bottom" ]
+                            ++ ( "Float", floating viewId )
+                            :: ( case zoomed of
+                                    Just _ ->
+                                        "Restore"
+
+                                    Nothing ->
+                                        "Maximize"
+                               , zooming (paneOf dockName) current arrangement
+                               )
+                            :: (case Arrange.placed layout.name viewId arrangement of
+                                    Just _ ->
+                                        [ ( "Reset location", [ Unplaced viewId ] ) ]
+
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                    )
+                ]
+
+        slot viewId =
+            Html.div [ class "wb-views" ] [ Html.node "x-slot" [ attribute "surface" ("view:" ++ viewId), class "wb-slot" ] [] ]
+
+        body each =
+            case each.shows of
+                Named name ->
+                    [ Widget.surface name, Widget.view (Tuple.second (content each)) ]
+
+                _ ->
+                    [ Widget.view (Tuple.second (content each)) ]
+
+        stacked dockName stackKey tabbed members chosen =
             let
                 found =
                     List.filterMap viewOf members
 
-                bodies =
-                    Html.Keyed.node "div"
-                        [ class "wb-views" ]
-                        (List.map
-                            (\each ->
-                                ( each.id
-                                , Html.div [ class "wb-view", attribute "data-view" each.id ]
-                                    (case each.shows of
-                                        Named name ->
-                                            [ Widget.surface name, Widget.view (Tuple.second (content each)) ]
-
-                                        _ ->
-                                            [ Widget.view (Tuple.second (content each)) ]
-                                    )
-                                )
-                            )
-                            (List.filter (\each -> each.id == chosen) found)
-                        )
-
                 actions =
                     Maybe.withDefault [] (Maybe.map (\each -> Tuple.first (content each)) (viewOf chosen))
+
+                zoom =
+                    Html.Events.on "dblclick" (Decode.succeed (arrange (zooming (paneOf dockName) current arrangement)))
             in
             case tabbed of
                 Tabbed ->
-                    Html.div [ class "wb-stack wb-stack-tabbed" ]
-                        [ Html.div [ class "wb-tab-strip" ]
+                    Html.div [ class "wb-stack wb-stack-tabbed", attribute "data-view-drop" stackKey ]
+                        [ Html.div [ class "wb-tab-strip", zoom ]
                             [ Html.node "cds-tabs"
                                 [ attribute "value" chosen
                                 , class "wb-tabs"
-                                , Html.Events.on "cds-tabs-selected" (Decode.map (\item -> handlers.arrange (Picked dockName item)) (Decode.at [ "detail", "item", "value" ] Decode.string))
+                                , Html.Events.on "cds-tabs-selected" (Decode.map (\item -> arrange [ Picked stackKey item ]) (Decode.at [ "detail", "item", "value" ] Decode.string))
                                 ]
                                 (List.map
                                     (\each ->
                                         Html.node "cds-tab"
-                                            [ attribute "value" each.id, attribute "data-view" each.id ]
+                                            [ attribute "value" each.id, attribute "data-view" each.id, attribute "draggable" "true", attribute "data-view-drag" each.id ]
                                             (Html.text each.title
                                                 :: (case each.mark of
                                                         Counted count ->
@@ -625,31 +868,43 @@ view handlers parts arrangement layout desktop =
                                     )
                                     found
                                 )
-                            , Html.div [ class "wb-pane-actions" ] (List.map Widget.view actions ++ [ closer dockName "Close the panel" ])
+                            , Html.div [ class "wb-pane-actions" ] (List.map Widget.view actions ++ [ menu dockName chosen, closer dockName "Close the panel" ])
                             ]
-                        , bodies
+                        , slot chosen
                         ]
 
                 Titled ->
-                    Html.div [ class "wb-stack" ]
-                        [ bar (Maybe.withDefault "" (Maybe.map .title (viewOf chosen))) actions
-                            (if dockName == "right" then
-                                [ closer dockName "Hide the pane" ]
+                    Html.div [ class "wb-stack", attribute "data-view-drop" stackKey ]
+                        [ Html.div [ class "wb-pane-header", attribute "draggable" "true", attribute "data-view-drag" chosen, zoom ]
+                            [ Html.h2 [ class "cds--type-heading-compact-01 wb-pane-title" ] [ Html.text (Maybe.withDefault "" (Maybe.map .title (viewOf chosen))) ]
+                            , Html.div [ class "wb-pane-actions" ]
+                                (List.map Widget.view actions
+                                    ++ menu dockName chosen
+                                    :: (if dockName == "right" then
+                                            [ closer dockName "Hide the pane" ]
 
-                             else
-                                []
-                            )
-                        , bodies
+                                        else
+                                            []
+                                       )
+                                )
+                            ]
+                        , slot chosen
                         ]
 
-        gridView dockName tabbed path grid =
-            case grid of
-                Stack before shown after ->
-                    stacked dockName tabbed (before ++ shown :: after) (pickOf (dockName ++ path) (before ++ shown :: after) shown)
+        gridView dockName tabbed tree =
+            case tree of
+                Placement.Stacked stack ->
+                    stacked dockName stack.key tabbed (stack.before ++ stack.shown :: stack.after) (pickOf stack.key (stack.before ++ stack.shown :: stack.after) stack.shown)
 
-                Split axis parts ->
-                    splitter (dockName ++ path)
-                        axis
+                Placement.Parted split ->
+                    splitter split.key
+                        (case split.axis of
+                            Placement.Across ->
+                                Widget.Across
+
+                            Placement.Down ->
+                                Widget.Down
+                        )
                         (List.indexedMap
                             (\index ( weight, inner ) ->
                                 { key = String.fromInt index
@@ -657,14 +912,87 @@ view handlers parts arrangement layout desktop =
                                 , most = Nothing
                                 , extent = ( "share", Encode.int (max 1 weight) )
                                 , shown = Shown
-                                , body = gridView dockName Titled (path ++ "/" ++ String.fromInt index) inner
+                                , body = gridView dockName Titled inner
                                 }
                             )
-                            parts
+                            split.parts
                         )
 
-        dockBody dockName tabbed dock =
-            Maybe.withDefault (Html.text "") (Maybe.map (gridView dockName tabbed "") dock.grid)
+        chosenViews tree =
+            case tree of
+                Placement.Stacked stack ->
+                    [ pickOf stack.key (stack.before ++ stack.shown :: stack.after) stack.shown ]
+
+                Placement.Parted split ->
+                    List.concatMap (\( _, inner ) -> chosenViews inner) split.parts
+
+        surfaces =
+            List.filterMap
+                (\viewId ->
+                    Maybe.map
+                        (\each ->
+                            ( "view:" ++ each.id
+                            , Html.div
+                                [ class
+                                    (if List.any (\( floated, _ ) -> floated == each.id) current.placed.floating then
+                                        "wb-view wb-surface wb-surface-floating"
+
+                                     else
+                                        "wb-view wb-surface"
+                                    )
+                                , attribute "data-view" each.id
+                                , attribute "data-surface" ("view:" ++ each.id)
+                                ]
+                                (body each)
+                            )
+                        )
+                        (viewOf viewId)
+                )
+                (List.concatMap (\( _, tree ) -> Maybe.withDefault [] (Maybe.map chosenViews tree)) (docksOf current.placed) ++ List.map Tuple.first current.placed.floating)
+
+        floats =
+            Html.Keyed.node "div"
+                [ class "wb-floats" ]
+                (List.filterMap
+                    (\( viewId, rect ) ->
+                        Maybe.map
+                            (\each ->
+                                ( each.id
+                                , Html.node "x-float"
+                                    [ class "wb-float"
+                                    , attribute "data-view" each.id
+                                    , property "rect" (Encode.object [ ( "x", Encode.int rect.x ), ( "y", Encode.int rect.y ), ( "width", Encode.int rect.width ), ( "height", Encode.int rect.height ) ])
+                                    , Html.Events.on "float-moved"
+                                        (Decode.map4 (\x y width height -> arrange [ Placed each.id (Placement.Floating { x = x, y = y, width = width, height = height }) ])
+                                            (Decode.at [ "detail", "x" ] Decode.int)
+                                            (Decode.at [ "detail", "y" ] Decode.int)
+                                            (Decode.at [ "detail", "width" ] Decode.int)
+                                            (Decode.at [ "detail", "height" ] Decode.int)
+                                        )
+                                    ]
+                                    [ Html.div [ class "wb-pane-header wb-float-handle", attribute "data-float-handle" "" ]
+                                        [ Html.h2 [ class "cds--type-heading-compact-01 wb-pane-title" ] [ Html.text each.title ]
+                                        , Html.div [ class "wb-pane-actions" ]
+                                            (List.map Widget.view (Tuple.first (content each))
+                                                ++ [ Html.node "cds-icon-button"
+                                                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-float-dock", Html.Events.onClick (arrange [ Unplaced each.id ]) ]
+                                                        [ Widget.icon "open-panel--left" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Dock it again" ] ]
+                                                   ]
+                                            )
+                                        ]
+                                    , Html.div [ class "wb-views" ] [ Html.node "x-slot" [ attribute "surface" ("view:" ++ each.id), class "wb-slot" ] [] ]
+                                    , Html.div [ class "wb-float-grip", attribute "data-float-grip" "", attribute "aria-hidden" "true" ] []
+                                    ]
+                                )
+                            )
+                            (viewOf viewId)
+                    )
+                    current.placed.floating
+                )
+
+        zones =
+            Html.div [ class "wb-drop-zones", attribute "aria-hidden" "true" ]
+                (List.map (\dockName -> Html.div [ class ("wb-drop-zone wb-drop-zone-" ++ dockName), attribute "data-view-drop" dockName ] []) [ "left", "right", "bottom" ])
 
         mark each =
             case each.mark of
@@ -708,7 +1036,7 @@ view handlers parts arrangement layout desktop =
                                  , Html.Events.onClick
                                     (case pick of
                                         Widget.Picked ->
-                                            handlers.arrange (Toggled "left" Hidden)
+                                            arrange [ Toggled "left" Hidden ]
 
                                         Widget.Unpicked ->
                                             handlers.act (ShowView each.id)
@@ -774,6 +1102,9 @@ view handlers parts arrangement layout desktop =
                                                         [ Html.text each.name ]
                                                 )
                                                 desktop.layouts
+                                                ++ [ Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "reset", Html.Events.preventDefaultOn "click" (Decode.succeed ( arrange [ Reset ], True )) ] [ Html.text ("Reset " ++ layout.name) ]
+                                                   , Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "save", Html.Events.preventDefaultOn "click" (Decode.succeed ( handlers.save, True )) ] [ Html.text ("Save " ++ layout.name ++ " as code") ]
+                                                   ]
                                             )
                                         ]
 
@@ -883,20 +1214,63 @@ view handlers parts arrangement layout desktop =
         side wanted =
             List.sortBy .rank (List.filter (\item -> item.side == wanted) desktop.status)
 
-        dockPane dockName dock least most tabbed =
+        zoomedTo pane shown =
+            case zoomed of
+                Nothing ->
+                    shown
+
+                Just wanted ->
+                    if wanted == pane then
+                        Shown
+
+                    else
+                        Hidden
+
+        dockPane dockName dock tree least most tabbed =
             Maybe.map
-                (\_ ->
+                (\found ->
                     { key = dockName
                     , least = least
-                    , most = most
+                    , most =
+                        case zoomed of
+                            Just _ ->
+                                Nothing
+
+                            Nothing ->
+                                most
                     , extent = ( "pixels", Encode.int dock.size )
-                    , shown = shownOf dockName dock
-                    , body = dockBody dockName tabbed dock
+                    , shown = zoomedTo (paneOf dockName) (shownOf dockName dock)
+                    , body = gridView dockName tabbed found
                     }
                 )
-                dock.grid
+                tree
     in
-    Html.div [ class "wb cds--layout--size-sm cds--layout--density-condensed", attribute "data-layout" layout.name ]
+    Html.div
+        [ class "wb cds--layout--size-sm cds--layout--density-condensed"
+        , attribute "data-layout" layout.name
+        , attribute "data-maximized"
+            (case zoomed of
+                Just LeftPane ->
+                    "left"
+
+                Just RightPane ->
+                    "right"
+
+                Just BottomPane ->
+                    "bottom"
+
+                Just EditorsPane ->
+                    "editors"
+
+                Nothing ->
+                    ""
+            )
+        , Html.Events.on "view-drop"
+            (Decode.map2 (\viewId target -> arrange (moving viewId target current))
+                (Decode.at [ "detail", "view" ] Decode.string)
+                (Decode.at [ "detail", "stack" ] Decode.string)
+            )
+        ]
         [ header
         , Html.div [ class "wb-body" ]
             [ Html.nav [ class "wb-rail", attribute "aria-label" "Views" ]
@@ -906,25 +1280,37 @@ view handlers parts arrangement layout desktop =
             , splitter "frame"
                 Widget.Across
                 (List.filterMap identity
-                    [ dockPane "left" frame.left 160 (Just 640) Titled
+                    [ dockPane "left" frame.left current.placed.left 160 (Just 640) Titled
                     , Just
                         { key = "center"
                         , least = 320
                         , most = Nothing
                         , extent = ( "share", Encode.int 1 )
-                        , shown = Shown
+                        , shown =
+                            case zoomed of
+                                Just LeftPane ->
+                                    Hidden
+
+                                Just RightPane ->
+                                    Hidden
+
+                                _ ->
+                                    Shown
                         , body =
                             splitter "center"
                                 Widget.Down
                                 (List.filterMap identity
-                                    [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = Shown, body = parts.editors }
-                                    , dockPane "bottom" frame.bottom 80 Nothing Tabbed
+                                    [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = parts.editors }
+                                    , dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
                                     ]
                                 )
                         }
-                    , dockPane "right" frame.right 240 (Just 720) Titled
+                    , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
                     ]
                 )
+            , floats
+            , zones
+            , Html.Keyed.node "x-layer" [ class "wb-layer" ] (List.sortBy Tuple.first (surfaces ++ parts.surfaces))
             ]
         , Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
             [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))

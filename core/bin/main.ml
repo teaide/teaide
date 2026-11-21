@@ -45,7 +45,8 @@ let () =
           let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs ] ~display in
+          let layers = Layout.Layer.folder () in
+          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ layers; packs ] ~display in
           let agents = Agents.create log ~session ~project:root_dir ~hub in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
@@ -98,6 +99,7 @@ let () =
               (Sys.getenv_opt "TEAIDE_LAN")
           in
           let owner = author (Collab.Relay.owner collab) in
+          let layouts = Layout.Store.open_ log ~session ~owner:(Collab.Relay.owner collab).id ~dir:root_dir in
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
             (Converse.migrate converse ~asker:owner);
@@ -112,7 +114,7 @@ let () =
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-            (Layout.Arrangement.host log ~session hub);
+            (Layout.Store.host layouts ~owner:(Collab.Relay.owner collab).id hub);
           let elsewhere =
             {
               Kernel.widget_event = Widgets.Host.event host;
@@ -209,7 +211,7 @@ let () =
                  in
                  Lwt.bind
                    (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier
-                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display })
+                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers })
                    (fun started ->
                      Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
                      Integration.Hub.serving hub ~origin:started.origin;

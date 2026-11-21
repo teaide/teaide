@@ -1765,7 +1765,7 @@ view model =
             Laid laid ->
                 Html.div [ class "code-main" ]
                     [ Html.div [ class "code-body" ]
-                        [ groups identity Dict.empty model laid
+                        [ Tuple.first (groups identity Dict.empty model InPlace laid)
                         , Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree
                         ]
                     ]
@@ -1773,42 +1773,143 @@ view model =
         ]
 
 
-workbench : (Msg -> msg) -> Dict String (Document msg) -> Model -> Html msg
+{-| The editor groups of a workspace pack's centre: the tabs and breadcrumbs, with an empty slot where each tab's editor goes, and the editors themselves as surfaces keyed by their tab (the first group that shows a tab owns its plain key), which the compositor's flat layer positions over their slots, so a tab moved to another group keeps its editor.
+-}
+workbench : (Msg -> msg) -> Dict String (Document msg) -> Model -> { area : Html msg, surfaces : List ( String, Html msg ) }
 workbench wrap documents model =
-    Html.div [ class "code wb-editors" ]
-        [ case model.workbench of
-            Blank ->
-                Html.div [ class "wb-watermark" ]
-                    [ Html.div [ class "wb-watermark-list" ]
-                        (List.map
-                            (\( name, keys ) ->
-                                Html.div [ class "wb-watermark-row" ]
-                                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ]
-                                    , Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys)
-                                    ]
-                            )
-                            [ ( "Find a file", [ "Space" ] ), ( "Show all commands", [ "⇧", "⌘", "P" ] ), ( "Go to a symbol", [ "⌘", "T" ] ), ( "Ask about the selection", [ "⌘", "K" ] ) ]
-                        )
-                    ]
+    let
+        laidOut =
+            case model.workbench of
+                Blank ->
+                    Nothing
 
-            Laid laid ->
-                Html.div [ class "code-body wb-code-body" ]
-                    (groups wrap documents model laid
-                        :: (case model.pane of
-                                Outline ->
-                                    []
+                Laid laid ->
+                    Just ( laid, groups wrap documents model Slotted laid )
+    in
+    { area =
+        Html.div [ class "code wb-editors" ]
+            [ case laidOut of
+                Nothing ->
+                    Html.div [ class "wb-watermark" ]
+                        [ Html.div [ class "wb-watermark-list" ]
+                            (List.map
+                                (\( name, keys ) ->
+                                    Html.div [ class "wb-watermark-row" ]
+                                        [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ]
+                                        , Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys)
+                                        ]
+                                )
+                                [ ( "Find a file", [ "Space" ] ), ( "Show all commands", [ "⇧", "⌘", "P" ] ), ( "Go to a symbol", [ "⌘", "T" ] ), ( "Ask about the selection", [ "⌘", "K" ] ) ]
+                            )
+                        ]
+
+                Just ( _, ( area, _ ) ) ->
+                    Html.div [ class "code-body wb-code-body" ]
+                        (area
+                            :: (case model.pane of
+                                    Outline ->
+                                        []
+
+                                    _ ->
+                                        [ Html.map wrap (Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree) ]
+                               )
+                        )
+            , Html.map wrap (dialogs model)
+            ]
+    , surfaces = Maybe.withDefault [] (Maybe.map (\( _, ( _, surfaces ) ) -> surfaces) laidOut)
+    }
+
+
+{-| Whether a group draws its editors in place (the Code screen) or leaves slots for the compositor's surface layer (a workspace pack).
+-}
+type Editing
+    = InPlace
+    | Slotted
+
+
+groups : (Msg -> msg) -> Dict String (Document msg) -> Model -> Editing -> { arrangement : Arrangement, before : List Group, focused : Group, after : List Group } -> ( Html msg, List ( String, Html msg ) )
+groups wrap documents model editing laid =
+    let
+        all =
+            laid.before ++ laid.focused :: laid.after
+
+        surfaceOf group tab =
+            if List.any (\other -> other.id < group.id && List.any (\found -> tabKey found == tabKey tab) (tabList other.tabs)) all then
+                "tab:" ++ tabKey tab ++ "@" ++ String.fromInt group.id
+
+            else
+                "tab:" ++ tabKey tab
+
+        tabBody group now tab =
+            let
+                visible =
+                    if tabKey tab == tabKey now then
+                        Visible
+
+                    else
+                        Concealed
+
+                hiding =
+                    case visible of
+                        Visible ->
+                            []
+
+                        Concealed ->
+                            [ attribute "hidden" "" ]
+            in
+            case tab.showing of
+                AsDocument ->
+                    Html.div ([ class "code-editor wb-document", attribute "data-key" (tabKey tab) ] ++ hiding)
+                        [ Maybe.withDefault (Widget.view (Widget.Skeleton 6)) (Maybe.map .body (Dict.get tab.path documents)) ]
+
+                AsCommit hash ->
+                    Html.map wrap
+                        (Html.div
+                            ([ class "code-editor", attribute "data-path" tab.path, attribute "data-key" (tabKey tab) ] ++ hiding)
+                            [ Html.div [ class "code-diff-bar" ]
+                                [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text ("What commit " ++ String.left 7 hash ++ " changed in this file (its parent ↔ the commit).") ]
+                                , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "code-diff-open", Html.Events.onClick (Went tab.path Nothing) ] [ Html.text "Open file" ]
+                                ]
+                            , case Dict.get (tabKey tab) model.comparisons of
+                                Just (Compared doc) ->
+                                    Html.node "x-diff" [ class "code-editor-surface code-commit", property "doc" doc ] []
+
+                                Just (Uncompared reason) ->
+                                    Html.node "cds-inline-notification"
+                                        [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "The commit could not be read", attribute "subtitle" reason ]
+                                        []
 
                                 _ ->
-                                    [ Html.map wrap (Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree) ]
-                           )
-                    )
-        , Html.map wrap (dialogs model)
-        ]
+                                    Widget.view (Widget.Skeleton 12)
+                            ]
+                        )
 
+                _ ->
+                    Html.map wrap (Html.Lazy.lazy5 editor model.blame visible group.id tab (Maybe.withDefault Opening (Dict.get tab.path model.buffers)))
 
-groups : (Msg -> msg) -> Dict String (Document msg) -> Model -> { arrangement : Arrangement, before : List Group, focused : Group, after : List Group } -> Html msg
-groups wrap documents model laid =
-    let
+        surfaces =
+            List.concatMap
+                (\group ->
+                    let
+                        (Tabs _ now _) =
+                            group.tabs
+                    in
+                    List.map
+                        (\tab ->
+                            ( surfaceOf group tab
+                            , Html.div
+                                [ class "wb-surface wb-editor-surface"
+                                , attribute "data-surface" (surfaceOf group tab)
+                                , Html.Events.on "focusin" (Decode.succeed (wrap (Focused group.id)))
+                                , Html.Events.on "mousedown" (Decode.succeed (wrap (Focused group.id)))
+                                ]
+                                [ tabBody group now tab ]
+                            )
+                        )
+                        (tabList group.tabs)
+                )
+                all
+
         groupView visibility number group =
             let
                 (Tabs _ now _) =
@@ -1962,59 +2063,30 @@ groups wrap documents model laid =
                     [ class "code-editors" ]
                     (List.map
                         (\tab ->
-                            let
-                                visible =
-                                    if tabKey tab == tabKey now then
-                                        Visible
-
-                                    else
-                                        Concealed
-
-                                hiding =
-                                    case visible of
-                                        Visible ->
-                                            []
-
-                                        Concealed ->
-                                            [ attribute "hidden" "" ]
-                            in
                             ( tabKey tab
-                            , case tab.showing of
-                                AsDocument ->
-                                    Html.div ([ class "code-editor wb-document", attribute "data-key" (tabKey tab) ] ++ hiding)
-                                        [ Maybe.withDefault (Widget.view (Widget.Skeleton 6)) (Maybe.map .body (Dict.get tab.path documents)) ]
+                            , case editing of
+                                InPlace ->
+                                    tabBody group now tab
 
-                                AsCommit hash ->
-                                    Html.map wrap
-                                        (Html.div
-                                            ([ class "code-editor", attribute "data-path" tab.path, attribute "data-key" (tabKey tab) ] ++ hiding)
-                                            [ Html.div [ class "code-diff-bar" ]
-                                                [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text ("What commit " ++ String.left 7 hash ++ " changed in this file (its parent ↔ the commit).") ]
-                                                , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "code-diff-open", Html.Events.onClick (Went tab.path Nothing) ] [ Html.text "Open file" ]
-                                                ]
-                                            , case Dict.get (tabKey tab) model.comparisons of
-                                                Just (Compared doc) ->
-                                                    Html.node "x-diff" [ class "code-editor-surface code-commit", property "doc" doc ] []
+                                Slotted ->
+                                    Html.node "x-slot"
+                                        (attribute "surface" (surfaceOf group tab)
+                                            :: class "wb-slot"
+                                            :: (if tabKey tab == tabKey now then
+                                                    []
 
-                                                Just (Uncompared reason) ->
-                                                    Html.node "cds-inline-notification"
-                                                        [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "The commit could not be read", attribute "subtitle" reason ]
-                                                        []
-
-                                                _ ->
-                                                    Widget.view (Widget.Skeleton 12)
-                                            ]
+                                                else
+                                                    [ attribute "hidden" "" ]
+                                               )
                                         )
-
-                                _ ->
-                                    Html.map wrap (Html.Lazy.lazy5 editor model.blame visible group.id tab (Maybe.withDefault Opening (Dict.get tab.path model.buffers)))
+                                        []
                             )
                         )
                         tabs
                     )
                 ]
     in
-    Html.Keyed.node "div"
+    ( Html.Keyed.node "div"
         [ class
             (case laid.arrangement of
                 Beside ->
@@ -2038,8 +2110,15 @@ groups wrap documents model laid =
                     found
                 )
             )
-            (laid.before ++ laid.focused :: laid.after)
+            all
         )
+    , case editing of
+        InPlace ->
+            []
+
+        Slotted ->
+            surfaces
+    )
 
 
 dialogs : Model -> Html Msg

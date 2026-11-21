@@ -412,7 +412,7 @@ if (workspace) {
   await examine("pack-code-empty");
   const parts = demo.file.split("/");
   for (let at = 1; at <= parts.length; at++) await pick(parts.slice(0, at).join("/"));
-  await settled((file) => !!document.querySelector(`.wb-editors .code-editor[data-path="${file}"]:not([hidden]) .cm-content`), demo.file, 20000);
+  await settled((file) => !!document.querySelector(`.wb-layer .code-editor[data-path="${file}"]:not([hidden]) .cm-content`), demo.file, 20000);
   await examine("pack-code-file");
   for (const view of ["search", "scm", "tests", "widgets"]) {
     await page.locator(`.wb-rail-item[data-view="${view}"]`).click();

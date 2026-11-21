@@ -1,0 +1,13 @@
+(** The person's layer of the workspace packs (docs/os.md §2.2, §3.6): [packs/<pack>/] under the person's TeaIDE
+    folder ([$TEAIDE_CONFIG], else [$XDG_CONFIG_HOME/teaide], else [~/.config/teaide]). The core reads it before the
+    project's and the shipped packs, so a layout saved there is theirs in every project. *)
+
+(** Why a layout was not saved. *)
+type error =
+  | Unreadable of Frame.error  (** The frame the compositor sent is not a frame. *)
+  | Unwritable of { path : string; report : string }
+
+val folder : unit -> string
+
+(** Writes the layout as [<folder>/<pack>/<module>.elm] and answers the path. *)
+val save : folder:string -> pack:string -> name:string -> Yojson.Safe.t -> (string, [> `Layer of error ]) result

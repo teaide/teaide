@@ -129,14 +129,33 @@ let module_ (schema : Schema.t) =
         ])
       schema.variants
   in
-  let carried =
-    List.filter
-      (fun (variant : Schema.variant) ->
-        List.exists
-          (fun (message : Schema.message) -> List.exists (fun (field : Schema.field) -> field.ty = Variant variant.name) message.fields)
-          schema.commands)
-      schema.variants
+  let reachable =
+    let rec named : Schema.ty -> string list -> string list =
+     fun ty seen_now ->
+      match ty with
+      | Option inner | List inner -> named inner seen_now
+      | String | Int | Float | Id _ | Json -> seen_now
+      | Record name | Variant name when List.mem name seen_now -> seen_now
+      | Record name ->
+          List.fold_left
+            (fun found (field : Schema.field) -> named field.ty found)
+            (name :: seen_now)
+            (List.concat_map (fun (record_ : Schema.record) -> if record_.name = name then record_.fields else []) schema.records)
+      | Variant name ->
+          List.fold_left
+            (fun found (case : Schema.case) ->
+              match case.carries with
+              | Bare -> found
+              | Value carried -> named carried found
+              | Fields (first, rest) -> List.fold_left (fun found (field : Schema.field) -> named field.ty found) found (first :: rest))
+            (name :: seen_now)
+            (List.concat_map (fun (variant : Schema.variant) -> if variant.name = name then variant.cases else []) schema.variants)
+    in
+    List.fold_left
+      (fun found (message : Schema.message) -> List.fold_left (fun found (field : Schema.field) -> named field.ty found) found message.fields)
+      [] schema.commands
   in
+  let carried = List.filter (fun (variant : Schema.variant) -> List.mem variant.name reachable) schema.variants in
   let variant_encoders =
     List.map
       (fun (variant : Schema.variant) ->
@@ -161,19 +180,7 @@ let module_ (schema : Schema.t) =
                 variant.cases)))
       carried
   in
-  let rec records_in : Schema.ty -> string list = function
-    | Record name -> [ name ]
-    | Option inner | List inner -> records_in inner
-    | String | Int | Float | Id _ | Variant _ | Json -> []
-  in
-  let sent =
-    List.filter
-      (fun (record_ : Schema.record) ->
-        List.exists
-          (fun (message : Schema.message) -> List.exists (fun (field : Schema.field) -> List.mem record_.name (records_in field.ty)) message.fields)
-          schema.commands)
-      schema.records
-  in
+  let sent = List.filter (fun (record_ : Schema.record) -> List.mem record_.name reachable) schema.records in
   let record_encoders =
     List.map
       (fun (record_ : Schema.record) ->

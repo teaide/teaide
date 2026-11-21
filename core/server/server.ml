@@ -2,6 +2,8 @@ type commands = {
   handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   display : Display.t;
+  layouts : Layout.Store.t;
+  layers : string;
 }
 type notifier = {
   key : unit -> string option;
@@ -108,7 +110,7 @@ end = struct
 end
 
 (** Who is behind a request: the owner by the launch token, a guest by an invite, or a paired device by its cookie. *)
-type principal = Launch | Invited | Phone of Devices.Device.t
+type principal = Launch | Invited of Protocol.person_id | Phone of Devices.Device.t
 
 (** A WebSocket upgrade that passed the origin and credential checks. *)
 module Upgrade : sig
@@ -254,7 +256,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                     ~none:
                       (Option.bind collab (fun relay ->
                            Option.map
-                             (fun (person : Collab.Person.t) -> match person.role with Protocol.Owner -> Launch | Protocol.Guest -> Invited)
+                             (fun (person : Collab.Person.t) -> match person.role with Protocol.Owner -> Launch | Protocol.Guest -> Invited person.id)
                              (Collab.Relay.person relay candidate))))
         in
         Option.fold tokened ~some:Option.some ~none:(Option.map (fun device -> Phone device) (phone request))
@@ -269,6 +271,13 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
               ~none:(if sent = origin then Some sent else None)
               ~some:(fun relay -> Collab.Relay.origin relay ~local:origin sent)
       in
+      let owner = Option.fold collab ~none:(Protocol.Person_id "owner") ~some:(fun relay -> (Collab.Relay.owner relay).id) in
+      let fresh =
+        let sockets = ref 0 in
+        fun () ->
+          incr sockets;
+          !sockets
+      in
       let reach () =
         match (Option.bind collab Collab.Relay.remote, lan_origin) with
         | Some remote, _ -> (Protocol.Remote, Collab.Origin.to_string remote)
@@ -278,7 +287,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
       let guarded principal serving =
         match (principal, pairing) with
         | Phone device, Some pairing -> Lwt.pick [ serving; Lwt.protected (Devices.Pairing.revoked pairing device.id) ]
-        | (Launch | Invited | Phone _), _ -> serving
+        | (Launch | Invited _ | Phone _), _ -> serving
       in
       let serve_file output (request : Request.t) =
         let path = if request.path = "/" then "/index.html" else request.path in
@@ -377,6 +386,16 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
         let inbound frame = send (Yojson.Safe.to_string (Protocol.inbound_to_json frame)) in
         let say reply = inbound (Protocol.Replied reply) in
         let problem problem = say (Problem { problem }) in
+        let socket = fresh () in
+        let following = ref Lwt.return_unit in
+        let viewing ~device ~form : Layout.Store.viewer =
+          match principal with
+          | Launch -> { person = owner; device; form }
+          | Invited person -> { person; device; form }
+          | Phone phone ->
+              let (Protocol.Device_id id) = phone.id in
+              { person = owner; device = id; form }
+        in
         let personal command =
           match (command, pairing, notifier) with
           | Protocol.Device_pair { replaces }, Some pairing, _ ->
@@ -388,24 +407,24 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                     say
                       (Pairing_minted
                          { pairing = minted.pairing; code = minted.code; link = minted.link; qr = minted.qr; lifetime = minted.lifetime; reach = reached })
-                | Invited | Phone _ -> problem Owner_only)
+                | Invited _ | Phone _ -> problem Owner_only)
           | Protocol.Device_revoke { device }, Some pairing, _ ->
               Some
                 (match principal with
                 | Launch -> Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_owner device)
                 | Phone own when own.id = device ->
                     Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_device device)
-                | Invited | Phone _ -> problem Owner_only)
+                | Invited _ | Phone _ -> problem Owner_only)
           | Protocol.Push_subscribe { subscription }, _, Some notifier ->
               Some
                 (match principal with
                 | Phone own -> Result.fold ~ok:Lwt.return ~error:problem (notifier.subscribe ~device:own.id subscription)
-                | Launch | Invited -> problem Device_only)
+                | Launch | Invited _ -> problem Device_only)
           | Protocol.Push_unsubscribe { endpoint }, _, Some notifier ->
               Some
                 (match principal with
                 | Phone own -> Lwt.return (notifier.unsubscribe ~device:own.id ~endpoint)
-                | Launch | Invited -> problem Device_only)
+                | Launch | Invited _ -> problem Device_only)
           | Protocol.Push_test { device }, _, Some notifier ->
               Some
                 (match principal with
@@ -413,7 +432,28 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                     Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
                 | Phone own when own.id = device ->
                     Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
-                | Invited | Phone _ -> problem Owner_only)
+                | Invited _ | Phone _ -> problem Owner_only)
+          | Protocol.Layout_attach { device; form }, _, _ ->
+              let viewer = viewing ~device ~form in
+              Lwt.cancel !following;
+              let rec follow () =
+                Lwt.bind (Layout.Store.changed commands.layouts) (fun (person, by) ->
+                    Lwt.bind (if person = viewer.person && by <> socket then say (Layout.Store.arrangement commands.layouts viewer) else Lwt.return_unit) follow)
+              in
+              following := follow ();
+              Some (say (Layout.Store.arrangement commands.layouts viewer))
+          | Protocol.Layout_commit { device; form; layout; changes }, _, _ ->
+              Some (Lwt.return (Layout.Store.commit commands.layouts (viewing ~device ~form) ~by:socket ~layout changes))
+          | Protocol.Layout_save { pack; name; frame }, _, _ ->
+              Some
+                (match principal with
+                | Launch -> (
+                    match Layout.Layer.save ~folder:commands.layers ~pack ~name frame with
+                    | Ok path -> say (Layout_saved { pack; name; path })
+                    | Error (`Layer (Layout.Layer.Unreadable (Layout.Frame.Misshaped { part; found }))) ->
+                        problem (Layout_unreadable { report = part ^ ": " ^ found })
+                    | Error (`Layer (Layout.Layer.Unwritable { path; report })) -> problem (Layout_unsaved { path; report }))
+                | Invited _ | Phone _ -> problem Owner_only)
           | _ -> None
         in
         let rec feed seq =
@@ -471,6 +511,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                   (fun () ->
                     Lwt.cancel !feeding;
                     Lwt.cancel !watching;
+                    Lwt.cancel !following;
                     Display.detach compositor;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in
@@ -508,13 +549,13 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                       with
                       | Some relay, _, _ -> (
                           match (side, principal side request) with
-                          | Network, (None | Some (Launch | Invited)) -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
+                          | Network, (None | Some (Launch | Invited _)) -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
                           | _, Some (Phone device) ->
                               guarded (Phone device)
                                 (Collab.Relay.serve relay ~local ~vouched:(Collab.Relay.owner relay)
                                    { path = request.path; query = request.query; headers = request.headers }
                                    input output)
-                          | Loopback, (None | Some (Launch | Invited)) ->
+                          | Loopback, (None | Some (Launch | Invited _)) ->
                               Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
                       | None, Some terminal, Ok upgrade ->
                           guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)

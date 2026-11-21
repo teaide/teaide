@@ -160,6 +160,81 @@ tabGroupDecoder =
         (Decode.field "tabs" (Decode.list Decode.string))
         (Decode.field "active" Decode.string)
 
+type alias SplitSizes =
+    { split : String, panes : List PaneSize }
+
+splitSizesDecoder : Decode.Decoder SplitSizes
+splitSizesDecoder =
+    Decode.map2
+        (\split panes ->  { split = split, panes = panes })
+        (Decode.field "split" Decode.string)
+        (Decode.field "panes" (Decode.list paneSizeDecoder))
+
+type alias PaneShown =
+    { pane : String, fold : LayoutFold }
+
+paneShownDecoder : Decode.Decoder PaneShown
+paneShownDecoder =
+    Decode.map2
+        (\pane fold ->  { pane = pane, fold = fold })
+        (Decode.field "pane" Decode.string)
+        (Decode.field "fold" layoutFoldDecoder)
+
+type alias StackPick =
+    { host : String, item : String }
+
+stackPickDecoder : Decode.Decoder StackPick
+stackPickDecoder =
+    Decode.map2
+        (\host item ->  { host = host, item = item })
+        (Decode.field "host" Decode.string)
+        (Decode.field "item" Decode.string)
+
+type alias ReviewMarks =
+    { review : String, files : List String }
+
+reviewMarksDecoder : Decode.Decoder ReviewMarks
+reviewMarksDecoder =
+    Decode.map2
+        (\review files ->  { review = review, files = files })
+        (Decode.field "review" Decode.string)
+        (Decode.field "files" (Decode.list Decode.string))
+
+type alias ViewPlace =
+    { view : String, place : LayoutPlace }
+
+viewPlaceDecoder : Decode.Decoder ViewPlace
+viewPlaceDecoder =
+    Decode.map2
+        (\view place ->  { view = view, place = place })
+        (Decode.field "view" Decode.string)
+        (Decode.field "place" layoutPlaceDecoder)
+
+type alias LayoutSheet =
+    { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane }
+
+layoutSheetDecoder : Decode.Decoder LayoutSheet
+layoutSheetDecoder =
+    Decode.map7
+        (\name sizes shown picks marks placed maximized ->  { name = name, sizes = sizes, shown = shown, picks = picks, marks = marks, placed = placed, maximized = maximized })
+        (Decode.field "name" Decode.string)
+        (Decode.field "sizes" (Decode.list splitSizesDecoder))
+        (Decode.field "shown" (Decode.list paneShownDecoder))
+        (Decode.field "picks" (Decode.list stackPickDecoder))
+        (Decode.field "marks" (Decode.list reviewMarksDecoder))
+        (Decode.field "placed" (Decode.list viewPlaceDecoder))
+        (Decode.field "maximized" (Decode.nullable framePaneDecoder))
+
+type alias TabDocuments =
+    { groups : List TabGroup, focused : Int }
+
+tabDocumentsDecoder : Decode.Decoder TabDocuments
+tabDocumentsDecoder =
+    Decode.map2
+        (\groups focused ->  { groups = groups, focused = focused })
+        (Decode.field "groups" (Decode.list tabGroupDecoder))
+        (Decode.field "focused" Decode.int)
+
 type alias Held =
     { surface : WidgetId, have : Int }
 
@@ -899,6 +974,8 @@ type Problem
     | ContextRefused { error : Decode.Value }
     | SecretLeft { conversation : ConversationId, shape : String }
     | ThreadsUnwritable { path : String, report : String }
+    | LayoutUnreadable { report : String }
+    | LayoutUnsaved { path : String, report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -1266,6 +1343,17 @@ problemDecoder =
                     "threads_unwritable" ->
                         Decode.map2
                             (\path report -> ThreadsUnwritable { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "layout_unreadable" ->
+                        Decode.map
+                            (\report -> LayoutUnreadable { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "layout_unsaved" ->
+                        Decode.map2
+                            (\path report -> LayoutUnsaved { path = path, report = report })
                             (Decode.field "path" Decode.string)
                             (Decode.field "report" Decode.string)
 
@@ -1775,6 +1863,86 @@ widgetPartDecoder =
                         Decode.fail ("unknown widget_part " ++ tag)
             )
 
+type DeviceForm
+    = DesktopForm
+    | TabletForm
+    | PhoneForm
+
+deviceFormDecoder : Decode.Decoder DeviceForm
+deviceFormDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "desktop" ->
+                        Decode.succeed DesktopForm
+
+                    "tablet" ->
+                        Decode.succeed TabletForm
+
+                    "phone" ->
+                        Decode.succeed PhoneForm
+
+                    _ ->
+                        Decode.fail ("unknown device_form " ++ tag)
+            )
+
+type FramePane
+    = LeftPane
+    | RightPane
+    | BottomPane
+    | EditorsPane
+
+framePaneDecoder : Decode.Decoder FramePane
+framePaneDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "left" ->
+                        Decode.succeed LeftPane
+
+                    "right" ->
+                        Decode.succeed RightPane
+
+                    "bottom" ->
+                        Decode.succeed BottomPane
+
+                    "editors" ->
+                        Decode.succeed EditorsPane
+
+                    _ ->
+                        Decode.fail ("unknown frame_pane " ++ tag)
+            )
+
+type LayoutPlace
+    = PlacedInStack { stack : String, index : Int }
+    | PlacedFloating { x : Int, y : Int, width : Int, height : Int }
+
+layoutPlaceDecoder : Decode.Decoder LayoutPlace
+layoutPlaceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "stacked" ->
+                        Decode.map2
+                            (\stack index -> PlacedInStack { stack = stack, index = index })
+                            (Decode.field "stack" Decode.string)
+                            (Decode.field "index" Decode.int)
+
+                    "floating" ->
+                        Decode.map4
+                            (\x y width height -> PlacedFloating { x = x, y = y, width = width, height = height })
+                            (Decode.field "x" Decode.int)
+                            (Decode.field "y" Decode.int)
+                            (Decode.field "width" Decode.int)
+                            (Decode.field "height" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown layout_place " ++ tag)
+            )
+
 type ViewedMark
     = FileViewed
     | FileUnviewed
@@ -1801,6 +1969,11 @@ type LayoutChange
     | LayoutPicked { host : String, item : String }
     | LayoutArranged { groups : List TabGroup, focused : Int }
     | LayoutMarked { review : String, file : String, mark : ViewedMark }
+    | LayoutPlaced { view : String, place : LayoutPlace }
+    | LayoutUnplaced { view : String }
+    | LayoutMaximized { pane : FramePane }
+    | LayoutRestored
+    | LayoutReset
 
 layoutChangeDecoder : Decode.Decoder LayoutChange
 layoutChangeDecoder =
@@ -1838,6 +2011,28 @@ layoutChangeDecoder =
                             (Decode.field "review" Decode.string)
                             (Decode.field "file" Decode.string)
                             (Decode.field "mark" viewedMarkDecoder)
+
+                    "placed" ->
+                        Decode.map2
+                            (\view place -> LayoutPlaced { view = view, place = place })
+                            (Decode.field "view" Decode.string)
+                            (Decode.field "place" layoutPlaceDecoder)
+
+                    "unplaced" ->
+                        Decode.map
+                            (\view -> LayoutUnplaced { view = view })
+                            (Decode.field "view" Decode.string)
+
+                    "maximized" ->
+                        Decode.map
+                            (\pane -> LayoutMaximized { pane = pane })
+                            (Decode.field "pane" framePaneDecoder)
+
+                    "restored" ->
+                        Decode.succeed LayoutRestored
+
+                    "reset" ->
+                        Decode.succeed LayoutReset
 
                     _ ->
                         Decode.fail ("unknown layout_change " ++ tag)
@@ -1913,6 +2108,16 @@ firingDecoder =
                         Decode.fail ("unknown firing " ++ tag)
             )
 
+encodeLayoutFold : LayoutFold -> Encode.Value
+encodeLayoutFold value =
+    case value of
+        PaneOpen ->
+            Encode.object [ ( "tag", Encode.string "open" ) ]
+
+        PaneShut ->
+            Encode.object [ ( "tag", Encode.string "shut" ) ]
+
+
 encodeVisibility : Visibility -> Encode.Value
 encodeVisibility value =
     case value of
@@ -1921,6 +2126,89 @@ encodeVisibility value =
 
         Hidden ->
             Encode.object [ ( "tag", Encode.string "hidden" ) ]
+
+
+encodeDeviceForm : DeviceForm -> Encode.Value
+encodeDeviceForm value =
+    case value of
+        DesktopForm ->
+            Encode.object [ ( "tag", Encode.string "desktop" ) ]
+
+        TabletForm ->
+            Encode.object [ ( "tag", Encode.string "tablet" ) ]
+
+        PhoneForm ->
+            Encode.object [ ( "tag", Encode.string "phone" ) ]
+
+
+encodeFramePane : FramePane -> Encode.Value
+encodeFramePane value =
+    case value of
+        LeftPane ->
+            Encode.object [ ( "tag", Encode.string "left" ) ]
+
+        RightPane ->
+            Encode.object [ ( "tag", Encode.string "right" ) ]
+
+        BottomPane ->
+            Encode.object [ ( "tag", Encode.string "bottom" ) ]
+
+        EditorsPane ->
+            Encode.object [ ( "tag", Encode.string "editors" ) ]
+
+
+encodeLayoutPlace : LayoutPlace -> Encode.Value
+encodeLayoutPlace value =
+    case value of
+        PlacedInStack fields ->
+            Encode.object [ ( "tag", Encode.string "stacked" ), ( "stack", Encode.string fields.stack ), ( "index", Encode.int fields.index ) ]
+
+        PlacedFloating fields ->
+            Encode.object [ ( "tag", Encode.string "floating" ), ( "x", Encode.int fields.x ), ( "y", Encode.int fields.y ), ( "width", Encode.int fields.width ), ( "height", Encode.int fields.height ) ]
+
+
+encodeViewedMark : ViewedMark -> Encode.Value
+encodeViewedMark value =
+    case value of
+        FileViewed ->
+            Encode.object [ ( "tag", Encode.string "viewed" ) ]
+
+        FileUnviewed ->
+            Encode.object [ ( "tag", Encode.string "unviewed" ) ]
+
+
+encodeLayoutChange : LayoutChange -> Encode.Value
+encodeLayoutChange value =
+    case value of
+        LayoutResized fields ->
+            Encode.object [ ( "tag", Encode.string "resized" ), ( "split", Encode.string fields.split ), ( "sizes", (Encode.list (\item -> (encodePaneSize item)) fields.sizes) ) ]
+
+        LayoutFolded fields ->
+            Encode.object [ ( "tag", Encode.string "folded" ), ( "pane", Encode.string fields.pane ), ( "fold", (encodeLayoutFold fields.fold) ) ]
+
+        LayoutPicked fields ->
+            Encode.object [ ( "tag", Encode.string "picked" ), ( "host", Encode.string fields.host ), ( "item", Encode.string fields.item ) ]
+
+        LayoutArranged fields ->
+            Encode.object [ ( "tag", Encode.string "arranged" ), ( "groups", (Encode.list (\item -> (encodeTabGroup item)) fields.groups) ), ( "focused", Encode.int fields.focused ) ]
+
+        LayoutMarked fields ->
+            Encode.object [ ( "tag", Encode.string "marked" ), ( "review", Encode.string fields.review ), ( "file", Encode.string fields.file ), ( "mark", (encodeViewedMark fields.mark) ) ]
+
+        LayoutPlaced fields ->
+            Encode.object [ ( "tag", Encode.string "placed" ), ( "view", Encode.string fields.view ), ( "place", (encodeLayoutPlace fields.place) ) ]
+
+        LayoutUnplaced fields ->
+            Encode.object [ ( "tag", Encode.string "unplaced" ), ( "view", Encode.string fields.view ) ]
+
+        LayoutMaximized fields ->
+            Encode.object [ ( "tag", Encode.string "maximized" ), ( "pane", (encodeFramePane fields.pane) ) ]
+
+        LayoutRestored ->
+            Encode.object [ ( "tag", Encode.string "restored" ) ]
+
+        LayoutReset ->
+            Encode.object [ ( "tag", Encode.string "reset" ) ]
 
 
 encodeConversationSetting : ConversationSetting -> Encode.Value
@@ -1950,6 +2238,14 @@ encodeConversationSetting value =
         SetDeleted ->
             Encode.object [ ( "tag", Encode.string "delete" ) ]
 
+
+encodePaneSize : PaneSize -> Encode.Value
+encodePaneSize value =
+    Encode.object [ ( "pane", Encode.string value.pane ), ( "size", Encode.int value.size ) ]
+
+encodeTabGroup : TabGroup -> Encode.Value
+encodeTabGroup value =
+    Encode.object [ ( "tabs", (Encode.list (\item -> Encode.string item) value.tabs) ), ( "active", Encode.string value.active ) ]
 
 encodeHeld : Held -> Encode.Value
 encodeHeld value =
@@ -2007,6 +2303,7 @@ type Body
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
     | ViewerSet { viewer : String, setting : ViewerSetting }
     | LayoutCommitted { viewer : String, layout : String, change : LayoutChange }
+    | ArrangementCommitted { person : PersonId, device : String, form : DeviceForm, layout : String, changes : List LayoutChange }
     | PackInstalled { widget : WidgetId, pack : String }
     | Unknown String
 
@@ -2049,6 +2346,9 @@ type Command
     | DisplayAcks { acks : List Painted }
     | SurfaceVisibility { surface : WidgetId, visibility : Visibility }
     | ConversationSet { conversation : ConversationId, setting : ConversationSetting }
+    | LayoutAttach { device : String, form : DeviceForm }
+    | LayoutCommit { device : String, form : DeviceForm, layout : String, changes : List LayoutChange }
+    | LayoutSave { pack : String, name : String, frame : Decode.Value }
 
 type Reply
     = Problem { problem : Problem }
@@ -2066,6 +2366,8 @@ type Reply
     | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
     | ConversationStarted { conversation : ConversationId, turn : String }
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
+    | ArrangementLoaded { sheets : List LayoutSheet, documents : Maybe TabDocuments }
+    | LayoutSaved { pack : String, name : String, path : String }
 
 type Inbound
     = Logged Event
@@ -2335,6 +2637,14 @@ bodyDecoder kind =
                 (Decode.field "viewer" Decode.string)
                 (Decode.field "layout" Decode.string)
                 (Decode.field "change" layoutChangeDecoder)
+        "arrangement.committed" ->
+            Decode.map5
+                (\person device form layout changes -> ArrangementCommitted { person = person, device = device, form = form, layout = layout, changes = changes })
+                (Decode.field "person" (Decode.map PersonId Decode.string))
+                (Decode.field "device" Decode.string)
+                (Decode.field "form" deviceFormDecoder)
+                (Decode.field "layout" Decode.string)
+                (Decode.field "changes" (Decode.list layoutChangeDecoder))
         "pack.installed" ->
             Decode.map2
                 (\widget pack -> PackInstalled { widget = widget, pack = pack })
@@ -2432,6 +2742,17 @@ replyDecoder kind =
                 (\conversation event -> ConversationRecorded { conversation = conversation, event = event })
                 (Decode.field "conversation" (Decode.map ConversationId Decode.string))
                 (Decode.field "event" Decode.value)
+        "arrangement.loaded" ->
+            Decode.map2
+                (\sheets documents -> ArrangementLoaded { sheets = sheets, documents = documents })
+                (Decode.field "sheets" (Decode.list layoutSheetDecoder))
+                (Decode.field "documents" (Decode.nullable tabDocumentsDecoder))
+        "layout.saved" ->
+            Decode.map3
+                (\pack name path -> LayoutSaved { pack = pack, name = name, path = path })
+                (Decode.field "pack" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "path" Decode.string)
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 
@@ -2627,4 +2948,19 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "conversation.set" )
                 , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "setting", (encodeConversationSetting payload.setting) ) ] )
+                ]
+        LayoutAttach payload ->
+            Encode.object
+                [ ( "kind", Encode.string "layout.attach" )
+                , ( "payload", Encode.object [ ( "device", Encode.string payload.device ), ( "form", (encodeDeviceForm payload.form) ) ] )
+                ]
+        LayoutCommit payload ->
+            Encode.object
+                [ ( "kind", Encode.string "layout.commit" )
+                , ( "payload", Encode.object [ ( "device", Encode.string payload.device ), ( "form", (encodeDeviceForm payload.form) ), ( "layout", Encode.string payload.layout ), ( "changes", (Encode.list (\item -> (encodeLayoutChange item)) payload.changes) ) ] )
+                ]
+        LayoutSave payload ->
+            Encode.object
+                [ ( "kind", Encode.string "layout.save" )
+                , ( "payload", Encode.object [ ( "pack", Encode.string payload.pack ), ( "name", Encode.string payload.name ), ( "frame", payload.frame ) ] )
                 ]

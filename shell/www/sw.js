@@ -2,14 +2,14 @@
 // fonts and icons) so an installed TeaIDE opens without the network, always asking the network first; it never keeps
 // data: the log, widgets and files only travel over the WebSocket, and /device, /pair and /unpair are never cached.
 // It shows Web Push notifications and opens the item a notification is about.
-const shell = "teaide-shell-1";
+const shell = "teaide-shell-2";
 const kept = /\.(?:html|js|css|woff2?|png|svg|webmanifest)$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(shell)
-      .then((cache) => cache.addAll(["./", "index.html", "main.js", "display.js", "connect.js", "kit.js", "kit.css", "shell.css", "mobile.css", "manifest.webmanifest", "icons/icon-192.png"]))
+      .then((cache) => cache.addAll(["./", "index.html", "main.js", "display.js", "layer.js", "connect.js", "kit.js", "kit.css", "shell.css", "mobile.css", "manifest.webmanifest", "icons/icon-192.png"]))
       .catch(() => null)
       .then(() => self.skipWaiting()),
   );

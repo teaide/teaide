@@ -69,6 +69,25 @@ let protocol =
         { name = "citation"; fields = [ field "path" String; field "line" (Option Int) ] };
         { name = "pane_size"; fields = [ field "pane" String; field "size" Int ] };
         { name = "tab_group"; fields = [ field "tabs" (List String); field "active" String ] };
+        { name = "split_sizes"; fields = [ field "split" String; field "panes" (List (Record "pane_size")) ] };
+        { name = "pane_shown"; fields = [ field "pane" String; field "fold" (Variant "layout_fold") ] };
+        { name = "stack_pick"; fields = [ field "host" String; field "item" String ] };
+        { name = "review_marks"; fields = [ field "review" String; field "files" (List String) ] };
+        { name = "view_place"; fields = [ field "view" String; field "place" (Variant "layout_place") ] };
+        {
+          name = "layout_sheet";
+          fields =
+            [
+              field "name" String;
+              field "sizes" (List (Record "split_sizes"));
+              field "shown" (List (Record "pane_shown"));
+              field "picks" (List (Record "stack_pick"));
+              field "marks" (List (Record "review_marks"));
+              field "placed" (List (Record "view_place"));
+              field "maximized" (Option (Variant "frame_pane"));
+            ];
+        };
+        { name = "tab_documents"; fields = [ field "groups" (List (Record "tab_group")); field "focused" Int ] };
         { name = "held"; fields = [ field "surface" (Id "widget"); field "have" Int ] };
         { name = "painted"; fields = [ field "surface" (Id "widget"); field "version" Int ] };
       ];
@@ -292,6 +311,8 @@ let protocol =
               case "context_refused" [ field "error" Json ];
               case "secret_left" [ field "conversation" (Id "conversation"); field "shape" String ];
               case "threads_unwritable" [ field "path" String; field "report" String ];
+              case "layout_unreadable" [ field "report" String ];
+              case "layout_unsaved" [ field "path" String; field "report" String ];
             ];
         };
         {
@@ -392,6 +413,19 @@ let protocol =
         { name = "visibility"; cases = [ case "shown" []; case "hidden" [] ] };
         { name = "widget_shape"; cases = [ named "screen" "screen_shape" [ field "title" String ]; named "card" "card_shape" [] ] };
         { name = "widget_part"; cases = [ named "terminal" "holds_terminal" []; named "find_in_files" "finds_in_files" []; named "embed" "embeds" [] ] };
+        { name = "device_form"; cases = [ named "desktop" "desktop_form" []; named "tablet" "tablet_form" []; named "phone" "phone_form" [] ] };
+        {
+          name = "frame_pane";
+          cases = [ named "left" "left_pane" []; named "right" "right_pane" []; named "bottom" "bottom_pane" []; named "editors" "editors_pane" [] ];
+        };
+        {
+          name = "layout_place";
+          cases =
+            [
+              named "stacked" "placed_in_stack" [ field "stack" String; field "index" Int ];
+              named "floating" "placed_floating" [ field "x" Int; field "y" Int; field "width" Int; field "height" Int ];
+            ];
+        };
         { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
         {
           name = "layout_change";
@@ -402,6 +436,11 @@ let protocol =
               named "picked" "layout_picked" [ field "host" String; field "item" String ];
               named "arranged" "layout_arranged" [ field "groups" (List (Record "tab_group")); field "focused" Int ];
               named "marked" "layout_marked" [ field "review" String; field "file" String; field "mark" (Variant "viewed_mark") ];
+              named "placed" "layout_placed" [ field "view" String; field "place" (Variant "layout_place") ];
+              named "unplaced" "layout_unplaced" [ field "view" String ];
+              named "maximized" "layout_maximized" [ field "pane" (Variant "frame_pane") ];
+              named "restored" "layout_restored" [];
+              named "reset" "layout_reset" [];
             ];
         };
         {
@@ -567,6 +606,17 @@ let protocol =
         { kind = "question.failed"; fields = [ field "question" (Id "question"); field "fault" (Variant "question_fault") ] };
         { kind = "viewer.set"; fields = [ field "viewer" String; field "setting" (Variant "viewer_setting") ] };
         { kind = "layout.committed"; fields = [ field "viewer" String; field "layout" String; field "change" (Variant "layout_change") ] };
+        {
+          kind = "arrangement.committed";
+          fields =
+            [
+              field "person" (Id "person");
+              field "device" String;
+              field "form" (Variant "device_form");
+              field "layout" String;
+              field "changes" (List (Variant "layout_change"));
+            ];
+        };
         { kind = "pack.installed"; fields = [ field "widget" (Id "widget"); field "pack" String ] };
       ];
     commands =
@@ -647,6 +697,12 @@ let protocol =
           kind = "conversation.set";
           fields = [ field "conversation" (Id "conversation"); field "setting" (Variant "conversation_setting") ];
         };
+        { kind = "layout.attach"; fields = [ field "device" String; field "form" (Variant "device_form") ] };
+        {
+          kind = "layout.commit";
+          fields = [ field "device" String; field "form" (Variant "device_form"); field "layout" String; field "changes" (List (Variant "layout_change")) ];
+        };
+        { kind = "layout.save"; fields = [ field "pack" String; field "name" String; field "frame" Json ] };
       ];
     replies =
       [
@@ -693,5 +749,7 @@ let protocol =
         };
         { kind = "conversation.started"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
+        { kind = "arrangement.loaded"; fields = [ field "sheets" (List (Record "layout_sheet")); field "documents" (Option (Record "tab_documents")) ] };
+        { kind = "layout.saved"; fields = [ field "pack" String; field "name" String; field "path" String ] };
       ];
   }

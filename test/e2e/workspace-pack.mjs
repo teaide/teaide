@@ -116,7 +116,7 @@ for (const branch of ["app", "app/api", "app/api/posts"]) {
   await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`), branch, 5000);
 }
 await pick("app/api/posts/route.ts");
-check("the Explorer opens a file as a tab of the editor area", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "app/api/posts/route.ts" && !!document.querySelector('.wb-editors .code-editor[data-path="app/api/posts/route.ts"]:not([hidden]) .cm-content'), null, 15000));
+check("the Explorer opens a file as a tab of the editor area", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "app/api/posts/route.ts" && !!document.querySelector('.wb-layer .code-editor[data-path="app/api/posts/route.ts"]:not([hidden]) .cm-content'), null, 15000));
 check("the breadcrumb sits under the tabs", await page.locator(".wb-editors .code-crumbs").first().isVisible());
 check("the status bar reads the editor's language", await settled(() => document.querySelector('[data-status="language"]')?.textContent === "TypeScript", null, 5000));
 
@@ -130,7 +130,7 @@ await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") 
 const text = readFileSync(join(project, "components/ui/button.tsx"), "utf8").split("\n");
 const usage = text.findIndex((line) => line.includes("className={cn(")) + 1;
 const column = text[usage - 1].indexOf("cn(") + 2;
-const active = '.wb-editors .code-editor:not([hidden])';
+const active = '.wb-layer .code-editor:not([hidden])';
 await settled((selector) => !!document.querySelector(`${selector} .cm-content`)?.cmTile, active, 15000);
 const coords = await page.evaluate(
   ({ selector, line, column }) => {
@@ -222,7 +222,7 @@ const fromEditor = (frame) => frame.payload.includes('"call":"editor-');
 const duringDrag = sent.slice(during).filter((frame) => frame.socket === "/ws" && !fromEditor(frame));
 await page.mouse.up();
 await page.waitForTimeout(1500);
-const commits = sent.slice(during).filter((frame) => frame.payload.includes('"integration":"layout"') && frame.payload.includes('"tool":"commit"'));
+const commits = sent.slice(during).filter((frame) => frame.payload.includes('"kind":"layout.commit"'));
 const intervals = await page.evaluate(() => window.dragFrames.slice(1).map((at, index) => at - window.dragFrames[index]));
 const longTasks = await page.evaluate(() => window.longTasks);
 console.log(`drag: frame interval p50 ${percentile(intervals, 0.5)?.toFixed(2)} ms, p95 ${percentile(intervals, 0.95)?.toFixed(2)} ms over ${intervals.length} frames; long tasks ${longTasks.length}`);
@@ -270,7 +270,7 @@ check("answering in the agent pane answers the agent", await settled(() => true,
 const review = page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" });
 check("a staged change offers its review", await review.first().waitFor({ timeout: 90000 }).then(() => true, () => false));
 await review.first().click();
-check("the review opens as a tab of the editor area", await settled(() => !!document.querySelector(".wb-editors .wb-document:not([hidden]) .wb-review") && /^doc:review:/.test(document.querySelector("#code-tabs")?.getAttribute("value") ?? ""), null, 10000));
+check("the review opens as a tab of the editor area", await settled(() => !!document.querySelector(".wb-layer .wb-document:not([hidden]) .wb-review") && /^doc:review:/.test(document.querySelector("#code-tabs")?.getAttribute("value") ?? ""), null, 10000));
 check("the review lists its files with their diffs", await settled(() => document.querySelectorAll(".wb-review-file").length >= 1 && !!document.querySelector(".wb-review-file x-diff .cm-content"), null, 10000));
 check("the review says where its changes stand", await settled(() => /Change \d+ of \d+/.test(document.querySelector('[data-review="position"]')?.textContent ?? ""), null, 10000), await page.locator('[data-review="position"]').innerText());
 await page.locator(".wb-review-file .wb-review-viewed").first().click();

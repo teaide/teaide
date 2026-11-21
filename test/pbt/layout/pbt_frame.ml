@@ -1,0 +1,84 @@
+open QCheck2
+
+let text = Gen.(oneof_weighted [ (4, oneof_list [ "explorer"; "search"; "terminal"; "app/page.tsx"; "Code" ]); (1, Pbt.utf8); (1, oneof_list [ "a \"quoted\" \\ name"; "tab\there"; "line\nbreak"; "\001bell" ]) ])
+
+let grid =
+  Gen.(
+    sized_size (int_range 0 3)
+    @@ fix (fun grid depth ->
+           let stack = map3 (fun before shown after -> Layout.Frame.Stack (before, shown, after)) (list_size (int_range 0 2) text) text (list_size (int_range 0 2) text) in
+           if depth = 0 then stack
+           else
+             let part = pair (int_range 1 9) (grid (depth - 1)) in
+             oneof
+               [
+                 stack;
+                 map4
+                   (fun axis first second rest -> Layout.Frame.Split (axis, first, second, rest))
+                   (oneof_list [ Layout.Frame.Across; Down ])
+                   part part
+                   (list_size (int_range 0 2) part);
+               ]))
+
+let dock = Gen.(map3 (fun grid size shown -> { Layout.Frame.grid; size; shown }) (option grid) (int_range 0 900) (oneof_list [ Layout.Frame.Shown; Hidden ]))
+
+let reference =
+  Gen.(
+    oneof
+      [
+        map (fun path -> Layout.Frame.File path) text;
+        map2 (fun path line -> Layout.Frame.Line (path, line)) text (int_range 1 400);
+        map (fun diff -> Layout.Frame.Review diff) text;
+        map (fun name -> Layout.Frame.Hosted name) text;
+      ])
+
+let frame =
+  Gen.(
+    map3
+      (fun (rail, foot) (left, right, bottom) center -> { Layout.Frame.rail; foot; left; right; bottom; center })
+      (pair (list_size (int_range 0 5) text) (list_size (int_range 0 2) text))
+      (triple dock dock dock)
+      (list_size (int_range 0 3) reference))
+
+let print frame = Yojson.Safe.to_string (Layout.Frame.to_wire frame)
+
+let loaded ~name source =
+  let pack = "classic-ide" in
+  let module_name = Layout.Frame.module_name ~pack ~name in
+  let layout = { Value.module_name; name = "layout" } in
+  match
+    Lang.compile_modules Lang.Calls.pure
+      [
+        ("Action", Widgets.Library.action);
+        ("Bus", Widgets.Library.bus);
+        ("Widget", Widgets.Library.widget);
+        ("Feed", Widgets.Library.feed);
+        ("Auto", Widgets.Library.auto);
+        ("Desktop", Widgets.Library.desktop);
+        (module_name, source);
+      ]
+      ~entries:[ { Value.module_name; name = "main" }; layout ]
+  with
+  | Error report -> Error report
+  | Ok modules -> (
+      match Interp.lookup (Interp.load ~budget:(Each 1_000_000) modules) layout with
+      | Ok value -> Ok (Wire.json value)
+      | Error _ -> Error "the layout did not evaluate")
+
+let () =
+  Pbt.run
+    [
+      Test.make ~name:"a frame reads back from its wire JSON as itself" ~count:(Pbt.count 1000) ~print frame (fun frame ->
+          Layout.Frame.of_wire (Layout.Frame.to_wire frame) = Ok frame);
+      Test.make ~name:"Save layout as code: the Elm written for a frame compiles, and the layout it defines is that frame under that name"
+        ~count:(Pbt.count 12) ~print:Print.(pair Fun.id print) Gen.(pair text frame) (fun (name, frame) ->
+          match loaded ~name (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame) with
+          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)
+          | Ok json ->
+              Yojson.Safe.Util.member "name" json = `String name
+              && Layout.Frame.of_wire (Yojson.Safe.Util.member "frame" json) = Ok frame);
+      Test.make ~name:"a saved layout's module name is an Elm module name made from the pack and the layout" ~count:(Pbt.count 1000) text (fun name ->
+          let made = Layout.Frame.module_name ~pack:"classic-ide" ~name in
+          String.starts_with ~prefix:"ClassicIdeLayout" made
+          && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true | _ -> false) made);
+    ]

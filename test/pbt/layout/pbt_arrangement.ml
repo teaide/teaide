@@ -1,8 +1,18 @@
 open QCheck2
 
-let key = Gen.oneof_list [ "left"; "right"; "bottom"; "main"; "review/files"; "é" ]
+let key = Gen.oneof_list [ "left"; "right"; "bottom"; "left/0"; "review/files"; "é" ]
+let view = Gen.oneof_list [ "explorer"; "search"; "terminal"; "agent"; "é \"quoted\"" ]
 let layout = Gen.oneof_list [ "Code"; "Review"; "Screens"; "" ]
 let tab = Gen.oneof_list [ "app/page.tsx"; "head:lib/db.ts"; "doc:review:d3"; "doc:widget:Overview"; "src/é.ml" ]
+let pane = Gen.oneof_list [ Protocol.Left_pane; Right_pane; Bottom_pane; Editors_pane ]
+
+let place =
+  Gen.(
+    oneof
+      [
+        map2 (fun stack index -> Protocol.Placed_in_stack { stack; index }) key (int_range (-2) 6);
+        map4 (fun x y width height -> Protocol.Placed_floating { x; y; width; height }) (int_range 0 900) (int_range 0 700) (int_range (-5) 900) (int_range (-5) 700);
+      ])
 
 let change =
   Gen.(
@@ -15,86 +25,212 @@ let change =
         map2 (fun pane fold -> Protocol.Layout_folded { pane; fold }) key (oneof_list [ Protocol.Pane_open; Pane_shut ]);
         map2 (fun host item -> Protocol.Layout_picked { host; item }) key key;
         map3 (fun review file mark -> Protocol.Layout_marked { review; file; mark }) key tab (oneof_list [ Protocol.File_viewed; File_unviewed ]);
+        map2 (fun view place -> Protocol.Layout_placed { view; place }) view place;
+        map (fun view -> Protocol.Layout_unplaced { view }) view;
+        map (fun pane -> Protocol.Layout_maximized { pane }) pane;
+        return Protocol.Layout_restored;
+        return Protocol.Layout_reset;
         map2
           (fun groups focused ->
-            Protocol.Layout_arranged
-              { groups = List.map (fun (tabs, active) : Protocol.tab_group -> { tabs; active }) groups; focused })
+            Protocol.Layout_arranged { groups = List.map (fun (tabs, active) : Protocol.tab_group -> { tabs; active }) groups; focused })
           (list_size (int_range 0 3) (pair (list_size (int_range 0 4) tab) tab))
           (int_range (-1) 4);
       ])
 
-let commit = Gen.(triple (oneof_list [ "v1"; "v2" ]) layout change)
-let event seq (viewer, layout, change) : Protocol.event = { seq; ts = float_of_int seq; session = Session_id "s"; body = Layout_committed { viewer; layout; change } }
-let arranged commits = List.fold_left (fun t (_, layout, change) -> Layout.Arrangement.apply ~layout change t) Layout.Arrangement.empty commits
-let print = Print.list (fun (viewer, layout, change) -> viewer ^ "/" ^ layout ^ ": " ^ Yojson.Safe.to_string (Protocol.layout_change_to_json change))
-let named field key items = List.find_opt (fun item -> Yojson.Safe.Util.member field item = `String key) (match items with `List items -> items | _ -> [])
-let read t = Yojson.Safe.Util.member "layouts" (Layout.Arrangement.json t)
+let viewer =
+  Gen.(
+    map3
+      (fun person device form : Layout.Store.viewer -> { person = Protocol.Person_id person; device; form })
+      (oneof_list [ "owner"; "guest" ])
+      (oneof_list [ "v1"; "v2"; "phone-1" ])
+      (oneof_list [ Protocol.Desktop_form; Tablet_form; Phone_form ]))
+
+let viewers =
+  List.concat_map
+    (fun person ->
+      List.concat_map
+        (fun device -> List.map (fun form : Layout.Store.viewer -> { person = Protocol.Person_id person; device; form }) [ Protocol.Desktop_form; Tablet_form; Phone_form ])
+        [ "v1"; "v2"; "phone-1" ])
+    [ "owner"; "guest" ]
+
+(** One gesture, or the store compacting itself between gestures. *)
+type step = Gesture of Layout.Store.viewer * string * Protocol.layout_change list | Compaction
+
+let steps = Gen.(list_size (int_range 0 30) (oneof_weighted [ (6, map3 (fun viewer layout changes -> Gesture (viewer, layout, changes)) viewer layout (list_size (int_range 1 3) change)); (1, return Compaction) ]))
+let named ({ person = Protocol.Person_id person; device; form } : Layout.Store.viewer) = Printf.sprintf "%s/%s/%s" person device (Yojson.Safe.to_string (Protocol.device_form_to_json form))
+
+let print =
+  Print.list (function
+    | Compaction -> "compaction"
+    | Gesture (viewer, layout, changes) -> Printf.sprintf "%s %s: %s" (named viewer) layout (String.concat ", " (List.map (fun change -> Yojson.Safe.to_string (Protocol.layout_change_to_json change)) changes)))
+
+let scratch = Filename.temp_dir "teaide-layout-" ""
+let () = at_exit (fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote scratch)))
+
+let fresh () =
+  let dir = Filename.temp_dir ~temp_dir:scratch "store-" "" in
+  match Log.open_ ~dir with Ok log -> (dir, log) | Error _ -> failwith "the log did not open"
+
+let session = Protocol.Session_id "s"
+let owner = Protocol.Person_id "owner"
+let ran store steps = List.iter (function Gesture (viewer, layout, changes) -> Layout.Store.commit store viewer ~by:0 ~layout changes | Compaction -> ignore (Layout.Store.compact store)) steps
+
+let reference steps (viewer : Layout.Store.viewer) =
+  let sheets, documents =
+    List.fold_left
+      (fun (sheets, documents) step ->
+        match step with
+        | Compaction -> (sheets, documents)
+        | Gesture (by, layout, changes) ->
+            List.fold_left
+              (fun (sheets, documents) change ->
+                match Layout.Arrangement.route ~layout change with
+                | Layout.Arrangement.Sheets change when by.person = viewer.person && by.form = viewer.form -> (change sheets, documents)
+                | Layout.Arrangement.Documents found when by.person = viewer.person && by.device = viewer.device -> (sheets, Some found)
+                | Layout.Arrangement.Sheets _ | Layout.Arrangement.Documents _ -> (sheets, documents))
+              (sheets, documents) changes)
+      (Layout.Arrangement.no_sheets, None) steps
+  in
+  Layout.Arrangement.loaded sheets documents
+
+let parts = function Protocol.Arrangement_loaded { sheets; documents } -> (sheets, documents) | _ -> ([], None)
+let sheet name reply = List.find_opt (fun (sheet : Protocol.layout_sheet) -> sheet.name = name) (fst (parts reply))
 
 let () =
   Pbt.run
     [
-      Test.make ~name:"an arrangement reads back from its JSON as itself" ~count:(Pbt.count 1000) ~print
-        Gen.(list_size (int_range 0 30) commit)
-        (fun commits ->
-          let t = arranged commits in
-          match Layout.Arrangement.of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Layout.Arrangement.json t))) with
-          | Ok back -> Layout.Arrangement.equal back t
-          | Error (`Arrangement (Malformed what)) -> Test.fail_reportf "did not read back: %s" what);
-      Test.make ~name:"a viewer's arrangement is the fold of their commits only, in log order" ~count:(Pbt.count 1000) ~print
-        Gen.(list_size (int_range 0 30) commit)
-        (fun commits ->
-          let events = List.mapi event commits in
-          Layout.Arrangement.equal
-            (Layout.Arrangement.fold ~viewer:"v1" events)
-            (arranged (List.filter (fun (viewer, _, _) -> viewer = "v1") commits)));
-      Test.make ~name:"the last commit of a key wins, and keys it does not name keep their values" ~count:(Pbt.count 1000)
-        ~print:Print.(pair (fun commits -> print commits) (fun (_, layout, change) -> print [ ("v1", layout, change) ]))
-        Gen.(pair (list_size (int_range 0 20) commit) commit)
-        (fun (commits, (_, layout, change)) ->
-          let before = read (arranged commits) and after = read (Layout.Arrangement.apply ~layout change (arranged commits)) in
-          let at layouts layout part = Option.fold ~none:(`List []) ~some:(Yojson.Safe.Util.member part) (named "name" layout layouts) in
-          let same part = Yojson.Safe.equal (at before layout part) (at after layout part) in
-          let other_layouts_kept =
-            List.for_all
-              (fun name -> name = layout || Option.equal Yojson.Safe.equal (named "name" name before) (named "name" name after))
-              [ "Code"; "Review"; "Screens"; "" ]
+      Test.make ~name:"a viewer's arrangement is the fold of the commits of their person on their form (sheets) and their device (documents)"
+        ~count:(Pbt.count 300) ~print steps (fun steps ->
+          let _, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          ran store steps;
+          List.for_all (fun viewer -> Layout.Store.arrangement store viewer = reference steps viewer) viewers);
+      Test.make ~name:"compaction preserves the fold: a store reopened from its snapshot and the log's tail reads what it held"
+        ~count:(Pbt.count 200) ~print:Print.(pair print print) Gen.(pair steps steps) (fun (first, second) ->
+          let dir, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir in
+          ran store first;
+          ignore (Layout.Store.compact store);
+          ran store second;
+          let reopened = Layout.Store.open_ log ~session ~owner ~dir in
+          let again = Layout.Store.open_ log ~session ~owner ~dir in
+          List.for_all
+            (fun viewer ->
+              let held = Layout.Store.arrangement store viewer in
+              held = Layout.Store.arrangement reopened viewer && held = Layout.Store.arrangement again viewer && held = reference (first @ second) viewer)
+            viewers);
+      Test.make ~name:"a snapshot newer than the log is not trusted: the store folds the whole log" ~count:(Pbt.count 100) ~print steps (fun steps ->
+          let dir, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir in
+          ran store steps;
+          ignore (Layout.Store.compact store);
+          let _, other = fresh () in
+          let elsewhere = Layout.Store.open_ other ~session ~owner ~dir in
+          List.for_all (fun viewer -> Layout.Store.arrangement elsewhere viewer = Layout.Arrangement.loaded Layout.Arrangement.no_sheets None) viewers);
+      Test.make ~name:"keys never leak: a gesture changes the sheets of its person on its form and the documents of its device, nobody else's"
+        ~count:(Pbt.count 300)
+        ~print:Print.(pair print (fun (viewer, layout, changes) -> print [ Gesture (viewer, layout, changes) ]))
+        Gen.(pair steps (triple viewer layout (list_size (int_range 1 3) change)))
+        (fun (steps, (by, layout, changes)) ->
+          let _, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          ran store steps;
+          let before = List.map (fun viewer -> parts (Layout.Store.arrangement store viewer)) viewers in
+          Layout.Store.commit store by ~by:0 ~layout changes;
+          List.for_all2
+            (fun (viewer : Layout.Store.viewer) (sheets, documents) ->
+              let sheets_after, documents_after = parts (Layout.Store.arrangement store viewer) in
+              (sheets = sheets_after || (viewer.person = by.person && viewer.form = by.form))
+              && (documents = documents_after || (viewer.person = by.person && viewer.device = by.device)))
+            viewers before);
+      Test.make ~name:"maximize then restore gives back the sheet restored, and maximize marks the pane" ~count:(Pbt.count 500)
+        ~print:Print.(pair print (fun _ -> "pane"))
+        Gen.(pair steps pane)
+        (fun (steps, pane) ->
+          let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
+          let store layouts =
+            let _, log = fresh () in
+            let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+            ran store (List.map (function Gesture (_, layout, changes) -> Gesture (viewer, layout, changes) | Compaction -> Compaction) steps);
+            List.iter (fun changes -> Layout.Store.commit store viewer ~by:0 ~layout:"Code" changes) layouts;
+            Layout.Store.arrangement store viewer
           in
-          other_layouts_kept
-          &&
-          match change with
-          | Layout_resized { split; sizes } ->
-              same "shown" && same "picks" && same "marks"
-              && List.for_all
-                   (fun (size : Protocol.pane_size) ->
-                     Option.map (Yojson.Safe.Util.member "size")
-                       (Option.bind (named "split" split (at after layout "sizes")) (fun found -> named "pane" size.pane (Yojson.Safe.Util.member "panes" found)))
-                     = Some (`Int (List.fold_left (fun last (other : Protocol.pane_size) -> if other.pane = size.pane then other.size else last) 0 sizes)))
-                   sizes
-          | Layout_folded { pane; fold } ->
-              same "sizes" && same "picks" && same "marks"
-              && Option.map (Yojson.Safe.Util.member "fold") (named "pane" pane (at after layout "shown")) = Some (`String (match fold with Pane_open -> "open" | Pane_shut -> "shut"))
-          | Layout_picked { host; item } ->
-              same "sizes" && same "shown" && same "marks" && Option.map (Yojson.Safe.Util.member "item") (named "host" host (at after layout "picks")) = Some (`String item)
-          | Layout_marked { review; file; mark } ->
-              same "sizes" && same "shown" && same "picks"
-              &&
-              let files = Option.fold ~none:`Null ~some:(Yojson.Safe.Util.member "files") (named "review" review (at after layout "marks")) in
-              let listed = match files with `List files -> List.mem (`String file) files | _ -> false in
-              (match mark with File_viewed -> listed | File_unviewed -> not listed)
-          | Layout_arranged _ -> Yojson.Safe.equal before after);
-      Test.make ~name:"the documents keep every tab once per group, the shown tab among them, and a focused group that exists"
-        ~count:(Pbt.count 1000) ~print
-        Gen.(list_size (int_range 0 20) commit)
+          let restored = store [ [ Protocol.Layout_restored ] ] in
+          store [ [ Protocol.Layout_maximized { pane } ]; [ Protocol.Layout_restored ] ] = restored
+          && store [ [ Protocol.Layout_maximized { pane }; Protocol.Layout_restored ] ] = restored
+          && Option.map (fun (sheet : Protocol.layout_sheet) -> sheet.maximized) (sheet "Code" (store [ [ Protocol.Layout_maximized { pane } ] ])) = Some (Some pane));
+      Test.make ~name:"reset drops the layout's sizes, docks, picks, placements and zoom and keeps its review marks and every other layout"
+        ~count:(Pbt.count 500) ~print:Print.(pair print (fun layout -> layout)) Gen.(pair steps layout) (fun (steps, layout) ->
+          let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
+          let _, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          ran store (List.map (function Gesture (_, layout, changes) -> Gesture (viewer, layout, changes) | Compaction -> Compaction) steps);
+          let before = Layout.Store.arrangement store viewer in
+          Layout.Store.commit store viewer ~by:0 ~layout [ Protocol.Layout_reset ];
+          let after = Layout.Store.arrangement store viewer in
+          List.for_all (fun (other : Protocol.layout_sheet) -> other.name = layout || sheet other.name after = Some other) (fst (parts before))
+          && Option.fold ~none:true
+               ~some:(fun (reset : Protocol.layout_sheet) ->
+                 reset.sizes = [] && reset.shown = [] && reset.picks = [] && reset.placed = [] && reset.maximized = None
+                 && reset.marks = Option.fold ~none:[] ~some:(fun (kept : Protocol.layout_sheet) -> kept.marks) (sheet layout before))
+               (sheet layout after));
+      Test.make ~name:"a view is placed once: its latest placement wins, unplacing drops it, and floating sizes stay positive" ~count:(Pbt.count 500)
+        ~print Gen.(list_size (int_range 1 20) (map3 (fun viewer layout changes -> Gesture (viewer, layout, changes)) viewer (return "Code") (list_size (int_range 1 3) change)))
+        (fun steps ->
+          let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
+          let steps = List.map (function Gesture (_, layout, changes) -> Gesture (viewer, layout, changes) | Compaction -> Compaction) steps in
+          let _, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          ran store steps;
+          let placed = Option.fold ~none:[] ~some:(fun (sheet : Protocol.layout_sheet) -> sheet.placed) (sheet "Code" (Layout.Store.arrangement store viewer)) in
+          let last view =
+            List.fold_left
+              (fun found step ->
+                match step with
+                | Compaction -> found
+                | Gesture (_, _, changes) ->
+                    List.fold_left
+                      (fun found change ->
+                        match change with
+                        | Protocol.Layout_placed { view = placed; place } when placed = view -> `Placed place
+                        | Protocol.Layout_unplaced { view = placed } when placed = view -> `Unplaced
+                        | Protocol.Layout_reset -> `Unplaced
+                        | _ -> found)
+                      found changes)
+              `Unplaced steps
+          in
+          List.length (List.sort_uniq compare (List.map (fun (place : Protocol.view_place) -> place.view) placed)) = List.length placed
+          && List.for_all
+               (fun (place : Protocol.view_place) ->
+                 match (place.place, last place.view) with
+                 | Placed_floating { width; height; _ }, `Placed (Placed_floating _) -> width >= 1 && height >= 1
+                 | Placed_in_stack { stack; index }, `Placed (Placed_in_stack wanted) -> stack = wanted.stack && index = max 0 wanted.index
+                 | _ -> false)
+               placed
+          && List.for_all (fun view -> match last view with `Unplaced -> not (List.exists (fun (place : Protocol.view_place) -> place.view = view) placed) | `Placed _ -> true) [ "explorer"; "search"; "terminal"; "agent"; "é \"quoted\"" ]);
+      Test.make ~name:"the documents keep every tab once per group, the shown tab among them, and a focused group that exists" ~count:(Pbt.count 500)
+        ~print steps (fun steps ->
+          let _, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          ran store steps;
+          List.for_all
+            (fun viewer ->
+              match snd (parts (Layout.Store.arrangement store viewer)) with
+              | None -> true
+              | Some { groups; focused } ->
+                  (groups = [] || (focused >= 0 && focused < List.length groups))
+                  && List.for_all (fun (group : Protocol.tab_group) -> group.tabs <> [] && List.mem group.active group.tabs && List.length (List.sort_uniq compare group.tabs) = List.length group.tabs) groups)
+            viewers);
+      Test.make ~name:"commits logged before arrangements had a person fold as the owner's on a desktop" ~count:(Pbt.count 200)
+        ~print:Print.(list (fun (viewer, _, _) -> viewer))
+        Gen.(list_size (int_range 0 20) (triple (oneof_list [ "v1"; "v2" ]) layout change))
         (fun commits ->
-          match Yojson.Safe.Util.member "documents" (Layout.Arrangement.json (arranged commits)) with
-          | `Null -> true
-          | documents ->
-              let groups = Yojson.Safe.Util.(to_list (member "groups" documents)) in
-              let focused = Yojson.Safe.Util.(to_int (member "focused" documents)) in
-              (groups = [] || (focused >= 0 && focused < List.length groups))
-              && List.for_all
-                   (fun group ->
-                     let tabs = Yojson.Safe.Util.(to_list (member "tabs" group)) in
-                     tabs <> [] && List.mem (Yojson.Safe.Util.member "active" group) tabs && List.length (List.sort_uniq compare tabs) = List.length tabs)
-                   groups);
+          let dir, log = fresh () in
+          List.iter (fun (viewer, layout, change) -> ignore (Log.append log ~session (Layout_committed { viewer; layout; change }))) commits;
+          let store = Layout.Store.open_ log ~session ~owner ~dir in
+          List.for_all
+            (fun viewer ->
+              Layout.Store.arrangement store viewer
+              = reference (List.map (fun (device, layout, change) -> Gesture ({ person = owner; device; form = Desktop_form }, layout, [ change ])) commits) viewer)
+            viewers);
     ]
