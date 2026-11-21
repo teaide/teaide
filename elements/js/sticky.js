@@ -1,7 +1,7 @@
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 import { highlightTree } from "@lezer/highlight";
-import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import { carbon } from "./syntax.js";
 
 const most = 5;
 const reach = 2000;
@@ -64,7 +64,7 @@ const painted = (view, number) => {
     text.append(span);
     at = to;
   };
-  highlightTree(syntaxTree(view.state), oneDarkHighlightStyle, (from, to, classes) => {
+  highlightTree(syntaxTree(view.state), carbon, (from, to, classes) => {
     piece(Math.max(from, line.from), "");
     piece(Math.min(to, line.to), classes);
   }, line.from, line.to);

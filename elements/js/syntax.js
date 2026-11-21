@@ -1,4 +1,4 @@
-// Code colours from Carbon's $syntax-* tokens (named after Lezer's highlight tags), for the review's diffs.
+// Code colours from Carbon's $syntax-* tokens (named after Lezer's highlight tags), for every code view: the editor, diffs, peeks, sticky lines and hovers.
 import { HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 

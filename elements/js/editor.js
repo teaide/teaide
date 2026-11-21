@@ -35,7 +35,7 @@ import { json } from "@codemirror/lang-json";
 import { css } from "@codemirror/lang-css";
 import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
-import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import { carbon } from "./syntax.js";
 import { sticky } from "./sticky.js";
 
 const look = EditorView.theme(
@@ -189,7 +189,7 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
     highlightActiveLine(),
     highlightSelectionMatches(),
     search({ top: true, createPanel: finder }),
-    syntaxHighlighting(oneDarkHighlightStyle),
+    syntaxHighlighting(carbon),
     look,
     sticky(),
     kept(language, state, []),

@@ -2,7 +2,7 @@ import { MergeView, unifiedMergeView, getChunks, goToNextChunk, goToPreviousChun
 import { EditorView, Decoration, WidgetType, keymap, lineNumbers } from "@codemirror/view";
 import { EditorState, StateField } from "@codemirror/state";
 import { syntaxHighlighting } from "@codemirror/language";
-import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import { carbon } from "./syntax.js";
 import { call } from "./tools.js";
 import { languageOf, rebuild, stored } from "./editor.js";
 
@@ -118,7 +118,7 @@ export const compare = (editor, host, against, layout) => {
           const merge = new MergeView({
             a: {
               doc: shown.text,
-              extensions: [lineNumbers(), side, look, syntaxHighlighting(oneDarkHighlightStyle), languageOf(editor.path, ""), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+              extensions: [lineNumbers(), side, look, syntaxHighlighting(carbon), languageOf(editor.path, ""), EditorState.readOnly.of(true), EditorView.editable.of(false)],
             },
             b: config,
             parent: editor.parent,

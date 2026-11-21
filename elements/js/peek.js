@@ -1,7 +1,7 @@
 import { EditorView, Decoration, WidgetType, keymap, lineNumbers } from "@codemirror/view";
 import { EditorState, StateField, StateEffect, Prec } from "@codemirror/state";
 import { syntaxHighlighting } from "@codemirror/language";
-import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import { carbon } from "./syntax.js";
 import { call } from "./tools.js";
 import { languageOf, offsetOf } from "./editor.js";
 
@@ -87,7 +87,7 @@ class Peek extends WidgetType {
       if (dom.gone === true) return;
       const state = EditorState.create({
         doc: text,
-        extensions: [lineNumbers(), inner, syntaxHighlighting(oneDarkHighlightStyle), languageOf(target.path, ""), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+        extensions: [lineNumbers(), inner, syntaxHighlighting(carbon), languageOf(target.path, ""), EditorState.readOnly.of(true), EditorView.editable.of(false)],
       });
       const view = new EditorView({ state, parent: code });
       const line = state.doc.line(Math.min(Math.max(1, target.line), state.doc.lines));
