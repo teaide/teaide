@@ -1,0 +1,4 @@
+(library
+ (name converse)
+ (public_name teaide.converse)
+ (libraries chat protocol log assist agents integration worktree lwt lwt.unix unix yojson))

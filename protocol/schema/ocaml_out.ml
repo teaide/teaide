@@ -105,15 +105,11 @@ val reply_of_json : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
 |}
   ^ String.concat ""
       (List.map
-         (fun (variant : Schema.variant) ->
-           Printf.sprintf "val %s_to_json : %s -> Yojson.Safe.t\nval %s_of_json : Yojson.Safe.t -> (%s, [> `Protocol of fault ]) result\n"
-             variant.name variant.name variant.name variant.name)
-         schema.Schema.variants
-      @ List.map
-          (fun (record : Schema.record) ->
-            Printf.sprintf "val %s_to_json : %s -> Yojson.Safe.t\nval %s_of_json : Yojson.Safe.t -> (%s, [> `Protocol of fault ]) result\n"
-              record.name record.name record.name record.name)
-          schema.records)
+         (fun name ->
+           Printf.sprintf "val %s_to_json : %s -> Yojson.Safe.t\nval %s_of_json : Yojson.Safe.t -> (%s, [> `Protocol of fault ]) result\n" name name
+             name name)
+         (List.map (fun (variant : Schema.variant) -> variant.name) schema.Schema.variants
+         @ List.map (fun (record : Schema.record) -> record.name) schema.records))
 
 let to_json name (messages : Schema.message list) =
   Printf.sprintf "let %s = function\n%s\n" name

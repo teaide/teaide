@@ -478,7 +478,7 @@ Open questions the author answers:
 - [ ] Which repository we test the graph on in phase 3.
 - [ ] The blast-radius threshold for autopilot L2.
 - [ ] Platforms of the first version: macOS only or Linux right away.
-- [ ] Where the collaboration relay lives and who pays for it.
+- [x] Where the collaboration relay lives and who pays for it. Decided 2026-11-21 (`docs/network.md` §11.2 and §15.2). Each space has one authority. A person's laptop or home node orders the personal space, and the org relay, hosted by us or self-hosted by an enterprise, orders team and org spaces. Hosting is paid for as living processes, storage and relay, never machines.
 - [ ] License and openness of the IDE code.
 
 ## 14. Working rules for Claude Code

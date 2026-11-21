@@ -49,6 +49,9 @@ import errorFilled20 from "@carbon/icons/es/error--filled/20.js";
 import checkmarkFilled20 from "@carbon/icons/es/checkmark--filled/20.js";
 import warningFilled20 from "@carbon/icons/es/warning--filled/20.js";
 import informationFilled20 from "@carbon/icons/es/information--filled/20.js";
+import recentlyViewed from "@carbon/icons/es/recently-viewed/16.js";
+import pinFilled from "@carbon/icons/es/pin--filled/16.js";
+import recentlyViewed20 from "@carbon/icons/es/recently-viewed/20.js";
 
 import wBot16 from "@carbon/icons/es/bot/16.js";
 import wDebug16 from "@carbon/icons/es/debug/16.js";
@@ -65,7 +68,6 @@ import wArrowDown16 from "@carbon/icons/es/arrow--down/16.js";
 import wUndo16 from "@carbon/icons/es/undo/16.js";
 import wAddComment16 from "@carbon/icons/es/add-comment/16.js";
 import wPlayOutline16 from "@carbon/icons/es/play--outline/16.js";
-import wRecentlyViewed16 from "@carbon/icons/es/recently-viewed/16.js";
 import wFilter16 from "@carbon/icons/es/filter/16.js";
 import wMeter16 from "@carbon/icons/es/meter/16.js";
 import wConnect16 from "@carbon/icons/es/connect/16.js";
@@ -142,6 +144,9 @@ const icons = {
   "checkmark--filled/20": checkmarkFilled20,
   "warning--filled/20": warningFilled20,
   "information--filled/20": informationFilled20,
+  "recently-viewed": recentlyViewed,
+  "pin--filled": pinFilled,
+  "recently-viewed/20": recentlyViewed20,
   "bot": wBot16,
   "debug": wDebug16,
   "chemistry": wChemistry16,
@@ -157,7 +162,6 @@ const icons = {
   "undo": wUndo16,
   "add-comment": wAddComment16,
   "play--outline": wPlayOutline16,
-  "recently-viewed": wRecentlyViewed16,
   "filter": wFilter16,
   "meter": wMeter16,
   "connect": wConnect16,

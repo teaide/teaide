@@ -82,6 +82,13 @@ questionIdToString : QuestionId -> String
 questionIdToString (QuestionId value) =
     value
 
+type ConversationId
+    = ConversationId String
+
+conversationIdToString : ConversationId -> String
+conversationIdToString (ConversationId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -739,6 +746,16 @@ type Problem
     | ConflictSettled { diff : DiffId }
     | GoalNotRunning { goal : GoalId }
     | AgentNotRunning { agent : AgentId }
+    | ConversationNotFound { conversation : ConversationId }
+    | ConversationGone { conversation : ConversationId }
+    | TurnNotFound { conversation : ConversationId, turn : String }
+    | TurnEmpty
+    | TurnTooLong { length : Int }
+    | TitleEmpty
+    | TitleTooLong { length : Int }
+    | ContextRefused { error : Decode.Value }
+    | SecretLeft { conversation : ConversationId, shape : String }
+    | ThreadsUnwritable { path : String, report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -1011,6 +1028,55 @@ problemDecoder =
                             (\agent -> AgentNotRunning { agent = agent })
                             (Decode.field "agent" (Decode.map AgentId Decode.string))
 
+                    "conversation_not_found" ->
+                        Decode.map
+                            (\conversation -> ConversationNotFound { conversation = conversation })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+
+                    "conversation_gone" ->
+                        Decode.map
+                            (\conversation -> ConversationGone { conversation = conversation })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+
+                    "turn_not_found" ->
+                        Decode.map2
+                            (\conversation turn -> TurnNotFound { conversation = conversation, turn = turn })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            (Decode.field "turn" Decode.string)
+
+                    "turn_empty" ->
+                        Decode.succeed TurnEmpty
+
+                    "turn_too_long" ->
+                        Decode.map
+                            (\length -> TurnTooLong { length = length })
+                            (Decode.field "length" Decode.int)
+
+                    "title_empty" ->
+                        Decode.succeed TitleEmpty
+
+                    "title_too_long" ->
+                        Decode.map
+                            (\length -> TitleTooLong { length = length })
+                            (Decode.field "length" Decode.int)
+
+                    "context_refused" ->
+                        Decode.map
+                            (\error -> ContextRefused { error = error })
+                            (Decode.field "error" Decode.value)
+
+                    "secret_left" ->
+                        Decode.map2
+                            (\conversation shape -> SecretLeft { conversation = conversation, shape = shape })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            (Decode.field "shape" Decode.string)
+
+                    "threads_unwritable" ->
+                        Decode.map2
+                            (\path report -> ThreadsUnwritable { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -1112,6 +1178,7 @@ type ContextSource
     | OfUrl { url : String }
     | OfTool { integration : String, tool : String }
     | OfGoal { goal : GoalId }
+    | OfConversation { conversation : ConversationId }
 
 contextSourceDecoder : Decode.Decoder ContextSource
 contextSourceDecoder =
@@ -1187,6 +1254,11 @@ contextSourceDecoder =
                         Decode.map
                             (\goal -> OfGoal { goal = goal })
                             (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "conversation" ->
+                        Decode.map
+                            (\conversation -> OfConversation { conversation = conversation })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown context_source " ++ tag)
@@ -1507,6 +1579,52 @@ layoutChangeDecoder =
                         Decode.fail ("unknown layout_change " ++ tag)
             )
 
+type ConversationSetting
+    = SetTitle { title : String }
+    | SetPinned
+    | SetUnpinned
+    | SetArchived
+    | SetRestored
+    | SetShared
+    | SetPrivate
+    | SetDeleted
+
+conversationSettingDecoder : Decode.Decoder ConversationSetting
+conversationSettingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "title" ->
+                        Decode.map
+                            (\title -> SetTitle { title = title })
+                            (Decode.field "title" Decode.string)
+
+                    "pin" ->
+                        Decode.succeed SetPinned
+
+                    "unpin" ->
+                        Decode.succeed SetUnpinned
+
+                    "archive" ->
+                        Decode.succeed SetArchived
+
+                    "restore" ->
+                        Decode.succeed SetRestored
+
+                    "share" ->
+                        Decode.succeed SetShared
+
+                    "unshare" ->
+                        Decode.succeed SetPrivate
+
+                    "delete" ->
+                        Decode.succeed SetDeleted
+
+                    _ ->
+                        Decode.fail ("unknown conversation_setting " ++ tag)
+            )
+
 type Firing
     = Started { goal : GoalId }
     | Refused { problem : Problem }
@@ -1530,6 +1648,34 @@ firingDecoder =
                     _ ->
                         Decode.fail ("unknown firing " ++ tag)
             )
+
+encodeConversationSetting : ConversationSetting -> Encode.Value
+encodeConversationSetting value =
+    case value of
+        SetTitle fields ->
+            Encode.object [ ( "tag", Encode.string "title" ), ( "title", Encode.string fields.title ) ]
+
+        SetPinned ->
+            Encode.object [ ( "tag", Encode.string "pin" ) ]
+
+        SetUnpinned ->
+            Encode.object [ ( "tag", Encode.string "unpin" ) ]
+
+        SetArchived ->
+            Encode.object [ ( "tag", Encode.string "archive" ) ]
+
+        SetRestored ->
+            Encode.object [ ( "tag", Encode.string "restore" ) ]
+
+        SetShared ->
+            Encode.object [ ( "tag", Encode.string "share" ) ]
+
+        SetPrivate ->
+            Encode.object [ ( "tag", Encode.string "unshare" ) ]
+
+        SetDeleted ->
+            Encode.object [ ( "tag", Encode.string "delete" ) ]
+
 
 type alias Event =
     { seq : Int, ts : Float, session : SessionId, body : Body }
@@ -1570,7 +1716,7 @@ type Body
     | ScheduleFired { schedule : ScheduleId, firing : Firing }
     | GoalContexted { goal : GoalId, items : List ContextItem }
     | AgentRuled { agent : AgentId, rules : List RuleApplied }
-    | QuestionAsked { question : QuestionId, text : String, items : List ContextItem }
+    | QuestionAsked { question : QuestionId, text : String, items : List ContextItem, conversation : Maybe ConversationId, turn : Maybe String }
     | QuestionStep { question : QuestionId, step : Int, description : String }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
@@ -1606,6 +1752,10 @@ type Command
     | ConsentAnswer { consent : ConsentId, grant : String }
     | MergeResolve { diff : DiffId, side : String }
     | EditorFocused { path : Maybe String }
+    | ConversationAsk { question : String, context : Decode.Value }
+    | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
+    | ConversationFork { conversation : ConversationId, turn : String }
+    | ConversationSet { conversation : ConversationId, setting : ConversationSetting }
 
 type Reply
     = Problem { problem : Problem }
@@ -1619,6 +1769,8 @@ type Reply
     | InviteMinted { person : PersonId, name : String, link : String }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
+    | ConversationStarted { conversation : ConversationId, turn : String }
+    | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
 
 type Inbound
     = Logged Event
@@ -1837,11 +1989,13 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "rules" (Decode.list ruleAppliedDecoder))
         "question.asked" ->
-            Decode.map3
-                (\question text items -> QuestionAsked { question = question, text = text, items = items })
+            Decode.map5
+                (\question text items conversation turn -> QuestionAsked { question = question, text = text, items = items, conversation = conversation, turn = turn })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "text" Decode.string)
                 (Decode.field "items" (Decode.list contextItemDecoder))
+                (Decode.field "conversation" (Decode.nullable (Decode.map ConversationId Decode.string)))
+                (Decode.field "turn" (Decode.nullable Decode.string))
         "question.step" ->
             Decode.map3
                 (\question step description -> QuestionStep { question = question, step = step, description = description })
@@ -1942,6 +2096,16 @@ replyDecoder kind =
                 (\call tree -> AutoViewed { call = call, tree = tree })
                 (Decode.field "call" Decode.string)
                 (Decode.field "tree" Decode.value)
+        "conversation.started" ->
+            Decode.map2
+                (\conversation turn -> ConversationStarted { conversation = conversation, turn = turn })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "turn" Decode.string)
+        "conversation.recorded" ->
+            Decode.map2
+                (\conversation event -> ConversationRecorded { conversation = conversation, event = event })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "event" Decode.value)
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 
@@ -2077,4 +2241,24 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "editor.focused" )
                 , ( "payload", Encode.object [ ( "path", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.path)) ) ] )
+                ]
+        ConversationAsk payload ->
+            Encode.object
+                [ ( "kind", Encode.string "conversation.ask" )
+                , ( "payload", Encode.object [ ( "question", Encode.string payload.question ), ( "context", payload.context ) ] )
+                ]
+        ConversationReply payload ->
+            Encode.object
+                [ ( "kind", Encode.string "conversation.reply" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "text", Encode.string payload.text ), ( "context", payload.context ) ] )
+                ]
+        ConversationFork payload ->
+            Encode.object
+                [ ( "kind", Encode.string "conversation.fork" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "turn", Encode.string payload.turn ) ] )
+                ]
+        ConversationSet payload ->
+            Encode.object
+                [ ( "kind", Encode.string "conversation.set" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "setting", (encodeConversationSetting payload.setting) ) ] )
                 ]

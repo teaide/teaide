@@ -15,6 +15,7 @@ type item = private
   | Url of { url : string }
   | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }  (** A reading tool's answer. *)
   | Goal of { goal : Protocol.goal_id }
+  | Conversation of { conversation : Protocol.conversation_id }  (** An Ask conversation's turns. *)
 
 (** Why the context of a goal could not be read; [index] is the item's place in the list. *)
 type error =
@@ -26,6 +27,7 @@ type error =
   | Changes of { index : int; integration : string; tool : string }  (** A tool that changes something is no context. *)
   | Unfetched of { index : int; url : string; report : string }
   | Unknown_goal of { index : int; goal : string }
+  | Unknown_conversation of { index : int; conversation : string }
 
 (** An item read to text, and how much of it fit. *)
 type resolved = private { item : item; text : string; fit : Protocol.fit }
@@ -33,7 +35,13 @@ type resolved = private { item : item; text : string; fit : Protocol.fit }
 val item_cap : int
 val total_cap : int
 val parse : Yojson.Safe.t -> (item list, [> `Context of error ]) result
-val resolve : project:string -> hub:Integration.Hub.t -> Log.t -> item list -> (resolved list, [> `Context of error ]) result Lwt.t
+val resolve :
+  project:string ->
+  hub:Integration.Hub.t ->
+  recall:(Protocol.conversation_id -> string option) ->
+  Log.t ->
+  item list ->
+  (resolved list, [> `Context of error ]) result Lwt.t
 val capped : (item * string) list -> resolved list
 val paths : resolved list -> string list
 val prompt : resolved list -> string

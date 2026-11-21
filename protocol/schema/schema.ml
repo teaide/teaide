@@ -53,7 +53,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -254,6 +254,16 @@ let protocol =
               case "conflict_settled" [ field "diff" (Id "diff") ];
               case "goal_not_running" [ field "goal" (Id "goal") ];
               case "agent_not_running" [ field "agent" (Id "agent") ];
+              case "conversation_not_found" [ field "conversation" (Id "conversation") ];
+              case "conversation_gone" [ field "conversation" (Id "conversation") ];
+              case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
+              case "turn_empty" [];
+              case "turn_too_long" [ field "length" Int ];
+              case "title_empty" [];
+              case "title_too_long" [ field "length" Int ];
+              case "context_refused" [ field "error" Json ];
+              case "secret_left" [ field "conversation" (Id "conversation"); field "shape" String ];
+              case "threads_unwritable" [ field "path" String; field "report" String ];
             ];
         };
         {
@@ -289,6 +299,7 @@ let protocol =
               named "url" "of_url" [ field "url" String ];
               named "result" "of_tool" [ field "integration" String; field "tool" String ];
               named "goal" "of_goal" [ field "goal" (Id "goal") ];
+              named "conversation" "of_conversation" [ field "conversation" (Id "conversation") ];
             ];
         };
         {
@@ -359,6 +370,20 @@ let protocol =
               named "picked" "layout_picked" [ field "host" String; field "item" String ];
               named "arranged" "layout_arranged" [ field "groups" (List (Record "tab_group")); field "focused" Int ];
               named "marked" "layout_marked" [ field "review" String; field "file" String; field "mark" (Variant "viewed_mark") ];
+            ];
+        };
+        {
+          name = "conversation_setting";
+          cases =
+            [
+              named "title" "set_title" [ field "title" String ];
+              named "pin" "set_pinned" [];
+              named "unpin" "set_unpinned" [];
+              named "archive" "set_archived" [];
+              named "restore" "set_restored" [];
+              named "share" "set_shared" [];
+              named "unshare" "set_private" [];
+              named "delete" "set_deleted" [];
             ];
         };
         {
@@ -481,7 +506,14 @@ let protocol =
         { kind = "agent.ruled"; fields = [ field "agent" (Id "agent"); field "rules" (List (Record "rule_applied")) ] };
         {
           kind = "question.asked";
-          fields = [ field "question" (Id "question"); field "text" String; field "items" (List (Record "context_item")) ];
+          fields =
+            [
+              field "question" (Id "question");
+              field "text" String;
+              field "items" (List (Record "context_item"));
+              field "conversation" (Option (Id "conversation"));
+              field "turn" (Option String);
+            ];
         };
         {
           kind = "question.step";
@@ -562,6 +594,16 @@ let protocol =
         { kind = "consent.answer"; fields = [ field "consent" (Id "consent"); field "grant" String ] };
         { kind = "merge.resolve"; fields = [ field "diff" (Id "diff"); field "side" String ] };
         { kind = "editor.focused"; fields = [ field "path" (Option String) ] };
+        { kind = "conversation.ask"; fields = [ field "question" String; field "context" Json ] };
+        {
+          kind = "conversation.reply";
+          fields = [ field "conversation" (Id "conversation"); field "text" String; field "context" Json ];
+        };
+        { kind = "conversation.fork"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
+        {
+          kind = "conversation.set";
+          fields = [ field "conversation" (Id "conversation"); field "setting" (Variant "conversation_setting") ];
+        };
       ];
     replies =
       [
@@ -590,5 +632,7 @@ let protocol =
         };
         { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
         { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
+        { kind = "conversation.started"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
+        { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
       ];
   }

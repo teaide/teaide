@@ -73,6 +73,9 @@ end = struct
       "checkmark--filled/20";
       "warning--filled/20";
       "information--filled/20";
+      "recently-viewed";
+      "recently-viewed/20";
+      "pin--filled";
       "bot";
       "debug";
       "chemistry";
@@ -88,7 +91,6 @@ end = struct
       "undo";
       "add-comment";
       "play--outline";
-      "recently-viewed";
       "filter";
       "meter";
       "connect";
