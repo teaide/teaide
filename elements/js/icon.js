@@ -50,6 +50,47 @@ import checkmarkFilled20 from "@carbon/icons/es/checkmark--filled/20.js";
 import warningFilled20 from "@carbon/icons/es/warning--filled/20.js";
 import informationFilled20 from "@carbon/icons/es/information--filled/20.js";
 
+import wBot16 from "@carbon/icons/es/bot/16.js";
+import wDebug16 from "@carbon/icons/es/debug/16.js";
+import wChemistry16 from "@carbon/icons/es/chemistry/16.js";
+import wDashboard16 from "@carbon/icons/es/dashboard/16.js";
+import wTerminal16 from "@carbon/icons/es/terminal/16.js";
+import wMaximize16 from "@carbon/icons/es/maximize/16.js";
+import wClose16 from "@carbon/icons/es/close/16.js";
+import wColumn16 from "@carbon/icons/es/column/16.js";
+import wRow16 from "@carbon/icons/es/row/16.js";
+import wOverflowMenuHorizontal16 from "@carbon/icons/es/overflow-menu--horizontal/16.js";
+import wArrowUp16 from "@carbon/icons/es/arrow--up/16.js";
+import wArrowDown16 from "@carbon/icons/es/arrow--down/16.js";
+import wUndo16 from "@carbon/icons/es/undo/16.js";
+import wAddComment16 from "@carbon/icons/es/add-comment/16.js";
+import wPlayOutline16 from "@carbon/icons/es/play--outline/16.js";
+import wRecentlyViewed16 from "@carbon/icons/es/recently-viewed/16.js";
+import wFilter16 from "@carbon/icons/es/filter/16.js";
+import wMeter16 from "@carbon/icons/es/meter/16.js";
+import wConnect16 from "@carbon/icons/es/connect/16.js";
+import wNotification16 from "@carbon/icons/es/notification/16.js";
+import wList16 from "@carbon/icons/es/list/16.js";
+import wCompare16 from "@carbon/icons/es/compare/16.js";
+import wOpenPanelRight16 from "@carbon/icons/es/open-panel--right/16.js";
+import wCollapseAll16 from "@carbon/icons/es/collapse-all/16.js";
+import wDocumentAdd16 from "@carbon/icons/es/document--add/16.js";
+import wFolderAdd16 from "@carbon/icons/es/folder--add/16.js";
+import wFolderOpen16 from "@carbon/icons/es/folder--open/16.js";
+import wScript16 from "@carbon/icons/es/script/16.js";
+import wDataBase16 from "@carbon/icons/es/data--base/16.js";
+import wAt16 from "@carbon/icons/es/at/16.js";
+import wAttachment16 from "@carbon/icons/es/attachment/16.js";
+import wSend16 from "@carbon/icons/es/send/16.js";
+import wChevronDown16 from "@carbon/icons/es/chevron--down/16.js";
+import wChevronRight16 from "@carbon/icons/es/chevron--right/16.js";
+import wChevronUp16 from "@carbon/icons/es/chevron--up/16.js";
+import wTask16 from "@carbon/icons/es/task/16.js";
+import wTable16 from "@carbon/icons/es/table/16.js";
+import wErrorOutline16 from "@carbon/icons/es/error--outline/16.js";
+import wDotMark16 from "@carbon/icons/es/dot-mark/16.js";
+import wLayers16 from "@carbon/icons/es/layers/16.js";
+
 const icons = {
   "folder": folder,
   "document": document,
@@ -101,6 +142,46 @@ const icons = {
   "checkmark--filled/20": checkmarkFilled20,
   "warning--filled/20": warningFilled20,
   "information--filled/20": informationFilled20,
+  "bot": wBot16,
+  "debug": wDebug16,
+  "chemistry": wChemistry16,
+  "dashboard": wDashboard16,
+  "terminal": wTerminal16,
+  "maximize": wMaximize16,
+  "close": wClose16,
+  "column": wColumn16,
+  "row": wRow16,
+  "overflow-menu--horizontal": wOverflowMenuHorizontal16,
+  "arrow--up": wArrowUp16,
+  "arrow--down": wArrowDown16,
+  "undo": wUndo16,
+  "add-comment": wAddComment16,
+  "play--outline": wPlayOutline16,
+  "recently-viewed": wRecentlyViewed16,
+  "filter": wFilter16,
+  "meter": wMeter16,
+  "connect": wConnect16,
+  "notification": wNotification16,
+  "list": wList16,
+  "compare": wCompare16,
+  "open-panel--right": wOpenPanelRight16,
+  "collapse-all": wCollapseAll16,
+  "document--add": wDocumentAdd16,
+  "folder--add": wFolderAdd16,
+  "folder--open": wFolderOpen16,
+  "script": wScript16,
+  "data--base": wDataBase16,
+  "at": wAt16,
+  "attachment": wAttachment16,
+  "send": wSend16,
+  "chevron--down": wChevronDown16,
+  "chevron--right": wChevronRight16,
+  "chevron--up": wChevronUp16,
+  "task": wTask16,
+  "table": wTable16,
+  "error--outline": wErrorOutline16,
+  "dot-mark": wDotMark16,
+  "layers": wLayers16,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

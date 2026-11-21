@@ -1,0 +1,478 @@
+module Review exposing (Handlers, document, evidence, title)
+
+{-| The review of a staged diff as a document of the editor area, and the agent's evidence beside it: system views the shell draws itself, because Accept is the person's decision and only the shell may offer it (docs/research/visual.md 2.12).
+-}
+
+import Arrange exposing (Arrangement, Change(..), Mark(..))
+import Board exposing (Board, Diff, Phase(..), Resolution(..))
+import Dict
+import Html exposing (Html)
+import Html.Attributes exposing (attribute, class, property)
+import Html.Events
+import Html.Keyed
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Protocol exposing (Author(..))
+import Widget exposing (Act(..), Ref(..), Ruling(..))
+
+
+type alias Handlers msg =
+    { arrange : Change -> msg
+    , act : Act -> msg
+    , ruled : Ruling -> Html msg
+    }
+
+
+{-| One file of a diff: its hunks, whether it is new, and the lines added and removed.
+-}
+type alias File =
+    { path : String, hunks : List { before : String, after : String }, status : Status, added : Int, removed : Int }
+
+
+{-| Whether a reviewed file is new or changed.
+-}
+type Status
+    = New
+    | Changed
+
+
+title : Board -> String -> String
+title board diff =
+    Maybe.withDefault ("Review " ++ diff) (Maybe.map (\found -> "Review: " ++ found.claim) (Dict.get diff board.diffs))
+
+
+files : Diff -> List File
+files diff =
+    let
+        counted hunk =
+            let
+                before =
+                    String.lines hunk.before
+
+                after =
+                    String.lines hunk.after
+
+                common left right =
+                    case ( left, right ) of
+                        ( x :: xs, y :: ys ) ->
+                            if x == y then
+                                1 + common xs ys
+
+                            else
+                                0
+
+                        _ ->
+                            0
+
+                head =
+                    common before after
+
+                tail =
+                    min (common (List.reverse before) (List.reverse after)) (min (List.length before) (List.length after) - head)
+            in
+            ( if String.isEmpty hunk.after then
+                0
+
+              else
+                List.length after - head - tail
+            , if String.isEmpty hunk.before then
+                0
+
+              else
+                List.length before - head - tail
+            )
+    in
+    List.foldl
+        (\hunk found ->
+            let
+                ( added, removed ) =
+                    counted hunk
+            in
+            if List.any (\file -> file.path == hunk.file) found then
+                List.map
+                    (\file ->
+                        if file.path == hunk.file then
+                            { file | hunks = file.hunks ++ [ { before = hunk.before, after = hunk.after } ], added = file.added + added, removed = file.removed + removed }
+
+                        else
+                            file
+                    )
+                    found
+
+            else
+                found
+                    ++ [ { path = hunk.file
+                         , hunks = [ { before = hunk.before, after = hunk.after } ]
+                         , status =
+                            if String.isEmpty hunk.before then
+                                New
+
+                            else
+                                Changed
+                         , added = added
+                         , removed = removed
+                         }
+                       ]
+        )
+        []
+        diff.hunks
+
+
+document : Handlers msg -> String -> Arrangement -> Board -> String -> Html msg
+document handlers layout arrangement board diffId =
+    case Dict.get diffId board.diffs of
+        Nothing ->
+            Html.div [ class "wb-review-missing" ] [ Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "This review is not in the log any more." ] ]
+
+        Just diff ->
+            let
+                changed =
+                    files diff
+
+                key =
+                    "review:" ++ diffId
+
+                viewed =
+                    Arrange.marked layout key arrangement
+
+                presentation =
+                    Maybe.withDefault "unified" (Arrange.picked layout "review/layout" arrangement)
+
+                totals =
+                    List.foldl (\file ( added, removed ) -> ( added + file.added, removed + file.removed )) ( 0, 0 ) changed
+
+                toggle value icon label =
+                    Html.node "cds-icon-button"
+                        ([ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", class "wb-review-layout", attribute "data-layout" value, Html.Events.onClick (handlers.arrange (Picked "review/layout" value)) ]
+                            ++ (if presentation == value then
+                                    [ attribute "is-selected" "" ]
+
+                                else
+                                    []
+                               )
+                        )
+                        [ Widget.icon icon [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
+
+                stepper direction icon label =
+                    Html.node "cds-icon-button"
+                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", attribute "data-review" direction ]
+                        [ Widget.icon icon [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
+
+                returned =
+                    List.filterMap
+                        (\earlier ->
+                            case ( earlier.resolution, earlier.author, diff.author ) of
+                                ( Returned note, ByAgent before, ByAgent now ) ->
+                                    if Protocol.agentIdToString before == Protocol.agentIdToString now && Protocol.diffIdToString earlier.id /= diffId then
+                                        Just note
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+                        )
+                        (Dict.values board.diffs)
+
+                fileView index file =
+                    let
+                        mark =
+                            if List.member file.path viewed then
+                                Viewed
+
+                            else
+                                Unviewed
+
+                        folders =
+                            String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" file.path))))
+
+                        name =
+                            Maybe.withDefault file.path (List.head (List.reverse (String.split "/" file.path)))
+                    in
+                    ( file.path
+                    , Html.section [ class "wb-review-file", attribute "data-file" file.path ]
+                        (Html.div [ class "wb-review-file-header" ]
+                            [ Widget.icon "code" [ class "wb-review-file-icon" ]
+                            , Html.span [ class "wb-review-path cds--type-code-01" ]
+                                [ Html.span [ class "tone-muted" ]
+                                    [ Html.text
+                                        (if String.isEmpty folders then
+                                            ""
+
+                                         else
+                                            folders ++ "/"
+                                        )
+                                    ]
+                                , Html.strong [] [ Html.text name ]
+                                ]
+                            , Html.span
+                                [ class "wb-review-letter cds--type-label-01"
+                                , class
+                                    (case file.status of
+                                        New ->
+                                            "tone-good"
+
+                                        Changed ->
+                                            "tone-caution"
+                                    )
+                                ]
+                                [ Html.text
+                                    (case file.status of
+                                        New ->
+                                            "A"
+
+                                        Changed ->
+                                            "M"
+                                    )
+                                ]
+                            , Html.span [ class "wb-review-stat cds--type-code-01" ]
+                                [ Html.span [ class "tone-good" ] [ Html.text ("+" ++ String.fromInt file.added) ]
+                                , Html.text " "
+                                , Html.span [ class "tone-danger" ] [ Html.text ("−" ++ String.fromInt file.removed) ]
+                                ]
+                            , Html.span [ class "wb-review-spacer" ] []
+                            , Html.node "cds-checkbox"
+                                ([ attribute "label-text" "Viewed"
+                                 , class "wb-review-viewed"
+                                 , Html.Events.on "cds-checkbox-changed"
+                                    (Decode.map
+                                        (\checked ->
+                                            handlers.arrange
+                                                (Marked key
+                                                    file.path
+                                                    (if checked then
+                                                        Viewed
+
+                                                     else
+                                                        Unviewed
+                                                    )
+                                                )
+                                        )
+                                        (Decode.at [ "detail", "checked" ] Decode.bool)
+                                    )
+                                 ]
+                                    ++ (case mark of
+                                            Viewed ->
+                                                [ attribute "checked" "" ]
+
+                                            Unviewed ->
+                                                []
+                                       )
+                                )
+                                []
+                            , Html.node "cds-icon-button"
+                                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-review-open", Html.Events.onClick (handlers.act (OpenRef (FileRef file.path))) ]
+                                [ Widget.icon "launch" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Open the file" ] ]
+                            ]
+                            :: (case mark of
+                                    Viewed ->
+                                        []
+
+                                    Unviewed ->
+                                        List.map
+                                            (\hunk ->
+                                                Html.node "x-diff"
+                                                    [ class "wb-review-diff"
+                                                    , property "doc"
+                                                        (Encode.object
+                                                            [ ( "path", Encode.string file.path )
+                                                            , ( "language", Encode.string "" )
+                                                            , ( "before", Encode.string hunk.before )
+                                                            , ( "after", Encode.string hunk.after )
+                                                            , ( "layout", Encode.string presentation )
+                                                            ]
+                                                        )
+                                                    ]
+                                                    []
+                                            )
+                                            file.hunks
+                               )
+                            ++ (if index == 0 then
+                                    List.map
+                                        (\note ->
+                                            Html.div [ class "wb-thread" ]
+                                                [ Html.div [ class "wb-thread-post" ]
+                                                    [ Html.span [ class "cds--type-heading-compact-01" ] [ Html.text "You" ]
+                                                    , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text " · asked for changes" ]
+                                                    , Html.p [ class "cds--type-body-compact-01" ] [ Html.text note ]
+                                                    ]
+                                                , Html.div [ class "wb-thread-post" ]
+                                                    [ Widget.icon "bot" [ class "wb-thread-icon" ]
+                                                    , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text "The agent reworked the change; this is the new version." ]
+                                                    ]
+                                                ]
+                                        )
+                                        returned
+
+                                else
+                                    []
+                               )
+                        )
+                    )
+            in
+            Html.node "x-review"
+                [ class "wb-review", attribute "data-review-id" diffId ]
+                [ Html.div [ class "wb-review-bar" ]
+                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text (String.fromInt (List.length changed) ++ " files") ]
+                    , Html.span [ class "wb-review-stat cds--type-code-01" ]
+                        [ Html.span [ class "tone-good" ] [ Html.text ("+" ++ String.fromInt (Tuple.first totals)) ]
+                        , Html.text " "
+                        , Html.span [ class "tone-danger" ] [ Html.text ("−" ++ String.fromInt (Tuple.second totals)) ]
+                        ]
+                    , Html.span [ class "wb-review-position cds--type-label-01", attribute "data-review" "position" ] []
+                    , stepper "previous" "arrow--up" "Previous change (⇧F7)"
+                    , stepper "next" "arrow--down" "Next change (F7)"
+                    , toggle "unified" "list" "Unified"
+                    , toggle "split" "column" "Side by side"
+                    , Html.span [ class "wb-review-spacer" ] []
+                    , handlers.ruled (Return diffId)
+                    , handlers.ruled (Accept diffId)
+                    ]
+                , Html.Keyed.node "div" [ class "wb-review-files", attribute "data-review" "files", attribute "tabindex" "0" ] (List.indexedMap fileView changed)
+                ]
+
+
+evidence : Board -> Maybe String -> Html msg
+evidence board active =
+    let
+        chosen =
+            case Maybe.andThen (\diff -> Dict.get diff board.diffs) active of
+                Just diff ->
+                    Just diff
+
+                Nothing ->
+                    List.head (List.reverse (List.filter (\diff -> diff.resolution == Open) (Dict.values board.diffs)))
+    in
+    case chosen of
+        Nothing ->
+            Html.div [ class "wb-empty" ]
+                [ Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Nothing to review" ]
+                , Html.p [ class "cds--type-helper-text-01" ] [ Html.text "When an agent stages a change, what it claims and what was checked shows here." ]
+                ]
+
+        Just diff ->
+            let
+                agent =
+                    case diff.author of
+                        ByAgent id ->
+                            Dict.get (Protocol.agentIdToString id) board.agents
+
+                        ByPerson ->
+                            Nothing
+
+                goal =
+                    Maybe.andThen (\found -> List.head (List.filter (\each -> Protocol.goalIdToString each.id == Protocol.goalIdToString found.goal) board.goals)) agent
+
+                answers =
+                    Maybe.withDefault []
+                        (Maybe.map
+                            (\found ->
+                                List.filterMap
+                                    (\decision ->
+                                        case decision.resolution of
+                                            Answered choice ->
+                                                if Protocol.agentIdToString decision.agent == Protocol.agentIdToString found.id then
+                                                    Just ( decision.question, choice )
+
+                                                else
+                                                    Nothing
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    (Dict.values board.decisions)
+                            )
+                            agent
+                        )
+
+                checks =
+                    List.filter
+                        (\step ->
+                            List.any (\word -> String.contains word (String.toLower step)) [ "test", "build", "check", "tsc", "lint", "type" ]
+                        )
+                        (Maybe.withDefault [] (Maybe.map .steps agent))
+
+                row icon tone heading detail =
+                    Html.div [ class "w-row" ]
+                        [ Widget.icon icon [ class ("w-row-icon " ++ tone) ]
+                        , Html.div [ class "w-row-text" ]
+                            (Html.span [ class "w-row-title cds--type-body-compact-01" ] [ Html.text heading ]
+                                :: (if String.isEmpty detail then
+                                        []
+
+                                    else
+                                        [ Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text detail ] ]
+                                   )
+                            )
+                        ]
+
+                section heading body =
+                    Html.section [ class "wb-evidence-section" ] (Html.h3 [ class "cds--type-heading-compact-01" ] [ Html.text heading ] :: body)
+            in
+            Html.div [ class "wb-evidence", attribute "data-diff" (Protocol.diffIdToString diff.id) ]
+                [ Html.div [ class "wb-evidence-head" ]
+                    [ row
+                        (case diff.resolution of
+                            Open ->
+                                "warning--alt--filled"
+
+                            Accepted ->
+                                "checkmark--filled"
+
+                            _ ->
+                                "pending--filled"
+                        )
+                        (case diff.resolution of
+                            Open ->
+                                "tone-caution"
+
+                            Accepted ->
+                                "tone-good"
+
+                            _ ->
+                                "tone-muted"
+                        )
+                        (Maybe.withDefault diff.claim (Maybe.map .task agent))
+                        (String.join " · "
+                            (List.filter (not << String.isEmpty)
+                                [ Maybe.withDefault ""
+                                    (Maybe.andThen
+                                        (\found ->
+                                            case found.course of
+                                                Board.Launched launched ->
+                                                    Just launched.branch
+
+                                                Board.Ended ended _ ->
+                                                    Just ended.branch
+
+                                                Board.Written ->
+                                                    Nothing
+                                        )
+                                        goal
+                                    )
+                                , Maybe.withDefault "" (Maybe.map (\found -> String.fromInt found.tokens ++ " tokens") agent)
+                                ]
+                            )
+                        )
+                    , Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" "Written by an agent", class "wb-ai-label" ] []
+                    ]
+                , Html.p [ class "cds--type-body-01 wb-evidence-claim" ] [ Html.text diff.claim ]
+                , section "Checked"
+                    (if List.isEmpty checks then
+                        [ Html.p [ class "cds--type-helper-text-01" ] [ Html.text "The agent ran no build or test step it named." ] ]
+
+                     else
+                        List.map (\step -> row "checkmark--filled" "tone-good" step "a step the agent took before staging") checks
+                    )
+                , section "Decided with you"
+                    (List.map (\( question, choice ) -> row "user" "" choice question) answers
+                        ++ List.map (\rule -> row "rule" "" rule.path "a rule it was given") (Maybe.withDefault [] (Maybe.map .rules agent))
+                        ++ (if List.isEmpty answers && List.isEmpty (Maybe.withDefault [] (Maybe.map .rules agent)) then
+                                [ Html.p [ class "cds--type-helper-text-01" ] [ Html.text "Nothing yet." ] ]
+
+                            else
+                                []
+                           )
+                    )
+                , section "Steps" (List.map (\step -> row "dot-mark" "tone-muted" step "") (Maybe.withDefault [] (Maybe.map .steps agent)))
+                ]

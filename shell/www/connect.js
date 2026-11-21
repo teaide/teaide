@@ -11,15 +11,33 @@ const viewer = (() => {
     return `v-${Math.random().toString(16).slice(2)}`;
   }
 })();
+const workspace = (() => {
+  const asked = params.get("workspace");
+  if (asked !== null) return asked;
+  try {
+    return localStorage.getItem("teaide-workspace") ?? "";
+  } catch {
+    return "";
+  }
+})();
 const permission = () => ("Notification" in window ? Notification.permission : "unsupported");
 const attention = () => (document.visibilityState === "visible" && document.hasFocus() ? "here" : "away");
-const app = Dartea.Main.init({ node: document.getElementById("main"), flags: { viewer, permission: permission(), attention: attention() } });
+const app = Dartea.Main.init({ node: document.getElementById("main"), flags: { viewer, workspace, permission: permission(), attention: attention() } });
 const attended = () => app.ports.inbound.send({ tag: "attention", state: attention() });
 document.addEventListener("visibilitychange", attended);
 window.addEventListener("focus", attended);
 window.addEventListener("blur", attended);
 app.ports.browser.subscribe(async (order) => {
-  if (order.action === "permission" && "Notification" in window) {
+  if (order.action === "workspace") {
+    try {
+      if (order.name === "") localStorage.removeItem("teaide-workspace");
+      else localStorage.setItem("teaide-workspace", order.name);
+    } catch {}
+    const url = new URL(location.href);
+    if (order.name === "") url.searchParams.delete("workspace");
+    else url.searchParams.set("workspace", order.name);
+    history.replaceState(null, "", url);
+  } else if (order.action === "permission" && "Notification" in window) {
     const state = await Notification.requestPermission();
     app.ports.inbound.send({ tag: "permission", state });
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {

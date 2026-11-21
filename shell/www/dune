@@ -14,6 +14,7 @@
  (deps
   index.html
   shell.css
+  workbench.css
   connect.js
   kit.js
   kit.css

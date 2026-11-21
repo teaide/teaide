@@ -73,6 +73,46 @@ end = struct
       "checkmark--filled/20";
       "warning--filled/20";
       "information--filled/20";
+      "bot";
+      "debug";
+      "chemistry";
+      "dashboard";
+      "terminal";
+      "maximize";
+      "close";
+      "column";
+      "row";
+      "overflow-menu--horizontal";
+      "arrow--up";
+      "arrow--down";
+      "undo";
+      "add-comment";
+      "play--outline";
+      "recently-viewed";
+      "filter";
+      "meter";
+      "connect";
+      "notification";
+      "list";
+      "compare";
+      "open-panel--right";
+      "collapse-all";
+      "document--add";
+      "folder--add";
+      "folder--open";
+      "script";
+      "data--base";
+      "at";
+      "attachment";
+      "send";
+      "chevron--down";
+      "chevron--right";
+      "chevron--up";
+      "task";
+      "table";
+      "error--outline";
+      "dot-mark";
+      "layers";
     ]
 
   let of_json json = Option.bind (Js.Json.decodeString json) (fun name -> List.find_opt (String.equal name) known)

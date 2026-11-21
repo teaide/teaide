@@ -1,11 +1,13 @@
 port module Main exposing (main)
 
 import Agents
+import Arrange
 import Ask
 import Board exposing (Board, Diff, Hosted, Pending(..), Shown(..))
 import Browser
 import Browser.Dom
 import Browser.Events
+import Chrome
 import Code
 import Composer
 import Debugging
@@ -23,6 +25,7 @@ import Pin
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), Reply(..), Side(..), WidgetId, widgetIdToString)
 import Queue
+import Review
 import Task
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
 
@@ -43,6 +46,21 @@ type Connection
     = Connecting
     | Live
     | Lost
+
+
+{-| Which workbench the shell runs: its own compiled screens, or a workspace pack the core interprets, by the pack's name.
+-}
+type Workspace
+    = Builtin
+    | Packed String
+
+
+{-| How far the person's arrangement of a pack came back: not yet, read but its documents not opened (the pack had not drawn), or done.
+-}
+type Restoring
+    = Awaiting
+    | Read
+    | Restored
 
 
 type Overlay
@@ -125,6 +143,7 @@ type Action
     | Prefix String
     | InFiles Field
     | Reopen
+    | Workspaces Workspace
 
 
 {-| Which field of the find-in-files screen a command focuses.
@@ -189,6 +208,10 @@ type alias Model =
     , attention : Notices.Attention
     , panel : Panel
     , calls : Int
+    , workspace : Workspace
+    , arrangement : Arrange.Arrangement
+    , restoring : Restoring
+    , committing : Int
     }
 
 
@@ -240,6 +263,10 @@ type Msg
     | PromptedGoal
     | Cited Protocol.Citation
     | Pursued Ask.Question
+    | Rearranged String (List Arrange.Change)
+    | Resplit String String (Maybe Msg)
+    | Acted Widget.Act
+    | Ruled Widget.Ruling
 
 
 main : Program Decode.Value Model Msg
@@ -266,18 +293,40 @@ main =
 
                 active =
                     Code.activePath after.code
+                ( restored, restoring ) =
+                    case ( after.workspace, after.restoring ) of
+                        ( Packed name, Read ) ->
+                            Maybe.withDefault ( after, Cmd.none ) (Maybe.map (\desktop -> reopened desktop after) (desktopOf name after))
+
+                        _ ->
+                            ( after, Cmd.none )
+
+                arranged =
+                    case ( restored.workspace, before.restoring, restored.restoring ) of
+                        ( Packed _, Restored, Restored ) ->
+                            if Code.tabGroups before.code /= Code.tabGroups restored.code then
+                                Just (Arrange.Arranged (Code.tabGroups restored.code))
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                ( committed, commits ) =
+                    Maybe.withDefault ( restored, Cmd.none ) (Maybe.map (\change -> rearranged "" [ change ] restored) arranged)
             in
             if active == Code.activePath before.code && List.isEmpty closed then
-                ( after, command )
+                ( committed, Cmd.batch [ command, restoring, commits ] )
 
             else
-                ( { after
+                ( { committed
                     | closed = List.take 20 (closed ++ List.filter (\path -> not (List.member path open || List.member path closed)) after.closed)
                     , recent =
                         Maybe.withDefault after.recent
                             (Maybe.map (\path -> List.take 30 (("file:" ++ path) :: List.filter (\known -> known /= "file:" ++ path) after.recent)) active)
                   }
-                , Cmd.batch [ command, send (EditorFocused { path = active }) ]
+                , Cmd.batch [ command, restoring, commits, send (EditorFocused { path = active }) ]
                 )
     in
     Browser.element
@@ -315,6 +364,16 @@ main =
                   , attention = Notices.attention (flag "attention" "here")
                   , panel = PanelShut
                   , calls = 0
+                  , workspace =
+                        case flag "workspace" "" of
+                            "" ->
+                                Builtin
+
+                            name ->
+                                Packed name
+                  , arrangement = Arrange.empty
+                  , restoring = Awaiting
+                  , committing = 0
                   }
                 , Cmd.none
                 )
@@ -331,7 +390,7 @@ update msg model =
             ( { model | connection = Live }
             , Cmd.batch
                 [ send (LogSince { seq = model.board.last })
-                , send (SourceWatch { sources = [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ] })
+                , send (SourceWatch { sources = watched model })
                 , send (EditorFocused { path = Code.activePath model.code })
                 ]
             )
@@ -395,6 +454,38 @@ update msg model =
                         )
 
                     Err _ ->
+                        ( model, Cmd.none )
+
+            else if changed.source == Arrange.source model.viewer then
+                case ( Decode.decodeValue Arrange.decoder changed.value, model.committing ) of
+                    ( Ok arrangement, 0 ) ->
+                        ( { model
+                            | arrangement = arrangement
+                            , restoring =
+                                case model.restoring of
+                                    Awaiting ->
+                                        Read
+
+                                    other ->
+                                        other
+                          }
+                        , Cmd.none
+                        )
+
+                    ( Ok _, _ ) ->
+                        ( { model
+                            | restoring =
+                                case model.restoring of
+                                    Awaiting ->
+                                        Read
+
+                                    other ->
+                                        other
+                          }
+                        , Cmd.none
+                        )
+
+                    ( Err _, _ ) ->
                         ( model, Cmd.none )
 
             else if changed.source == viewerSource model.viewer then
@@ -538,6 +629,9 @@ update msg model =
             else if String.startsWith "assist:" answered.call then
                 ( model, Cmd.none )
 
+            else if String.startsWith "layout:" answered.call then
+                ( { model | committing = max 0 (model.committing - 1) }, Cmd.none )
+
             else
             case Code.answered answered.call answered.result model.code of
                 Just code ->
@@ -596,7 +690,10 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            if String.startsWith "mention:" refused.call then
+            if String.startsWith "layout:" refused.call then
+                ( { model | committing = max 0 (model.committing - 1) }, Cmd.none )
+
+            else if String.startsWith "mention:" refused.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
 
             else if String.startsWith "compose:" refused.call || String.startsWith "assist:" refused.call then
@@ -930,6 +1027,71 @@ update msg model =
         Accept diff ->
             ( model, send (DiffAccept { diff = diff }) )
 
+        Rearranged layout changes ->
+            rearranged layout changes model
+
+        Resplit key text told ->
+            let
+                sizes =
+                    List.filterMap
+                        (\pair ->
+                            case String.split "=" pair of
+                                [ pane, size ] ->
+                                    Maybe.map (\pixels -> ( pane, pixels )) (String.toInt size)
+
+                                _ ->
+                                    Nothing
+                        )
+                        (String.split "," text)
+
+                ( kept, commands ) =
+                    rearranged "" [ Arrange.Resized key sizes ] model
+            in
+            Maybe.withDefault ( kept, commands )
+                (Maybe.map (\message -> Tuple.mapSecond (\more -> Cmd.batch [ commands, more ]) (update message kept)) told)
+
+        Acted act ->
+            acted act model
+
+        Ruled decision ->
+            case decision of
+                Widget.Accept diff ->
+                    update (Accept (Protocol.DiffId diff)) model
+
+                Widget.Return diff ->
+                    update
+                        (OpenQueue
+                            (Maybe.withDefault 0
+                                (List.head
+                                    (List.filterMap
+                                        (\( index, pending ) ->
+                                            case pending of
+                                                Board.Review found ->
+                                                    if Protocol.diffIdToString found.id == diff then
+                                                        Just index
+
+                                                    else
+                                                        Nothing
+
+                                                _ ->
+                                                    Nothing
+                                        )
+                                        (List.indexedMap Tuple.pair (Board.queue model.board))
+                                    )
+                                )
+                            )
+                        )
+                        model
+
+                Widget.Answer decision choice ->
+                    update (Answer (Protocol.DecisionId decision) choice) model
+
+                Widget.Allow consent ->
+                    update (Consent (Protocol.ConsentId consent) Once) model
+
+                Widget.Deny consent ->
+                    update (Consent (Protocol.ConsentId consent) Deny) model
+
         Return diff ->
             if String.isEmpty (String.trim model.note) then
                 ( notice Caution "To return a diff, write the agent a note first." model, focusNote )
@@ -1210,6 +1372,424 @@ update msg model =
                     ( moved, Cmd.none )
 
 
+composerKeys : Model -> Decode.Decoder ( Msg, Bool )
+composerKeys model =
+    Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
+        |> Decode.andThen
+            (\( key, shift ) ->
+                case ( ( key, shift ), Composer.chosen (Code.diagnoses model.code) model.composer, Composer.mentioning model.composer ) of
+                    ( ( "Enter", _ ), Just item, _ ) ->
+                        Decode.succeed ( Composed (Composer.Picked item), True )
+
+                    ( ( "Tab", _ ), Just item, _ ) ->
+                        Decode.succeed ( Composed (Composer.Picked item), True )
+
+                    ( ( "ArrowDown", _ ), _, Just _ ) ->
+                        Decode.succeed ( Composed (Composer.Moved 1), True )
+
+                    ( ( "ArrowUp", _ ), _, Just _ ) ->
+                        Decode.succeed ( Composed (Composer.Moved -1), True )
+
+                    ( ( "Escape", _ ), _, Just _ ) ->
+                        Decode.succeed ( Composed Composer.Dismissed, True )
+
+                    ( ( "Enter", False ), Nothing, _ ) ->
+                        Decode.succeed ( Submitted, True )
+
+                    _ ->
+                        Decode.fail key
+            )
+
+
+watched : Model -> List String
+watched model =
+    [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
+        ++ (case model.workspace of
+                Builtin ->
+                    []
+
+                Packed _ ->
+                    [ Arrange.source model.viewer ]
+           )
+
+
+packId : String -> String
+packId name =
+    String.concat (List.map (\part -> String.toUpper (String.left 1 part) ++ String.dropLeft 1 part) (String.split "-" name))
+
+
+layoutName : Model -> String
+layoutName model =
+    Maybe.withDefault "" (Arrange.picked "" "layout" model.arrangement)
+
+
+rearranged : String -> List Arrange.Change -> Model -> ( Model, Cmd Msg )
+rearranged layout changes model =
+    ( { model
+        | arrangement = List.foldl (Arrange.apply layout) model.arrangement changes
+        , committing = model.committing + List.length changes
+        , calls = model.calls + List.length changes
+      }
+    , Cmd.batch
+        (List.indexedMap
+            (\index change -> send (Arrange.commit { viewer = model.viewer, layout = layout, call = "layout:" ++ String.fromInt (model.calls + index) } change))
+            changes
+        )
+    )
+
+
+compositor : Model -> Widget.Compositor Msg
+compositor model =
+    { kept = \key -> Arrange.kept "" key model.arrangement
+    , resized = \key told text -> Resplit key text (Maybe.map (\program -> program text) told)
+    , act = Acted
+    , ruled = ruling model.board
+    , composer = composing model
+    }
+
+
+desktopOf : String -> Model -> Maybe (Chrome.Desktop Msg)
+desktopOf name model =
+    Maybe.andThen
+        (\hosted ->
+            case hosted.shown of
+                Drawn tree ->
+                    Result.toMaybe
+                        (Decode.decodeValue
+                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model) } [] ("w-" ++ widgetIdToString hosted.id) hosted))
+                            tree
+                        )
+
+                _ ->
+                    Nothing
+        )
+        (Dict.get (packId name) model.board.hosted)
+
+
+reopened : Chrome.Desktop Msg -> Model -> ( Model, Cmd Msg )
+reopened desktop model =
+    case model.arrangement.documents of
+        Just documents ->
+            let
+                ( code, commands ) =
+                    Code.restore documents model.code
+            in
+            ( { model | code = code, restoring = Restored }, Cmd.batch (List.map send commands) )
+
+        Nothing ->
+            List.foldl
+                (\ref ( done, commands ) ->
+                    let
+                        ( next, more ) =
+                            acted (Widget.OpenRef ref) done
+                    in
+                    ( next, Cmd.batch [ commands, more ] )
+                )
+                ( { model | restoring = Restored }, Cmd.none )
+                (Maybe.withDefault [] (Maybe.map (\layout -> layout.frame.center) (Chrome.current (layoutName model) desktop)))
+
+
+acted : Widget.Act -> Model -> ( Model, Cmd Msg )
+acted act model =
+    let
+        placed =
+            case model.workspace of
+                Packed name ->
+                    Maybe.andThen (\desktop -> Chrome.current (layoutName model) desktop) (desktopOf name model)
+
+                Builtin ->
+                    Nothing
+
+        arranging changesOf =
+            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\layout -> rearranged layout.name (changesOf layout) model) placed)
+    in
+    case act of
+        Widget.ShowView viewId ->
+            arranging (Chrome.showing viewId)
+
+        Widget.HideView viewId ->
+            arranging (Chrome.hiding viewId)
+
+        Widget.ToggleView key ->
+            arranging (\layout -> Chrome.toggling key layout model.arrangement)
+
+        Widget.OpenRef ref ->
+            case ref of
+                Widget.FileRef path ->
+                    update (OpenFile path Nothing Nothing) model
+
+                Widget.LineRef path line ->
+                    update (OpenFile path (Just line) Nothing) model
+
+                Widget.ReviewRef diff ->
+                    ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
+
+                Widget.HostedRef name ->
+                    ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
+
+        Widget.OpenPalette prefix ->
+            summoned prefix model
+
+        Widget.SwitchLayout name ->
+            rearranged "" [ Arrange.Picked "layout" name ] model
+
+
+ruling : Board -> Widget.Ruling -> Html Msg
+ruling board decision =
+    let
+        pressed kind label =
+            Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", class "wb-ruling", attribute "data-ruling" label, Html.Events.onClick (Ruled decision) ] [ Html.text label ]
+
+        waitingDiff diff kind label =
+            case Maybe.map .resolution (Dict.get diff board.diffs) of
+                Just Board.Open ->
+                    pressed kind label
+
+                _ ->
+                    Html.text ""
+
+        waitingConsent consent kind label =
+            case Maybe.map .resolution (Dict.get consent board.consents) of
+                Just Board.Open ->
+                    pressed kind label
+
+                _ ->
+                    Html.text ""
+    in
+    case decision of
+        Widget.Accept diff ->
+            let
+                files =
+                    List.length (List.foldl (\hunk found -> if List.member hunk.file found then found else hunk.file :: found) [] (Maybe.withDefault [] (Maybe.map .hunks (Dict.get diff board.diffs))))
+            in
+            waitingDiff diff
+                "primary"
+                ("Accept "
+                    ++ String.fromInt files
+                    ++ (if files == 1 then
+                            " file"
+
+                        else
+                            " files"
+                       )
+                )
+
+        Widget.Return diff ->
+            waitingDiff diff "secondary" "Ask for changes"
+
+        Widget.Answer decisionId choice ->
+            case Dict.get decisionId board.decisions of
+                Just found ->
+                    if found.resolution == Board.Open && List.member choice found.options then
+                        pressed "tertiary" choice
+
+                    else
+                        Html.text ""
+
+                Nothing ->
+                    Html.text ""
+
+        Widget.Allow consent ->
+            waitingConsent consent "primary" "Allow once"
+
+        Widget.Deny consent ->
+            waitingConsent consent "danger--tertiary" "Deny"
+
+
+composing : Model -> String -> Html Msg
+composing model placeholder =
+    Html.div [ class "wb-composer" ]
+        [ Composer.view (Code.diagnoses model.code) Composed model.composer
+        , Html.div [ class "wb-composer-box" ]
+            [ Html.node "cds-textarea"
+                [ id "pack-composer"
+                , class "wb-composer-field"
+                , attribute "placeholder" placeholder
+                , attribute "rows" "2"
+                , attribute "label-text" "Goal or question for the agents"
+                , attribute "hide-label" ""
+                , property "value" (Encode.string model.draft)
+                , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
+                , Html.Events.preventDefaultOn "keydown" (composerKeys model)
+                ]
+                []
+            , Html.div [ class "wb-composer-bar" ]
+                [ Html.node "cds-icon-button"
+                    [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", Html.Events.onClick (Drafted (model.draft ++ "@")) ]
+                    [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
+                , Html.span [ class "wb-spacer" ] []
+                , Html.node "cds-icon-button"
+                    [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", id "pack-send", Html.Events.onClick Submitted ]
+                    [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
+                ]
+            ]
+        ]
+
+
+packView : Model -> String -> List (Html Msg)
+packView model name =
+    let
+        id_ =
+            packId name
+
+        backToBuiltin =
+            Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", Html.Events.onClick (Pressing (Invoke (Workspaces Builtin))) ] [ Html.text "Use the built-in screens" ]
+
+        waiting title text =
+            [ Html.div [ class "wb-waiting" ]
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    [ Html.h1 [ class "cds--type-heading-03" ] [ Html.text title ]
+                    , Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text text ]
+                    , Widget.view (Skeleton 3)
+                    , backToBuiltin
+                    ]
+                ]
+            ]
+    in
+    case Maybe.map .shown (Dict.get id_ model.board.hosted) of
+        Just (Drawn tree) ->
+            let
+                drawing =
+                    { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model) }
+            in
+            case Maybe.map (\hosted -> Decode.decodeValue (Chrome.decoder (wiring drawing [] ("w-" ++ id_) hosted)) tree) (Dict.get id_ model.board.hosted) of
+                Just (Ok desktop) ->
+                    case Chrome.current (layoutName model) desktop of
+                        Just layout ->
+                            let
+                                documents =
+                                    Dict.fromList
+                                        (List.filterMap
+                                            (\key ->
+                                                if String.startsWith "review:" key then
+                                                    Just
+                                                        ( key
+                                                        , { title = Review.title model.board (String.dropLeft 7 key)
+                                                          , icon = "compare"
+                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling model.board } layout.name model.arrangement model.board (String.dropLeft 7 key)
+                                                          }
+                                                        )
+
+                                                else if String.startsWith "widget:" key then
+                                                    Maybe.map
+                                                        (\hosted ->
+                                                            ( key
+                                                            , { title = hosted.title
+                                                              , icon = "dashboard"
+                                                              , body = Html.div [ class "wb-document-page" ] [ Widget.page (drawn drawing [] ("w-" ++ widgetIdToString hosted.id) hosted) ]
+                                                              }
+                                                            )
+                                                        )
+                                                        (Dict.get (String.dropLeft 7 key) model.board.hosted)
+
+                                                else
+                                                    Nothing
+                                            )
+                                            (Code.documentKeys model.code)
+                                        )
+
+                                active =
+                                    Maybe.andThen
+                                        (\key ->
+                                            if String.startsWith "review:" key then
+                                                Just (String.dropLeft 7 key)
+
+                                            else
+                                                Nothing
+                                        )
+                                        (Code.activeDocument model.code)
+
+                                counts =
+                                    Code.tally model.code
+                            in
+                            [ Chrome.view
+                                { act = Acted
+                                , arrange = \change -> Rearranged layout.name [ change ]
+                                , palette = Pressing (Summon "")
+                                , queue = OpenQueue 0
+                                , notices = Toggled
+                                }
+                                { editors = Code.workbench FromCode documents model.code
+                                , evidence = Review.evidence model.board active
+                                , board = Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
+                                , widget = \widget -> Maybe.map (\hosted -> drawn drawing [] ("w-" ++ widgetIdToString hosted.id) hosted) (Dict.get widget model.board.hosted)
+                                , waiting = List.length (Board.queue model.board)
+                                , unread = List.length (List.filter (\known -> known.seq > model.settings.seen && not (List.member known.kind model.settings.muted)) (Notices.settled model.notices))
+                                , notices =
+                                    case model.panel of
+                                        PanelOpen _ ->
+                                            Arrange.Shown
+
+                                        PanelShut ->
+                                            Arrange.Hidden
+                                , people = Html.node "x-people" [ id "people", property "here" (here model OnCode) ] []
+                                , connected =
+                                    case model.connection of
+                                        Lost ->
+                                            Chrome.Unlinked
+
+                                        _ ->
+                                            Chrome.Linked
+                                , problems = { errors = counts.errors, warnings = counts.warnings }
+                                , cursor = Code.cursorLine model.code
+                                , language =
+                                    Maybe.andThen
+                                        (\path ->
+                                            List.head
+                                                (List.filterMap
+                                                    (\( suffix, language ) ->
+                                                        if String.endsWith suffix path then
+                                                            Just language
+
+                                                        else
+                                                            Nothing
+                                                    )
+                                                    [ ( ".tsx", "TypeScript React" ), ( ".ts", "TypeScript" ), ( ".jsx", "JavaScript React" ), ( ".js", "JavaScript" ), ( ".mli", "OCaml interface" ), ( ".ml", "OCaml" ), ( ".elm", "Elm" ), ( ".py", "Python" ), ( ".json", "JSON" ), ( ".md", "Markdown" ), ( ".css", "CSS" ), ( ".prisma", "Prisma" ), ( "dune", "dune" ) ]
+                                                )
+                                        )
+                                        (Code.activePath model.code)
+                                }
+                                model.arrangement
+                                layout
+                                desktop
+                            ]
+
+                        Nothing ->
+                            waiting "The workspace pack has no layout" ("Add a layout to " ++ id_ ++ ".elm: the desktop's layouts list is empty.")
+
+                Just (Err error) ->
+                    [ Html.div [ class "wb-waiting" ]
+                        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                            [ Widget.view (Notification { kind = Widget.Error, title = "The workspace pack drew something that is not a desktop", subtitle = id_ ++ "'s view must return a Desktop." })
+                            , Widget.view (Code (Decode.errorToString error))
+                            , backToBuiltin
+                            ]
+                        ]
+                    ]
+
+                Nothing ->
+                    waiting ("Starting " ++ name) "The core is building the workspace pack."
+
+        Just (Broken failure) ->
+            [ Html.div [ class "wb-waiting" ]
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    [ Widget.view
+                        (case failure of
+                            Protocol.CompileFailed compiled ->
+                                Stack Column [ Notification { kind = Widget.Error, title = "The workspace pack did not build", subtitle = "Fix " ++ id_ ++ ".elm and save it; the compiler report is below." }, Code compiled.report ]
+
+                            _ ->
+                                Notification { kind = Widget.Error, title = "The workspace pack stopped", subtitle = failureText failure }
+                        )
+                    , backToBuiltin
+                    ]
+                ]
+            ]
+
+        _ ->
+            waiting ("Starting " ++ name) ("The core is building the workspace pack " ++ id_ ++ " from packs/" ++ name ++ ".")
+
+
 searching : Model -> Maybe Palette.Model
 searching model =
     case model.overlay of
@@ -1341,7 +1921,51 @@ paletted outcome model =
 
 perform : Action -> Model -> ( Model, Cmd Msg )
 perform action model =
+    case ( model.workspace, action ) of
+        ( _, Workspaces workspace ) ->
+            ( { model | workspace = workspace, restoring = Awaiting }
+            , Cmd.batch
+                [ browser
+                    (Encode.object
+                        [ ( "action", Encode.string "workspace" )
+                        , ( "name"
+                          , Encode.string
+                                (case workspace of
+                                    Builtin ->
+                                        ""
+
+                                    Packed name ->
+                                        name
+                                )
+                          )
+                        ]
+                    )
+                , send (SourceWatch { sources = watched { model | workspace = workspace } })
+                ]
+            )
+
+        ( Packed _, Navigate (OnScreen widget) ) ->
+            acted (Widget.OpenRef (Widget.HostedRef (widgetIdToString widget))) model
+
+        ( Packed _, Problems ) ->
+            acted (Widget.ShowView "problems") { model | code = Code.showProblems model.code }
+
+        ( Packed _, Terminal ) ->
+            acted (Widget.ToggleView "terminal") model
+
+        ( Packed _, InFiles _ ) ->
+            acted (Widget.ShowView "search") model
+
+        ( _, _ ) ->
+            performed action model
+
+
+performed : Action -> Model -> ( Model, Cmd Msg )
+performed action model =
     case action of
+        Workspaces _ ->
+            ( model, Cmd.none )
+
         Navigate place ->
             ( { model | place = place }, Cmd.none )
 
@@ -1520,6 +2144,8 @@ paletteContext model =
         , command "find-in-files" "Find in files" "⌘⇧F" (InFiles FindField)
         , command "replace-in-files" "Replace in files" "" (InFiles ReplaceField)
         , command "reopen-editor" "Reopen closed editor" "⌘⇧T" Reopen
+        , command "workspace-classic" "Switch workspace: Classic IDE pack" "" (Workspaces (Packed "classic-ide"))
+        , command "workspace-builtin" "Switch workspace: built-in screens" "" (Workspaces Builtin)
         , command "agents" "Show Agents" "" (Navigate OnBoard)
         , command "widgets" "Show Widgets" "" (Navigate OnWidgets)
         , command "code" "Show Code" "" (Navigate OnCode)
@@ -2217,7 +2843,19 @@ view model =
                 (Decode.oneOf [ Decode.at [ "detail", "column" ] (Decode.nullable Decode.int), Decode.succeed Nothing ])
             )
         ]
-        ([ Html.node "cds-header"
+        ((case model.workspace of
+            Packed pack ->
+                packView model pack
+                    ++ (case model.panel of
+                            PanelOpen seen ->
+                                [ Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices ]
+
+                            PanelShut ->
+                                []
+                       )
+
+            Builtin ->
+              [ Html.node "cds-header"
             [ attribute "aria-label" "TeaIDE" ]
             [ Html.node "cds-header-menu-button" [ attribute "button-label-active" "Close navigation", attribute "button-label-inactive" "Open navigation" ] []
             , Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ]
@@ -2244,33 +2882,7 @@ view model =
                     , attribute "close-button-label-text" "Clear"
                     , property "value" (Encode.string model.draft)
                     , Html.Events.on "cds-search-input" (Decode.map Drafted (Decode.at [ "detail", "value" ] Decode.string))
-                    , Html.Events.preventDefaultOn "keydown"
-                        (Decode.field "key" Decode.string
-                            |> Decode.andThen
-                                (\key ->
-                                    case ( key, Composer.chosen (Code.diagnoses model.code) model.composer, Composer.mentioning model.composer ) of
-                                        ( "Enter", Just item, _ ) ->
-                                            Decode.succeed ( Composed (Composer.Picked item), True )
-
-                                        ( "Tab", Just item, _ ) ->
-                                            Decode.succeed ( Composed (Composer.Picked item), True )
-
-                                        ( "ArrowDown", _, Just _ ) ->
-                                            Decode.succeed ( Composed (Composer.Moved 1), True )
-
-                                        ( "ArrowUp", _, Just _ ) ->
-                                            Decode.succeed ( Composed (Composer.Moved -1), True )
-
-                                        ( "Escape", _, Just _ ) ->
-                                            Decode.succeed ( Composed Composer.Dismissed, True )
-
-                                        ( "Enter", Nothing, _ ) ->
-                                            Decode.succeed ( Submitted, False )
-
-                                        _ ->
-                                            Decode.fail key
-                                )
-                        )
+                    , Html.Events.preventDefaultOn "keydown" (composerKeys model)
                     ]
                     []
                     :: (case ( String.isEmpty model.draft, model.composer.items, Composer.mentioning model.composer ) of
@@ -2463,7 +3075,9 @@ view model =
                 _ ->
                     []
             )
-         , Html.Keyed.node "div"
+              ]
+         )
+            ++ [ Html.Keyed.node "div"
             [ id "notices" ]
             (List.map
                 (\toast ->
@@ -2632,7 +3246,7 @@ card folds all sight hosted =
                 Seen ->
                     let
                         ( named, widget ) =
-                            case drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
+                            case drawn { folds = folds, all = all, compositor = Nothing } [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
                                 Stack Column ((Label label) :: rest) ->
                                     ( label, Stack Column rest )
 
@@ -2673,45 +3287,49 @@ card folds all sight hosted =
 screenBody : Dict String Widget.Fold -> Dict String Hosted -> WidgetId -> Html Msg
 screenBody folds all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page (drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page (drawn { folds = folds, all = all, compositor = Nothing } [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
 
-drawn : Dict String Widget.Fold -> Dict String Hosted -> List WidgetId -> String -> Hosted -> Widget Msg
-drawn folds all visited scope hosted =
+{-| What every widget tree is drawn with: the person's folds, every hosted widget (for embeds), and the compositor when the tree is drawn where the person arranges it.
+-}
+type alias Drawing =
+    { folds : Dict String Widget.Fold, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg) }
+
+
+wiring : Drawing -> List WidgetId -> String -> Hosted -> Widget.Wiring Msg
+wiring drawing visited scope hosted =
+    { scope = scope
+    , press = \path -> Interacted hosted.id path Nothing
+    , submit = \path text -> Interacted hosted.id path (Just text)
+    , folds = drawing.folds
+    , fold = Folded
+    , compositor = drawing.compositor
+    , embed =
+        \site name ->
+            Maybe.withDefault (Status Widget.Failed ("No widget named " ++ name))
+                (Maybe.map
+                    (\embedded ->
+                        if List.member embedded.id (hosted.id :: visited) then
+                            Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
+
+                        else
+                            Widget.compact (drawn drawing (hosted.id :: visited) (site ++ "~" ++ name) embedded)
+                    )
+                    (Dict.get name drawing.all)
+                )
+    }
+
+
+drawn : Drawing -> List WidgetId -> String -> Hosted -> Widget Msg
+drawn drawing visited scope hosted =
     case hosted.shown of
         Building ->
             Skeleton 4
 
         Drawn tree ->
-            case
-                Decode.decodeValue
-                    (Widget.fromWire
-                        { scope = scope
-                        , press = \path -> Interacted hosted.id path Nothing
-                        , submit = \path text -> Interacted hosted.id path (Just text)
-                        , folds = folds
-                        , fold = Folded
-                        , compositor = Nothing
-                        , embed =
-                            \site name ->
-                                Maybe.withDefault (Status Widget.Failed ("No widget named " ++ name))
-                                    (Maybe.map
-                                        (\embedded ->
-                                            if List.member embedded.id (hosted.id :: visited) then
-                                                Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
-
-                                            else
-                                                Widget.compact (drawn folds all (hosted.id :: visited) (site ++ "~" ++ name) embedded)
-                                        )
-                                        (Dict.get name all)
-                                    )
-                        }
-                        []
-                    )
-                    tree
-            of
+            case Decode.decodeValue (Widget.fromWire (wiring drawing visited scope hosted) []) tree of
                 Ok widget ->
                     widget
 

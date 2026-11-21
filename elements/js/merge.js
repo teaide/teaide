@@ -1,9 +1,10 @@
-import { MergeView } from "@codemirror/merge";
+import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { EditorState, Compartment } from "@codemirror/state";
 import { syntaxHighlighting } from "@codemirror/language";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import { languageOf } from "./editor.js";
+import { carbon } from "./syntax.js";
 
 const look = EditorView.theme(
   {
@@ -19,16 +20,48 @@ const look = EditorView.theme(
   { dark: true },
 );
 
+// The review's unified layout: code-02 type, Carbon's syntax tokens, 12 % tints for changed lines and 34 % for the
+// changed words, as in docs/research/visual.md 2.12 and 2.24.
+const review = EditorView.theme(
+  {
+    "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "14px" },
+    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", lineHeight: "20px" },
+    ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-helper)", border: "none" },
+    ".cm-changedLine, .cm-inlineChangedLine": { backgroundColor: "color-mix(in srgb, var(--cds-support-success) 12%, transparent)" },
+    ".cm-changedText": { background: "color-mix(in srgb, var(--cds-support-success) 34%, transparent)" },
+    ".cm-deletedChunk": { backgroundColor: "color-mix(in srgb, var(--cds-support-error) 12%, transparent)" },
+    ".cm-deletedChunk .cm-deletedText, .cm-deletedChunk del": { background: "color-mix(in srgb, var(--cds-support-error) 34%, transparent)", textDecoration: "none" },
+    ".cm-changeGutter": { inlineSize: "3px", paddingInlineStart: "0" },
+    ".cm-changedLineGutter": { background: "var(--cds-support-success)" },
+    ".cm-deletedLineGutter": { background: "var(--cds-support-error)" },
+    ".cm-collapsedLines": { background: "var(--cds-layer-02)", color: "var(--cds-text-secondary)", fontFamily: "\"IBM Plex Mono\", monospace", fontSize: "12px" },
+  },
+  { dark: true },
+);
+
 const side = (language) => ({
   doc: "",
   extensions: [lineNumbers(), look, syntaxHighlighting(oneDarkHighlightStyle), language.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
 });
 
-export const create = (parent) => {
+export const create = (parent, layout) => {
+  if (layout === "unified") {
+    const language = new Compartment();
+    const original = new Compartment();
+    const view = new EditorView({
+      parent,
+      root: parent.getRootNode(),
+      state: EditorState.create({
+        doc: "",
+        extensions: [lineNumbers(), review, syntaxHighlighting(carbon), language.of([]), original.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+      }),
+    });
+    return { kind: "unified", view, language, original };
+  }
   const before = new Compartment();
   const after = new Compartment();
   const merge = new MergeView({ a: side(before), b: side(after), parent, root: parent.getRootNode(), collapseUnchanged: { margin: 2, minSize: 4 } });
-  return { merge, before, after };
+  return { kind: "split", merge, before, after };
 };
 
 const replaceDoc = (editor, text) => {
@@ -38,10 +71,22 @@ const replaceDoc = (editor, text) => {
 
 export const show = (view, path, language, before, after) => {
   const highlight = languageOf(path, language);
+  if (view.kind === "unified") {
+    replaceDoc(view.view, after);
+    view.view.dispatch({
+      effects: [
+        view.language.reconfigure(highlight),
+        view.original.reconfigure(
+          unifiedMergeView({ original: before, gutter: true, highlightChanges: true, syntaxHighlightDeletions: true, mergeControls: false, collapseUnchanged: { margin: 3, minSize: 6 } }),
+        ),
+      ],
+    });
+    return;
+  }
   view.merge.a.dispatch({ effects: view.before.reconfigure(highlight) });
   view.merge.b.dispatch({ effects: view.after.reconfigure(highlight) });
   replaceDoc(view.merge.a, before);
   replaceDoc(view.merge.b, after);
 };
 
-export const destroy = (view) => view.merge.destroy();
+export const destroy = (view) => (view.kind === "unified" ? view.view.destroy() : view.merge.destroy());

@@ -35,7 +35,7 @@ type Phase
 
 
 type alias Agent =
-    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied }
+    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String }
 
 
 {-| How far a goal got: only written down, run by agents on a branch with a token budget, or ended.
@@ -299,13 +299,14 @@ settle body board =
                         , phase = Spawned
                         , tokens = 0
                         , touched = []
+                        , steps = []
                         , rules = []
                         }
                         board.agents
             }
 
         AgentStep step ->
-            agent step.agent (\a -> { a | phase = Working { step = step.step, doing = step.description } })
+            agent step.agent (\a -> { a | phase = Working { step = step.step, doing = step.description }, steps = a.steps ++ [ step.description ] })
 
         AgentFinished finished ->
             agent finished.agent (\a -> { a | phase = Finished finished.summary })

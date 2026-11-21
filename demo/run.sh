@@ -122,4 +122,4 @@ for file in "$widgets"/*.elm; do cp "$file" "$work/widgets/$(basename "$file" .e
 if [ "$simulate" = yes ]; then
   exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www"
 fi
-exec "$root/_build/default/core/bin/main.exe" "$work" --shell "$root/_build/default/shell/www"
+exec "$root/_build/default/core/bin/main.exe" "$work" --shell "$root/_build/default/shell/www" --packs "$root/packs"

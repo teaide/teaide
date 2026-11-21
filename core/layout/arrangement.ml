@@ -73,19 +73,18 @@ let fold ~viewer events =
     empty events
 
 let json t =
-  let names encode map = `Assoc (List.map (fun (key, value) -> (key, encode value)) (Names.bindings map)) in
+  let listed field encode map = `List (List.map (fun (key, value) -> `Assoc ((field, `String key) :: encode value)) (Names.bindings map)) in
   `Assoc
     [
       ( "layouts",
-        names
+        listed "name"
           (fun sheet ->
-            `Assoc
-              [
-                ("sizes", names (names (fun size -> `Int size)) sheet.sizes);
-                ("shown", names (function Protocol.Pane_open -> `String "open" | Pane_shut -> `String "shut") sheet.shown);
-                ("picks", names (fun item -> `String item) sheet.picks);
-                ("marks", names (fun files -> `List (List.map (fun file -> `String file) (Files.elements files))) sheet.marks);
-              ])
+            [
+              ("sizes", listed "split" (fun panes -> [ ("panes", listed "pane" (fun size -> [ ("size", `Int size) ]) panes) ]) sheet.sizes);
+              ("shown", listed "pane" (fun fold -> [ ("fold", `String (match fold with Protocol.Pane_open -> "open" | Pane_shut -> "shut")) ]) sheet.shown);
+              ("picks", listed "host" (fun item -> [ ("item", `String item) ]) sheet.picks);
+              ("marks", listed "review" (fun files -> [ ("files", `List (List.map (fun file -> `String file) (Files.elements files))) ]) sheet.marks);
+            ])
           t.sheets );
       ( "documents",
         Option.fold ~none:`Null
@@ -97,43 +96,55 @@ let json t =
 
 let of_json json =
   let malformed what = Error (`Arrangement (Malformed what)) in
-  let names what read = function
-    | `Assoc members ->
+  let listed field what read = function
+    | `List items ->
         List.fold_left
-          (fun found (key, value) -> Result.bind found (fun map -> Result.map (fun value -> Names.add key value map) (read value)))
-          (Ok Names.empty) members
+          (fun found item ->
+            Result.bind found (fun map ->
+                match item with
+                | `Assoc members -> (
+                    match List.assoc_opt field members with
+                    | Some (`String key) -> Result.map (fun value -> Names.add key value map) (read members)
+                    | _ -> malformed what)
+                | _ -> malformed what))
+          (Ok Names.empty) items
+    | `Null -> Ok Names.empty
     | _ -> malformed what
   in
+  let member key members = Option.value ~default:`Null (List.assoc_opt key members) in
   let text what = function `String value -> Ok value | _ -> malformed what in
-  let sheet = function
-    | `Assoc members ->
-        let member key = Option.value ~default:(`Assoc []) (List.assoc_opt key members) in
-        Result.bind (names "sizes" (names "a split" (function `Int size when size >= 0 -> Ok size | _ -> malformed "a size")) (member "sizes"))
-          (fun sizes ->
-            Result.bind
-              (names "shown"
-                 (function `String "open" -> Ok Protocol.Pane_open | `String "shut" -> Ok Protocol.Pane_shut | _ -> malformed "a fold")
-                 (member "shown"))
-              (fun shown ->
-                Result.bind (names "picks" (text "a pick") (member "picks")) (fun picks ->
-                    Result.map
-                      (fun marks -> { sizes; shown; picks; marks })
-                      (names "marks"
-                         (function
-                           | `List files ->
-                               List.fold_left
-                                 (fun found file -> Result.bind found (fun set -> Result.map (fun file -> Files.add file set) (text "a file" file)))
-                                 (Ok Files.empty) files
-                           | _ -> malformed "marks")
-                         (member "marks")))))
-    | _ -> malformed "a layout"
+  let sheet members =
+    Result.bind
+      (listed "split" "sizes"
+         (fun split ->
+           listed "pane" "a split" (fun pane -> match member "size" pane with `Int size when size >= 0 -> Ok size | _ -> malformed "a size") (member "panes" split))
+         (member "sizes" members))
+      (fun sizes ->
+        Result.bind
+          (listed "pane" "shown"
+             (fun shown ->
+               match member "fold" shown with `String "open" -> Ok Protocol.Pane_open | `String "shut" -> Ok Protocol.Pane_shut | _ -> malformed "a fold")
+             (member "shown" members))
+          (fun shown ->
+            Result.bind (listed "host" "picks" (fun pick -> text "a pick" (member "item" pick)) (member "picks" members)) (fun picks ->
+                Result.map
+                  (fun marks -> { sizes; shown; picks; marks })
+                  (listed "review" "marks"
+                     (fun mark ->
+                       match member "files" mark with
+                       | `List files ->
+                           List.fold_left
+                             (fun found file -> Result.bind found (fun set -> Result.map (fun file -> Files.add file set) (text "a file" file)))
+                             (Ok Files.empty) files
+                       | _ -> malformed "marks")
+                     (member "marks" members)))))
   in
   match json with
   | `Assoc members ->
-      Result.bind (names "layouts" sheet (Option.value ~default:(`Assoc []) (List.assoc_opt "layouts" members))) (fun sheets ->
-          match List.assoc_opt "documents" members with
-          | None | Some `Null -> Ok { sheets; documents = None }
-          | Some (`Assoc fields) -> (
+      Result.bind (listed "name" "layouts" sheet (member "layouts" members)) (fun sheets ->
+          match member "documents" members with
+          | `Null -> Ok { sheets; documents = None }
+          | `Assoc fields -> (
               match (List.assoc_opt "groups" fields, List.assoc_opt "focused" fields) with
               | Some (`List groups), Some (`Int focused) ->
                   Result.map
@@ -146,7 +157,7 @@ let of_json json =
                              | Error (`Protocol _) -> malformed "a group"))
                        groups (Ok []))
               | _ -> malformed "documents")
-          | Some _ -> malformed "documents")
+          | _ -> malformed "documents")
   | _ -> malformed "an arrangement"
 
 let equal one other =

@@ -1,7 +1,8 @@
 (melange.emit
  (target out)
  (alias elements)
- (modules x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy x_paged x_preview x_terminal x_files x_naming collab_people collab_watchers collab_comments)
+ (modules x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy x_paged x_preview x_terminal x_files x_naming x_split x_review collab_people collab_watchers collab_comments)
+ (libraries geometry)
  (preprocess
   (pps melange.ppx))
  (module_systems

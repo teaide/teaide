@@ -27,7 +27,8 @@ let commit = Gen.(triple (oneof_list [ "v1"; "v2" ]) layout change)
 let event seq (viewer, layout, change) : Protocol.event = { seq; ts = float_of_int seq; session = Session_id "s"; body = Layout_committed { viewer; layout; change } }
 let arranged commits = List.fold_left (fun t (_, layout, change) -> Layout.Arrangement.apply ~layout change t) Layout.Arrangement.empty commits
 let print = Print.list (fun (viewer, layout, change) -> viewer ^ "/" ^ layout ^ ": " ^ Yojson.Safe.to_string (Protocol.layout_change_to_json change))
-let read t = Yojson.Safe.Util.(member "layouts" (Layout.Arrangement.json t))
+let named field key items = List.find_opt (fun item -> Yojson.Safe.Util.member field item = `String key) (match items with `List items -> items | _ -> [])
+let read t = Yojson.Safe.Util.member "layouts" (Layout.Arrangement.json t)
 
 let () =
   Pbt.run
@@ -51,11 +52,11 @@ let () =
         Gen.(pair (list_size (int_range 0 20) commit) commit)
         (fun (commits, (_, layout, change)) ->
           let before = read (arranged commits) and after = read (Layout.Arrangement.apply ~layout change (arranged commits)) in
-          let at layouts layout part = match Yojson.Safe.Util.member layout layouts with `Assoc _ as sheet -> Yojson.Safe.Util.member part sheet | _ -> `Assoc [] in
+          let at layouts layout part = Option.fold ~none:(`List []) ~some:(Yojson.Safe.Util.member part) (named "name" layout layouts) in
           let same part = Yojson.Safe.equal (at before layout part) (at after layout part) in
           let other_layouts_kept =
             List.for_all
-              (fun name -> name = layout || Yojson.Safe.equal (Yojson.Safe.Util.member name before) (Yojson.Safe.Util.member name after))
+              (fun name -> name = layout || Option.equal Yojson.Safe.equal (named "name" name before) (named "name" name after))
               [ "Code"; "Review"; "Screens"; "" ]
           in
           other_layouts_kept
@@ -65,18 +66,19 @@ let () =
               same "shown" && same "picks" && same "marks"
               && List.for_all
                    (fun (size : Protocol.pane_size) ->
-                     Yojson.Safe.Util.member size.pane (Yojson.Safe.Util.member split (at after layout "sizes"))
-                     = `Int (List.fold_left (fun last (other : Protocol.pane_size) -> if other.pane = size.pane then other.size else last) 0 sizes))
+                     Option.map (Yojson.Safe.Util.member "size")
+                       (Option.bind (named "split" split (at after layout "sizes")) (fun found -> named "pane" size.pane (Yojson.Safe.Util.member "panes" found)))
+                     = Some (`Int (List.fold_left (fun last (other : Protocol.pane_size) -> if other.pane = size.pane then other.size else last) 0 sizes)))
                    sizes
           | Layout_folded { pane; fold } ->
               same "sizes" && same "picks" && same "marks"
-              && Yojson.Safe.Util.(member pane (at after layout "shown")) = `String (match fold with Pane_open -> "open" | Pane_shut -> "shut")
+              && Option.map (Yojson.Safe.Util.member "fold") (named "pane" pane (at after layout "shown")) = Some (`String (match fold with Pane_open -> "open" | Pane_shut -> "shut"))
           | Layout_picked { host; item } ->
-              same "sizes" && same "shown" && same "marks" && Yojson.Safe.Util.(member host (at after layout "picks")) = `String item
+              same "sizes" && same "shown" && same "marks" && Option.map (Yojson.Safe.Util.member "item") (named "host" host (at after layout "picks")) = Some (`String item)
           | Layout_marked { review; file; mark } ->
               same "sizes" && same "shown" && same "picks"
               &&
-              let files = Yojson.Safe.Util.member review (at after layout "marks") in
+              let files = Option.fold ~none:`Null ~some:(Yojson.Safe.Util.member "files") (named "review" review (at after layout "marks")) in
               let listed = match files with `List files -> List.mem (`String file) files | _ -> false in
               (match mark with File_viewed -> listed | File_unviewed -> not listed)
           | Layout_arranged _ -> Yojson.Safe.equal before after);

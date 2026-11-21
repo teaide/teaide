@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Effect(..), Grouping(..), Model, Msg, Order(..), Position, activePath, diagnoses, openPaths, answered, empty, grouped, open, openChanges, openCommit, opened, ordered, outline, paused, placed, refused, showProblems, step, tally, toggleBlame, toggleLayout, unopenable, update, view)
+module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, showProblems, step, tabGroups, Groups, tally, toggleBlame, toggleLayout, unopenable, update, view, workbench)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -152,6 +152,7 @@ type Showing
     = AsText
     | AsChanges Against Presentation
     | AsCommit String
+    | AsDocument
 
 
 {-| What a commit changed in a file, as git_compare reads it for a commit tab.
@@ -280,6 +281,7 @@ type alias Model =
     , debugging : Debugging.State
     , breakpoints : List Debugging.Breakpoint
     , blame : Blame
+    , grabbed : Maybe { group : Int, key : String }
     }
 
 
@@ -309,6 +311,8 @@ type Msg
     | Stepping Debugging.Move
     | Blaming
     | Arranging Grouping
+    | Grabbed Int String
+    | Dropped Int (Maybe String)
 
 
 {-| What the Code screen asks of the rest of the shell.
@@ -336,6 +340,7 @@ empty =
     , debugging = Debugging.Idle
     , breakpoints = []
     , blame = Hidden
+    , grabbed = Nothing
     }
 
 
@@ -353,6 +358,9 @@ tabKey tab =
 
         AsCommit hash ->
             "commit:" ++ hash ++ ":" ++ tab.path
+
+        AsDocument ->
+            "doc:" ++ tab.path
 
 
 tabList : Tabs -> List Tab
@@ -395,7 +403,175 @@ activePath model =
                 (Tabs _ now _) =
                     laid.focused.tabs
             in
-            Just now.path
+            case now.showing of
+                AsDocument ->
+                    Nothing
+
+                _ ->
+                    Just now.path
+
+
+{-| The document in front of the focused group, when it is one a program contributed rather than a file.
+-}
+activeDocument : Model -> Maybe String
+activeDocument model =
+    case model.workbench of
+        Blank ->
+            Nothing
+
+        Laid laid ->
+            let
+                (Tabs _ now _) =
+                    laid.focused.tabs
+            in
+            case now.showing of
+                AsDocument ->
+                    Just now.path
+
+                _ ->
+                    Nothing
+
+
+cursorLine : Model -> Maybe Int
+cursorLine model =
+    case model.workbench of
+        Blank ->
+            Nothing
+
+        Laid laid ->
+            let
+                (Tabs _ now _) =
+                    laid.focused.tabs
+            in
+            Dict.get (String.fromInt laid.focused.id ++ "/" ++ tabKey now) model.cursors
+
+
+documentKeys : Model -> List String
+documentKeys model =
+    List.filterMap
+        (\tab ->
+            case tab.showing of
+                AsDocument ->
+                    Just tab.path
+
+                _ ->
+                    Nothing
+        )
+        (List.concatMap (\group -> tabList group.tabs) (groupList model))
+
+
+openDocument : String -> Model -> Model
+openDocument key model =
+    shown (fresh key AsDocument) identity model
+
+
+{-| The groups of tabs as the person left them: each group's tab keys and the shown one, and the focused group.
+-}
+type alias Groups =
+    { groups : List { tabs : List String, active : String }, focused : Int }
+
+
+tabGroups : Model -> Groups
+tabGroups model =
+    case model.workbench of
+        Blank ->
+            { groups = [], focused = 0 }
+
+        Laid laid ->
+            { groups =
+                List.map
+                    (\group ->
+                        let
+                            (Tabs _ now _) =
+                                group.tabs
+                        in
+                        { tabs = List.map tabKey (tabList group.tabs), active = tabKey now }
+                    )
+                    (laid.before ++ laid.focused :: laid.after)
+            , focused = List.length laid.before
+            }
+
+
+restore : Groups -> Model -> ( Model, List Command )
+restore arranged model =
+    let
+        tabOf key =
+            if String.startsWith "doc:" key then
+                Just (fresh (String.dropLeft 4 key) AsDocument)
+
+            else if String.startsWith "head:" key then
+                Just (fresh (String.dropLeft 5 key) (AsChanges Head SideBySide))
+
+            else if String.startsWith "index:" key then
+                Just (fresh (String.dropLeft 6 key) (AsChanges Index SideBySide))
+
+            else if String.startsWith "commit:" key then
+                Nothing
+
+            else
+                Just (fresh key AsText)
+
+        groups =
+            List.filterMap identity
+                (List.indexedMap
+                    (\index group ->
+                        case List.filterMap tabOf group.tabs of
+                            first :: rest ->
+                                let
+                                    start =
+                                        Tabs [] first rest
+                                in
+                                Just { id = model.stamp + index, tabs = Maybe.withDefault start (picked group.active start) }
+
+                            [] ->
+                                Nothing
+                    )
+                    arranged.groups
+                )
+
+        stamped =
+            { model | stamp = model.stamp + List.length arranged.groups + 1 }
+
+        laid =
+            case ( List.take arranged.focused groups, List.drop arranged.focused groups ) of
+                ( before, focused :: after ) ->
+                    { stamped | workbench = Laid { arrangement = Beside, before = before, focused = focused, after = after } }
+
+                ( before, [] ) ->
+                    case List.reverse before of
+                        focused :: earlier ->
+                            { stamped | workbench = Laid { arrangement = Beside, before = List.reverse earlier, focused = focused, after = [] } }
+
+                        [] ->
+                            stamped
+
+        paths =
+            List.foldl
+                (\tab found ->
+                    case tab.showing of
+                        AsDocument ->
+                            found
+
+                        _ ->
+                            if List.member tab.path found then
+                                found
+
+                            else
+                                found ++ [ tab.path ]
+                )
+                []
+                (List.concatMap (\group -> tabList group.tabs) groups)
+    in
+    List.foldl
+        (\path ( done, commands ) ->
+            let
+                ( next, more ) =
+                    buffered path done
+            in
+            ( next, commands ++ more )
+        )
+        ( laid, [] )
+        paths
 
 
 mapGroups : (Group -> Group) -> Model -> Model
@@ -847,6 +1023,9 @@ toggleLayout model =
 
                         AsCommit _ ->
                             now
+
+                        AsDocument ->
+                            now
             in
             { model | workbench = Laid { laid | focused = { focused | tabs = Tabs before toggled after } } }
 
@@ -1076,6 +1255,12 @@ update msg model =
         Focused group ->
             ( focus group model, Commands [] )
 
+        Grabbed group key ->
+            ( { model | grabbed = Just { group = group, key = key } }, Commands [] )
+
+        Dropped target before ->
+            ( Maybe.withDefault { model | grabbed = Nothing } (Maybe.map (\grabbed -> moved grabbed target before { model | grabbed = Nothing }) model.grabbed), Commands [] )
+
         Dirtied path saving ->
             ( revised path
                 (\contents ->
@@ -1252,6 +1437,9 @@ update msg model =
                                     AsCommit _ ->
                                         False
 
+                                    AsDocument ->
+                                        False
+
                                     _ ->
                                         found.path == path
                             )
@@ -1345,6 +1533,81 @@ update msg model =
             ( grouped grouping model, Commands [] )
 
 
+moved : { group : Int, key : String } -> Int -> Maybe String -> Model -> Model
+moved grabbed target before model =
+    case model.workbench of
+        Blank ->
+            model
+
+        Laid laid ->
+            let
+                all =
+                    laid.before ++ laid.focused :: laid.after
+
+                carried =
+                    List.head (List.filter (\tab -> tabKey tab == grabbed.key) (List.concatMap (\group -> if group.id == grabbed.group then tabList group.tabs else []) all))
+
+                placed tab group =
+                    let
+                        rest =
+                            List.filter (\other -> tabKey other /= grabbed.key) (tabList group.tabs)
+
+                        ( earlier, later ) =
+                            case before of
+                                Just key ->
+                                    let
+                                        index =
+                                            Maybe.withDefault (List.length rest) (List.head (List.filterMap (\( at, other ) -> if tabKey other == key then Just at else Nothing) (List.indexedMap Tuple.pair rest)))
+                                    in
+                                    ( List.take index rest, List.drop index rest )
+
+                                Nothing ->
+                                    ( rest, [] )
+                    in
+                    { group | tabs = Tabs earlier tab later }
+
+                lifted group =
+                    if group.id == grabbed.group && group.id /= target then
+                        Maybe.map (\tabs -> { group | tabs = tabs }) (dropped grabbed.key group.tabs)
+
+                    else
+                        Just group
+
+                regrouped tab =
+                    List.filterMap
+                        (\group ->
+                            Maybe.map
+                                (\kept ->
+                                    if kept.id == target then
+                                        placed tab kept
+
+                                    else
+                                        kept
+                                )
+                                (lifted group)
+                        )
+                        all
+            in
+            case ( carried, List.any (\group -> group.id == target) all ) of
+                ( Just tab, True ) ->
+                    let
+                        after =
+                            regrouped tab
+
+                        index =
+                            Maybe.withDefault 0 (List.head (List.filterMap (\( at, group ) -> if group.id == target then Just at else Nothing) (List.indexedMap Tuple.pair after)))
+                    in
+                    case List.drop index after of
+                        focused :: later ->
+                            { model | workbench = Laid { laid | before = List.take index after, focused = focused, after = later } }
+
+                        [] ->
+                            model
+
+                _ ->
+                    model
+
+
 focus : Int -> Model -> Model
 focus group model =
     case model.workbench of
@@ -1405,187 +1668,28 @@ lastPart path =
     Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
 
 
+{-| A tab a program contributes beside the files: its title, its icon, and what it shows.
+-}
+type alias Document msg =
+    { title : String, icon : String, body : Html msg }
+
+
+counted : Int -> String -> String
+counted number word =
+    String.fromInt number
+        ++ " "
+        ++ word
+        ++ (if number == 1 then
+                ""
+
+            else
+                "s"
+           )
+
+
 view : Model -> Html Msg
 view model =
     let
-        groupView visibility number group =
-            let
-                (Tabs _ now _) =
-                    group.tabs
-
-                tabs =
-                    tabList group.tabs
-
-                names =
-                    List.map (\tab -> lastPart tab.path) tabs
-
-                label tab =
-                    (if List.length (List.filter (\name -> name == lastPart tab.path) names) > 1 then
-                        lastPart tab.path ++ " · " ++ String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" tab.path))))
-
-                     else
-                        lastPart tab.path
-                    )
-                        ++ (case tab.showing of
-                                AsText ->
-                                    ""
-
-                                AsChanges Head _ ->
-                                    " ↔ HEAD"
-
-                                AsChanges Index _ ->
-                                    " ↔ Index"
-
-                                AsCommit hash ->
-                                    " @ " ++ String.left 7 hash
-                           )
-
-                crumbs =
-                    let
-                        folders =
-                            List.reverse (List.drop 1 (List.reverse (String.split "/" now.path)))
-
-                        line =
-                            Maybe.withDefault 0 (Dict.get (String.fromInt group.id ++ "/" ++ tabKey now) model.cursors)
-
-                        enclosing =
-                            List.foldl
-                                (\symbol chain ->
-                                    if symbol.line <= line && line <= symbol.endLine && symbol.depth == List.length chain then
-                                        chain ++ [ symbol ]
-
-                                    else
-                                        chain
-                                )
-                                []
-                                (Maybe.withDefault [] (Dict.get now.path model.symbols))
-
-                        link text msg attributes =
-                            Html.node "cds-breadcrumb-item"
-                                []
-                                [ Html.node "cds-breadcrumb-link" (attribute "href" "#" :: Html.Events.preventDefaultOn "click" (Decode.succeed ( msg, True )) :: attributes) [ Html.text text ] ]
-                    in
-                    Html.node "cds-breadcrumb"
-                        [ class "code-crumbs", attribute "size" "sm", attribute "no-trailing-slash" "" ]
-                        (List.indexedMap (\index folder -> link folder (Browsed (String.join "/" (List.take (index + 1) folders) ++ "/")) [ class "code-crumb-folder" ]) folders
-                            ++ Html.node "cds-breadcrumb-item" [] [ Html.span [ class "code-crumb-file" ] [ Html.text (lastPart now.path) ] ]
-                            :: List.map (\symbol -> link symbol.name (Went now.path (Just { line = symbol.line, column = symbol.column })) [ class "code-crumb-symbol", attribute "data-line" (String.fromInt symbol.line) ]) enclosing
-                        )
-            in
-            Html.section
-                [ class
-                    (case visibility of
-                        Visible ->
-                            "code-group code-group-focused"
-
-                        Concealed ->
-                            "code-group"
-                    )
-                , attribute "data-group" (String.fromInt number)
-                , Html.Events.on "focusin" (Decode.succeed (Focused group.id))
-                , Html.Events.on "mousedown" (Decode.succeed (Focused group.id))
-                ]
-                [ Html.Keyed.node "cds-tabs"
-                    ([ class "code-tabs"
-                     , attribute "value" (tabKey now)
-                     , attribute "dismissable" ""
-                     , Html.Events.on "cds-tabs-selected" (Decode.map (Selected group.id) (Decode.at [ "detail", "item", "value" ] Decode.string))
-                     , Html.Events.preventDefaultOn "cds-tab-beingclosed" (Decode.map (\key -> ( Closed group.id key, True )) (Decode.at [ "target", "value" ] Decode.string))
-                     ]
-                        ++ (case visibility of
-                                Visible ->
-                                    [ id "code-tabs" ]
-
-                                Concealed ->
-                                    []
-                           )
-                    )
-                    (List.map
-                        (\tab ->
-                            ( tabKey tab
-                            , Html.node "cds-tab"
-                                [ attribute "value" (tabKey tab), attribute "title" tab.path, attribute "data-path" tab.path ]
-                                (case Dict.get tab.path model.buffers of
-                                    Just (Open contents) ->
-                                        case ( contents.access, contents.saving ) of
-                                            ( Protocol.ReadOnly, _ ) ->
-                                                [ Widget.icon "view" [ class "code-dirty", attribute "aria-label" "Read only" ], Html.text (label tab) ]
-
-                                            ( Protocol.Writable, Clean ) ->
-                                                [ Html.text (label tab) ]
-
-                                            _ ->
-                                                [ Widget.icon "circle--filled" [ class "code-dirty", attribute "aria-label" "Unsaved" ], Html.text (label tab) ]
-
-                                    _ ->
-                                        [ Html.text (label tab) ]
-                                )
-                            )
-                        )
-                        tabs
-                    )
-                , crumbs
-                , Html.Keyed.node "div"
-                    [ class "code-editors" ]
-                    (List.map
-                        (\tab ->
-                            let
-                                visible =
-                                    if tabKey tab == tabKey now then
-                                        Visible
-
-                                    else
-                                        Concealed
-                            in
-                            ( tabKey tab
-                            , case tab.showing of
-                                AsCommit hash ->
-                                    Html.div
-                                        ([ class "code-editor", attribute "data-path" tab.path, attribute "data-key" (tabKey tab) ]
-                                            ++ (case visible of
-                                                    Visible ->
-                                                        []
-
-                                                    Concealed ->
-                                                        [ attribute "hidden" "" ]
-                                               )
-                                        )
-                                        [ Html.div [ class "code-diff-bar" ]
-                                            [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text ("What commit " ++ String.left 7 hash ++ " changed in this file (its parent ↔ the commit).") ]
-                                            , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "code-diff-open", Html.Events.onClick (Went tab.path Nothing) ] [ Html.text "Open file" ]
-                                            ]
-                                        , case Dict.get (tabKey tab) model.comparisons of
-                                            Just (Compared doc) ->
-                                                Html.node "x-diff" [ class "code-editor-surface code-commit", property "doc" doc ] []
-
-                                            Just (Uncompared reason) ->
-                                                Html.node "cds-inline-notification"
-                                                    [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "The commit could not be read", attribute "subtitle" reason ]
-                                                    []
-
-                                            _ ->
-                                                Widget.view (Widget.Skeleton 12)
-                                        ]
-
-                                _ ->
-                                    Html.Lazy.lazy5 editor model.blame visible group.id tab (Maybe.withDefault Opening (Dict.get tab.path model.buffers))
-                            )
-                        )
-                        tabs
-                    )
-                ]
-
-        counted number word =
-            String.fromInt number
-                ++ " "
-                ++ word
-                ++ (if number == 1 then
-                        ""
-
-                    else
-                        "s"
-                   )
-
         counts =
             tally model
 
@@ -1663,96 +1767,345 @@ view model =
             Laid laid ->
                 Html.div [ class "code-main" ]
                     [ Html.div [ class "code-body" ]
-                        [ Html.Keyed.node "div"
-                            [ class
-                                (case laid.arrangement of
-                                    Beside ->
-                                        "code-groups code-groups-beside"
-
-                                    Below ->
-                                        "code-groups code-groups-below"
-                                )
-                            ]
-                            (List.indexedMap
-                                (\index found ->
-                                    ( String.fromInt found.id
-                                    , groupView
-                                        (if found.id == laid.focused.id then
-                                            Visible
-
-                                         else
-                                            Concealed
-                                        )
-                                        (index + 1)
-                                        found
-                                    )
-                                )
-                                (laid.before ++ laid.focused :: laid.after)
-                            )
+                        [ groups identity Dict.empty model laid
                         , Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree
                         ]
                     ]
-        , case model.dialog of
-            Quiet ->
-                Html.text ""
+        , dialogs model
+        ]
 
-            Renaming renaming ->
-                let
-                    files =
-                        List.foldr
-                            (\edit found ->
-                                if List.member edit.path found then
-                                    found
 
-                                else
-                                    edit.path :: found
+workbench : (Msg -> msg) -> Dict String (Document msg) -> Model -> Html msg
+workbench wrap documents model =
+    Html.div [ class "code wb-editors" ]
+        [ case model.workbench of
+            Blank ->
+                Html.div [ class "wb-watermark" ]
+                    [ Html.div [ class "wb-watermark-list" ]
+                        (List.map
+                            (\( name, keys ) ->
+                                Html.div [ class "wb-watermark-row" ]
+                                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ]
+                                    , Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys)
+                                    ]
                             )
-                            []
-                            renaming.edits
-                in
-                Modal.view { name = "code-rename", label = "Rename", heading = "Rename " ++ renaming.from ++ " to " ++ renaming.to, size = Modal.Medium, close = Dismissed }
-                    [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-                        [ Html.p [ class "cds--type-body-compact-01" ]
-                            [ Html.text (counted (List.length renaming.edits) "edit" ++ " in " ++ counted (List.length files) "file" ++ ". Open files change in their editors; the others are written now.") ]
-                        , Html.node "cds-contained-list"
-                            [ attribute "label" "Files", attribute "size" "sm", class "code-rename-files" ]
-                            (List.map
-                                (\path ->
-                                    Html.node "cds-contained-list-item"
-                                        []
-                                        [ Html.span [ class "cds--type-code-01" ] [ Html.text path ]
-                                        , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (" · " ++ counted (List.length (List.filter (\edit -> edit.path == path) renaming.edits)) "edit") ]
-                                        ]
-                                )
-                                files
-                            )
-                        ]
-                    ]
-                    [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick Dismissed ] [ Html.text "Cancel" ]
-                    , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", id "code-rename-apply", Html.Events.onClick (Applied renaming.edits) ] [ Html.text "Apply" ]
+                            [ ( "Find a file", [ "Space" ] ), ( "Show all commands", [ "⇧", "⌘", "P" ] ), ( "Go to a symbol", [ "⌘", "T" ] ), ( "Ask about the selection", [ "⌘", "K" ] ) ]
+                        )
                     ]
 
-            Acting acting ->
-                Modal.view { name = "code-actions", label = "Code actions", heading = "Quick fixes and refactorings", size = Modal.Medium, close = Dismissed }
-                    [ if List.isEmpty acting.actions then
-                        Html.node "clabs-empty-state" [ attribute "title" "No code actions here", attribute "subtitle" "Move the cursor to a problem or a name and try again.", attribute "kind" "noData", attribute "size" "sm" ] []
+            Laid laid ->
+                Html.div [ class "code-body wb-code-body" ]
+                    (groups wrap documents model laid
+                        :: (case model.pane of
+                                Outline ->
+                                    []
 
-                      else
-                        Html.node "cds-contained-list"
-                            [ attribute "label" "Actions", attribute "size" "sm" ]
-                            (List.map
-                                (\found ->
-                                    if List.isEmpty found.edits then
-                                        Html.node "cds-contained-list-item" [ attribute "disabled" "" ] [ Html.text found.title ]
+                                _ ->
+                                    [ Html.map wrap (Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree) ]
+                           )
+                    )
+        , Html.map wrap (dialogs model)
+        ]
+
+
+groups : (Msg -> msg) -> Dict String (Document msg) -> Model -> { arrangement : Arrangement, before : List Group, focused : Group, after : List Group } -> Html msg
+groups wrap documents model laid =
+    let
+        groupView visibility number group =
+            let
+                (Tabs _ now _) =
+                    group.tabs
+
+                tabs =
+                    tabList group.tabs
+
+                names =
+                    List.map (\tab -> lastPart tab.path) tabs
+
+                label tab =
+                    case tab.showing of
+                        AsDocument ->
+                            Maybe.withDefault tab.path (Maybe.map .title (Dict.get tab.path documents))
+
+                        _ ->
+                            fileLabel tab
+
+                fileLabel tab =
+                    (if List.length (List.filter (\name -> name == lastPart tab.path) names) > 1 then
+                        lastPart tab.path ++ " · " ++ String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" tab.path))))
+
+                     else
+                        lastPart tab.path
+                    )
+                        ++ (case tab.showing of
+                                AsText ->
+                                    ""
+
+                                AsChanges Head _ ->
+                                    " ↔ HEAD"
+
+                                AsChanges Index _ ->
+                                    " ↔ Index"
+
+                                AsCommit hash ->
+                                    " @ " ++ String.left 7 hash
+
+                                AsDocument ->
+                                    ""
+                           )
+
+                crumbs =
+                    case now.showing of
+                        AsDocument ->
+                            Html.text ""
+
+                        _ ->
+                            fileCrumbs
+
+                fileCrumbs =
+                    let
+                        folders =
+                            List.reverse (List.drop 1 (List.reverse (String.split "/" now.path)))
+
+                        line =
+                            Maybe.withDefault 0 (Dict.get (String.fromInt group.id ++ "/" ++ tabKey now) model.cursors)
+
+                        enclosing =
+                            List.foldl
+                                (\symbol chain ->
+                                    if symbol.line <= line && line <= symbol.endLine && symbol.depth == List.length chain then
+                                        chain ++ [ symbol ]
 
                                     else
-                                        Html.node "cds-contained-list-item" [ attribute "clickable" "", Html.Events.onClick (Applied found.edits) ] [ Html.text found.title ]
+                                        chain
                                 )
-                                acting.actions
+                                []
+                                (Maybe.withDefault [] (Dict.get now.path model.symbols))
+
+                        link text msg attributes =
+                            Html.node "cds-breadcrumb-item"
+                                []
+                                [ Html.node "cds-breadcrumb-link" (attribute "href" "#" :: Html.Events.preventDefaultOn "click" (Decode.succeed ( msg, True )) :: attributes) [ Html.text text ] ]
+                    in
+                    Html.node "cds-breadcrumb"
+                        [ class "code-crumbs", attribute "size" "sm", attribute "no-trailing-slash" "" ]
+                        (List.indexedMap (\index folder -> link folder (Browsed (String.join "/" (List.take (index + 1) folders) ++ "/")) [ class "code-crumb-folder" ]) folders
+                            ++ Html.node "cds-breadcrumb-item" [] [ Html.span [ class "code-crumb-file" ] [ Html.text (lastPart now.path) ] ]
+                            :: List.map (\symbol -> link symbol.name (Went now.path (Just { line = symbol.line, column = symbol.column })) [ class "code-crumb-symbol", attribute "data-line" (String.fromInt symbol.line) ]) enclosing
+                        )
+            in
+            Html.section
+                [ class
+                    (case visibility of
+                        Visible ->
+                            "code-group code-group-focused"
+
+                        Concealed ->
+                            "code-group"
+                    )
+                , attribute "data-group" (String.fromInt number)
+                , Html.Events.on "focusin" (Decode.succeed (wrap (Focused group.id)))
+                , Html.Events.on "mousedown" (Decode.succeed (wrap (Focused group.id)))
+                ]
+                [ Html.map wrap
+                    (Html.Keyed.node "cds-tabs"
+                        ([ class "code-tabs"
+                         , attribute "value" (tabKey now)
+                         , attribute "dismissable" ""
+                         , attribute "data-tab-strip" (String.fromInt group.id)
+                         , Html.Events.on "cds-tabs-selected" (Decode.map (Selected group.id) (Decode.at [ "detail", "item", "value" ] Decode.string))
+                         , Html.Events.preventDefaultOn "cds-tab-beingclosed" (Decode.map (\key -> ( Closed group.id key, True )) (Decode.at [ "target", "value" ] Decode.string))
+                         , Html.Events.on "tab-drop" (Decode.map (Dropped group.id) (Decode.at [ "detail", "before" ] (Decode.nullable Decode.string)))
+                         ]
+                            ++ (case visibility of
+                                    Visible ->
+                                        [ id "code-tabs" ]
+
+                                    Concealed ->
+                                        []
+                               )
+                        )
+                        (List.map
+                            (\tab ->
+                                ( tabKey tab
+                                , Html.node "cds-tab"
+                                    [ attribute "value" (tabKey tab)
+                                    , attribute "title" tab.path
+                                    , attribute "data-path" tab.path
+                                    , attribute "data-tab-key" (tabKey tab)
+                                    , attribute "draggable" "true"
+                                    , Html.Events.on "dragstart" (Decode.succeed (Grabbed group.id (tabKey tab)))
+                                    ]
+                                    (case ( tab.showing, Dict.get tab.path model.buffers ) of
+                                        ( AsDocument, _ ) ->
+                                            [ Widget.icon (Maybe.withDefault "document" (Maybe.map .icon (Dict.get tab.path documents))) [ class "code-dirty" ], Html.text (label tab) ]
+
+                                        ( _, Just (Open contents) ) ->
+                                            case ( contents.access, contents.saving ) of
+                                                ( Protocol.ReadOnly, _ ) ->
+                                                    [ Widget.icon "view" [ class "code-dirty", attribute "aria-label" "Read only" ], Html.text (label tab) ]
+
+                                                ( Protocol.Writable, Clean ) ->
+                                                    [ Html.text (label tab) ]
+
+                                                _ ->
+                                                    [ Widget.icon "circle--filled" [ class "code-dirty", attribute "aria-label" "Unsaved" ], Html.text (label tab) ]
+
+                                        _ ->
+                                            [ Html.text (label tab) ]
+                                    )
+                                )
                             )
-                    ]
-                    [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick Dismissed ] [ Html.text "Close" ] ]
+                            tabs
+                        )
+                    )
+                , Html.map wrap crumbs
+                , Html.Keyed.node "div"
+                    [ class "code-editors" ]
+                    (List.map
+                        (\tab ->
+                            let
+                                visible =
+                                    if tabKey tab == tabKey now then
+                                        Visible
+
+                                    else
+                                        Concealed
+
+                                hiding =
+                                    case visible of
+                                        Visible ->
+                                            []
+
+                                        Concealed ->
+                                            [ attribute "hidden" "" ]
+                            in
+                            ( tabKey tab
+                            , case tab.showing of
+                                AsDocument ->
+                                    Html.div ([ class "code-editor wb-document", attribute "data-key" (tabKey tab) ] ++ hiding)
+                                        [ Maybe.withDefault (Widget.view (Widget.Skeleton 6)) (Maybe.map .body (Dict.get tab.path documents)) ]
+
+                                AsCommit hash ->
+                                    Html.map wrap
+                                        (Html.div
+                                            ([ class "code-editor", attribute "data-path" tab.path, attribute "data-key" (tabKey tab) ] ++ hiding)
+                                            [ Html.div [ class "code-diff-bar" ]
+                                                [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text ("What commit " ++ String.left 7 hash ++ " changed in this file (its parent ↔ the commit).") ]
+                                                , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "code-diff-open", Html.Events.onClick (Went tab.path Nothing) ] [ Html.text "Open file" ]
+                                                ]
+                                            , case Dict.get (tabKey tab) model.comparisons of
+                                                Just (Compared doc) ->
+                                                    Html.node "x-diff" [ class "code-editor-surface code-commit", property "doc" doc ] []
+
+                                                Just (Uncompared reason) ->
+                                                    Html.node "cds-inline-notification"
+                                                        [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "The commit could not be read", attribute "subtitle" reason ]
+                                                        []
+
+                                                _ ->
+                                                    Widget.view (Widget.Skeleton 12)
+                                            ]
+                                        )
+
+                                _ ->
+                                    Html.map wrap (Html.Lazy.lazy5 editor model.blame visible group.id tab (Maybe.withDefault Opening (Dict.get tab.path model.buffers)))
+                            )
+                        )
+                        tabs
+                    )
+                ]
+    in
+    Html.Keyed.node "div"
+        [ class
+            (case laid.arrangement of
+                Beside ->
+                    "code-groups code-groups-beside"
+
+                Below ->
+                    "code-groups code-groups-below"
+            )
         ]
+        (List.indexedMap
+            (\index found ->
+                ( String.fromInt found.id
+                , groupView
+                    (if found.id == laid.focused.id then
+                        Visible
+
+                     else
+                        Concealed
+                    )
+                    (index + 1)
+                    found
+                )
+            )
+            (laid.before ++ laid.focused :: laid.after)
+        )
+
+
+dialogs : Model -> Html Msg
+dialogs model =
+    case model.dialog of
+        Quiet ->
+            Html.text ""
+
+        Renaming renaming ->
+            let
+                files =
+                    List.foldr
+                        (\edit found ->
+                            if List.member edit.path found then
+                                found
+
+                            else
+                                edit.path :: found
+                        )
+                        []
+                        renaming.edits
+            in
+            Modal.view { name = "code-rename", label = "Rename", heading = "Rename " ++ renaming.from ++ " to " ++ renaming.to, size = Modal.Medium, close = Dismissed }
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    [ Html.p [ class "cds--type-body-compact-01" ]
+                        [ Html.text (counted (List.length renaming.edits) "edit" ++ " in " ++ counted (List.length files) "file" ++ ". Open files change in their editors; the others are written now.") ]
+                    , Html.node "cds-contained-list"
+                        [ attribute "label" "Files", attribute "size" "sm", class "code-rename-files" ]
+                        (List.map
+                            (\path ->
+                                Html.node "cds-contained-list-item"
+                                    []
+                                    [ Html.span [ class "cds--type-code-01" ] [ Html.text path ]
+                                    , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (" · " ++ counted (List.length (List.filter (\edit -> edit.path == path) renaming.edits)) "edit") ]
+                                    ]
+                            )
+                            files
+                        )
+                    ]
+                ]
+                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick Dismissed ] [ Html.text "Cancel" ]
+                , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", id "code-rename-apply", Html.Events.onClick (Applied renaming.edits) ] [ Html.text "Apply" ]
+                ]
+
+        Acting acting ->
+            Modal.view { name = "code-actions", label = "Code actions", heading = "Quick fixes and refactorings", size = Modal.Medium, close = Dismissed }
+                [ if List.isEmpty acting.actions then
+                    Html.node "clabs-empty-state" [ attribute "title" "No code actions here", attribute "subtitle" "Move the cursor to a problem or a name and try again.", attribute "kind" "noData", attribute "size" "sm" ] []
+
+                  else
+                    Html.node "cds-contained-list"
+                        [ attribute "label" "Actions", attribute "size" "sm" ]
+                        (List.map
+                            (\found ->
+                                if List.isEmpty found.edits then
+                                    Html.node "cds-contained-list-item" [ attribute "disabled" "" ] [ Html.text found.title ]
+
+                                else
+                                    Html.node "cds-contained-list-item" [ attribute "clickable" "", Html.Events.onClick (Applied found.edits) ] [ Html.text found.title ]
+                            )
+                            acting.actions
+                        )
+                ]
+                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick Dismissed ] [ Html.text "Close" ] ]
 
 
 editor : Blame -> Visibility -> Int -> Tab -> Buffer -> Html Msg
@@ -1832,6 +2185,9 @@ editor blame visibility group tab buffer =
                     AsCommit _ ->
                         Html.text ""
 
+                    AsDocument ->
+                        Html.text ""
+
                     AsChanges against presentation ->
                         Html.div [ class "code-diff-bar" ]
                             [ Html.span [ class "cds--type-label-01 tone-muted" ]
@@ -1899,6 +2255,9 @@ editor blame visibility group tab buffer =
                                 Encode.null
 
                             AsCommit _ ->
+                                Encode.null
+
+                            AsDocument ->
                                 Encode.null
 
                             AsChanges against presentation ->
