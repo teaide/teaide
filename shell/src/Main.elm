@@ -443,6 +443,9 @@ main =
                             "" ->
                                 Builtin
 
+                            "builtin" ->
+                                Builtin
+
                             name ->
                                 Packed name
                   , arranged = Arrange.empty
