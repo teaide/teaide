@@ -206,14 +206,13 @@ document handlers layout arrangement board diffId =
                                 , Html.strong [] [ Html.text name ]
                                 ]
                             , Html.span
-                                [ class "wb-review-letter cds--type-label-01"
-                                , class
+                                [ class
                                     (case file.status of
                                         New ->
-                                            "tone-good"
+                                            "wb-review-letter cds--type-label-01 tone-good"
 
                                         Changed ->
-                                            "tone-caution"
+                                            "wb-review-letter cds--type-label-01 tone-caution"
                                     )
                                 ]
                                 [ Html.text
@@ -406,12 +405,12 @@ evidence board active =
                     Html.div [ class "w-row" ]
                         [ Widget.icon icon [ class ("w-row-icon " ++ tone) ]
                         , Html.div [ class "w-row-text" ]
-                            (Html.span [ class "w-row-title cds--type-body-compact-01" ] [ Html.text heading ]
+                            (Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" heading ] [ Html.text heading ]
                                 :: (if String.isEmpty detail then
                                         []
 
                                     else
-                                        [ Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text detail ] ]
+                                        [ Html.span [ class "w-row-detail cds--type-label-01", attribute "title" detail ] [ Html.text detail ] ]
                                    )
                             )
                         ]

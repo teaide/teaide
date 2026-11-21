@@ -225,7 +225,7 @@ console.log(
 );
 check("letting go of the sash commits once", commits.length === 1, `${commits.length} commits`);
 check("no long task while dragging", longTasks.length === 0, longTasks.map((duration) => duration.toFixed(0)).join(", "));
-budget("drag frame interval p95 (8.3 ms at 120 Hz; the headless display's own rate bounds it)", percentile(intervals, 0.95), 17);
+budget("drag frame interval p95 (120 Hz: 8.3 ms a frame)", percentile(intervals, 0.95), 10);
 const widthAfter = await leftWidth();
 check("the dragged sash widens the left dock", Math.abs(widthAfter - widthBefore - 120) <= 4, `${widthBefore} → ${widthAfter}`);
 await page.reload();

@@ -30,6 +30,11 @@
   @include layout.emit-layout-tokens;
 }
 
+// The light theme, for comparing a workspace pack's look in g10 (`?theme=g10`); g100 stays TeaIDE's theme
+:root.teaide-g10 {
+  @include theme.theme(themes.$g10);
+}
+
 @include type.type-classes;
 
 // Carbon's truncation utilities (overflow content pattern): the browser tooltip comes from the element's title

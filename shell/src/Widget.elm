@@ -1771,12 +1771,12 @@ view widget =
                 )
                 (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ]) row.icon)
                     ++ [ Html.div [ class "w-row-text" ]
-                            (Html.span [ class "w-row-title cds--type-body-compact-01" ] [ Html.text row.title ]
+                            (Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ]
                                 :: (if String.isEmpty row.detail then
                                         []
 
                                     else
-                                        [ Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text row.detail ] ]
+                                        [ Html.span [ class "w-row-detail cds--type-label-01", attribute "title" row.detail ] [ Html.text row.detail ] ]
                                    )
                             )
                        ]

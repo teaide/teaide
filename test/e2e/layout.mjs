@@ -11,7 +11,8 @@ import { start } from "./harness.mjs";
 // headers, every icon drawn; and the dashboard rules: no card stretched empty beside a taller one, no card taller than
 // 1.5 screens, no screen taller than 4, no table cell cut at its card's edge, table columns that line up and prose that
 // is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead).
-// Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead.
+// Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead;
+// TEAIDE_LAYOUT_WORKSPACE=classic-ide checks a workspace pack's states instead of the built-in screens.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const shots = process.argv[2];
@@ -52,8 +53,9 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: viewports[0] });
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
-await page.goto(url);
-await page.waitForSelector("cds-side-nav-link", { state: "attached" });
+const workspace = process.env.TEAIDE_LAYOUT_WORKSPACE;
+await page.goto(workspace ? `${url}&workspace=${workspace}` : url);
+await page.waitForSelector(workspace ? ".wb-rail" : "cds-side-nav-link", { state: "attached", timeout: 120000 });
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
@@ -99,7 +101,7 @@ const probe = () =>
       }
     };
     visit(document, false);
-    const regions = "cds-header, cds-header-panel, #command-panel, cds-side-nav, .place, cds-modal, [slot^='node-'], .w-card-scroll, x-editor, x-terminal, x-diff, iframe, #notices, .cm-tooltip, .cm-teaide-peek, .cds--snippet, cds-code-snippet";
+    const regions = "cds-header, cds-header-panel, #command-panel, cds-side-nav, .place, cds-modal, [slot^='node-'], .w-card-scroll, x-editor, x-terminal, x-diff, iframe, #notices, .cm-tooltip, .cm-teaide-peek, .cds--snippet, cds-code-snippet, .wb-view, .wb-document, .wb-review-files, .wb-rail, .wb-status, .wb-pane";
     const regionOf = (element) => {
       for (let at = parentOf(element); at; at = parentOf(at)) if (at.matches?.(regions)) return at;
       return null;
@@ -124,11 +126,11 @@ const probe = () =>
           }
       }
     const page = document.scrollingElement;
-    const overflow = [page, ...document.querySelectorAll(".place")]
+    const overflow = [page, ...document.querySelectorAll(".place, .wb, .wb-pane")]
       .filter((element) => element === page || shown(element))
       .filter((element) => element.scrollWidth > element.clientWidth + 1)
       .map((element) => `${describe(element)} is ${element.scrollWidth - element.clientWidth}px too wide`);
-    const ours = [...document.styleSheets].filter((sheet) => /shell\.css/.test(sheet.href ?? ""));
+    const ours = [...document.styleSheets].filter((sheet) => /shell\.css|workbench\.css/.test(sheet.href ?? ""));
     const rulesOf = (sheets) => sheets.flatMap((sheet) => [...sheet.cssRules].flatMap((rule) => (rule.cssRules && !rule.selectorText ? [...rule.cssRules] : [rule])));
     const ourRules = rulesOf(ours).filter((rule) => rule.selectorText);
     const setByUs = (element, property) => {
@@ -158,7 +160,7 @@ const probe = () =>
         if (source) spacing.push(`${describe(element)} ${property} ${value}px (${source})`);
       }
     }
-    const containers = visible.filter(({ element }) => element.matches(".cds--tile, cds-tile, .cds--page-header, .node, cds-header, [slot^='node-']"));
+    const containers = visible.filter(({ element }) => element.matches(".cds--tile, cds-tile, .cds--page-header, .node, cds-header, [slot^='node-'], .wb-pane-header, .wb-status, .wb-review-bar, .wb-review-file-header"));
     const clipped = [];
     for (const { element: container } of containers) {
       const box = container.getBoundingClientRect();
@@ -378,6 +380,57 @@ const closeOverlays = async () => {
     await frames();
   }
 };
+
+// A workspace pack: its layouts and the states the person reaches in them.
+if (workspace) {
+  const pick = async (branch) => {
+    await page.locator(`.wb-view[data-view="explorer"] cds-tree-node[data-branch="${branch}"]`).first().click({ position: { x: 80, y: 12 } });
+    await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`) || document.querySelector("#code-tabs")?.getAttribute("value") === branch, branch, 8000);
+  };
+  const switchTo = async (name) => {
+    await page.locator("#layout-menu").click();
+    await page.locator(`cds-header-menu-item[data-layout="${name}"]`).click();
+    await settled((name) => document.querySelector(".wb")?.dataset.layout === name, name, 10000);
+    await frames();
+  };
+  await settled(() => !!document.querySelector('cds-tree-node[data-branch]'), null, 60000);
+  await examine("pack-code-empty");
+  const parts = demo.file.split("/");
+  for (let at = 1; at <= parts.length; at++) await pick(parts.slice(0, at).join("/"));
+  await settled((file) => !!document.querySelector(`.wb-editors .code-editor[data-path="${file}"]:not([hidden]) .cm-content`), demo.file, 20000);
+  await examine("pack-code-file");
+  for (const view of ["search", "scm", "tests", "widgets"]) {
+    await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
+    await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"]:not([hidden])`), view, 10000);
+    await page.waitForTimeout(1500);
+    await examine(`pack-${view}`);
+  }
+  await page.locator('.wb-rail-item[data-view="explorer"]').click();
+  await page.locator(".wb-composer-field").click();
+  await page.keyboard.type(demo.goal);
+  await page.keyboard.press("Enter");
+  if (await settled(() => !!document.querySelector('.wb-view[data-view="agent"] .wb-ruling'), null, demo.wait * 3)) await examine("pack-question");
+  const ruling = page.locator('.wb-view[data-view="agent"] .wb-ruling').first();
+  if (await ruling.count()) await ruling.click();
+  const review = page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" });
+  if (await review.first().waitFor({ timeout: demo.wait * 6 }).then(() => true, () => false)) {
+    await review.first().click();
+    await settled(() => !!document.querySelector(".wb-document:not([hidden]) .wb-review-file x-diff .cm-content"), null, 10000);
+    await examine("pack-review-tab");
+  }
+  await switchTo("Review");
+  await examine("pack-review-layout");
+  await switchTo("Screens");
+  await settled(() => document.querySelectorAll(".wb-document:not([hidden]) .cds--skeleton__text").length === 0, null, 15000);
+  await examine("pack-screens");
+  await switchTo("Code");
+  console.log(`states: ${states.length} (${states.join(", ")})`);
+  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  const failed = results.filter((result) => !result.ok);
+  console.log(`${results.length - failed.length}/${results.length} layout checks passed`);
+  await browser.close();
+  process.exit(failed.length === 0 ? 0 : 1);
+}
 
 // Agents, empty.
 await go("Agents");

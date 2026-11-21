@@ -1,4 +1,5 @@
 const params = new URLSearchParams(location.search);
+if (params.get("theme") === "g10") document.documentElement.classList.add("teaide-g10");
 const token = params.get("token");
 const viewer = (() => {
   try {
