@@ -9,12 +9,13 @@ An IDE in which a person does not write code. They watch agents write it and mak
 Principles that must not be broken:
 
 - **The person reviews, not writes.** The main object on screen is a diff and the evidence for it. A whole file opens rarely, as a portal in the center of the screen. It can be edited by hand, but that is a fallback path, not the main one.
-- **One infinite canvas.** No side panels, tabs or file tree. The level of detail changes with zoom: far out is the system graph, closer are the agents, up close is the diff.
+- **A programmable workspace.** The arrangement of the screen is a program the person and agents edit, layered from TeaIDE's starter pack, team packs, the project and the person. The default is the IDE of `docs/research/visual.md`; the infinite canvas is one layout. Moving and resizing things is direct manipulation and never needs code.
 - **The links are real.** The graph is built from LSP server responses. It is not drawn by hand and not guessed by a model.
 - **Trust through evidence.** Code is not hidden. The person is shown what the machine has checked, and stops opening the code on their own.
 - **Everything is a widget.** Built-in screens and widgets the user asks the model for are assembled from one catalog of primitives and written in one language.
 - **Integrations are our own drivers, not MCP.** Each integration is a typed module with effect classes.
-- **The look is not chosen yet.** The visual direction is chosen separately, after comparing several variants of one screen. One thing is fixed: no side panels and no tabs, and motion shows state.
+- **The look is Carbon** (as decided in `docs/design.md`); programs compose closed catalogs and cannot escape it.
+- **The model decides, people approve.** Decisions are typed agent programs; consequential changes go through review or consent; without a model everything works deterministically.
 
 ## 2. Architecture and stack
 
@@ -23,8 +24,9 @@ The core is in OCaml; everything the person and the model write is in Dartea (an
 | Layer | Language | Where it runs |
 | --- | --- | --- |
 | Core: daemon, LSP servers, sandbox, policy, journal, event log, widget interpreter | OCaml 5.4, dune | Native process |
-| UI shell: canvas, camera, `Widget` tree renderer, input | Dartea | Compiled to JS, in a webview |
+| Compositor: layout geometry, input, focus, chrome catalog, surface layer of native primitives, `Widget` renderer | Dartea | Compiled to JS, in a webview |
 | Built-in screens | Dartea, the same `Widget` primitives | In phases 1–4 compiled into the shell |
+| Workspace program | Dartea, layers of `.elm` files | Interpreted in the core; only the finished desktop goes to the webview |
 | Widgets from the model | Dartea, one `.elm` file | Interpreted in the core; only the finished `Widget` tree goes to the webview |
 | Agent programs | Dartea | teagent interpreter in the core |
 | Wrappers for imperative libraries: diff, terminal, large graph | OCaml via Melange and small JS facades to the libraries | In the webview |
@@ -38,7 +40,7 @@ Existing repositories everything stands on:
 - [jongleb/dartea](https://github.com/jongleb/dartea) — an Elm-to-JS compiler without a virtual DOM: a template is cloned, and only the changed places are updated.
 - [jongleb/meltea](https://github.com/jongleb/meltea) — not used in this project; the decision was made in favor of one language for UI and widgets.
 
-**Effect boundary.** No generated code reaches the webview, and the webview has no access to the network, files or integration tokens. The shell receives a `Widget` tree from the core and sends input events back. Every widget `Cmd` originates in the core, passes through budget, journal and policy, and returns to `update` as a `Msg`.
+**Effect boundary.** No generated code reaches the webview, and the webview has no access to the network, files or integration tokens. The shell receives a `Widget` tree from the core and sends input events back. Every widget `Cmd` originates in the core, passes through budget, journal and policy, and returns to `update` as a `Msg`. Only TeaIDE's own code is compiled into the shell; reviewed or trusted user and team code is interpreted in the core like any widget.
 
 **Two executions of one language.** Dartea is compiled to JS for the shell and built-in screens, and interpreted in the core for agents and widgets. Built-in screens are written with the same `Widget` primitives, so later they can move to interpretation without a rewrite. Parity of the two backends is checked by a shared set of programs.
 
@@ -98,7 +100,7 @@ These decisions are cheap at the start and expensive later: they define the even
 4. **Anchors survive edits.** The "written by agent" block, provenance, diagnostics and agent questions are bound to text ranges. A range is stored with the document version and is recomputed through change sets; line numbers are not stored in events.
 5. **The editor element is declarative from the outside.** `x-editor` inputs: version and change sets, a list of decorations (range and kind), diagnostics, read-only mode. Outputs: a change set, cursor position, hover, completion request. Selection, scrolling and undo history live inside the element.
 6. **Undo is split by author.** Agent edits do not enter the person's undo history.
-7. **Two channels between core and shell.** The ordered log from section 3 is for what is persisted. Terminal bytes, LSP requests from the editor and cursors go through a separate non-persisted low-latency channel; they are not written to the log.
+7. **Separate channels between core and shell.** The ordered log from section 3 is for what is persisted. Terminal bytes, LSP requests from the editor and cursors go through a separate non-persisted low-latency channel; they are not written to the log. Widget frames go through the display channel (section 3).
 8. **Syntax tree in the core.** LSP gives links but answers slowly. For symbol boundaries, folding, highlighting of languages whose CodeMirror grammar is weak (OCaml, Elm), and grouping the diff by function, the core needs fast file parsing. The candidate is tree-sitter; check the existence and quality of OCaml bindings before phase 2.
 9. **Keyboard layouts.** Vim mode is attached as an extension; room for the setting is reserved from the start.
 
@@ -130,7 +132,9 @@ Melange code is not linked to Dartea directly: the boundary between them is the 
 
 ## 3. Core ↔ UI protocol
 
-The only channel is an ordered event log over WebSocket in JSON. UI state is a fold of the log, so the same log gives the timeline, replay and later collaboration.
+The persisted channel is an ordered event log over WebSocket in JSON. UI state is a fold of the log, so the same log gives the timeline, replay and later collaboration.
+
+Next to the log run two non-persisted channels: the low-latency channel (section 2, item 7) and the **display channel**, which carries frames per surface, acknowledged and not persisted (`docs/os.md` §4.4).
 
 An event from the core:
 
@@ -159,9 +163,11 @@ Event kinds in the first version:
 | `budget.tick` | Token spending |
 | `widget.installed`, `widget.msg`, `widget.cmd` | Widgets |
 
-Additionally for widgets and data sources: `source.patch` (rows of a `Bus` source changed), `widget.tree` and `widget.patch` (the core sent a widget tree or a diff of it), `widget.failed` (the file failed the type or permission check).
+Additionally for widgets and data sources: `source.patch` (rows of a `Bus` source changed), `widget.failed` (the file failed the type or permission check). `widget.tree` and `widget.patch` (the core sent a widget tree or a diff of it) go over the display channel, not the log.
 
-Commands from UI to core: `input.submit`, `decision.answer`, `diff.accept`, `diff.return`, `file.open`, `autopilot.set`, `widget.event`, `log.since`.
+For the workspace (`docs/os.md` §10): `layout.committed`, `workspace.built`, `workspace.failed`, `workspace.fell_back`, `process.spawned`, `process.signalled`, `process.exited`, `usage.sampled`, `pack.installed`, `pack.removed`, `access.requested`, `access.granted`, `model.picked`, `decision.proposed`, `decision.applied`.
+
+Commands from UI to core: `input.submit`, `decision.answer`, `diff.accept`, `diff.return`, `file.open`, `autopilot.set`, `widget.event`, `log.since`, `layout.commit`, `focus.set`, `display.attach`, `display.acks`, `surface.visibility`.
 
 **Input routing.** There is one command line, but requests are of three kinds: a task for agents, a widget, a question. `input.submit` carries the text as is; the core passes it to the model with three tools — `start_goal`, `create_widget`, `answer` — and executes the chosen one.
 
@@ -188,16 +194,22 @@ type Widget msg
     | Log LogRef
     | Graph GraphRef
     | Canvas CanvasRef (List (Widget msg))
+    | Keyed (List ( String, Widget msg ))
+    | Presenting Ref (Widget msg)
+    | DropZone { accepts : List Kind, onDrop : Ref -> msg } (Widget msg)
+    | StatusItem { icon : Icon, text : String, tip : String, onPress : Maybe msg }
 
 type Tone = Normal | Muted | Accent | Ok | Attention
 type State = Running | Queued | Done | NeedsYou | Failed
 ```
 
-`Diff`, `Log` and `Graph` are rendered by custom elements from `elements/`; controls by Web Awesome elements; the rest by Dartea markup.
+`Diff`, `Log` and `Graph` are rendered by custom elements from `elements/`; controls by Web Awesome elements; the rest by Dartea markup. `Keyed`, `Presenting`, `DropZone` and `StatusItem` come from the workspace design (`docs/os.md`): keyed lists, presentations of a `Ref`, drop targets and status bar items.
+
+Next to `Widget` stands the **`Workspace` catalog** (`docs/os.md` §2.1): the closed set of things a workspace layer declares (views, layouts with their frames and docks, rules, commands, key bindings, status items, routes, lenses, settings). A layer composes it the way a widget composes `Widget`.
 
 The `Widget` tree is serialized to JSON only as an internal format between core and shell. The model neither writes nor sees it: it writes Dartea.
 
-The kit's visual language is a draft from the first mockups, not approved, and will be replaced after the direction is chosen. So colors, fonts, radii and animations are defined as tokens in one module; no screen contains these values directly.
+The values below are the draft of the first mockups; the chosen look is Carbon, and its rules are in `docs/design.md`. Either way colors, fonts, radii and animations are defined as tokens in one module; no screen contains these values directly.
 
 | Role | Value |
 | --- | --- |
@@ -220,7 +232,7 @@ Rules:
 
 ## 5. Screens
 
-These are six states of one canvas, not six pages. The mockups are on the [design canvas](https://claude.ai/artifact/KPsUVRhZf3Rn82bNqVCq4n); the data on them is made up for illustration.
+These are layouts of the starter pack (Code, Review, Screens, Canvas), not separate pages; the person rearranges them and team packs add more (`docs/os.md` §2.7). The mockups are on the [design canvas](https://claude.ai/artifact/KPsUVRhZf3Rn82bNqVCq4n); the data on them is made up for illustration.
 
 | Screen | What is on it | How to get there |
 | --- | --- | --- |
@@ -231,7 +243,7 @@ These are six states of one canvas, not six pages. The mockups are on the [desig
 | Evidence card | Machine checks, behavior before and after, the argument between agent and reviewer, a blast-radius radar, one question with buttons | From the diff or from the queue |
 | Decision queue | A deck of questions, the autopilot switch, a list of what was accepted without the person with rollback, the timeline | The "needs you" indicator |
 
-Common to all states:
+Common to all layouts:
 
 - Corner indicators: project and branch, token budget, agent counters, minimap.
 - One command line at the bottom center. The phrase "do X" creates a goal and expands it into agent nodes.
@@ -295,7 +307,7 @@ Review is the person's main work in the product, so the diff and everything arou
 
 The radius threshold for L2 is an open question; start with 2 and tune in practice. Every auto-acceptance is visible in the list and is rolled back with one action. Irreversible effects are never accepted automatically at any level.
 
-**Timeline.** A slider over the event log: the canvas state at any moment is the fold of the log up to that `seq`.
+**Timeline.** A slider over the event log: the canvas state at any moment is the fold of the log up to that `seq`. Widget frames are not in the log, so a widget's content at a past moment needs snapshots (`docs/os.md` §10), built later.
 
 ## 8. Widgets on request
 
@@ -364,6 +376,7 @@ Rules:
 - High-frequency input (dragging, typing) is handled by the primitives in the shell; only the result goes to the core.
 - A widget that crashes during interpretation shows the error in its node and does not affect the others.
 - Each widget has an interpreter step budget per recomputation; exceeding it is a widget error, not a core hang.
+- A widget belongs to a pack with a manifest; it is compiled against exactly the manifest's calls; it declares its instancing (shared or per person) and residency (`docs/os.md` §6.2, §9).
 
 **What teagent and Dartea lack today** (judging by the README; verify against the code): a long-lived program form (today it is a one-shot `main : Task e a`), core-side subscriptions, permission checks for `Cmd` and `Sub`, interpretation of `view` that outputs a tree and a diff, the `Widget` and `Bus` modules.
 
@@ -389,8 +402,10 @@ A shared canvas is synchronized not by state but by an ordered message log. `upd
 - The second participant needs a client: the same IDE or a web viewer via a link. The web viewer is the same Dartea UI without a core and without the right to effects.
 - Effects are executed only by the core of the participant who allowed them; consent is not transferred.
 - Cursors and presence go through a separate non-persisted channel, not through the log.
+- Arrangements, focus and per-person widget instances are per person (`docs/os.md` §3, §8.1).
+- Organizations share a workspace repository of packs, layers, docs and policy (`docs/os.md` §8.2).
 
-This is the last phase. Until then the protocol only must not be broken: no UI state outside the log, except camera and selection.
+This is the last phase. Until then the protocol only must not be broken: no UI state outside the log, except the exceptions of section 14.
 
 ## 11. Phases and done criteria
 
@@ -406,6 +421,20 @@ Phases 0–4 give a product that can be shown to people; phases 5–7 turn it in
 | 5. Widgets without effects | `Widget` and `Bus` modules, interpretation of `view` in the core with tree and diff output, file generation by the model, placeholder, editing in words, watching `widgets/` | The request "progress bars for all worktrees" gives a live widget; editing the file by hand reloads it | 2–3 wk |
 | 6. Widgets with effects | `update`, `Cmd` and `Sub` in the core with permission checks, consent card, Slack and GitHub drivers, signature generator from OpenAPI | A widget with an integration asks for consent to send and cannot do what is not allowed | 3–4 wk |
 | 7. Collaboration | Shared canvas via the log, relay, web viewer | Two people see one canvas and each other's cursors; the invitation goes out in Slack | 2–3 wk |
+
+After phase 7 come the workspace OS phases of `docs/os.md` §19. Their labels are stable; the execution order is OS-1, OS-2, OS-3, OS-8, OS-4, OS-5, OS-6, OS-7, OS-9: onboarding moves right after the workspace program as the selling demo, and OS-5's least privilege lands before any third-party pack is installable (OS-6).
+
+| Phase | What we do | Done when |
+| --- | --- | --- |
+| OS-1. Layout tree | One layout tree in the compositor replaces places, the side nav and the workbench zipper; docks, grid, floating, drag with drop zones; per-person arrangements; the surface layer; the starter's chrome still in the shell as data | The person drags the Sentry widget next to the editor, pins it, reloads, and it is there; the moved editor keeps cursor and undo; nothing reaches the core during the drag |
+| OS-2. Display channel | Frames off the log; surfaces, versions, acks with one frame in flight, coalescing; rendering from wire JSON with `Html.Lazy`; keyed lists; visibility | 138 demo widgets mounted, 20 visible updating each second: every budget of `docs/os.md` §4.6 holds, and the log grows by 0 bytes from rendering |
+| OS-3. Workspace program | The `Workspace` library; the starter interpreted in the core; layers; hot reload, last good, fallback, `--safe`; workspace changes through review; Save layout as code | An agent's new status item reaches the queue with its preview, is accepted and appears within 500 ms without a reload; a broken layer keeps the last good desktop |
+| OS-8. Onboarding and native work objects | The Welcome pack, the Tour layout, the People view, access requests, the mentor, the time-to-first-merged-PR metric; Markdown docs with live widgets; native threads, issues and boards with import | Step 3 of the demo: a backend newcomer joins Dream, takes the tour, asks the mentor, gets Sentry access approved, and sees a good-first goal merged; the metric shows their time |
+| OS-4. Namespace and plumbing | `Ref` with URIs; presentations and drop zones; context menus by kind; per-person focus; the bus; "Open with…" routes; lenses | A Sentry issue dragged onto the command line starts a goal with it as context; two people follow different files and each one's Types widget follows their own |
+| OS-5. Processes and capabilities | The process table, the `os` integration, the Activity Monitor; supervision; manifests with narrowed call tables; install consent; permission diff | A looping widget is suspended from the Activity Monitor; a widget calling outside its manifest fails to build; an update that adds a tool asks for it and nothing else |
+| OS-6. Packs and org workspaces | Packs from git with a lock; a catalog; the org workspace repo; role packs; "Propose my layout to the team" | A team pack with an Incident layout installs from a git URL through consent and review and appears for everyone; a member switches role pack and keeps their arrangement |
+| OS-7. AI-native decisions | The first-launch model picker; decision programs; auto-or-propose; the coverage check as a gate; degradation | A Sentry error becomes a draft goal in the queue through a replayed decision program; with no model, every earlier OS scenario still passes |
+| OS-9. Commercial seams | One local org; seats and roles checked by the kernel; policy; usage samples; audit export; `teaide serve --headless` | A guest can view and comment but is refused on Accept; a forbidding policy makes a pack fail to build; a headless core files a draft goal with no shell attached |
 
 Ordering rule: a phase does not start until the previous phase's criterion has been shown live. Phases 1 and 2 must be useful to the author in daily work.
 
@@ -460,7 +489,8 @@ This specification describes intent; where it differs from the teagent and Darte
 - **Start with the spike** from section 12. Do not move to phase 1 until the spike result is written down and confirmed by the author.
 - **One phase at a time.** Do not lay groundwork for later phases, except what the protocol from section 3 requires.
 - **If Dartea or teagent lacks something, stop and ask for the change.** The author owns the compiler, interpreter, runtime and standard library and will extend them on request. This covers both bugs and missing features: you can always ask for anything; it is the normal path, not a last resort. Stop work on the blocked part and write the request in docs/requests.md: what is needed, why, a minimal example, what exactly is blocked, and what can be done while the change is not ready. Do not work around the gap in the IDE code and do not write temporary stubs. A fork of Dartea or teagent is allowed only for something very IDE-specific and only by the author's decision; most likely it will not be needed.
-- **All UI state is a fold of the log.** Exceptions: camera, selection, the open portal.
+- **All UI state is a fold of the log.** Exceptions: live geometry during a gesture, scroll positions, focus within a surface, selection.
+- **Every new capability is a tool with a schema;** the coverage check enforces it (`docs/os.md` §11.3).
 - **The webview has no rights.** No network requests, files or secrets on the UI side; only the connection to the core.
 - **No React and no TypeScript; controls only from the chosen kit.** Imperative libraries are attached only as custom elements in `elements/`.
 - **The look follows section 4.** A new primitive is added to the `Widget` type, not laid out in place.
@@ -483,11 +513,11 @@ These are ideas, not tasks: they are not part of the phases, and Claude Code doe
 | One widget, many surfaces | The same widget is shown in a window, in a terminal, as a Slack card, as a static snapshot via a link | The `Widget` tree is data; there can be several renderers |
 | A language profile for widgets | A widget cannot hang | A language subset with only structural recursion, checked by the compiler |
 | Canvas arrows are real | Nodes are connected into pipelines; incompatible ones do not connect | A node is a program, an arrow is a typed message channel; a program without `view` is a daemon |
-| The IDE remakes itself | A request in words changes a built-in screen; everyone has their own IDE | Built-in screens on the same primitives, rollback via the log |
 | Portable state | An agent can be put to sleep, handed to a colleague, moved to a server mid-task | `Model` is a pure value, a snapshot plus the log tail |
 | Fuzzing before install | A crashing widget does not reach the canvas | Pure `update`, random message sequences |
-| Permission diff on update | Consent is asked again only if the widget or driver gained new abilities | The compiler compares the inferred effect sets of the two versions |
 | Ready Elm packages | Charts, layouts, animations without porting | Pure Elm packages install into Dartea; first close the standard library gaps, `Array` first of all |
+
+"The IDE remakes itself" and "Permission diff on update" are no longer ideas: they are designed in `docs/os.md` §2 and §6.2.
 
 ## 16. Undecided: close before phase 1
 

@@ -1,10 +1,10 @@
 # TeaIDE as an operating system
 
-Nov 21, 2026 · architecture design, proposed; nothing here is built yet. The author's decisions it needs are in section 22.
+Nov 21, 2026 · architecture design, accepted 2026-11-21; nothing here is built yet. The author's decisions are in section 22.
 
 The direction: the IDE-style workspace from [`research/visual.md`](research/visual.md) is a starter pack, not the product. Everything on screen is movable and editable; the workspace itself is an Elm program that people and agents edit live; the core is a kernel with processes, capabilities, a namespace and a journal; the model drives the decisions and people approve them. Teams build their whole working environment on it, and a new hire's first day happens inside it.
 
-This page is the design. Section 20 is the proposed amendment to [`spec.md`](spec.md); the matching entry is in [`decisions.md`](decisions.md); the requests to Dartea and teagent are in [`requests.md`](requests.md) (R-D7–R-D11, R-T20–R-T24).
+This page is the design. Section 20 is the amendment to [`spec.md`](spec.md), applied 2026-11-21; the matching entry is in [`decisions.md`](decisions.md); the requests to Dartea and teagent are in [`requests.md`](requests.md) (R-D7–R-D11, R-T20–R-T24).
 
 ## 0. Summary
 
@@ -738,6 +738,8 @@ From the market research (in `reports/` of the author's checkout, not committed)
 
 Each phase ships something usable, keeps every invariant of 1.3, and has a done criterion shown live (spec §11's rule). The coverage check of 11.3 starts in OS-1 and grows each phase.
 
+**Execution order** (decided 2026-11-21, section 22): OS-1, OS-2, OS-3, **OS-8**, OS-4, OS-5, OS-6, OS-7, OS-9. The labels stay as numbered below; onboarding runs right after the workspace program as the selling demo, on first-party packs only. OS-5's least privilege is a hard dependency: it lands before any third-party pack is installable (OS-6).
+
 ### OS-1 · The compositor's layout tree (static starter, in the shell)
 - **Scope.** One layout tree replaces `Place`, the side nav and the Code workbench's zipper: frame with rail, three docks, a centre grid, floating; the operations of 3.3 with drop zones and sashes; `layout.commit` and `layout.committed` with per-person storage; the surface layer for editor, terminal, diff, preview and canvas; Reset, named layouts, the layout menu. The starter's desktop is still Elm code in the shell (data, not yet interpreted), built on whatever chrome the visual work has landed by then.
 - **Done when.** The person drags the Sentry widget next to the editor, pins it, reloads, and it is there; the editor in a moved tab keeps its cursor and undo; nothing reaches the core during the drag.
@@ -794,7 +796,7 @@ Each phase ships something usable, keeps every invariant of 1.3, and has a done 
 
 ## 20. Proposed amendment to `docs/spec.md`
 
-Not applied; for the author to accept, change or refuse. Section numbers are spec.md's.
+Applied to `spec.md` on 2026-11-21, with the phase order of section 22, answer 10. Section numbers are spec.md's.
 
 **§1, principles.** Replace "One infinite canvas" and "The look is not chosen yet" with:
 - **A programmable workspace.** The arrangement of the screen is a program the person and agents edit, layered from TeaIDE's starter pack, team packs, the project and the person. The default is the IDE of `docs/research/visual.md`; the infinite canvas is one layout. Moving and resizing things is direct manipulation and never needs code.
@@ -836,18 +838,20 @@ Written in full in [`requests.md`](requests.md):
 | R-T23 | `Time.every` in the interpreter | clocks in status items and widgets | nothing |
 | R-T24 | Typed answers from a session | decision programs | OS-7 |
 
-## 22. Open questions for the author
+## 22. Decisions
 
-1. **Accept the inversion?** The shell becomes a compositor and the chrome a workspace program, with spec §1's canvas as one layout (section 20). This overrides "no side panels and no tabs".
-2. **Frames off the log** (4.4): rendering output leaves the journal, so the timeline no longer shows widget content at a past moment unless image snapshots (section 10) are built. Accept?
-3. **Where the starter's chrome code lives during OS-1 and OS-2**: in the shell as data (proposed), until OS-3 moves it into the interpreted starter.
-4. **Compile trusted code into the shell?** The recommendation is no, with a worker tier only if measurement asks (4.7). Agree?
-5. **The person's layer files** under `~/.config/teaide/` (proposed) or inside the project's `.teaide/` excluded from git?
-6. **Seats and names**: Full, Member, Guest as billing classes, and approver, builder, member, guest as roles (section 15).
-7. **Native work objects storage**: in the org workspace's git (JSONL with union merge) or in the relay by default (section 13).
-8. **Onboarding as Step 3 of the demo**, on Dream (section 12)?
-9. **Decision budgets**: who pre-approves the budget for auto-applied decisions (the person, the org), and its default.
-10. **Order**: OS-1 to OS-9 as listed, or onboarding (OS-8) earlier as the selling demo, with OS-5's least privilege before any third-party pack is installable (a hard dependency either way).
+The author accepted every recommended answer on 2026-11-21 (`decisions.md`).
+
+1. **The inversion?** Accepted: the shell is a compositor, the chrome a workspace program, the canvas one layout (section 20 is applied to spec.md).
+2. **Frames off the log?** Accepted: frames move to the display channel (4.4); past widget content in the timeline needs image snapshots (section 10), later.
+3. **The starter's chrome during OS-1 and OS-2?** In the shell as data, until OS-3 moves it into the interpreted starter.
+4. **Compile trusted code into the shell?** No: it is interpreted in the core; a worker tier only if measurement asks (4.7).
+5. **The person's layer files?** Under `~/.config/teaide/`, synced through the network (`docs/network.md`, in progress).
+6. **Seats and roles?** Seats Full, Member, Guest; roles approver, builder, member, guest (section 15).
+7. **Native work objects storage?** In the org workspace's git by default, as JSONL with union merge (section 13).
+8. **Onboarding?** Step 3 of the demo, on Dream (section 12).
+9. **Budgets for auto-applied decisions?** By default the person approves for their own screen; the org sets the ceiling (11.2).
+10. **Order?** Onboarding (OS-8) moves right after OS-3 as the selling demo; OS-5's least privilege lands before any third-party pack is installable (section 19).
 
 ## Appendix A. Core interfaces (OCaml sketch)
 
