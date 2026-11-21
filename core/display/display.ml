@@ -38,7 +38,7 @@ type kept = { version : int; tree : Yojson.Safe.t; length : int Lazy.t }
 type standing = Attached | Detached
 
 type t = {
-  surfaces : (string, kept list) Hashtbl.t;  (** Each surface's latest frames, newest first, at most [depth]. *)
+  surfaces : (string, kept list) Hashtbl.t;  (** Each surface's latest frames, newest first, at most four. *)
   sessions : (int, session) Hashtbl.t;
   clock : int ref;  (** The last version given; seeded with the start time in microseconds, so a restarted core never gives a version an earlier core gave. *)
   counter : int ref;
@@ -53,8 +53,6 @@ and session = {
   mutable standing : standing;
 }
 
-let depth = 4
-
 let create () =
   {
     surfaces = Hashtbl.create 64;
@@ -64,11 +62,14 @@ let create () =
     sighting = Lwt_condition.create ();
   }
 
-let latest t key = Option.bind (Hashtbl.find_opt t.surfaces key) (function [] -> None | kept :: _ -> Some kept)
 let lane session key = Option.value ~default:Lane.empty (Hashtbl.find_opt session.lanes key)
 
 let advanced session key =
-  let lane, frame = Lane.next ~latest:(Option.map (fun kept -> (kept.version, kept)) (latest session.display key)) (lane session key) in
+  let lane, frame =
+    Lane.next
+      ~latest:(Option.bind (Hashtbl.find_opt session.display.surfaces key) (function [] -> None | kept :: _ -> Some (kept.version, kept)))
+      (lane session key)
+  in
   Hashtbl.replace session.lanes key lane;
   Option.iter
     (fun (frame : kept Lane.frame) ->
@@ -93,7 +94,7 @@ let publish t (Protocol.Widget_id key) tree =
   | known ->
       incr t.clock;
       let kept = { version = !(t.clock); tree; length = lazy (String.length (Yojson.Safe.to_string tree)) } in
-      Hashtbl.replace t.surfaces key (List.filteri (fun at _ -> at < depth) (kept :: Option.value ~default:[] known));
+      Hashtbl.replace t.surfaces key (List.filteri (fun at _ -> at < 4) (kept :: Option.value ~default:[] known));
       Hashtbl.iter (fun _ session -> advanced session key) t.sessions
 
 let shown t (Protocol.Widget_id key) =

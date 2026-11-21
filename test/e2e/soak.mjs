@@ -1,6 +1,7 @@
 // A long run of the Step 1 demo (taxonomy, every demo widget, the taxonomy demo world): a browser on the Widgets page
 // scrolls to another place every few seconds, so cards mount and unmount while the integrations refresh their data
-// every 3 s; the core's resident memory is sampled all along and must not keep growing after the warm-up.
+// every 3 s; the core's memory (its physical footprint on macOS, which counts compressed pages, else its resident set) is
+// sampled all along and must not keep growing after the warm-up.
 // Usage: node soak.mjs [build dir]. SOAK_MINUTES (default 10), SOAK_WARMUP_MINUTES (default 2) and SOAK_BOUND_MB
 // (default 64: the most the core may grow from the end of the warm-up to the end) tune it; the curve is printed.
 import { chromium } from "playwright-core";
@@ -47,7 +48,12 @@ const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(
 });
 process.on("exit", () => child.kill());
 const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
-const resident = () => Number(execFileSync("ps", ["-o", "rss=", "-p", String(child.pid)], { encoding: "utf8" }).trim()) / 1024;
+const resident = () => {
+  const rss = Number(execFileSync("ps", ["-o", "rss=", "-p", String(child.pid)], { encoding: "utf8" }).trim()) / 1024;
+  if (process.platform !== "darwin") return { rss, footprint: rss };
+  const found = /Footprint: ([\d.]+) (KB|MB|GB)/.exec(execFileSync("footprint", ["-p", String(child.pid)], { encoding: "utf8" }));
+  return { rss, footprint: found === null ? rss : Number(found[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[found[2]] };
+};
 const logged = () => {
   try {
     return statSync(join(project, ".teaide/log/events.jsonl")).size;
@@ -67,8 +73,14 @@ await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].fi
 const samples = [];
 const began = Date.now();
 let place = 0;
+const sampled = () => {
+  const sample = { minute: (Date.now() - began) / 60000, ...resident(), log: logged(), frames };
+  console.log(`${sample.minute.toFixed(1).padStart(6)}   ${sample.footprint.toFixed(1).padStart(12)}   ${sample.rss.toFixed(1).padStart(7)}   ${String(sample.log).padStart(9)}   ${String(sample.frames).padStart(14)}`);
+  samples.push(sample);
+};
+console.log("minute   footprint MB    RSS MB   log bytes   display frames");
 while (Date.now() - began < minutes * 60000) {
-  samples.push({ minute: (Date.now() - began) / 60000, rss: resident(), log: logged(), frames });
+  sampled();
   for (let tick = 0; tick < 3; tick++) {
     place = (place + 7) % 23;
     await page.evaluate((place) => {
@@ -78,16 +90,14 @@ while (Date.now() - began < minutes * 60000) {
     await page.waitForTimeout(5000);
   }
 }
-samples.push({ minute: (Date.now() - began) / 60000, rss: resident(), log: logged(), frames });
+sampled();
 await browser.close();
 
-console.log("minute   core RSS MB   log bytes   display frames");
-for (const sample of samples) console.log(`${sample.minute.toFixed(1).padStart(6)}   ${sample.rss.toFixed(1).padStart(11)}   ${String(sample.log).padStart(9)}   ${String(sample.frames).padStart(14)}`);
 const settled = samples.find((sample) => sample.minute >= warmup) ?? samples[0];
 const last = samples[samples.length - 1];
-const peak = Math.max(...samples.map((sample) => sample.rss));
-console.log(`after the warm-up (${settled.minute.toFixed(1)} min) ${settled.rss.toFixed(1)} MB, at the end ${last.rss.toFixed(1)} MB, peak ${peak.toFixed(1)} MB; the log grew ${last.log - settled.log} bytes meanwhile`);
-const ok = last.rss - settled.rss <= bound;
-console.log(`${ok ? "ok  " : "FAIL"}  the core's memory grows at most ${bound} MB over ${minutes - warmup} minutes after the warm-up — ${(last.rss - settled.rss).toFixed(1)} MB`);
+const peak = Math.max(...samples.map((sample) => sample.footprint));
+console.log(`after the warm-up (${settled.minute.toFixed(1)} min) ${settled.footprint.toFixed(1)} MB, at the end ${last.footprint.toFixed(1)} MB, peak ${peak.toFixed(1)} MB (physical footprint, compressed pages included); the log grew ${last.log - settled.log} bytes meanwhile`);
+const ok = last.footprint - settled.footprint <= bound;
+console.log(`${ok ? "ok  " : "FAIL"}  the core's memory grows at most ${bound} MB over ${minutes - warmup} minutes after the warm-up — ${(last.footprint - settled.footprint).toFixed(1)} MB`);
 child.kill();
 process.exit(ok ? 0 : 1);

@@ -49,11 +49,6 @@ drawn decoder tree =
             Html.text (Decode.errorToString error)
 
 
-nodeByNode : Widget.Wiring Msg -> Decode.Decoder (Widget.Widget Msg)
-nodeByNode wiring =
-    Widget.fromWire wiring []
-
-
 main : Program () Model Msg
 main =
     Browser.element
@@ -75,7 +70,7 @@ main =
         , view =
             \model ->
                 Html.div []
-                    [ Html.div [ id "patched" ] [ drawn nodeByNode model.patched ]
+                    [ Html.div [ id "patched" ] [ drawn (\wiring -> Widget.fromWire wiring []) model.patched ]
                     , Html.Keyed.node "div" [ id "fresh" ] [ ( String.fromInt model.step, drawn Widget.whole model.fresh ) ]
                     ]
         , subscriptions = \_ -> trees Received
