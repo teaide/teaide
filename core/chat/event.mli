@@ -7,6 +7,10 @@ type turn =
   | Answered of { reply_to : Ulid.t; text : string; sources : Protocol.citation list; tokens : int }
   | Unanswered of { reply_to : Ulid.t; fault : Protocol.question_fault }
 
+(** A worktree of the project, as a path relative to its main checkout (["."] for the checkout itself,
+    [".teaide/worktrees/<name>"] for an agent's, never absolute), and the branch checked out there, if any. *)
+type place = private { worktree : string; branch : string option }
+
 type pin = Pinned | Unpinned
 type shelf = Active | Archived
 type visibility = Private | Shared
@@ -20,6 +24,8 @@ type change =
   | Visibility of visibility
   | Deleted  (** A tombstone; it counts only when the conversation's starter wrote it. *)
   | Hidden  (** Hidden on this checkout; never published. *)
+  | Placed of { project : Ulid.t; place : place }  (** Where it started: the project's identity and the worktree; the earliest counts. *)
+  | Linked of place  (** A worktree a goal started from it works in. *)
 
 type t = { id : Ulid.t; conversation : Ulid.t; stamp : Stamp.t; author : Author.t; change : change }
 
@@ -32,8 +38,10 @@ type refusal =
   | Bad_id of { field : string; refusal : Ulid.refusal }
   | Bad_author of Author.refusal
   | Bad_part of { field : string; fault : Protocol.fault }
+  | Bad_place of string  (** A worktree path that is empty or absolute. *)
   | Unknown_change of string
 
+val place : worktree:string -> branch:string option -> (place, [> `Event of refusal ]) result
 val compare : t -> t -> int
 val reach : t -> reach
 val to_json : t -> Yojson.Safe.t

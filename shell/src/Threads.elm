@@ -3,7 +3,7 @@ module Threads exposing (Action(..), Event(..), Listing(..), Panel, Row, decode,
 {-| The history of Ask threads, as Zed's history panel lists them: a search, which threads (recent, pinned, shared, archived), and a row per thread with its title, time, who started it, the avatars of everyone who wrote in it, a Shared tag and an overflow menu.
 -}
 
-import Conversation exposing (Author(..), Pin(..), Shelf(..), Visibility(..))
+import Conversation exposing (Author(..), Pin(..), Place, Shelf(..), Visibility(..))
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
@@ -24,7 +24,9 @@ type alias Row =
     { id : String
     , title : String
     , updated : String
-    , origin : Author
+    , starter : Author
+    , origin : Maybe Place
+    , linked : List Place
     , authors : List Author
     , turns : Int
     , pin : Pin
@@ -33,10 +35,10 @@ type alias Row =
     }
 
 
-{-| What the panel searches for, which threads it lists, and what the core answered.
+{-| What the panel searches for, which threads and which worktree it lists, and what the core answered, with every worktree that has threads.
 -}
 type alias Panel =
-    { query : String, listing : Listing, rows : List Row, total : Int }
+    { query : String, listing : Listing, worktree : Maybe String, rows : List Row, total : Int, places : List Place }
 
 
 {-| What can be done to one thread from its overflow menu.
@@ -57,12 +59,13 @@ type Event
     = Opened String
     | Searched String
     | Listed Listing
+    | Located (Maybe String)
     | Acted Row Action
 
 
 empty : Panel
 empty =
-    { query = "", listing = Recent, rows = [], total = 0 }
+    { query = "", listing = Recent, worktree = Nothing, rows = [], total = 0, places = [] }
 
 
 source : Panel -> String
@@ -88,11 +91,12 @@ source panel =
                         )
                   )
                 , ( "limit", Encode.int 50 )
+                , ( "worktree", Maybe.withDefault Encode.null (Maybe.map Encode.string panel.worktree) )
                 ]
             )
 
 
-decode : Decode.Decoder ( List Row, Int )
+decode : Decode.Decoder { rows : List Row, total : Int, places : List Place }
 decode =
     let
         word yes no wanted =
@@ -108,19 +112,26 @@ decode =
 
         row =
             Decode.map8
-                (\id title updated origin authors turns ( pin, shelf ) visibility ->
-                    { id = id, title = title, updated = updated, origin = origin, authors = authors, turns = turns, pin = pin, shelf = shelf, visibility = visibility }
+                (\id title updated ( starter, origin, linked ) authors turns ( pin, shelf ) visibility ->
+                    { id = id, title = title, updated = updated, starter = starter, origin = origin, linked = linked, authors = authors, turns = turns, pin = pin, shelf = shelf, visibility = visibility }
                 )
                 (Decode.field "id" Decode.string)
                 (Decode.field "title" Decode.string)
                 (Decode.field "updated" Decode.string)
-                (Decode.field "origin" Conversation.author)
+                (Decode.map3 (\starter origin linked -> ( starter, origin, linked ))
+                    (Decode.field "starter" Conversation.author)
+                    (Decode.field "origin" (Decode.nullable Conversation.place))
+                    (Decode.field "linked" (Decode.list Conversation.place))
+                )
                 (Decode.field "authors" (Decode.list Conversation.author))
                 (Decode.field "turns" Decode.int)
                 (Decode.map2 Tuple.pair (Decode.field "pin" (word Pinned Unpinned "pinned")) (Decode.field "shelf" (word Archived Current "archived")))
                 (Decode.field "visibility" (word Shared Private "shared"))
     in
-    Decode.map2 Tuple.pair (Decode.field "threads" (Decode.list row)) (Decode.field "total" Decode.int)
+    Decode.map3 (\rows total places -> { rows = rows, total = total, places = places })
+        (Decode.field "threads" (Decode.list row))
+        (Decode.field "total" Decode.int)
+        (Decode.field "places" (Decode.list Conversation.place))
 
 
 view : (Event -> msg) -> Panel -> Html msg
@@ -201,7 +212,20 @@ view wrap panel =
                                )
                         )
                     , Html.span [ class "cds--type-label-01 tone-muted" ]
-                        [ Html.text (when row.updated ++ " · " ++ name row.origin ++ " · " ++ String.fromInt row.turns ++ " turns") ]
+                        [ Html.text (when row.updated ++ " · " ++ name row.starter ++ " · " ++ String.fromInt row.turns ++ " turns") ]
+                    , Html.span [ class "cds--type-label-01 tone-muted threads-place" ]
+                        [ Html.text
+                            (String.join ", "
+                                (Maybe.withDefault [] (Maybe.map (\at -> [ "Started on " ++ Conversation.placeText at ]) row.origin)
+                                    ++ (if List.isEmpty row.linked then
+                                            []
+
+                                        else
+                                            [ String.fromInt (List.length row.linked) ++ " agent worktrees" ]
+                                       )
+                                )
+                            )
+                        ]
                     , Html.div [ class "cds--stack-horizontal cds--stack-scale-2 threads-authors" ]
                         (List.filterMap
                             (\who ->
@@ -271,6 +295,42 @@ view wrap panel =
                     )
                 ]
                 [ switcherItem Recent "recent" "Recent", switcherItem PinnedOnly "pinned" "Pinned", switcherItem SharedOnly "shared" "Shared", switcherItem ArchivedOnly "archived" "Archived" ]
+            , Html.node "cds-dropdown"
+                [ id "threads-worktree"
+                , attribute "size" "sm"
+                , attribute "title-text" "Worktree"
+                , attribute "label" "All worktrees"
+                , attribute "value" (Maybe.withDefault "" panel.worktree)
+                , Html.Events.on "cds-dropdown-selected"
+                    (Decode.at [ "detail", "item", "value" ] Decode.string
+                        |> Decode.map
+                            (\value ->
+                                wrap
+                                    (Located
+                                        (if value == "" then
+                                            Nothing
+
+                                         else
+                                            Just value
+                                        )
+                                    )
+                            )
+                    )
+                ]
+                (Html.node "cds-dropdown-item" [ attribute "value" "" ] [ Html.text "All worktrees" ]
+                    :: List.map (\at -> Html.node "cds-dropdown-item" [ attribute "value" at.worktree ] [ Html.text (Conversation.placeText at) ])
+                        (List.foldl
+                            (\at kept ->
+                                if List.any (\known -> known.worktree == at.worktree) kept then
+                                    kept
+
+                                else
+                                    kept ++ [ at ]
+                            )
+                            []
+                            panel.places
+                        )
+                )
             , case ( panel.rows, panel.query ) of
                 ( [], "" ) ->
                     Html.node "clabs-empty-state"

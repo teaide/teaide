@@ -414,12 +414,31 @@
     }
   ],
   "threads": {
+    "project": "01GGA72RNGZDN924XPGET5TH6Z",
     "replica": "01K9XFT7G0VWHC06MQNYQ1EBKQ",
     "conversations": [
       {
         "shared": false,
         "id": "01KA8E0980VBVQK281GQ6RV5KB",
         "events": [
+          {
+            "id": "01KA8E0980A2MK20P9W0Y1PYM7",
+            "conversation": "01KA8E0980VBVQK281GQ6RV5KB",
+            "time": 1763367200000,
+            "count": 0,
+            "author": {
+              "tag": "person",
+              "key": "01K9XFT7G0VWHC06MQNYQ1EBKQ:p1",
+              "name": "@owner",
+              "colour": "purple"
+            },
+            "change": {
+              "tag": "placed",
+              "project": "01GGA72RNGZDN924XPGET5TH6Z",
+              "worktree": ".",
+              "branch": "main"
+            }
+          },
           {
             "id": "01KA8E1GA0YZ0JQYJYAPJSBRNE",
             "conversation": "01KA8E0980VBVQK281GQ6RV5KB",
@@ -571,6 +590,24 @@
         "id": "01KAB0D080NZBWZ7PBHASP3JG1",
         "events": [
           {
+            "id": "01KAB0D080QV87D120BZ70J3PE",
+            "conversation": "01KAB0D080NZBWZ7PBHASP3JG1",
+            "time": 1763453600000,
+            "count": 0,
+            "author": {
+              "tag": "person",
+              "key": "01K9XFT7G0VWHC06MQNYQ1EBKQ:p1",
+              "name": "@owner",
+              "colour": "purple"
+            },
+            "change": {
+              "tag": "placed",
+              "project": "01GGA72RNGZDN924XPGET5TH6Z",
+              "worktree": ".",
+              "branch": "main"
+            }
+          },
+          {
             "id": "01KAB0E7A04KWT4E3S18AYMCDR",
             "conversation": "01KAB0D080NZBWZ7PBHASP3JG1",
             "time": 1763453640000,
@@ -686,6 +723,58 @@
         "id": "01K9Y4DD80W86FQWTFX7E41WS3",
         "events": [
           {
+            "id": "01K9Y4DD80MAN8D629EGCR8X6C",
+            "conversation": "01K9Y4DD80W86FQWTFX7E41WS3",
+            "time": 1763021600000,
+            "count": 0,
+            "author": {
+              "tag": "person",
+              "key": "01K9XFT7G0VWHC06MQNYQ1EBKQ:p1",
+              "name": "@owner",
+              "colour": "purple"
+            },
+            "change": {
+              "tag": "placed",
+              "project": "01GGA72RNGZDN924XPGET5TH6Z",
+              "worktree": ".",
+              "branch": "main"
+            }
+          },
+          {
+            "id": "01K9Y4PJ70RCDHTHXFRY5HVR9V",
+            "conversation": "01K9Y4DD80W86FQWTFX7E41WS3",
+            "time": 1763021900000,
+            "count": 0,
+            "author": {
+              "tag": "person",
+              "key": "01K9XFT7G0VWHC06MQNYQ1EBKQ:p1",
+              "name": "@owner",
+              "colour": "purple"
+            },
+            "change": {
+              "tag": "linked",
+              "worktree": ".teaide/worktrees/g2",
+              "branch": "teaide/g2"
+            }
+          },
+          {
+            "id": "01K9Y4PJ71D22GGW690EGC2E1S",
+            "conversation": "01K9Y4DD80W86FQWTFX7E41WS3",
+            "time": 1763021900001,
+            "count": 0,
+            "author": {
+              "tag": "person",
+              "key": "01K9XFT7G0VWHC06MQNYQ1EBKQ:p1",
+              "name": "@owner",
+              "colour": "purple"
+            },
+            "change": {
+              "tag": "linked",
+              "worktree": ".teaide/worktrees/g2-a3",
+              "branch": "teaide/g2-a3"
+            }
+          },
+          {
             "id": "01K9Y4EMA0WQRGBY4JMWGGDWR3",
             "conversation": "01K9Y4DD80W86FQWTFX7E41WS3",
             "time": 1763021640000,
@@ -734,6 +823,24 @@
         "shared": false,
         "id": "01K9PD7880KGNT7SN9B9EJDAYZ",
         "events": [
+          {
+            "id": "01K9PD78801GAE0CYK4SCC82KZ",
+            "conversation": "01K9PD7880KGNT7SN9B9EJDAYZ",
+            "time": 1762762400000,
+            "count": 0,
+            "author": {
+              "tag": "person",
+              "key": "01K9XFT7G0VWHC06MQNYQ1EBKQ:p1",
+              "name": "@owner",
+              "colour": "purple"
+            },
+            "change": {
+              "tag": "placed",
+              "project": "01GGA72RNGZDN924XPGET5TH6Z",
+              "worktree": ".",
+              "branch": "main"
+            }
+          },
           {
             "id": "01K9PD8FA0749FTNDDJB8JC4AD",
             "conversation": "01K9PD7880KGNT7SN9B9EJDAYZ",

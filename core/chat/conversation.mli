@@ -12,6 +12,9 @@ type fate =
 
 type fork = { source : Ulid.t; through : Ulid.t }
 
+(** Where the conversation started: the project's identity and the worktree. *)
+type origin = { project : Ulid.t; place : Event.place }
+
 type t = private {
   id : Ulid.t;
   title : string;  (** The latest title written, else the first thing said, cut to 80 bytes. *)
@@ -25,6 +28,8 @@ type t = private {
   visibility : Event.visibility;
   fate : fate;
   fork : fork option;
+  origin : origin option;  (** None for a conversation from before origins were written. *)
+  linked : Event.place list;  (** The worktrees goals started from it work in, in the order they were linked. *)
 }
 
 val of_events : Event.t -> Event.t list -> t

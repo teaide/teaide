@@ -18,6 +18,12 @@ type step =
   | Showing of Chat.Event.visibility
   | Delete
   | Hide
+  | Place of string * string option
+  | Link of string * string option
+
+let worktree = Gen.oneof_list [ "."; ".teaide/worktrees/g1"; ".teaide/worktrees/g1-a2"; "../beside" ]
+let branch = Gen.oneof_list [ None; Some "main"; Some "teaide/g1"; Some "teaide/g1-a2" ]
+let located worktree branch = match Chat.Event.place ~worktree ~branch with Ok place -> place | Error (`Event _) -> Test.fail_reportf "the place %S did not parse" worktree
 
 let step =
   Gen.(
@@ -31,6 +37,8 @@ let step =
         (1, map (fun shown -> Showing shown) (oneof_list [ Chat.Event.Private; Shared ]));
         (1, pure Delete);
         (1, pure Hide);
+        (1, map2 (fun worktree branch -> Place (worktree, branch)) worktree branch);
+        (1, map2 (fun worktree branch -> Link (worktree, branch)) worktree branch);
       ])
 
 let run =
@@ -59,6 +67,8 @@ let simulated script =
         | Showing shown, _ -> Visibility shown
         | Delete, _ -> Deleted
         | Hide, _ -> Hidden
+        | Place (worktree, branch), _ -> Placed { project = ulid 1 "project000"; place = located worktree branch }
+        | Link (worktree, branch), _ -> Linked (located worktree branch)
       in
       ({ id; conversation = conversations.(which); stamp; author = (match step with Answer _ -> Chat.Author.assistant ~model:"replay" | _ -> person machine); change }
         : Chat.Event.t))
@@ -157,6 +167,11 @@ let () =
           Chat.Ulid.time id = time
           && Result.map Chat.Ulid.to_string (Chat.Ulid.of_string (String.lowercase_ascii (Chat.Ulid.to_string id))) = Ok (Chat.Ulid.to_string id)
           && Chat.Ulid.compare (ulid time entropy) (ulid (time + 1) entropy) < 0 || time = 0xFFFF_FFFF_FFFF);
+      Test.make ~name:"a place is relative to the main checkout: an absolute or empty worktree is refused" ~count:(Pbt.count 300) Pbt.utf8 (fun text ->
+          match Chat.Event.place ~worktree:text ~branch:(Some "main") with
+          | Ok place -> place.worktree = text && text <> "" && not (String.starts_with ~prefix:"/" text)
+          | Error (`Event (Bad_place _)) -> text = "" || String.starts_with ~prefix:"/" text
+          | Error (`Event _) -> false);
       Test.make ~name:"a clock reading is later than the one before, whatever the wall clock says" ~count:(Pbt.count 500)
         Gen.(list_size (int_range 1 30) (int_range 0 1000))
         (fun walls ->
@@ -210,7 +225,13 @@ let () =
               Option.fold ~none:true ~some:(fun title -> title = c.title) (newest (function Titled title -> Some title | _ -> None))
               && Option.value ~default:Chat.Event.Private (newest (function Visibility shown -> Some shown | _ -> None)) = c.visibility
               && Option.value ~default:Chat.Event.Unpinned (newest (function Pin pin -> Some pin | _ -> None)) = c.pin
-              && Option.value ~default:Chat.Event.Active (newest (function Shelf shelf -> Some shelf | _ -> None)) = c.shelf)
+              && Option.value ~default:Chat.Event.Active (newest (function Shelf shelf -> Some shelf | _ -> None)) = c.shelf
+              && (c.origin |> Option.map (fun (origin : Chat.Conversation.origin) -> origin.place))
+                 = List.find_map
+                     (fun (event : Chat.Event.t) -> match event.change with Placed { place; _ } -> Some place | _ -> None)
+                     (List.sort Chat.Event.compare mine)
+              && List.sort compare c.linked
+                 = List.sort_uniq compare (List.filter_map (fun (event : Chat.Event.t) -> match event.change with Linked place -> Some place | _ -> None) mine))
             (Chat.Ledger.conversations ledger));
       Test.make ~name:"a sheet reads back as the events written, sorted, once each" ~count:(Pbt.count 300) ~print:print_run run (fun script ->
           let events = simulated script in
@@ -351,13 +372,14 @@ let () =
                    | `Threaded -> [ asked (Some (Conversation_id "01JD00000000000000000000AA")) ])
                  questions)
           in
-          let replica = ulid 1_700_000_000_000 "replica000" in
-          let once = Chat.Migration.events ~replica ~asker:(person 0) log and twice = Chat.Migration.events ~replica ~asker:(person 0) log in
+          let identity : Chat.Home.identity = { project = ulid 1_700_000_000_000 "project000"; checkout = ulid 1_700_000_000_000 "replica000" } in
+          let once = Chat.Migration.events ~identity ~asker:(person 0) log and twice = Chat.Migration.events ~identity ~asker:(person 0) log in
           let both = ledger (once @ twice) in
           let expected = List.length (List.filter (fun (_, _, fate) -> fate <> `Threaded) questions) in
           written once = written twice
           && Chat.Ledger.size both = List.length once
           && List.length (Chat.Ledger.conversations both) = expected
+          && List.for_all (fun (c : Chat.Conversation.t) -> Option.map (fun (origin : Chat.Conversation.origin) -> origin.place.worktree) c.origin = Some ".") (Chat.Ledger.conversations both)
           && List.for_all
                (fun (c : Chat.Conversation.t) ->
                  match c.turns with

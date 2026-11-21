@@ -454,12 +454,14 @@ let host log ~session ~project agents converse ~owner hub =
               needed "text" arguments (fun text ->
                   answered
                     (Converse.reply converse ~author:owner ~context:(Yojson.Safe.Util.member "context" arguments) (Conversation_id thread) text))));
-      tool "threads" "Ask threads, newest first: title, who started and wrote in each, turns, whether pinned, archived or shared."
+      tool "threads" "Ask threads, newest first: title, who started and wrote in each, the worktree and branch each started on and the agent worktrees linked to it, turns, whether pinned, archived or shared, and every worktree with threads."
         Integration.Client.Reads
         [
           ("query", Text, "Words every listed thread contains.");
           ("state", One_of [ "current"; "pinned"; "archived"; "shared"; "all" ], "Which threads: current (the default, pinned first), pinned, archived, shared or all.");
           ("limit", Whole, "At most this many; 50 by default.");
+          ("worktree", Text, "Only threads started in or linked to this worktree, relative to the main checkout: . or .teaide/worktrees/g3-a5.");
+          ("branch", Text, "Only threads started on or linked to this branch, such as main or teaide/g3-a5.");
         ]
         []
         (fun arguments ->
@@ -468,7 +470,16 @@ let host log ~session ~project agents converse ~owner hub =
               [ ("current", Converse.Current); ("pinned", Pinned); ("archived", Archived); ("shared", Shared); ("all", All) ]
           with
           | Some listing ->
-              Lwt.return_ok (Converse.listed converse ~query:(text "query" arguments) listing ~limit:(Option.value ~default:50 (number "limit" arguments)))
+              let given key = Option.bind (text key arguments) (fun value -> match String.trim value with "" -> None | value -> Some value) in
+              Lwt.return_ok
+                (Converse.listed converse
+                   {
+                     query = text "query" arguments;
+                     listing;
+                     worktree = given "worktree";
+                     branch = given "branch";
+                     limit = Option.value ~default:50 (number "limit" arguments);
+                   })
           | None -> Lwt.return_error (failed "unknown_state" [ ("state", Yojson.Safe.Util.member "state" arguments) ]));
       tool "thread" "One thread: every turn with its author, the answers with their sources, what is being answered now, and its settings; or the threads a commit names in its TeaIDE-Thread trailers."
         Integration.Client.Reads

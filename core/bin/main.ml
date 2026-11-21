@@ -131,5 +131,5 @@ let () =
              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
              Integration.Hub.serving hub ~origin:started.origin;
              Lwt.async (fun () -> Widgets.Host.run host);
-             Lwt.async (fun () -> Converse.watch converse);
+             Lwt.async (fun () -> Converse.watch converse ~owner);
              started.stopped))

@@ -1,6 +1,7 @@
 type turn = { id : Ulid.t; stamp : Stamp.t; author : Author.t; turn : Event.turn; quoted : Ulid.t option }
 type fate = Live | Deleted | Hidden
 type fork = { source : Ulid.t; through : Ulid.t }
+type origin = { project : Ulid.t; place : Event.place }
 
 type t = {
   id : Ulid.t;
@@ -15,6 +16,8 @@ type t = {
   visibility : Event.visibility;
   fate : fate;
   fork : fork option;
+  origin : origin option;
+  linked : Event.place list;
 }
 
 let of_events first rest =
@@ -40,7 +43,7 @@ let of_events first rest =
       (fun (event : Event.t) ->
         match event.change with
         | Turn { turn; quoted } -> Some { id = event.id; stamp = event.stamp; author = event.author; turn; quoted }
-        | Forked _ | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden -> None)
+        | Forked _ | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> None)
       events
   in
   let starter =
@@ -49,7 +52,7 @@ let of_events first rest =
          (fun (event : Event.t) ->
            match event.change with
            | Turn { turn = Said _; _ } | Forked _ -> Some event.author
-           | Turn { turn = Answered _ | Unanswered _; _ } | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden -> None)
+           | Turn { turn = Answered _ | Unanswered _; _ } | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> None)
          events)
   in
   let said =
@@ -84,4 +87,9 @@ let of_events first rest =
       | false, true -> Hidden
       | false, false -> Live);
     fork = List.find_map (fun (event : Event.t) -> match event.change with Forked { source; through } -> Some { source; through } | _ -> None) events;
+    origin = List.find_map (fun (event : Event.t) -> match event.change with Placed { project; place } -> Some { project; place } | _ -> None) events;
+    linked =
+      List.fold_left
+        (fun known (event : Event.t) -> match event.change with Linked place when not (List.mem place known) -> known @ [ place ] | _ -> known)
+        [] events;
   }

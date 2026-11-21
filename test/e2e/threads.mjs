@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, exis
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { start, stop } from "./harness.mjs";
 
 // Ask threads on the replay provider: a question and its follow-ups in one thread, search, rename, pin, archive,
@@ -125,6 +126,30 @@ check(
 const shared = seeded.find((t) => t.title === "Silent 500s in the API routes");
 check("the shared sheet imported with both of its authors", shared?.visibility === "shared" && shared.authors.filter((a) => a.tag === "person").map((a) => a.name).join(",") === "Owen,Maya Chen", JSON.stringify(shared));
 check("an archived thread stays out of the current list", !seeded.some((t) => t.title.startsWith("What does the editor page load")) && (await threads({ state: "archived" })).some((t) => t.title.startsWith("What does the editor page load")));
+const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const ulidOf = (millis, entropy) => {
+  let n = (BigInt(millis) << 80n) | BigInt("0x" + entropy.subarray(0, 10).toString("hex"));
+  let text = "";
+  for (let i = 0; i < 26; i++) {
+    text = crockford[Number(n & 31n)] + text;
+    n >>= 5n;
+  }
+  return text;
+};
+const root0 = repo("rev-list", "--max-parents=0", "HEAD").split("\n").sort()[0];
+const expectedProject = ulidOf(Number(repo("log", "-1", "--format=%ct", root0)) * 1000, createHash("sha256").update(`teaide-project/${root0}`).digest());
+const identity = JSON.parse(readFileSync(join(project, ".teaide/project.json"), "utf8"));
+check(
+  "the project's identity is derived from its first commit, the same on every clone and host, beside this checkout's own id",
+  identity.project === expectedProject && /^[0-9A-Z]{26}$/.test(identity.checkout),
+  JSON.stringify({ identity, expectedProject }),
+);
+check(
+  "a seeded thread knows the worktree and branch it started on, and the agent worktrees linked to it",
+  seeded.some((t) => t.origin?.worktree === "." && t.origin?.branch === "main") &&
+    seeded.some((t) => t.linked.some((place) => place.worktree === ".teaide/worktrees/g2-a3" && place.branch === "teaide/g2-a3")),
+  JSON.stringify(seeded.map((t) => [t.origin, t.linked])),
+);
 const migrated = seeded.filter((t) => t.title === "Which ORM does the project use?");
 check("an old Ask question became a thread of one question and its answer", migrated.length === 1 && migrated[0].turns === 2, JSON.stringify(migrated));
 
@@ -166,6 +191,11 @@ await follow("How do I regenerate the Prisma client?");
 check("a second follow-up answers too", !!(await until(async () => /npx prisma generate/.test(await modal()), 30000)), await modal());
 const asked = (await threads()).find((t) => t.title === "Why does GET /api/posts fail after the Prisma migration?");
 check("the thread holds three questions and three answers", asked?.turns === 6, JSON.stringify(asked));
+check(
+  "a new thread starts placed in this project, in the main checkout, on its branch",
+  asked?.origin?.project === expectedProject && asked?.origin?.worktree === "." && asked?.origin?.branch === "main",
+  JSON.stringify(asked?.origin),
+);
 if (shots) await page.screenshot({ path: join(shots, "threads-conversation.png") });
 
 // Fork from the first answer.
@@ -273,6 +303,47 @@ if (shots) await page.screenshot({ path: join(shots, "threads-two-people.png") }
 await guest.context().close();
 await page.keyboard.press("Escape");
 
+// A goal from the thread links it to the goal's and each agent's worktree.
+const goal = await call("start_goal", { text: "Fix the posts API crash after the Prisma migration", context: [{ kind: "conversation", conversation: asked.id }] });
+const linked = async () => (await call("thread", { thread: asked.id })).linked ?? [];
+check(
+  "a goal started from the thread links it to the goal's worktree and branch",
+  !!goal.goal && !!(await until(async () => (await linked()).some((place) => place.worktree === `.teaide/worktrees/${goal.goal}` && place.branch === `teaide/${goal.goal}`), 30000)),
+  JSON.stringify([goal, await linked()]),
+);
+check(
+  "and to each agent's teaide/<goal>-<agent> worktree",
+  !!(await until(async () => (await linked()).some((place) => new RegExp(`^\\.teaide/worktrees/${goal.goal}-a[0-9]+$`).test(place.worktree) && place.branch === place.worktree.replace(".teaide/worktrees/", "teaide/")), 60000)),
+  JSON.stringify(await linked()),
+);
+await call("stop_goal", { goal: goal.goal });
+const agentPlace = (await linked()).find((place) => /-a[0-9]+$/.test(place.worktree));
+check(
+  "agents.threads filters by worktree and by branch",
+  !!agentPlace &&
+    (await threads({ state: "all", worktree: agentPlace.worktree })).map((t) => t.id).join() === asked.id &&
+    (await threads({ state: "all", branch: agentPlace.branch })).map((t) => t.id).join() === asked.id &&
+    (await threads({ state: "all", worktree: ".teaide/worktrees/nowhere" })).length === 0 &&
+    (await threads({ state: "all", branch: "main" })).some((t) => t.id === asked.id),
+  JSON.stringify(agentPlace),
+);
+const listing = await call("threads", { state: "all" });
+check("the list names every worktree that has threads", (listing.places ?? []).some((place) => place.worktree === agentPlace?.worktree) && (listing.places ?? []).some((place) => place.worktree === "."), JSON.stringify(listing.places));
+await page.locator("#threads-header-action").click();
+await page.locator("#threads-listing cds-content-switcher-item[value=archived]").click();
+await page.locator("#threads-worktree").click();
+await page.locator(`#threads-worktree cds-dropdown-item[value="${agentPlace?.worktree}"]`).click();
+check(
+  "the panel filters by worktree and shows where each thread started",
+  !!(await until(() => page.evaluate((id) => [...document.querySelectorAll("#threads-panel .threads-item")].map((item) => item.dataset.thread).join() === id && /Started on main in the main checkout/.test(document.querySelector("#threads-panel .threads-place")?.innerText ?? ""), asked.id), 10000)),
+  await page.evaluate(() => document.querySelector("#threads-panel")?.innerText ?? ""),
+);
+if (shots) await page.screenshot({ path: join(shots, "threads-worktree.png") });
+await page.locator("#threads-worktree").click();
+await page.locator('#threads-worktree cds-dropdown-item[value=""]').click();
+await page.locator("#threads-listing cds-content-switcher-item[value=recent]").click();
+await page.locator("#threads-header-action").click();
+
 // Another machine's sheet arrives through git.
 const remote = "01KAB0F0000000000000000ZZ1";
 const event = (id, time, change) => ({ id, conversation: remote, time, count: 0, author: { tag: "person", key: "01KAB0E0000000000000000ZZ9:p3", name: "Ravi", colour: "cyan" }, change });
@@ -282,7 +353,7 @@ writeFileSync(
     .map((e) => JSON.stringify(e))
     .join("\n") + "\n",
 );
-check("a sheet from another machine is imported within seconds", !!(await until(async () => (await threads()).some((t) => t.id === remote && t.origin.name === "Ravi"), 10000)));
+check("a sheet from another machine is imported within seconds", !!(await until(async () => (await threads()).some((t) => t.id === remote && t.starter.name === "Ravi"), 10000)));
 
 // Move the project and restart: nothing is keyed by its path.
 const before = (await threads({ state: "all" })).map((t) => `${t.id}:${t.title}`).sort();

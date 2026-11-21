@@ -1,6 +1,7 @@
 open Lwt.Syntax
 
 type listing = Current | Pinned | Archived | Shared | All
+type selection = { query : string option; listing : listing; worktree : string option; branch : string option; limit : int }
 
 type posted = {
   conversation : Protocol.conversation_id;
@@ -12,7 +13,8 @@ type t = {
   log : Log.t;
   project : string;
   home : string;
-  replica : Chat.Ulid.t;
+  here : string;  (** The worktree the core runs in, relative to the main checkout. *)
+  identity : Chat.Home.identity;
   store : Chat.Store.t;
   agents : Agents.t;
   hub : Integration.Hub.t;
@@ -27,22 +29,27 @@ let now () = int_of_float (Unix.gettimeofday () *. 1000.)
 
 let create log ~project ~agents ~hub =
   let home = Chat.Home.resolve project in
-  Result.bind (Chat.Home.identity ~home) (fun replica ->
+  let here = Result.fold ~ok:(fun (place : Chat.Event.place) -> place.worktree) ~error:(fun (`Event _) -> ".") (Chat.Home.place ~home project) in
+  Result.bind (Chat.Home.identity ~home) (fun identity ->
       Result.map
-        (fun store -> { log; project; home; replica; store; agents; hub; secrets = (0., []); index = None })
+        (fun store -> { log; project; home; here; identity; store; agents; hub; secrets = (0., []); index = None })
         (Chat.Store.open_ ~home))
 
-let person t (Protocol.Person_id id) ~name ~colour = Chat.Author.person ~key:(Chat.Ulid.to_string t.replica ^ ":" ^ id) ~name ~colour
+let person t (Protocol.Person_id id) ~name ~colour = Chat.Author.person ~key:(Chat.Ulid.to_string t.identity.checkout ^ ":" ^ id) ~name ~colour
 
 let unwritable = function
   | `Store (Chat.Store.Unwritable { path; report } | Unreadable { path; report }) -> Protocol.Threads_unwritable { path; report }
 
 let migrate t ~asker =
-  let fresh = Chat.Ledger.unknown (Chat.Store.ledger t.store) (Chat.Migration.events ~replica:t.replica ~asker (Log.since t.log 0)) in
+  let fresh = Chat.Ledger.unknown (Chat.Store.ledger t.store) (Chat.Migration.events ~identity:t.identity ~asker (Log.since t.log 0)) in
   Result.map_error unwritable (Result.map (fun () -> List.length fresh) (Chat.Store.record t.store fresh))
 
 let event t ~author conversation change : Chat.Event.t =
   { id = Chat.Ulid.fresh ~time:(now ()); conversation; stamp = Chat.Store.stamp t.store; author; change }
+
+let placed t ~author conversation =
+  Result.to_list
+    (Result.map (fun place -> event t ~author conversation (Placed { project = t.identity.project; place })) (Chat.Home.place ~home:t.home t.project))
 
 let found t (Protocol.Conversation_id key as id) =
   match Result.map (Chat.Ledger.conversation (Chat.Store.ledger t.store)) (Chat.Ulid.of_string key) with
@@ -94,7 +101,7 @@ let posted t ~author ~context destination text =
           match Agents.ask t.agents ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id }) ~recalled ~context text with
           | Error problem -> Lwt.return_error problem
           | Ok (_, outcome) -> (
-              let* kept_said = kept t id [ said ] in
+              let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ [ said ]) in
               match kept_said with
               | Error problem -> Lwt.return_error problem
               | Ok () ->
@@ -130,7 +137,7 @@ let fork t ~author conversation ~turn =
           | Ok (id, events) ->
               Result.map
                 (fun () -> Protocol.Conversation_id (Chat.Ulid.to_string id))
-                (Result.map_error unwritable (Chat.Store.record t.store events))))
+                (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ events)))))
 
 let set t ~author conversation setting =
   match found t conversation with
@@ -196,14 +203,23 @@ let time millis =
   let t = Unix.gmtime (float_of_int millis /. 1000.) in
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
 
-let registers (conversation : Chat.Conversation.t) =
+let described (conversation : Chat.Conversation.t) =
+  let place (place : Chat.Event.place) =
+    [ ("worktree", `String place.worktree); ("branch", Option.fold ~none:`Null ~some:(fun name -> `String name) place.branch) ]
+  in
   [
+    ("starter", Chat.Author.to_json conversation.starter);
+    ( "origin",
+      Option.fold ~none:`Null
+        ~some:(fun (origin : Chat.Conversation.origin) -> `Assoc (("project", `String (Chat.Ulid.to_string origin.project)) :: place origin.place))
+        conversation.origin );
+    ("linked", `List (List.map (fun linked -> `Assoc (place linked)) conversation.linked));
     ("pin", `String (match conversation.pin with Pinned -> "pinned" | Unpinned -> "unpinned"));
     ("shelf", `String (match conversation.shelf with Active -> "active" | Archived -> "archived"));
     ("visibility", `String (match conversation.visibility with Shared -> "shared" | Private -> "private"));
   ]
 
-let listed t ~query listing ~limit =
+let listed t { query; listing; worktree; branch; limit } =
   let ledger = Chat.Store.ledger t.store in
   let all = List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live) (Chat.Ledger.conversations ledger) in
   let index =
@@ -232,6 +248,20 @@ let listed t ~query listing ~limit =
     | Shared -> List.filter (fun (c : Chat.Conversation.t) -> c.visibility = Shared) matching
     | All -> matching
   in
+  let places (c : Chat.Conversation.t) =
+    Option.fold ~none:[] ~some:(fun (origin : Chat.Conversation.origin) -> [ origin.place ]) c.origin @ c.linked
+  in
+  let shown =
+    List.filter
+      (fun c ->
+        List.exists
+          (fun (place : Chat.Event.place) ->
+            Option.fold ~none:true ~some:(fun wanted -> wanted = place.worktree) worktree
+            && Option.fold ~none:true ~some:(fun wanted -> Some wanted = place.branch) branch)
+          (places c)
+        || (worktree, branch) = (None, None))
+      shown
+  in
   let row (c : Chat.Conversation.t) =
     let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ -> "" in
     `Assoc
@@ -240,19 +270,34 @@ let listed t ~query listing ~limit =
          ("title", `String c.title);
          ("started", `String (time c.started.time));
          ("updated", `String (time c.updated.time));
-         ("origin", Chat.Author.to_json c.starter);
          ("authors", `List (List.map Chat.Author.to_json c.authors));
          ("turns", `Int (List.length c.turns));
          ( "preview",
            `String (Option.fold ~none:"" ~some:(fun turn -> fst (Assist.Clip.cut ~room:140 (String.trim (text turn)))) (List.nth_opt (List.rev c.turns) 0)) );
          ("forked", `Bool (Option.is_some c.fork));
        ]
-      @ registers c)
+      @ described c)
   in
   `Assoc
     [
       ("threads", `List (List.map row (List.filteri (fun at _ -> at < max 1 limit) shown)));
       ("total", `Int (List.length shown));
+      ( "places",
+        `List
+          (List.map
+             (fun ((place : Chat.Event.place), count) ->
+               `Assoc
+                 [
+                   ("worktree", `String place.worktree);
+                   ("branch", Option.fold ~none:`Null ~some:(fun name -> `String name) place.branch);
+                   ("threads", `Int count);
+                 ])
+             (List.fold_left
+                (fun counted place ->
+                  match List.assoc_opt place counted with
+                  | Some count -> (place, count + 1) :: List.remove_assoc place counted
+                  | None -> counted @ [ (place, 1) ])
+                [] (List.concat_map places all))) );
       ("query", Option.fold ~none:`Null ~some:(fun query -> `String query) query);
     ]
 
@@ -335,7 +380,6 @@ let shown t conversation =
         ([
            ("id", `String (Chat.Ulid.to_string c.id));
            ("title", `String c.title);
-           ("origin", Chat.Author.to_json c.starter);
            ("started", `String (time c.started.time));
            ("updated", `String (time c.updated.time));
            ("authors", `List (List.map Chat.Author.to_json c.authors));
@@ -359,7 +403,7 @@ let shown t conversation =
              | Shared -> `String (Filename.concat (Filename.concat ".teaide" "threads") (Chat.Ulid.to_string c.id ^ ".jsonl"))
              | Private -> `Null );
          ]
-        @ registers c))
+        @ described c))
     (found t conversation)
 
 let cited t ~commit =
@@ -410,7 +454,37 @@ let recorded t seen =
 
 let grown t = Chat.Store.grown t.store (Chat.Store.version t.store)
 
-let rec watch t =
-  let* () = Lwt_unix.sleep 2. in
-  ignore (Chat.Store.import t.store);
-  watch t
+let watch t ~owner =
+  let rec imported () =
+    let* () = Lwt_unix.sleep 2. in
+    ignore (Chat.Store.import t.store);
+    imported ()
+  in
+  let goals = Hashtbl.create 8 in
+  let link goal worktree branch =
+    List.iter
+      (fun id ->
+        match (Chat.Event.place ~worktree:(if t.here = "." then worktree else t.here ^ "/" ^ worktree) ~branch:(Some branch), Chat.Ledger.conversation (Chat.Store.ledger t.store) id) with
+        | Ok place, Some conversation when not (List.mem place conversation.linked) -> ignore (kept t id [ event t ~author:owner id (Linked place) ])
+        | Ok _, (Some _ | None) | Error (`Event _), _ -> ())
+      (Option.value ~default:[] (Hashtbl.find_opt goals goal))
+  in
+  let rec followed seen =
+    let* events = Log.after t.log seen in
+    List.iter
+      (fun (event : Protocol.event) ->
+        match event.body with
+        | Goal_contexted { goal = Goal_id goal; items } ->
+            Hashtbl.replace goals goal
+              (List.filter_map
+                 (fun (item : Protocol.context_item) ->
+                   match item.source with Of_conversation { conversation = Conversation_id key } -> Result.to_option (Chat.Ulid.of_string key) | _ -> None)
+                 items)
+        | Goal_launched { goal = Goal_id goal; branch; _ } -> link goal (".teaide/worktrees/" ^ goal) branch
+        | Agent_spawned { agent = Agent_id agent; goal = Goal_id goal; parent = Some _; _ } ->
+            link goal (".teaide/worktrees/" ^ goal ^ "-" ^ agent) ("teaide/" ^ goal ^ "-" ^ agent)
+        | _ -> ())
+      events;
+    followed (seen + List.length events)
+  in
+  Lwt.join [ imported (); followed 0 ]

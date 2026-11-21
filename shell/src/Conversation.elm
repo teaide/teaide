@@ -1,4 +1,4 @@
-module Conversation exposing (Author(..), Body(..), Pending, Pin(..), Shelf(..), Talk(..), Thread, Turn, Visibility(..), author, decode, source, view)
+module Conversation exposing (Author(..), Body(..), Pending, Pin(..), Place, Shelf(..), Talk(..), Thread, Turn, Visibility(..), author, decode, place, placeText, source, view)
 
 {-| One Ask thread as the core's `agents.thread` tool reads it, and the modal that shows it: every turn under its author's colour tag, answers with their sources, the session that is answering now, who else is in the thread, and a follow-up field.
 -}
@@ -42,6 +42,12 @@ type Visibility
     | Shared
 
 
+{-| A worktree relative to the main checkout ("." for the checkout itself), and its branch.
+-}
+type alias Place =
+    { worktree : String, branch : Maybe String }
+
+
 type Pin
     = Pinned
     | Unpinned
@@ -62,6 +68,8 @@ type alias Thread =
     , shelf : Shelf
     , forkedFrom : Maybe String
     , file : Maybe String
+    , origin : Maybe Place
+    , linked : List Place
     }
 
 
@@ -75,6 +83,24 @@ type Talk
 source : String -> String
 source id =
     "mcp:agents/thread?" ++ Encode.encode 0 (Encode.object [ ( "thread", Encode.string id ) ])
+
+
+place : Decode.Decoder Place
+place =
+    Decode.map2 Place (Decode.field "worktree" Decode.string) (Decode.field "branch" (Decode.nullable Decode.string))
+
+
+placeText : Place -> String
+placeText at =
+    let
+        worktree =
+            if at.worktree == "." then
+                "the main checkout"
+
+            else
+                at.worktree
+    in
+    Maybe.withDefault worktree (Maybe.map (\branch -> branch ++ " in " ++ worktree) at.branch)
 
 
 author : Decode.Decoder Author
@@ -135,8 +161,8 @@ decode =
                 Decode.string
     in
     Decode.map8
-        (\id title turns pending visibility pin shelf ( forkedFrom, file ) ->
-            { id = id, title = title, turns = turns, pending = pending, visibility = visibility, pin = pin, shelf = shelf, forkedFrom = forkedFrom, file = file }
+        (\id title turns pending visibility pin shelf ( forkedFrom, file, ( origin, linked ) ) ->
+            { id = id, title = title, turns = turns, pending = pending, visibility = visibility, pin = pin, shelf = shelf, forkedFrom = forkedFrom, file = file, origin = origin, linked = linked }
         )
         (Decode.field "id" Decode.string)
         (Decode.field "title" Decode.string)
@@ -145,9 +171,10 @@ decode =
         (Decode.field "visibility" (word Shared Private "shared"))
         (Decode.field "pin" (word Pinned Unpinned "pinned"))
         (Decode.field "shelf" (word Archived Current "archived"))
-        (Decode.map2 Tuple.pair
+        (Decode.map3 (\forkedFrom file placed -> ( forkedFrom, file, placed ))
             (Decode.field "fork" (Decode.nullable (Decode.map (Maybe.withDefault "another thread") (Decode.field "title" (Decode.nullable Decode.string)))))
             (Decode.field "file" (Decode.nullable Decode.string))
+            (Decode.map2 Tuple.pair (Decode.field "origin" (Decode.nullable place)) (Decode.field "linked" (Decode.list place)))
         )
 
 
@@ -314,11 +341,17 @@ view actions talk shown =
                     ++ [ Html.node "x-watchers" [ property "item" (Encode.string ("conversation:" ++ thread.id)) ] [] ]
                 )
 
+        places thread =
+            Html.div [ class "cds--stack-vertical cds--stack-scale-1" ]
+                (Maybe.withDefault [] (Maybe.map (\at -> [ Html.span [ class "cds--type-label-01 tone-muted", id "conversation-origin" ] [ Html.text ("Started on " ++ placeText at) ] ]) thread.origin)
+                    ++ List.map (\at -> Html.span [ class "cds--type-label-01 tone-muted conversation-linked" ] [ Html.text ("Agents worked on " ++ placeText at) ]) thread.linked
+                )
+
         ( heading, body, draft ) =
             case ( talk, shown ) of
                 ( Talking talking, Just thread ) ->
                     ( thread.title
-                    , status thread :: List.map turnView thread.turns ++ pending thread
+                    , status thread :: places thread :: List.map turnView thread.turns ++ pending thread
                     , Just talking.draft
                     )
 

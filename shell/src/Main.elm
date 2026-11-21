@@ -415,12 +415,12 @@ update msg model =
 
             else if changed.source == Threads.source model.threads then
                 case Decode.decodeValue Threads.decode changed.value of
-                    Ok ( rows, total ) ->
+                    Ok listed ->
                         let
                             panel =
                                 model.threads
                         in
-                        ( { model | threads = { panel | rows = rows, total = total } }, Cmd.none )
+                        ( { model | threads = { panel | rows = listed.rows, total = listed.total, places = listed.places } }, Cmd.none )
 
                     Err _ ->
                         ( model, Cmd.none )
@@ -1021,6 +1021,13 @@ update msg model =
                     model.threads
             in
             ( { model | threads = { panel | query = query } }, Cmd.none )
+
+        FromThreads (Threads.Located worktree) ->
+            let
+                panel =
+                    model.threads
+            in
+            ( { model | threads = { panel | worktree = worktree } }, Cmd.none )
 
         FromThreads (Threads.Listed listing) ->
             let

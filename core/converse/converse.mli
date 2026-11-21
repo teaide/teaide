@@ -1,6 +1,7 @@
 (** Ask conversations as the core runs them: a person asks or follows up, a read-only session answers with the
     earlier turns recalled, and every turn and setting is an event in the checkout's store. Shared conversations are
-    published for git after redaction; sheets that arrive through git are imported. *)
+    published for git after redaction; sheets that arrive through git are imported. A conversation starts placed in the
+    worktree and on the branch the core runs in, and is linked to the worktrees of the goals started from it. *)
 
 type t
 
@@ -11,6 +12,9 @@ type listing =
   | Archived
   | Shared
   | All
+
+(** Which conversations a list shows, and how many: words they contain, where they started or are linked, and a cap. *)
+type selection = { query : string option; listing : listing; worktree : string option; branch : string option; limit : int }
 
 (** A turn just posted, and the answer its read-only session will give. *)
 type posted = {
@@ -27,11 +31,11 @@ val reply : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> Protocol.conve
 val fork : t -> author:Chat.Author.t -> Protocol.conversation_id -> turn:string -> (Protocol.conversation_id, Protocol.problem) result
 val set : t -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.conversation_setting -> (unit, Protocol.problem) result Lwt.t
 val command : t -> author:Chat.Author.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t
-val listed : t -> query:string option -> listing -> limit:int -> Yojson.Safe.t
+val listed : t -> selection -> Yojson.Safe.t
 val shown : t -> Protocol.conversation_id -> (Yojson.Safe.t, Protocol.problem) result
 val cited : t -> commit:string -> Yojson.Safe.t Lwt.t
 val exported : t -> Protocol.conversation_id -> (Yojson.Safe.t, Protocol.problem) result
 val recall : t -> Protocol.conversation_id -> string option
 val recorded : t -> int -> (int * Protocol.reply list) Lwt.t
 val grown : t -> unit Lwt.t
-val watch : t -> unit Lwt.t
+val watch : t -> owner:Chat.Author.t -> unit Lwt.t

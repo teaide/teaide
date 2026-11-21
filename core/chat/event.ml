@@ -3,6 +3,7 @@ type turn =
   | Answered of { reply_to : Ulid.t; text : string; sources : Protocol.citation list; tokens : int }
   | Unanswered of { reply_to : Ulid.t; fault : Protocol.question_fault }
 
+type place = { worktree : string; branch : string option }
 type pin = Pinned | Unpinned
 type shelf = Active | Archived
 type visibility = Private | Shared
@@ -16,6 +17,8 @@ type change =
   | Visibility of visibility
   | Deleted
   | Hidden
+  | Placed of { project : Ulid.t; place : place }
+  | Linked of place
 
 type t = { id : Ulid.t; conversation : Ulid.t; stamp : Stamp.t; author : Author.t; change : change }
 type reach = Published | Local
@@ -26,14 +29,24 @@ type refusal =
   | Bad_id of { field : string; refusal : Ulid.refusal }
   | Bad_author of Author.refusal
   | Bad_part of { field : string; fault : Protocol.fault }
+  | Bad_place of string
   | Unknown_change of string
 
+let place ~worktree ~branch =
+  match (worktree, Filename.is_relative worktree) with
+  | "", _ | _, false -> Error (`Event (Bad_place worktree))
+  | _, true -> Ok { worktree; branch = Option.bind branch (fun name -> if String.trim name = "" then None else Some name) }
+
 let compare one other = match Stamp.compare one.stamp other.stamp with 0 -> Ulid.compare one.id other.id | order -> order
-let reach t = match t.change with Pin _ | Shelf _ | Hidden -> Local | Turn _ | Forked _ | Titled _ | Visibility _ | Deleted -> Published
+let reach t =
+  match t.change with
+  | Pin _ | Shelf _ | Hidden -> Local
+  | Turn _ | Forked _ | Titled _ | Visibility _ | Deleted | Placed _ | Linked _ -> Published
 
 let to_json { id; conversation; stamp; author; change } =
   let ulid value = `String (Ulid.to_string value) in
   let tagged tag fields = `Assoc (("tag", `String tag) :: fields) in
+  let placed { worktree; branch } = [ ("worktree", `String worktree); ("branch", Option.fold ~none:`Null ~some:(fun name -> `String name) branch) ] in
   let turned quoted tag fields = tagged tag (fields @ Option.fold ~none:[] ~some:(fun quoted -> [ ("quoted", ulid quoted) ]) quoted) in
   `Assoc
     [
@@ -65,7 +78,9 @@ let to_json { id; conversation; stamp; author; change } =
         | Visibility Shared -> tagged "shared" []
         | Visibility Private -> tagged "unshared" []
         | Deleted -> tagged "deleted" []
-        | Hidden -> tagged "hidden" [] );
+        | Hidden -> tagged "hidden" []
+        | Placed { project; place } -> tagged "placed" (("project", ulid project) :: placed place)
+        | Linked place -> tagged "linked" (placed place) );
     ]
 
 let of_json json =
@@ -95,6 +110,13 @@ let of_json json =
   let* changed = fields_of (Option.value ~default:`Null (member fields "change")) in
   let* quoted = match member changed "quoted" with None | Some `Null -> Ok None | Some _ -> Result.map Option.some (ulid changed "quoted") in
   let turn turn = Ok (Turn { turn; quoted }) in
+  let located fields =
+    let* worktree = text fields "worktree" in
+    match member fields "branch" with
+    | None | Some `Null -> place ~worktree ~branch:None
+    | Some (`String name) -> place ~worktree ~branch:(Some name)
+    | Some _ -> Error (`Event (Missing "branch"))
+  in
   let* change =
     match member changed "tag" with
     | Some (`String "said") ->
@@ -124,6 +146,10 @@ let of_json json =
     | Some (`String "unshared") -> Ok (Visibility Private)
     | Some (`String "deleted") -> Ok Deleted
     | Some (`String "hidden") -> Ok Hidden
+    | Some (`String "placed") ->
+        let* project = ulid changed "project" in
+        Result.map (fun place -> Placed { project; place }) (located changed)
+    | Some (`String "linked") -> Result.map (fun place -> Linked place) (located changed)
     | Some (`String other) -> Error (`Event (Unknown_change other))
     | Some _ | None -> Error (`Event (Missing "tag"))
   in

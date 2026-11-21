@@ -1,8 +1,8 @@
-let events ~replica ~asker log =
+let events ~(identity : Home.identity) ~asker log =
   let millis (event : Protocol.event) = int_of_float (event.ts *. 1000.) in
   let derived (event : Protocol.event) seed =
     Ulid.make ~time:(millis event)
-      ~entropy:(Digestif.SHA256.to_raw_string (Digestif.SHA256.digest_string (String.concat "/" [ Ulid.to_string replica; seed ])))
+      ~entropy:(Digestif.SHA256.to_raw_string (Digestif.SHA256.digest_string (String.concat "/" [ Ulid.to_string identity.checkout; seed ])))
   in
   let stamped (event : Protocol.event) = Option.value ~default:Stamp.zero (Stamp.make ~time:(millis event) ~count:0) in
   List.concat_map
@@ -24,5 +24,10 @@ let events ~replica ~asker log =
           ({ Event.id = said; conversation; stamp = stamped asked; author = asker; change = Turn { turn = Said { text; context = items }; quoted = None } }
             : Event.t)
           :: Option.to_list settled
+          @ List.map
+              (fun place ->
+                ({ Event.id = derived asked ("placed/" ^ key); conversation; stamp = stamped asked; author = asker; change = Placed { project = identity.project; place } }
+                  : Event.t))
+              (Result.to_list (Event.place ~worktree:"." ~branch:None))
       | _ -> [])
     log

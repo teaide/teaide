@@ -1,5 +1,5 @@
 // Seeds a scratch copy of a demo project with the Ask threads its replay script records under "threads": the
-// checkout's id in .teaide/project.json, private threads in .teaide/chat/journal.jsonl, and shared threads as
+// checkout's id in .teaide/project.json (the core adds the project's identity, derived from the first commit), private threads in .teaide/chat/journal.jsonl, and shared threads as
 // sheets in .teaide/threads/ (one event per line, sorted by time and id), the way the core writes them.
 // "@owner" in an author's name becomes the person who runs the demo (TEAIDE_NAME, else USER).
 // Usage: node demo/agents/threads.mjs <replay script> <project folder>
@@ -16,7 +16,7 @@ const sorted = (events) =>
 const teaide = join(project, ".teaide");
 mkdirSync(join(teaide, "chat"), { recursive: true });
 mkdirSync(join(teaide, "threads"), { recursive: true });
-if (!existsSync(join(teaide, "project.json"))) writeFileSync(join(teaide, "project.json"), JSON.stringify({ id: recorded.replica }, null, 2) + "\n");
+if (!existsSync(join(teaide, "project.json"))) writeFileSync(join(teaide, "project.json"), JSON.stringify({ checkout: recorded.replica }, null, 2) + "\n");
 writeFileSync(
   join(teaide, "chat", "journal.jsonl"),
   recorded.conversations

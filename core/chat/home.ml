@@ -1,13 +1,13 @@
+type identity = { project : Ulid.t; checkout : Ulid.t }
 type error = Unreadable of { path : string; report : string } | Unwritable of { path : string; report : string }
 
-let resolve dir =
-  let absolute = match Unix.realpath dir with path -> path | exception Unix.Unix_error _ -> dir in
+let absolute dir = match Unix.realpath dir with path -> path | exception Unix.Unix_error _ -> dir
+
+let git dir arguments =
   let read, write = Unix.pipe ~cloexec:true () in
   let quiet = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
   let answer =
-    match
-      Unix.create_process "git" [| "git"; "-C"; absolute; "rev-parse"; "--path-format=absolute"; "--git-common-dir" |] Unix.stdin write quiet
-    with
+    match Unix.create_process "git" (Array.of_list ("git" :: "-C" :: dir :: arguments)) Unix.stdin write quiet with
     | exception Unix.Unix_error _ ->
         Unix.close write;
         None
@@ -19,24 +19,59 @@ let resolve dir =
   in
   Unix.close quiet;
   (try Unix.close read with Unix.Unix_error _ -> ());
-  Option.value ~default:absolute
-    (Option.bind answer (fun common -> if Filename.basename common = ".git" then Some (Filename.dirname common) else None))
+  answer
+
+let resolve dir =
+  let folder = absolute dir in
+  Option.value ~default:folder
+    (Option.bind (git folder [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ]) (fun common ->
+         if Filename.basename common = ".git" then Some (Filename.dirname common) else None))
 
 let identity ~home =
   let folder = Filename.concat home ".teaide" in
   let path = Filename.concat folder "project.json" in
-  match Yojson.Safe.from_file path with
-  | json -> (
-      match Yojson.Safe.Util.member "id" json with
-      | `String written -> Result.map_error (fun (`Ulid _) -> `Home (Unreadable { path; report = "id is not a ULID" })) (Ulid.of_string written)
-      | _ -> Error (`Home (Unreadable { path; report = "no id" })))
-  | exception Yojson.Json_error report -> Error (`Home (Unreadable { path; report }))
-  | exception Sys_error _ -> (
-      let id = Ulid.fresh ~time:(int_of_float (Unix.gettimeofday () *. 1000.)) in
-      match
-        (if not (Sys.file_exists folder) then Sys.mkdir folder 0o700);
-        Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl; Open_text ] 0o600 path (fun channel ->
-            Out_channel.output_string channel (Yojson.Safe.pretty_to_string (`Assoc [ ("id", `String (Ulid.to_string id)) ]) ^ "\n"))
-      with
-      | () -> Ok id
-      | exception Sys_error report -> Error (`Home (Unwritable { path; report })))
+  let now () = int_of_float (Unix.gettimeofday () *. 1000.) in
+  let derived () =
+    match List.sort String.compare (List.filter (fun line -> line <> "") (String.split_on_char '\n' (Option.value ~default:"" (git home [ "rev-list"; "--max-parents=0"; "HEAD" ])))) with
+    | root :: _ ->
+        Ulid.make
+          ~time:(1000 * Option.value ~default:0 (Option.bind (git home [ "log"; "-1"; "--format=%ct"; root ]) int_of_string_opt))
+          ~entropy:(Digestif.SHA256.to_raw_string (Digestif.SHA256.digest_string ("teaide-project/" ^ root)))
+    | [] -> Ulid.fresh ~time:(now ())
+  in
+  let written =
+    match Yojson.Safe.from_file path with
+    | json ->
+        let read key = match Yojson.Safe.Util.member key json with `String text -> Result.to_option (Ulid.of_string text) | _ -> None in
+        Ok (read "project", Option.fold ~none:(read "id") ~some:Option.some (read "checkout"))
+    | exception Yojson.Json_error report -> Error (`Home (Unreadable { path; report }))
+    | exception Sys_error _ -> Ok (None, None)
+  in
+  Result.bind written (fun (project, checkout) ->
+      let identity =
+        { project = Option.fold ~none:(derived ()) ~some:Fun.id project; checkout = Option.fold ~none:(Ulid.fresh ~time:(now ())) ~some:Fun.id checkout }
+      in
+      match (project, checkout) with
+      | Some _, Some _ -> Ok identity
+      | None, _ | _, None -> (
+          match
+            (if not (Sys.file_exists folder) then Sys.mkdir folder 0o700);
+            Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o600 path (fun channel ->
+                Out_channel.output_string channel
+                  (Yojson.Safe.pretty_to_string
+                     (`Assoc [ ("project", `String (Ulid.to_string identity.project)); ("checkout", `String (Ulid.to_string identity.checkout)) ])
+                  ^ "\n"))
+          with
+          | () -> Ok identity
+          | exception Sys_error report -> Error (`Home (Unwritable { path; report }))))
+
+let place ~home dir =
+  let parts path = List.filter (fun part -> part <> "" && part <> ".") (String.split_on_char '/' (absolute path)) in
+  let rec relative base target =
+    match (base, target) with
+    | b :: base, t :: target when b = t -> relative base target
+    | _ -> List.map (fun _ -> "..") base @ target
+  in
+  Event.place
+    ~worktree:(match relative (parts home) (parts dir) with [] -> "." | steps -> String.concat "/" steps)
+    ~branch:(git dir [ "symbolic-ref"; "--short"; "-q"; "HEAD" ])

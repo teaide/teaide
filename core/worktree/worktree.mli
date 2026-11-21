@@ -1,5 +1,6 @@
 (** A git worktree on a branch of its own: one for a goal, one for each of its agents, under
-    [.teaide/worktrees/] in the project. *)
+    [.teaide/worktrees/] in the project. [excluded] keeps [.teaide/] out of git, except [.teaide/threads/] (the shared
+    conversations), in the repository's [info/exclude]. *)
 
 type t
 
@@ -13,7 +14,6 @@ type merged =
   | Merged of string  (** The commit on the goal branch. *)
   | Conflicted of string list  (** The files both sides changed; the merge was aborted. *)
 
-(** Keeps [.teaide/] out of git except [.teaide/threads/], the shared conversations, in the repository's [info/exclude]. *)
 val excluded : project:string -> unit Lwt.t
 
 val opened : project:string -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
