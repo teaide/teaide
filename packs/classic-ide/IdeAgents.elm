@@ -1,6 +1,6 @@
 module IdeAgents exposing (main)
 
-{-| The Classic IDE's agent pane: the goal with its branch, agents and budget; its agents as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review); and the composer.
+{-| The Classic IDE's agent pane: the goal with its branch, agents and budget; its agents as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review); and the composer. Which agent is picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -15,7 +15,6 @@ type alias Model =
     , decisions : List Bus.Decision
     , trails : List Bus.Trail
     , staged : List Bus.Staged
-    , picked : Maybe String
     }
 
 
@@ -25,13 +24,12 @@ type Msg
     | GotDecisions (List Bus.Decision)
     | GotTrails (List Bus.Trail)
     | GotStaged (List Bus.Staged)
-    | Picked String
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [], picked = Nothing }, Cmd.none )
+        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [] }, Cmd.none )
         , update = update
         , view = view
         , subscriptions =
@@ -63,9 +61,6 @@ update msg model =
 
         GotStaged staged ->
             ( { model | staged = staged }, Cmd.none )
-
-        Picked agent ->
-            ( { model | picked = Just agent }, Cmd.none )
 
 
 view : Model -> Widget.Widget Msg
@@ -100,16 +95,11 @@ view model =
                     List.foldl (\file ( added, removed ) -> ( added + file.added, removed + file.removed )) ( 0, 0 ) change.files
 
                 chosen =
-                    case List.filter (\agent -> Just agent.id == model.picked) mine of
-                        agent :: _ ->
-                            Just agent
-
-                        [] ->
-                            List.head
-                                (List.filter (\agent -> agent.state == Bus.NeedsYou) mine
-                                    ++ List.filter (\agent -> agent.state == Bus.Running) mine
-                                    ++ List.reverse mine
-                                )
+                    List.head
+                        (List.filter (\agent -> agent.state == Bus.NeedsYou) mine
+                            ++ List.filter (\agent -> agent.state == Bus.Running) mine
+                            ++ List.reverse mine
+                        )
 
                 stateIcon state =
                     case state of
@@ -159,7 +149,7 @@ view model =
 
                             else
                                 Widget.Unpicked
-                        , run = Just (Tell (Picked agent.id))
+                        , run = Just (Choose "IdeAgents/agent" agent.id)
                         }
 
                 thread agent =
@@ -269,6 +259,6 @@ view model =
                         Widget.none
                     ]
                 , Widget.column (List.map row mine)
-                , Maybe.withDefault Widget.none (Maybe.map thread chosen)
+                , Widget.choice "IdeAgents/agent" (Maybe.withDefault "" (Maybe.map .id chosen)) (List.map (\agent -> ( agent.id, thread agent )) mine)
                 , Widget.composer "Ask, or give the agents a goal. @ adds context."
                 ]

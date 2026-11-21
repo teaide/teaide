@@ -39,6 +39,7 @@ module Widget exposing
     , bullets
     , button
     , callout
+    , choice
     , canvas
     , card
     , chart
@@ -585,6 +586,8 @@ type Widget msg
     | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) }
       -- A block with a coloured edge that asks for attention: a label over its content.
     | Callout { kind : Support, label : String, body : List (Widget msg) }
+      -- The body of the item the person chose under the host key (Action.Choose), else of the fallback: each person who looks sees their own choice.
+    | Choice { host : String, fallback : String, choices : List { key : String, body : Widget msg } }
       -- A decision only the person makes, drawn by the shell.
     | Ruling Ruling
       -- The shell's goal composer: context, mentions, Goal or Ask, send.
@@ -1481,6 +1484,11 @@ row spec =
 callout : Support -> String -> List (Widget msg) -> Widget msg
 callout kind name body =
     Callout { kind = kind, label = name, body = body }
+
+
+choice : String -> String -> List ( String, Widget msg ) -> Widget msg
+choice host fallback choices =
+    Choice { host = host, fallback = fallback, choices = List.map (\( key, body ) -> { key = key, body = body }) choices }
 
 
 ruling : Ruling -> Widget msg

@@ -1922,6 +1922,7 @@ compositor model =
                 ]
     in
     { kept = \key -> Arrange.kept "" key model.arranged
+    , chosen = \host -> Arrange.picked "" host model.arranged
     , resized = \key told text -> Resplit key text (Maybe.map (\program -> program text) told)
     , act = Acted
     , ruled = ruling model.board
@@ -2022,6 +2023,9 @@ acted act model =
 
         Widget.OpenPalette prefix ->
             summoned prefix model
+
+        Widget.Choose host item ->
+            rearranged "" [ Arrange.Picked host item ] model
 
         Widget.SwitchLayout name ->
             let

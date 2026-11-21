@@ -288,6 +288,31 @@ for (let tries = 0; tries < 50 && !accepted; tries++) {
 check("Accept in the review's bar accepts the diff", accepted);
 check("an accepted review offers no Accept any more", await settled(() => !document.querySelector(".wb-review-bar .wb-ruling"), null, 10000));
 
+// the agent picked in the agent pane is each person's own: a guest and the owner pick apart
+const pickedIn = (target) => target.evaluate(() => document.querySelector('.wb-view[data-view="agent"] .w-row-picked .w-row-title')?.textContent ?? "");
+const agentRows = '.wb-view[data-view="agent"] .w-row[role="button"]';
+await page.locator("#people .invite").click();
+await page.locator(".invite-name input").fill("Ada");
+await page.locator(".invite-create").click();
+const invite = await page.waitForFunction(() => document.querySelector(".invite-link")?.textContent.trim(), null, { timeout: 10000 }).then((handle) => handle.jsonValue(), () => "");
+await page.locator(".invite-modal cds-modal-close-button").click().catch(() => null);
+const guestContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const guest = await guestContext.newPage();
+guest.on("pageerror", (e) => errors.push(`guest: ${e}`));
+await guest.goto(`${invite}&workspace=classic-ide`);
+await guest.waitForFunction((rows) => document.querySelectorAll(rows).length >= 3, agentRows, { timeout: 60000 }).catch(() => null);
+const guestDefault = await pickedIn(guest);
+const rowTitles = await page.locator(agentRows).locator(".w-row-title").allTextContents();
+const another = rowTitles.find((title) => title !== guestDefault) ?? "";
+await page.locator(agentRows, { hasText: another }).first().click();
+check("the owner picks another agent in the agent pane", await settled((title) => document.querySelector('.wb-view[data-view="agent"] .w-row-picked .w-row-title')?.textContent === title, another, 5000), `${await pickedIn(page)} (wanted ${another})`);
+await guest.waitForTimeout(1500);
+check("the guest's agent pane keeps the guest's own pick", (await pickedIn(guest)) === guestDefault && guestDefault !== "", `${await pickedIn(guest)} (was ${guestDefault})`);
+await guest.locator(agentRows, { hasText: rowTitles.find((title) => title !== another && title !== guestDefault) ?? guestDefault }).first().click();
+await page.waitForTimeout(1500);
+check("the guest's pick does not move the owner's", (await pickedIn(page)) === another, await pickedIn(page));
+await guestContext.close();
+
 // named layouts
 const switchTo = async (name) => {
   await page.locator("#layout-menu").click();

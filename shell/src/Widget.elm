@@ -245,6 +245,7 @@ type alias Wiring msg =
 -}
 type alias Compositor msg =
     { kept : String -> Encode.Value
+    , chosen : String -> Maybe String
     , resized : String -> Maybe (String -> msg) -> String -> msg
     , act : Act -> msg
     , ruled : Ruling -> Html msg
@@ -261,6 +262,7 @@ type Act
     | OpenRef Ref
     | OpenPalette String
     | SwitchLayout String
+    | Choose String String
 
 
 {-| Something the shell can open as a document.
@@ -2822,8 +2824,66 @@ decoded depth wiring path =
                                 (text "title")
                                 (text "detail")
                                 (text "meta")
-                                (Decode.field "pick" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
+                                (Decode.map2
+                                    (\pick choosing ->
+                                        Maybe.withDefault pick
+                                            (Maybe.andThen
+                                                (\( host, item ) ->
+                                                    Maybe.map
+                                                        (\found ->
+                                                            if found == item then
+                                                                Picked
+
+                                                            else
+                                                                Unpicked
+                                                        )
+                                                        (Maybe.andThen (\compositor -> compositor.chosen host) wiring.compositor)
+                                                )
+                                                choosing
+                                            )
+                                    )
+                                    (Decode.field "pick" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
+                                    (Decode.field "run"
+                                        (Decode.oneOf
+                                            [ at 1 (Decode.map3 (\tag host item -> if tag == "Choose" then Just ( host, item ) else Nothing) (at 0 Decode.string) (at 1 Decode.string) (at 2 Decode.string))
+                                            , Decode.succeed Nothing
+                                            ]
+                                        )
+                                    )
+                                )
                                 (Decode.field "run" (Decode.oneOf [ at 1 (actionOf wiring (path ++ [ int 1, key "run", int 1 ])), Decode.succeed Nothing ]))
+                            )
+
+                    "Choice" ->
+                        at 1
+                            (Decode.map3 (\host fallback keys -> ( host, fallback, keys )) (text "host") (text "fallback") (Decode.field "choices" (Decode.list (text "key")))
+                                |> Decode.andThen
+                                    (\( host, fallback, keys ) ->
+                                        let
+                                            wanted =
+                                                Maybe.withDefault fallback
+                                                    (Maybe.andThen
+                                                        (\compositor ->
+                                                            Maybe.andThen
+                                                                (\found ->
+                                                                    if List.member found keys then
+                                                                        Just found
+
+                                                                    else
+                                                                        Nothing
+                                                                )
+                                                                (compositor.chosen host)
+                                                        )
+                                                        wiring.compositor
+                                                    )
+                                        in
+                                        case List.filter (\( _, found ) -> found == wanted) (List.indexedMap Tuple.pair keys) of
+                                            ( index, _ ) :: _ ->
+                                                Decode.field "choices" (Decode.index index (Decode.field "body" (child [ int 1, key "choices", int index, key "body" ])))
+
+                                            [] ->
+                                                Decode.succeed (Stack Column [])
+                                    )
                             )
 
                     "Callout" ->
@@ -2990,6 +3050,9 @@ actionOf wiring path =
 
                     "Switch" ->
                         named SwitchLayout
+
+                    "Choose" ->
+                        Decode.map2 Choose (Decode.index 1 Decode.string) (Decode.index 2 Decode.string) |> Decode.andThen local
 
                     "Open" ->
                         Decode.index 1
