@@ -1,7 +1,8 @@
 port module Render exposing (main)
 
-{-| The shell's widget renderer on its own, for render.mjs: the same tree drawn twice, once from the trees the display
-channel patches (unchanged subtrees keep their identity, so lazy nodes skip them) and once from scratch every step.
+{-| The shell's widget renderer on its own, for render.mjs: the same tree drawn twice, node by node from the trees the
+display channel patches (unchanged subtrees keep their identity, so lazy nodes skip them), and whole from a fresh copy
+every step, as the renderer drew before it drew node by node.
 -}
 
 import Browser
@@ -38,14 +39,19 @@ hooks =
         }
 
 
-drawn : Decode.Value -> Html Msg
-drawn tree =
-    case Decode.decodeValue (Widget.fromWire { hooks = hooks, widget = "w", scope = "w-w", folds = Dict.empty, embeds = Dict.empty, compositor = Nothing } []) tree of
+drawn : (Widget.Wiring Msg -> Decode.Decoder (Widget.Widget Msg)) -> Decode.Value -> Html Msg
+drawn decoder tree =
+    case Decode.decodeValue (decoder { hooks = hooks, widget = "w", scope = "w-w", folds = Dict.empty, embeds = Dict.empty, compositor = Nothing }) tree of
         Ok widget ->
-            Widget.view widget
+            Html.div [] [ Widget.view widget, Widget.page widget ]
 
         Err error ->
             Html.text (Decode.errorToString error)
+
+
+nodeByNode : Widget.Wiring Msg -> Decode.Decoder (Widget.Widget Msg)
+nodeByNode wiring =
+    Widget.fromWire wiring []
 
 
 main : Program () Model Msg
@@ -69,8 +75,8 @@ main =
         , view =
             \model ->
                 Html.div []
-                    [ Html.div [ id "patched" ] [ drawn model.patched ]
-                    , Html.Keyed.node "div" [ id "fresh" ] [ ( String.fromInt model.step, drawn model.fresh ) ]
+                    [ Html.div [ id "patched" ] [ drawn nodeByNode model.patched ]
+                    , Html.Keyed.node "div" [ id "fresh" ] [ ( String.fromInt model.step, drawn Widget.whole model.fresh ) ]
                     ]
         , subscriptions = \_ -> trees Received
         }

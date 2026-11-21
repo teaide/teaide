@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, stateWord, statusTag, surface, view)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -2139,16 +2139,40 @@ page widget =
 -}
 fromWire : Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
 fromWire wiring path =
-    decoded 2 wiring path
+    decoded (Levels 2) wiring path
 
 
-{-| A node as deep as the patterns that read a node's children and grandchildren look (a stack's labelled column, a page's header, a card's title): a `Wired` node decoded, anything else as it is.
+{-| Decodes the whole tree at once, nothing left `Wired`: what the renderer drew from before it drew node by node, kept so the two can be compared.
+-}
+whole : Wiring msg -> Decode.Decoder (Widget msg)
+whole wiring =
+    decoded Whole wiring []
+
+
+{-| How deep a decoder goes before it leaves nodes `Wired`.
+-}
+type Depth
+    = Levels Int
+    | Whole
+
+
+{-| A node as deep as the patterns that read a node's children and its first child's children look (a stack's labelled column, a page's header, a card's title): a `Wired` node decoded, and the first child of a stack decoded too.
 -}
 peek : Widget msg -> Widget msg
 peek widget =
+    case opened widget of
+        Stack direction (first :: rest) ->
+            Stack direction (opened first :: rest)
+
+        decodedNode ->
+            decodedNode
+
+
+opened : Widget msg -> Widget msg
+opened widget =
     case widget of
         Wired wiring path json ->
-            Result.withDefault (Code ("This part of the widget does not decode: " ++ Encode.encode 0 json)) (Decode.decodeValue (decoded 2 wiring path) json)
+            Result.withDefault (Code ("This part of the widget does not decode: " ++ Encode.encode 0 json)) (Decode.decodeValue (decoded (Levels 2) wiring path) json)
 
         _ ->
             widget
@@ -2156,10 +2180,10 @@ peek widget =
 
 wired : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
 wired hooks widget scope folds embeds compositor path json =
-    view (peek (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
+    view (opened (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
 
 
-decoded : Int -> Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
+decoded : Depth -> Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
 decoded depth wiring path =
     let
         (Hooks hooks) =
@@ -2175,11 +2199,15 @@ decoded depth wiring path =
             Encode.string
 
         child steps =
-            if depth <= 1 then
-                Decode.map (Wired wiring (path ++ steps)) Decode.value
+            case depth of
+                Levels 1 ->
+                    Decode.map (Wired wiring (path ++ steps)) Decode.value
 
-            else
-                Decode.lazy (\_ -> decoded (depth - 1) wiring (path ++ steps))
+                Levels levels ->
+                    Decode.lazy (\_ -> decoded (Levels (levels - 1)) wiring (path ++ steps))
+
+                Whole ->
+                    Decode.lazy (\_ -> decoded Whole wiring (path ++ steps))
 
         text name =
             Decode.field name Decode.string

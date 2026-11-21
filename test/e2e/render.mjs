@@ -41,8 +41,13 @@ await page.evaluate(() => {
   window.app = Dartea.Render.init({ node: document.getElementById("main") });
   window.painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   window.keyedElements = () => {
-    const list = document.querySelector("#patched .w-keyed");
-    return list === null ? new Map() : new Map([...list.children].map((element) => [element.querySelector(".cds--type-heading-compact-01")?.textContent ?? "", element]));
+    const found = new Map();
+    for (const list of document.querySelectorAll("#patched .w-keyed"))
+      for (const element of list.children) {
+        const key = element.querySelector(".cds--type-heading-compact-01")?.textContent ?? "";
+        found.set(key, [...(found.get(key) ?? []), element]);
+      }
+    return found;
   };
 });
 
@@ -50,6 +55,8 @@ const word = fc.constantFrom("alpha", "beta", "gamma", "a longer phrase of words
 const leaf = fc.oneof(
   fc.tuple(fc.constantFrom("Normal", "Muted", "Accent", "Good", "Attention", "Danger"), word).map(([tone, text]) => ["Text", tone, text]),
   word.map((text) => ["Heading", text]),
+  word.map((text) => ["Label", text]),
+  word.map((text) => ["Code", text]),
   fc.tuple(fc.constantFrom("Running", "Queued", "Done", "NeedsYou", "Failed", "Stopped"), word).map(([state, text]) => ["Status", state, text]),
   fc.tuple(fc.constantFrom("Red", "Blue", "Green", "Gray"), word).map(([color, label]) => ["Tag", { color, label }]),
 );
@@ -61,7 +68,9 @@ const { widget } = fc.letrec((tie) => ({
     fc.array(tie("widget"), { maxLength: 3 }).map((children) => ["Tile", children]),
     fc.tuple(word, tie("widget")).map(([title, body]) => ["Card", { title, body, footer: [] }]),
     fc.array(fc.tuple(fc.integer({ min: 1, max: 16 }), tie("widget")), { maxLength: 3 }).map((cells) => ["Grid", cells.map(([span, body]) => ({ span, body }))]),
-    fc.array(fc.array(leaf, { minLength: 2, maxLength: 2 }), { maxLength: 4 }).map((rows) => ["Table", { columns: ["One", "Two"], rows }]),
+    fc.array(fc.array(fc.oneof(leaf, fc.array(leaf, { maxLength: 3 }).map((items) => ["Stack", "Row", items])), { minLength: 2, maxLength: 2 }), { maxLength: 4 }).map((rows) => ["Table", { columns: ["One", "Two"], rows }]),
+    fc.tuple(word, word, fc.array(tie("widget"), { maxLength: 3 })).map(([title, subtitle, rest]) => ["Stack", "Column", [["PageHeader", { title, subtitle, actions: [] }], ...rest]]),
+    fc.tuple(word, fc.array(tie("widget"), { maxLength: 3 })).map(([title, rest]) => ["Screen", { title, body: ["Stack", "Column", rest] }]),
   ),
 }));
 const item = (key, body) => ({ key, body: ["Stack", "Column", [["Label", key], body]] });
@@ -122,7 +131,7 @@ await check("a tree patched frame by frame draws the same DOM as the same tree d
         app.ports.trees.send({ step: from + at, patched: held, fresh: JSON.parse(JSON.stringify(trees[at])) });
         await window.painted();
         const after = window.keyedElements();
-        const kept = [...after].filter(([key]) => before.has(key)).every(([key, element]) => before.get(key) === element);
+        const kept = [...after].filter(([key]) => before.has(key)).every(([key, elements]) => elements.every((element, copy) => before.get(key)[copy] === element));
         const patchedHtml = document.getElementById("patched").innerHTML;
         const freshHtml = document.getElementById("fresh").innerHTML;
         found.push({ same: patchedHtml === freshHtml, kept, patchedHtml: patchedHtml.slice(0, 400), freshHtml: freshHtml.slice(0, 400) });
@@ -136,6 +145,30 @@ await check("a tree patched frame by frame draws the same DOM as the same tree d
   if (bad !== undefined) console.log(JSON.stringify(bad));
   return bad === undefined;
 });
+
+await check(
+  "any widget tree, a screen with a page header included, draws node by node exactly as it draws whole",
+  fc.array(fc.oneof(widget, fc.tuple(word, word, fc.array(widget, { maxLength: 4 })).map(([title, subtitle, rest]) => ["Screen", { title, body: ["Stack", "Column", [["PageHeader", { title, subtitle, actions: [] }], ...rest]] }])), { minLength: 1, maxLength: 4 }),
+  async (trees) => {
+    const edits = diffs(trees.slice(1).map((tree, at) => [trees[at], tree]));
+    const same = await page.evaluate(
+      async ({ trees, edits, from }) => {
+        let held = JSON.parse(JSON.stringify(trees[0]));
+        const found = [];
+        for (let at = 0; at < trees.length; at++) {
+          if (at > 0) held = TeaideDisplay.patched(held, JSON.parse(JSON.stringify(edits[at - 1])));
+          app.ports.trees.send({ step: from + at, patched: held, fresh: JSON.parse(JSON.stringify(trees[at])) });
+          await window.painted();
+          found.push(document.getElementById("patched").innerHTML === document.getElementById("fresh").innerHTML);
+        }
+        return found;
+      },
+      { trees, edits, from: step },
+    );
+    step += trees.length + 1;
+    return same.every(Boolean);
+  },
+);
 
 await check("applying the display channel's edits gives the tree the core drew", sequence, async (trees) => {
   const edits = diffs(trees.slice(1).map((tree, at) => [trees[at], tree]));
@@ -157,14 +190,14 @@ await check("a change inside one keyed item mutates only that item's elements", 
       const held = JSON.parse(JSON.stringify(tree));
       app.ports.trees.send({ step: from, patched: held, fresh: held });
       await window.painted();
-      const target = window.keyedElements().get(key);
+      const targets = window.keyedElements().get(key) ?? [];
       const records = [];
       const observer = new MutationObserver((found) => records.push(...found));
       observer.observe(document.getElementById("patched"), { childList: true, subtree: true, attributes: true, characterData: true });
       app.ports.trees.send({ step: from, patched: TeaideDisplay.patched(held, edits), fresh: held });
       await window.painted();
       observer.disconnect();
-      return records.filter((record) => !(target?.contains(record.target) || record.target === target?.parentNode)).map((record) => `${record.type} ${record.target.nodeName}`);
+      return records.filter((record) => !targets.some((target) => target.contains(record.target) || record.target === target.parentNode)).map((record) => `${record.type} ${record.target.nodeName}`);
     },
     { tree, edits, key: items[index].key, from: step },
   );
