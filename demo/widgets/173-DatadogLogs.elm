@@ -127,7 +127,7 @@ view model =
                     Widget.emptyState Widget.NotFound "No logs" "Nothing matches this search in the last two hours." []
 
                 else
-                    Widget.table [ "Time", "Status", "Service", "Host", "Message" ]
+                    Widget.table [ "Time", "Status", "Message" ]
                         (List.map
                             (\log ->
                                 [ Widget.muted (String.slice 11 19 log.time)
@@ -140,9 +140,7 @@ view model =
 
                                     other ->
                                         Widget.tag Widget.Gray other
-                                , Widget.text log.service
-                                , Widget.muted log.host
-                                , Widget.text log.message
+                                , Widget.column [ Widget.text log.message, Widget.muted (log.service ++ " · " ++ log.host) ]
                                 ]
                             )
                             logs

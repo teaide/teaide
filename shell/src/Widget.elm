@@ -349,9 +349,31 @@ view widget =
         spaced value =
             List.any (\gap -> String.contains gap (String.trim value)) [ " ", "\n", "\t" ]
 
+        long word =
+            String.length word > 20
+
         clipped value =
-            if String.length value > 20 && not (spaced value) then
+            let
+                words =
+                    String.split " " value
+            in
+            if long value && not (spaced value) then
                 Html.span [ class "cds--text-truncate--front w-clip", attribute "title" value ] [ Html.text ("\u{200E}" ++ value ++ "\u{200E}") ]
+
+            else if List.any long words then
+                Html.span []
+                    (List.intersperse (Html.text " ")
+                        (List.map
+                            (\word ->
+                                if long word then
+                                    Html.span [ class "w-break" ] [ Html.text word ]
+
+                                else
+                                    Html.text word
+                            )
+                            words
+                        )
+                    )
 
             else
                 Html.text value

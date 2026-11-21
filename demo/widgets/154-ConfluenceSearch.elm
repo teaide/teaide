@@ -100,8 +100,8 @@ view model =
                 Widget.emptyState Widget.NotFound "Nothing found" "No page matches the search." []
 
             Feed.Ready hits ->
-                Widget.table [ "Page", "Space", "Excerpt", "Updated" ]
-                    (List.map (\hit -> [ Widget.text hit.title, Widget.tag Widget.Blue hit.space, Widget.muted hit.excerpt, Widget.muted (String.left 10 hit.modified) ]) hits)
+                Widget.table [ "Page", "Space", "Excerpt" ]
+                    (List.map (\hit -> [ Widget.column [ Widget.text hit.title, Widget.muted ("Updated " ++ String.left 10 hit.modified) ], Widget.tag Widget.Blue hit.space, Widget.muted hit.excerpt ]) hits)
 
             Feed.Refused error ->
                 Widget.notification Widget.Error "Confluence refused" (Json.Encode.encode 0 error)

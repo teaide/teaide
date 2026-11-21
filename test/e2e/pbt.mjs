@@ -203,6 +203,124 @@ property(
   },
 );
 
+const frames = new Map();
+let frameCount = 0;
+globalThis.requestAnimationFrame = (callback) => (frames.set(++frameCount, callback), frameCount);
+globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+globalThis.getComputedStyle = (element) => ({ overflowY: element.overflowY });
+const intersecting = [];
+globalThis.IntersectionObserver = class {
+  constructor(callback, options) {
+    Object.assign(this, { callback, root: options.root, targets: new Set() });
+    intersecting.push(this);
+  }
+  observe(target) {
+    this.targets.add(target);
+  }
+  unobserve(target) {
+    this.targets.delete(target);
+  }
+};
+let resizing = null;
+globalThis.ResizeObserver = class {
+  constructor(callback) {
+    Object.assign(this, { callback, targets: new Set() });
+    resizing = this;
+  }
+  observe(target) {
+    this.targets.add(target);
+  }
+  unobserve(target) {
+    this.targets.delete(target);
+  }
+};
+const lazy = await import(pathToFileURL(join(root, "elements/js/lazy.js")));
+let world = 0;
+const node = (parentElement, overflowY, scrollHeight) => {
+  const props = new Map();
+  return {
+    parentElement,
+    overflowY,
+    scrollHeight,
+    clientHeight: 500,
+    isConnected: true,
+    style: { props, setProperty: (name, value) => props.set(name, value), removeProperty: (name) => props.delete(name) },
+  };
+};
+const step = fc.oneof(
+  { weight: 4, arbitrary: fc.record({ kind: fc.constantFrom("watch", "near", "near", "leave", "far", "unmeasure"), host: fc.nat(1) }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("frame") }) },
+  { weight: 3, arbitrary: fc.record({ kind: fc.constantFrom("measure", "reserve"), host: fc.nat(1), key: fc.nat(1) }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("resize"), host: fc.nat(1), size: fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 900 })) }) },
+);
+property(
+  "x-lazy: a card is revealed once, only after it was observed near its scroller and before it left; its skeleton takes the last height measured for its widget; one observer per scroller",
+  fc.tuple(fc.constantFrom(1000, 100), fc.array(step, { maxLength: 40 })),
+  ([placeHeight, steps]) => {
+    world += 1;
+    frames.clear();
+    const place = node(null, "auto", placeHeight);
+    const hosts = [0, 1].map(() => node(node(node(place, "visible", 0), "auto", 100), "visible", 0));
+    const scroller = placeHeight > 500 ? place : null;
+    const seen = [0, 0];
+    const expected = [0, 0];
+    const watches = new Map();
+    const measures = new Map();
+    const phase = new Map();
+    const heights = new Map();
+    const key = (number) => `w${world}-${number}`;
+    const observing = (host) => intersecting.filter((observer) => observer.targets.has(host));
+    const leave = (host) => {
+      watches.get(host)?.disconnect();
+      watches.delete(host);
+      phase.delete(host);
+    };
+    return steps.every((action) => {
+      const host = hosts[action.host];
+      switch (action.kind) {
+        case "watch":
+          leave(host);
+          watches.set(host, lazy.watch(host, () => (seen[action.host] += 1)));
+          phase.set(host, "queued");
+          return true;
+        case "leave":
+          leave(host);
+          return observing(host).length === 0;
+        case "frame": {
+          const due = [...frames.values()];
+          frames.clear();
+          due.forEach((callback) => callback());
+          for (const [waiting, now] of phase) if (now === "queued") phase.set(waiting, "observed");
+          return hosts.every((one) => observing(one).length === (phase.get(one) === "observed" ? 1 : 0) && observing(one).every((observer) => observer.root === scroller));
+        }
+        case "near":
+        case "far":
+          observing(host).forEach((observer) => observer.callback([{ target: host, isIntersecting: action.kind === "near" }]));
+          if (action.kind === "near" && phase.get(host) === "observed") {
+            expected[action.host] += 1;
+            phase.set(host, "revealed");
+          }
+          return isDeepStrictEqual(seen, expected) && observing(host).length === (phase.get(host) === "observed" ? 1 : 0);
+        case "measure":
+          measures.get(host)?.handle.disconnect();
+          measures.set(host, { key: key(action.key), handle: lazy.measure(host, key(action.key)) });
+          return true;
+        case "unmeasure":
+          measures.get(host)?.handle.disconnect();
+          measures.delete(host);
+          return !resizing.targets.has(host);
+        case "resize":
+          if (resizing.targets.has(host)) resizing.callback([{ target: host, borderBoxSize: [{ blockSize: action.size }] }]);
+          if (measures.has(host) && action.size > 0) heights.set(measures.get(host).key, action.size);
+          return true;
+        case "reserve":
+          lazy.reserve(host, key(action.key));
+          return host.style.props.get("--w-lazy-size") === (heights.has(key(action.key)) ? `${heights.get(key(action.key))}px` : undefined);
+      }
+    }) && new Set(intersecting.filter((observer) => observer.root !== null).map((observer) => observer.root)).size === intersecting.filter((observer) => observer.root !== null).length;
+  },
+);
+
 const failed = results.filter((ok) => !ok).length;
 console.log(`${results.length - failed}/${results.length} properties hold`);
 process.exit(failed === 0 ? 0 : 1);

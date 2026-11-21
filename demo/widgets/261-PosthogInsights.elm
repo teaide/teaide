@@ -333,12 +333,11 @@ screen model =
                 (\insights ->
                     Widget.column
                         [ Widget.search "Search insights" Find
-                        , Widget.table [ "Insight", "Type", "Description", "Last modified" ]
+                        , Widget.table [ "Insight", "Type", "Last modified" ]
                             (List.map
                                 (\insight ->
-                                    [ Widget.link insight.name (Go (InsightPage insight.id))
+                                    [ Widget.column [ Widget.link insight.name (Go (InsightPage insight.id)), Widget.muted insight.description ]
                                     , kindTag insight.kind
-                                    , Widget.muted insight.description
                                     , Widget.muted insight.modified
                                     ]
                                 )
@@ -367,14 +366,15 @@ screen model =
                     in
                     Widget.column
                         [ Widget.chart Widget.BarChart "Users per step" (List.map (\step -> { group = "Users", key = step.name, value = toFloat step.count }) steps)
-                        , Widget.table [ "Step", "Users", "Conversion", "From the previous step", "Dropped off" ]
+                        , Widget.table [ "Step", "Users", "Conversion" ]
                             (List.map
                                 (\( step, before ) ->
                                     [ Widget.text step.name
                                     , Widget.text (String.fromInt step.count)
-                                    , Widget.text (percent step.count first)
-                                    , Widget.text (percent step.count before)
-                                    , Widget.muted (String.fromInt (before - step.count))
+                                    , Widget.column
+                                        [ Widget.text (percent step.count first)
+                                        , Widget.muted (percent step.count before ++ " of the previous step · " ++ String.fromInt (before - step.count) ++ " dropped off")
+                                        ]
                                     ]
                                 )
                                 rows
