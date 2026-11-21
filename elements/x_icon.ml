@@ -61,6 +61,9 @@ end = struct
       "plug";
       "notification/20";
       "task/20";
+      "add/20";
+      "mobile/20";
+      "arrow--left";
       "rule";
       "chat";
       "bot/20";

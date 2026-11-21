@@ -2,8 +2,16 @@
    touch. Every rule is scoped to the arrangement ([data-arrangement="mobile"], .mobile) or to the pairing screens, so
    the workbench is untouched. Lengths are Carbon tokens; 3rem is Carbon's 48 px touch size (button lg, header). */
 
-/* Touch sizes: the side nav's links and every control reach Carbon's 48 px */
+/* Touch sizes: the side nav's links and every control reach Carbon's 48 px, widgets' dense controls included */
 [data-arrangement="mobile"] cds-side-nav-link::part(link) { min-block-size: 3rem; }
+[data-arrangement="mobile"] :is(cds-button, cds-overflow-menu)::part(button) { min-block-size: 3rem; min-inline-size: 3rem; }
+[data-arrangement="mobile"] cds-search::part(input) { block-size: 3rem; }
+[data-arrangement="mobile"] cds-overflow-menu { --cds-layout-size-height-sm: 3rem; --cds-layout-size-height-md: 3rem; min-inline-size: 3rem; }
+[data-arrangement="mobile"] .cds--chart-holder .cds--cc--toolbar :is(.cds--overflow-menu, .cds--overflow-menu__trigger) { min-inline-size: 3rem; min-block-size: 3rem; }
+[data-arrangement="mobile"] .w-terminal-bar { flex-wrap: wrap; }
+/* A page header's actions wrap under its title on a narrow screen instead of pushing the page sideways */
+[data-arrangement="mobile"] .cds--page-header__content__title-wrapper { display: flex; flex-direction: column; }
+[data-arrangement="mobile"] .cds--page-header__content__page-actions { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); min-inline-size: 0; max-inline-size: 100%; }
 .mobile cds-content-switcher-item { min-block-size: 3rem; }
 .mobile-row { min-block-size: 3rem; cursor: pointer; }
 .mobile-row-title, .mobile-path { overflow-wrap: anywhere; }
@@ -11,7 +19,7 @@
 /* Pages: a page header that wraps instead of truncating, a back action on the page's left edge, the body on the grid */
 .mobile-page { min-block-size: 100%; }
 .mobile-header .cds--page-header__content { padding-block: var(--cds-spacing-05); }
-.mobile-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; display: block; }
+[data-arrangement="mobile"] .mobile-header .cds--page-header__content__title.mobile-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; display: block; -webkit-line-clamp: none; }
 .mobile-back { justify-self: start; margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
 .mobile-body { padding-block-end: var(--cds-spacing-07); }
 .mobile-agents { padding: 0; margin: 0; list-style: none; }
@@ -29,7 +37,7 @@
 .mobile-patch .w-patch { overflow-x: hidden; }
 .mobile-patch .w-patch-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mobile-patch .w-patch-number { inline-size: var(--cds-spacing-07); padding: 0 var(--cds-spacing-02); }
-.mobile-patch .w-patch-comment { min-block-size: var(--cds-spacing-06); }
+.mobile-patch .w-patch-comment { min-block-size: var(--cds-spacing-06); color: var(--cds-link-primary); text-decoration: underline; text-underline-offset: 2px; }
 
 /* Below md Carbon's grid has no margin and the narrow grid hangs its gutter, so a page would touch the screen's edge:
    the arrangement keeps the 16 px edge of docs/design.md. Toasts span the screen instead of covering half of it */

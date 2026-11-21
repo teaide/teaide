@@ -15,8 +15,6 @@ const viewer = (() => {
 const permission = () => ("Notification" in window ? Notification.permission : "unsupported");
 const attention = () => (document.visibilityState === "visible" && document.hasFocus() ? "here" : "away");
 
-// The Mobile arrangement: a touch screen, or a window narrower than Carbon's md breakpoint; ?arrangement= overrides.
-// It follows the system's light or dark appearance with Carbon's g10 and g100 themes; ?theme= overrides.
 const coarse = matchMedia("(pointer: coarse)");
 const narrow = matchMedia("(max-width: 41.98rem)");
 const light = matchMedia("(prefers-color-scheme: light)");
@@ -64,7 +62,6 @@ window.addEventListener("hashchange", () => {
   if (session === "device" && !paired && location.hash.startsWith("#pair=")) tell({ tag: "device", state: "unpaired", code: offered(), name: deviceName() });
 });
 
-// A paired device: its credential is an HttpOnly cookie the core set at /pair, so no secret is ever in an address.
 const deviceName = () => {
   const agent = navigator.userAgent;
   if (/iPhone/.test(agent)) return "iPhone";
@@ -134,6 +131,9 @@ app.ports.browser.subscribe(async (order) => {
       tell({ tag: "notified", target: order.target });
       shown.close?.();
     };
+  } else if (order.action === "command") {
+    const editor = document.querySelector(order.selector);
+    if (editor !== null) editor.command = { stamp: Date.now(), name: order.name };
   } else if (order.action === "screen") {
     if (location.hash !== order.path) history[order.mode === "replace" ? "replaceState" : "pushState"](null, "", order.path);
   } else if (order.action === "pair") {

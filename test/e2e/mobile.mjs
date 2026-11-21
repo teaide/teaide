@@ -242,7 +242,7 @@ await shot("context-picker");
 await tap(`#mobile-context-results .mobile-row[data-key="${found}"]`);
 check("a tapped item is picked", !!(await until(() => phone.evaluate(() => /route\.ts/.test(document.querySelector("#mobile-picked")?.textContent ?? "")))));
 await tap("#mobile-context-done");
-check("the composer shows the context as a tag", !!(await until(() => phone.evaluate(() => [...document.querySelectorAll("#mobile-context cds-dismissible-tag")].some((tag) => /route\.ts/.test(tag.getAttribute("text") ?? ""))))));
+check("the composer lists the picked context", !!(await until(() => phone.evaluate(() => [...document.querySelectorAll("#mobile-context .mobile-context-item")].some((item) => /route\.ts/.test(item.dataset.label ?? ""))))));
 await shot("compose");
 await tap("#mobile-submit");
 check("starting the goal goes to Goals and agents", !!(await until(async () => (await screen()) === "#/goals")));

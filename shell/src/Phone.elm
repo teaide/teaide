@@ -1,4 +1,4 @@
-module Phone exposing (Heard(..), Msg(..), Pairing, Pushing(..), Session(..), Step(..), heard, pairing, problemText, update, view, viewer)
+module Phone exposing (Heard(..), Msg(..), Pairing, Pushing(..), Session(..), Step(..), heard, problemText, update, view, viewer)
 
 {-| What this browser is to the core: a screen opened by the owner's or a guest's link, or a paired device with a credential of its own, or a device that still has to pair. Also the pairing screen a device sees until it is paired, and the state of its push notifications.
 -}
@@ -132,16 +132,6 @@ heard =
             )
 
 
-pairing : Session -> Maybe Pairing
-pairing session =
-    case session of
-        Unpaired form ->
-            Just form
-
-        _ ->
-            Nothing
-
-
 viewer : Session -> String -> String
 viewer session fallback =
     case session of
@@ -152,8 +142,6 @@ viewer session fallback =
             fallback
 
 
-{-| Takes a change to the pairing form; the order for the browser side when the person submits it.
--}
 update : Msg -> Pairing -> ( Pairing, Maybe Encode.Value )
 update msg form =
     case msg of
@@ -271,15 +259,13 @@ view wrap form =
                             []
                        , Html.node "cds-button"
                             ([ id "pairing-submit", attribute "kind" "primary", attribute "size" "lg", class "pairing-submit", Html.Events.onClick (wrap Submitted) ] ++ sending)
-                            [ Html.text
-                                (case form.step of
-                                    Sending ->
-                                        "Pairing…"
+                            [ Html.text "Pair" ]
+                       , case form.step of
+                            Sending ->
+                                Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text "Pairing this device" ]
 
-                                    _ ->
-                                        "Pair"
-                                )
-                            ]
+                            _ ->
+                                Html.text ""
                        , Html.p [ class "cds--type-helper-text-01 tone-muted" ]
                             [ Html.text "The device gets a credential of its own, kept by the browser and never shown. Your computer can revoke it at any time." ]
                        ]

@@ -199,6 +199,5 @@ export const leave = (room) => {
   }, 1000);
 };
 
-// A paired phone has no token: its HttpOnly device cookie admits it, once connect.js knows it is paired.
 if (token !== "") connect(250, "unheard");
 else window.addEventListener("teaide-device-paired", () => connect(250, "unheard"), { once: true });

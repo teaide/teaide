@@ -1,0 +1,3 @@
+(test
+ (name pbt_devices)
+ (libraries pbt devices collab protocol qcheck-core))

@@ -1,6 +1,6 @@
-module Mobile exposing (Actions, Context, Model, Msg(..), Screen(..), init, path, route, show, update, view)
+module Mobile exposing (Actions, Context, Model, Msg(..), Screen(..), alerts, change, compose, goals, inbox, init, item, path, picking, route, screen, settings, show, threads, update, view)
 
-{-| The Mobile arrangement: TeaIDE on a phone or a tablet, where a person approves, answers and steers while away from the computer. Carbon's UI shell on small screens (header, global actions with badges, the side nav as an overlay) over pages made for touch: the inbox of what waits (the review queue first), a change read file by file as a unified diff with line comments, Accept or Ask for changes, questions, consent cards, Ask threads, starting a goal with context picked by touch, notifications, goals and agents, widgets as one column, and this device's settings. Every page is built from the shell's Carbon parts, so the arrangement can later become a workspace pack.
+{-| The Mobile arrangement: TeaIDE on a phone or a tablet, where a person approves, answers and steers while away from the computer. Carbon's UI shell on small screens (header, global actions with badges, the side nav as an overlay) over pages made for touch: the inbox of what waits (the review queue first), a change read file by file as a unified diff with line comments, Accept or Ask for changes, questions, consent cards, Ask threads, starting a goal with context picked by touch, notifications, goals and agents, widgets as one column, and this device's settings. Every page is built from the shell's Carbon parts and is a public function of its own, the pieces a workspace pack composes once packs land.
 -}
 
 import Agents
@@ -185,15 +185,11 @@ path screen =
             "#/device"
 
 
-{-| Puts a screen up without a step in the browser's history: after a decision, or when the history went back.
--}
 show : Screen -> Model -> Model
 show screen model =
     { model | screen = screen, writing = Nothing }
 
 
-{-| Takes a change; the screen to put in the browser's history when the person went somewhere.
--}
 update : Msg -> Model -> ( Model, Maybe Screen )
 update msg model =
     case msg of
@@ -1193,19 +1189,21 @@ compose ctx =
                                 []
 
                             else
-                                [ Html.Keyed.node "div"
-                                    [ class "cds--stack-horizontal cds--stack-scale-3", id "mobile-context" ]
+                                [ Html.Keyed.node "cds-contained-list"
+                                    [ attribute "kind" "on-page", attribute "size" "lg", id "mobile-context" ]
                                     (List.indexedMap
                                         (\index entry ->
                                             ( Composer.label entry
-                                            , Html.node "cds-dismissible-tag"
-                                                [ attribute "size" "md"
-                                                , attribute "type" "gray"
-                                                , attribute "text" (Composer.label entry)
-                                                , attribute "dismiss-tooltip-label" "Remove from the context"
-                                                , Html.Events.on "cds-dismissible-tag-closed" (Decode.succeed (ctx.actions.composed (Composer.Removed index)))
+                                            , Html.node "cds-contained-list-item"
+                                                [ class "mobile-context-item", attribute "data-label" (Composer.label entry) ]
+                                                [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3 mobile-comment-row" ]
+                                                    [ Html.div [ class "cds--stack-vertical cds--stack-scale-1" ]
+                                                        [ Html.span [ class "cds--type-body-compact-01 mobile-path" ] [ Html.text (Composer.label entry) ]
+                                                        , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ] [ tag "outline" (Composer.kindOf entry) ]
+                                                        ]
+                                                    , button "ghost" "Remove" [ class "mobile-context-remove" ] (ctx.actions.composed (Composer.Removed index))
+                                                    ]
                                                 ]
-                                                []
                                             )
                                         )
                                         ctx.composer.items

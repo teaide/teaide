@@ -1,4 +1,4 @@
-module Devices exposing (Actions, Device, Devices, Hearing(..), Minted, Offer(..), apply, empty, offered, view)
+module Devices exposing (Actions, Device, Hearing(..), Minted, Offer(..), apply, empty, offered, view)
 
 {-| Paired phones and tablets, folded from the log, and the owner's "Phones and tablets" modal: the list with Revoke and a test notification, and pairing a new device by a QR code.
 -}
@@ -22,10 +22,6 @@ type alias Device =
     { id : DeviceId, name : String, hearing : Hearing }
 
 
-type alias Devices =
-    List Device
-
-
 {-| A pairing offer as the core minted it.
 -}
 type alias Minted =
@@ -45,12 +41,12 @@ type alias Actions msg =
     { close : msg, pair : Maybe String -> msg, revoke : DeviceId -> msg, test : DeviceId -> msg, back : msg }
 
 
-empty : Devices
+empty : List Device
 empty =
     []
 
 
-apply : Event -> Devices -> Devices
+apply : Event -> List Device -> List Device
 apply event devices =
     let
         hearing device chosen =
@@ -95,7 +91,7 @@ offered event offer =
             offer
 
 
-view : Actions msg -> Offer -> Devices -> Html msg
+view : Actions msg -> Offer -> List Device -> Html msg
 view actions offer devices =
     let
         footerButton kind label msg =

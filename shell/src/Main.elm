@@ -211,7 +211,7 @@ type alias Model =
     , arrangement : Arrangement
     , mobile : Mobile.Model
     , session : Phone.Session
-    , devices : Devices.Devices
+    , devices : List Devices.Device
     }
 
 
@@ -285,6 +285,7 @@ type Msg
     | Unpair
     | Sought String
     | Contexted Composer.Item
+    | Sent
 
 
 main : Program Decode.Value Model Msg
@@ -1073,6 +1074,9 @@ update msg model =
                     Composer.drafted ("@" ++ query) model.composer
             in
             ( { model | composer = composer }, Cmd.batch (List.map send commands) )
+
+        Sent ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "command" ), ( "selector", Encode.string "#portal x-editor" ), ( "name", Encode.string "save" ) ]) )
 
         Contexted entry ->
             let
@@ -2816,6 +2820,7 @@ view model =
                             { close = Pressing Leave
                             , edit = Pressing StartEditing
                             , save = Saved
+                            , send = Sent
                             , changed = Changed
                             , external = External
                             , staged = ShowStaged
