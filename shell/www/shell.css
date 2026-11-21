@@ -120,7 +120,7 @@ cds-table-header-cell.w-fit, .cds--structured-list-th.w-fit { white-space: norma
 @container (max-width: 30rem) {
   .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); }
   .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); white-space: normal; overflow-wrap: anywhere; inline-size: auto; }
-  .w-table .w-clip { max-inline-size: 40cqi; }
+  .w-table .w-clip { max-inline-size: 25cqi; }
   .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
   .w-table .cds--structured-list-td, .w-table .cds--structured-list-th { padding-inline: var(--cds-spacing-03); overflow-wrap: anywhere; }
 }

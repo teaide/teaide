@@ -242,3 +242,5 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .wb-status-message { max-inline-size: 32rem; overflow: hidden; animation: wb-said 8110ms linear forwards; }
 .wb-status-message > span { overflow: hidden; text-overflow: ellipsis; }
 @keyframes wb-said { 0%, 98.6% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+/* On a narrower window the message takes the room of the widget and token counts while it shows */
+@media (max-width: 80rem) { .wb-status-trailing:has(.wb-status-message) > :is([data-status="widgets"], [data-status="tokens"]) { display: none; } }
