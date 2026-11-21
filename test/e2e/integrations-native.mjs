@@ -147,15 +147,31 @@ const until = async (probe, timeout = 30000) => {
 };
 // A widget's card on the Widgets place, or its page when it is a screen.
 const widget = (name) => page.locator(`#w-${name}`);
-const text = (name) => page.evaluate((id) => document.getElementById(id)?.innerText ?? "", `w-${name}`);
+const text = (name) => page.evaluate((id) => (document.getElementById(id)?.innerText ?? "").replaceAll("\u200E", ""), `w-${name}`);
 const shows = (name, pattern, timeout = 30000) => until(async () => (pattern.test(await text(name)) ? true : null), timeout);
 // Opens a screen widget from the side nav; its page is drawn in #screen.
 const screen = async (title) => {
   await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${title}\\s*$`) }).first().click();
   await page.waitForSelector("#screen", { timeout: 10000 });
 };
-const screenText = () => page.evaluate(() => document.getElementById("screen")?.innerText ?? "");
+const screenText = () => page.evaluate(() => (document.getElementById("screen")?.innerText ?? "").replaceAll("\u200E", ""));
 const screenShows = (pattern, timeout = 30000) => until(async () => (pattern.test(await screenText()) ? true : null), timeout);
+const pagedShows = async (scope, pattern) => {
+  const read = () => page.evaluate((selector) => (document.querySelector(selector)?.innerText ?? "").replaceAll("\u200E", ""), scope);
+  if (!(await until(async () => (pattern.test(await read()) || (await page.locator(`${scope} cds-pagination`).count()) > 0 ? true : null)))) return false;
+  for (let turn = 0; turn < 20; turn++) {
+    if (await until(async () => (pattern.test(await read()) ? true : null), 1500)) return true;
+    const turned = await page.evaluate((selector) => {
+      const forward = [...document.querySelectorAll(`${selector} cds-pagination`)]
+        .map((pagination) => [...(pagination.shadowRoot?.querySelectorAll(".cds--pagination__control-buttons cds-button") ?? [])].at(-1))
+        .find((button) => button && !button.disabled);
+      forward?.click();
+      return forward !== undefined;
+    }, scope);
+    if (!turned) return false;
+  }
+  return false;
+};
 const cards = async () => {
   await page.locator("cds-side-nav-link", { hasText: "Widgets" }).first().click();
 };
@@ -870,7 +886,7 @@ block("vercel", async () => {
   await inScreen("cds-tab", /^\s*Domains\s*$/).click();
   check("vercel: domains say what they serve", !!(await screenShows(/www\.taxonomy\.dev[\s\S]*redirects to taxonomy\.dev[\s\S]*staging\.taxonomy\.dev[\s\S]*branch release\/1\.4/)));
   await inScreen("cds-tab", /^\s*Environment Variables\s*$/).click();
-  check("vercel: STRIPE_PRO_PRICE_ID is set for preview only", !!(await screenShows(/STRIPE_PRO_PRICE_ID\s*No Production\s*Preview/)), (await screenText()).match(/STRIPE_PRO_PRICE_ID.{0,60}/s)?.[0]);
+  check("vercel: STRIPE_PRO_PRICE_ID is set for preview only", await pagedShows("#screen", /STRIPE_PRO_PRICE_ID\s*No Production\s*Preview/), (await screenText()).match(/STRIPE_PRO_PRICE_ID.{0,60}/s)?.[0]);
   await shoot("vercel-env");
   await inScreen("cds-button", "Add Environment Variable").click();
   await page.waitForSelector("#screen cds-modal[open]", { timeout: 10000 });
@@ -887,7 +903,7 @@ block("vercel", async () => {
   await inScreen("cds-tab", /^\s*Environment Variables\s*$/).click();
   check(
     "vercel: the table redraws with Production",
-    !!(await screenShows(/STRIPE_PRO_PRICE_ID\s*Production\s*Preview/)),
+    await pagedShows("#screen", /STRIPE_PRO_PRICE_ID\s*Production\s*Preview/),
     (await screenText()).match(/STRIPE_PRO_PRICE_ID.{0,80}/gs)?.join(" | "),
   );
   await inScreen("cds-tab", /^\s*Deployments\s*$/).click();
@@ -919,11 +935,11 @@ block("vercel", async () => {
     ["VercelDomains", /staging\.taxonomy\.dev/],
   ]) {
     await reveal(name);
-    check(`vercel: the ${name} card draws`, !!(await shows(name, pattern)), (await text(name)).slice(0, 1500));
+    check(`vercel: the ${name} card draws`, await pagedShows(`#w-${name}`, pattern), (await text(name)).slice(0, 1500));
     await shoot(name);
   }
   await screen("Deploys");
-  check("vercel: the Deploys screen lists Vercel deployments", !!(await screenShows(/taxonomy: Release 1\.4\.0-rc2/)), (await screenText()).slice(0, 600));
+  check("vercel: the Deploys screen lists Vercel deployments", await pagedShows("#screen", /taxonomy: Release 1\.4\.0-rc2/), (await screenText()).slice(0, 600));
 
   check("vercel: live switch answers", !!(await use("vercel", "live", "list_teams")));
   await cards();
@@ -1184,7 +1200,7 @@ block("stripe", async () => {
   if (shots) await page.screenshot({ path: join(shots, "native-stripe-home.png"), fullPage: true });
 
   await button("#screen", "Payments").click();
-  check("Payments lists every payment with its status", !!(await screenShows(/Failure reason[\s\S]*Taxonomy PRO monthly \(second subscription, TAX-138\)[\s\S]*Tom Becker/)));
+  check("Payments lists every payment with its status", !!(await screenShows(/Failure reason[\s\S]*Taxonomy PRO monthly \(second subscription, TAX-138\)/)) && (await pagedShows("#screen", /Tom Becker/)));
   await button("#screen", "Customers").click();
   check("Customers lists the customers", !!(await screenShows(/Rita Patel[\s\S]*rita@paperplane\.blog/)));
   await link("#screen", "Rita Patel").click();
