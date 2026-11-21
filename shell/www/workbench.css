@@ -151,6 +151,12 @@
 .wb-editors .code-crumb-folder { --cds-link-primary: var(--cds-text-secondary); }
 .wb-layer .code-editor { gap: 0; }
 .wb-editors .code-side { border-inline-start: 1px solid var(--wb-line); padding: var(--cds-spacing-03); }
+/* The editor's outline and the open files' problems as dock views: flush xs rows, a problem on one line, text insets */
+.code-docked { block-size: 100%; overflow: hidden auto; overscroll-behavior: contain; }
+.code-docked .code-side-empty { padding: var(--cds-spacing-03) var(--cds-spacing-05); margin: 0; }
+.code-docked .code-problems .code-problem { display: flex; align-items: baseline; gap: var(--cds-spacing-03); min-inline-size: 0; }
+.code-docked .code-problem-message { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-docked .code-problem-place { flex: 0 0 auto; }
 .wb-editors cds-tab[data-drop-before] { box-shadow: inset 2px 0 0 var(--cds-border-interactive); }
 .wb-editors cds-tabs[data-drop-before] { box-shadow: inset -2px 0 0 var(--cds-border-interactive); }
 .wb-document { overflow: hidden auto; overscroll-behavior: contain; }

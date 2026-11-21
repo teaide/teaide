@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -55,7 +56,9 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 const cdp = await page.context().newCDPSession(page);
-await page.goto(url);
+console.log(`workspace: ${chrome.mode}`);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
 await page.evaluate(() => {
   window.paintedWhen = (probe, timeout = 15000) =>
     new Promise((resolve) => {
@@ -83,7 +86,9 @@ const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { ti
 const activeEditor = "#code .code-editor:not([hidden])";
 const editorText = () => page.evaluate((selector) => document.querySelector(`${selector} .cm-content`)?.innerText ?? "", activeEditor);
 const activeTab = () => page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value") ?? "");
-const showCode = () => page.locator("cds-side-nav-link", { hasText: "Code" }).click();
+const showCode = () => chrome.go(page, "Code");
+const explorerAt = chrome.packed ? '.wb-view[data-view="explorer"]' : "#w-Explorer";
+const neutral = () => (chrome.packed ? page.evaluate(() => document.activeElement?.blur()) : page.mouse.click(1500, 980));
 const selectTab = async (path) => {
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.locator(`#code-tabs cds-tab[value="${path}"]`).click();
@@ -118,33 +123,47 @@ const coordsOf = (line, column) =>
     { selector: activeEditor, line, column },
   );
 
-check("the Code screen is in the side navigation", await settled(() => [...document.querySelectorAll("cds-side-nav-link")].some((n) => n.innerText.trim() === "Code"), null, 30000));
+check(
+  "the Code screen is in the side navigation",
+  await settled((packed) => (packed ? !!document.querySelector("#code .wb-editors") : [...document.querySelectorAll("cds-side-nav-link")].some((n) => n.innerText.trim() === "Code")), chrome.packed, 30000),
+);
 
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
-const explorer = page.locator("#w-Explorer");
-await settled(() => !!document.querySelector("#w-Explorer"), null, 60000);
+if (!chrome.packed) await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+const explorer = page.locator(explorerAt);
+await settled((at) => !!document.querySelector(at), explorerAt, 60000);
 await explorer.scrollIntoViewIfNeeded();
-check("the Explorer draws the project tree", await settled(() => !!document.querySelector('#w-Explorer cds-tree-node[data-branch="lib"]'), null, 60000));
-const lib = page.locator('#w-Explorer cds-tree-node[data-branch="lib"]');
+check("the Explorer draws the project tree", await settled((at) => !!document.querySelector(`${at} cds-tree-node[data-branch="lib"]`), explorerAt, 60000));
+const lib = page.locator(`${explorerAt} cds-tree-node[data-branch="lib"]`);
 await lib.locator(".cds--tree-parent-node__toggle").first().click();
-check("expanding a folder shows its files", await settled(() => !!document.querySelector('#w-Explorer cds-tree-node[data-branch="lib/utils.ts"]')?.checkVisibility(), null, 5000));
+check("expanding a folder shows its files", await settled((at) => !!document.querySelector(`${at} cds-tree-node[data-branch="lib/utils.ts"]`)?.checkVisibility(), explorerAt, 5000));
 writeFileSync(join(project, "aaa-first.md"), "# first\n");
 mkdirSync(join(project, "aab"));
 writeFileSync(join(project, "aab/inside.ts"), 'export const inside: number = "one"\n');
-const shifted = await settled(() => !!document.querySelector('#w-Explorer cds-tree-node[data-branch="aab"]'), null, 15000);
-const expansion = await page.evaluate(() => [...document.querySelectorAll("#w-Explorer cds-tree-node")].filter((node) => node.isExpanded).map((node) => node.dataset.branch));
+const shifted = await settled((at) => !!document.querySelector(`${at} cds-tree-node[data-branch="aab"]`), explorerAt, 15000);
+const expansion = await page.evaluate((at) => [...document.querySelectorAll(`${at} cds-tree-node`)].filter((node) => node.isExpanded).map((node) => node.dataset.branch), explorerAt);
 check("a re-render that inserts entries keeps the expanded folder expanded, and only it", shifted && JSON.stringify(expansion) === JSON.stringify(["lib"]), JSON.stringify(expansion));
-await page.locator('#w-Explorer cds-tree-node[data-branch="lib/utils.ts"]').locator("#label").click();
+await page.locator(`${explorerAt} cds-tree-node[data-branch="lib/utils.ts"]`).locator("#label").click();
 check("selecting a nested file in the Explorer opens it in the Code screen", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 15000), await activeTab());
 check("the opened file shows its text", await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("export function cn"), activeEditor, 10000));
 if (shots) await page.screenshot({ path: join(shots, "editor-opened.png") });
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
-await page.locator('#w-Explorer cds-tree-node[data-branch="lib/utils.ts"]').locator("#label").click();
-check("selecting the same file again brings the Code screen back", await settled(() => !document.querySelector("#code")?.hidden, null, 10000));
-await page.locator("cds-side-nav-link", { hasText: "Agents" }).click();
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await chrome.go(page, "Widgets");
+await page.locator(`${explorerAt} cds-tree-node[data-branch="lib/utils.ts"]`).locator("#label").click();
+check(
+  "selecting the same file again brings the Code screen back",
+  await settled((packed) => (packed ? document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts" : !document.querySelector("#code")?.hidden), chrome.packed, 10000),
+);
+if (chrome.packed) {
+  await chrome.showView(page, "search");
+  await chrome.showView(page, "explorer");
+} else {
+  await page.locator("cds-side-nav-link", { hasText: "Agents" }).click();
+  await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+}
 await explorer.scrollIntoViewIfNeeded();
-check("the Explorer keeps its expansion after it is drawn again", await settled(() => document.querySelector('#w-Explorer cds-tree-node[data-branch="lib"]')?.isExpanded === true && !document.querySelector('#w-Explorer cds-tree-node[data-branch="components"]')?.isExpanded, null, 10000));
+check(
+  "the Explorer keeps its expansion after it is drawn again",
+  await settled((at) => document.querySelector(`${at} cds-tree-node[data-branch="lib"]`)?.isExpanded === true && !document.querySelector(`${at} cds-tree-node[data-branch="components"]`)?.isExpanded, explorerAt, 10000),
+);
 await showCode();
 
 const utilsLine = lineOf("lib/utils.ts", "export function cn");
@@ -163,6 +182,7 @@ check("the outline lists the file's symbols", await settled(() => ["cn", "format
 
 await page.mouse.move(5, 5);
 await page.keyboard.press("Escape");
+if (chrome.packed) await neutral();
 await page.keyboard.press(" ");
 await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill("ui/button");
@@ -212,15 +232,27 @@ check(`${mod}+hover previews the definition of cn`, await settled(() => /lib\/ut
 await page.keyboard.up(mod);
 const specifierLine = lineOf("components/ui/button.tsx", '"@/lib/utils"');
 const specifierColumn = readFileSync(join(project, "components/ui/button.tsx"), "utf8").split("\n")[specifierLine - 1].indexOf("lib/utils") + 2;
-const specifierAt = await coordsOf(specifierLine, specifierColumn);
+const revealedAt = async (line, column) => {
+  await page.evaluate(
+    ({ selector, line }) => {
+      const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+      view.dispatch({ effects: view.constructor.scrollIntoView(view.state.doc.line(line).from, { y: "nearest" }) });
+    },
+    { selector: activeEditor, line },
+  );
+  await page.waitForTimeout(100);
+  return coordsOf(line, column);
+};
+const specifierAt = await revealedAt(specifierLine, specifierColumn);
 await page.mouse.move(specifierAt.x, specifierAt.y);
 await page.keyboard.down(mod);
 check(`${mod}+hover on a module path links the whole path, not one word of it`, await settled(() => (document.querySelector(".cm-teaide-link")?.textContent ?? "").replace(/["']/g, "") === "@/lib/utils", null, 10000), await page.evaluate(() => [...document.querySelectorAll(".cm-teaide-link")].map((link) => link.textContent).join("")));
 await page.keyboard.up(mod);
-await page.mouse.move(clickAt.x, clickAt.y);
+const backAt = await revealedAt(usage, usageColumn);
+await page.mouse.move(backAt.x, backAt.y);
 await page.keyboard.down(mod);
 await settled(() => document.querySelector(".cm-teaide-link")?.textContent === "cn", null, 10000);
-await page.mouse.click(clickAt.x, clickAt.y);
+await page.mouse.click(backAt.x, backAt.y);
 await page.keyboard.up(mod);
 check(`${mod}+click on a use of cn goes to its definition`, await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000), await activeTab());
 
@@ -265,8 +297,14 @@ await page.keyboard.press("Enter");
 await page.keyboard.type("const broken: number = ");
 await page.keyboard.type('"text"');
 check("a type error shows as a lint mark", await settled(() => !!document.querySelector("#code .cm-lintRange-error"), null, 20000));
-check("the problem count shows in the header", await settled(() => /1 error\b/.test(document.querySelector("#code .cds--page-header")?.innerText ?? ""), null, 10000), await page.evaluate(() => document.querySelector("#code .cds--page-header")?.innerText ?? ""));
-await page.locator("#code-side cds-content-switcher-item", { hasText: "Problems" }).click();
+const problemCount = (packed) => (packed ? document.querySelector('.wb-status [data-status="problems"]')?.getAttribute("title") : document.querySelector("#code .cds--page-header")?.innerText) ?? "";
+check(
+  "the problem count shows in the header",
+  await settled(`/1 error\\b/.test((${problemCount})(${chrome.packed}))`, null, 10000),
+  await page.evaluate(problemCount, chrome.packed),
+);
+if (chrome.packed) await page.locator('.wb-status [data-status="problems"]').click();
+else await page.locator("#code-side cds-content-switcher-item", { hasText: "Problems" }).click();
 check("the problems pane lists it", await settled(() => /not assignable to type 'number'/.test(document.querySelector("#code-problems")?.innerText ?? ""), null, 5000));
 if (shots) await page.screenshot({ path: join(shots, "editor-problems.png") });
 
@@ -352,7 +390,13 @@ if (shots) await page.screenshot({ path: join(shots, "editor-conflict.png") });
 await page.locator("#code cds-actionable-notification-button", { hasText: "Overwrite" }).click();
 check("Overwrite writes the editor's text over the disk", await settled(() => !document.querySelector("#code cds-actionable-notification"), null, 10000) && !readFileSync(join(project, "lib/utils.ts"), "utf8").includes("// changed on disk"));
 
-await page.locator("#code-symbols").click();
+if (chrome.packed) {
+  await page.keyboard.press("Meta+Shift+P");
+  await page.waitForSelector("#finder", { timeout: 5000 });
+  await page.locator("#file-search input").fill(">Go to symbol in the workspace");
+  await page.locator("#finder [role=option]", { hasText: "Go to symbol in the workspace" }).first().click();
+  await settled(() => document.querySelector("#file-search")?.value === "#", null, 5000);
+} else await page.locator("#code-symbols").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill("#absoluteUrl");
 check("# in the finder finds workspace symbols", await settled(() => /absoluteUrl/.test(document.querySelector("#finder .w-results")?.innerText ?? ""), null, 15000));
@@ -393,7 +437,7 @@ await settled(() => !document.querySelector('#code-tabs cds-tab[value="lib/utils
 
 await page.keyboard.press("Escape");
 await page.evaluate(() => document.activeElement?.blur());
-await page.mouse.click(1500, 980);
+await neutral();
 await page.keyboard.press(" ");
 await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill("lib/generated");
@@ -405,33 +449,35 @@ const bigAt = await bigPainted;
 check("a 2,000-line file opens", bigAt !== null && (await page.evaluate(() => document.querySelector('#code .code-editor[data-path="lib/generated.ts"] .cm-content').cmTile.root.view.state.doc.lines)) >= 2000);
 budget("opening a 2,000-line file, Enter to painted", bigAt !== null ? bigAt - pressed : null, 100);
 
-await page.locator("cds-side-nav-link", { hasText: "Search" }).click();
-await page.locator("#find-in-files input").fill("twMerge(");
-await settled(() => /lib\/utils\.ts/.test(document.querySelector("#screen")?.innerText ?? ""), null, 15000);
-await page.locator("#screen cds-link", { hasText: "lib/utils.ts" }).first().click();
+const searchAt = chrome.packed ? '.wb-view[data-view="search"]' : "#screen";
+if (chrome.packed) await chrome.showView(page, "search");
+else await page.locator("cds-side-nav-link", { hasText: "Search" }).click();
+await page.locator(`${searchAt} #find-in-files input`).fill("twMerge(");
+await settled((at) => /lib\/utils\.ts/.test(document.querySelector(at)?.innerText ?? ""), searchAt, 15000);
+await page.locator(`${searchAt} cds-link`, { hasText: "lib/utils.ts" }).first().click();
 check("a search hit opens its file in the Code screen", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000));
 
-await page.locator("cds-side-nav-link", { hasText: "Incident" }).click().catch(() => {});
+await chrome.go(page, "Incident").catch(() => {});
 const frame = page.locator("#screen cds-link", { hasText: "app/api/posts/route.ts:23" }).first();
 const framed = await frame.waitFor({ timeout: 30000 }).then(() => true, () => false);
 if (framed) await frame.click();
 check("a Sentry stack frame opens its file at the line", framed && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "app/api/posts/route.ts", null, 10000)));
 
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await chrome.go(page, "Widgets");
 await page.locator("#w-Problems").scrollIntoViewIfNeeded();
 const problem = page.locator("#w-Problems cds-link", { hasText: "aab/inside.ts:1" }).first();
 const listed = await problem.waitFor({ timeout: 60000 }).then(() => true, () => false);
 if (listed) await problem.click();
 check("a problem in the Problems widget opens its file", listed && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "aab/inside.ts", null, 10000)), await activeTab());
 
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await chrome.go(page, "Widgets");
 await page.locator("#w-Changes").scrollIntoViewIfNeeded();
 const changed = page.locator("#w-Changes cds-table-row", { hasText: "lib/utils.ts" }).locator("cds-button", { hasText: /^\s*Open\s*$/ });
 const shown = await changed.waitFor({ timeout: 20000 }).then(() => true, () => false);
 if (shown) await changed.click();
 check("Open on a changed file in the Changes widget opens it", shown && (await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/utils.ts", null, 10000)), await activeTab());
 
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+await chrome.go(page, "Widgets");
 await page.waitForSelector("#w-Explorer", { timeout: 10000 });
 await page.evaluate(() =>
   document.querySelector("#w-Explorer").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path: "./lib/generated.ts", line: 1500, column: 3 }, bubbles: true, composed: true })),
@@ -550,10 +596,11 @@ await page.evaluate((selector) => {
   view.dispatch({ selection: { anchor: 0 } });
   view.focus();
 }, utils);
-await page.locator("#code-blame").click();
+const blame = () => (chrome.packed ? chrome.command(page, "Toggle inline blame") : page.locator("#code-blame").click());
+await blame();
 check("Show blame draws who last changed the current line", await settled((selector) => /\S+ · \d{4}-\d\d-\d\d · [0-9a-f]{7}/.test(document.querySelector(`${selector} .cm-teaide-blame`)?.textContent ?? ""), utils, 15000), await page.evaluate((selector) => document.querySelector(`${selector} .cm-teaide-blame`)?.textContent ?? "none", utils));
 if (shots) await page.screenshot({ path: join(shots, "editor-blame.png") });
-await page.locator("#code-blame").click();
+await blame();
 check("Hide blame takes it away", await settled((selector) => !document.querySelector(`${selector} .cm-teaide-blame`), utils, 5000));
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));

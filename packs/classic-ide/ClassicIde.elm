@@ -159,7 +159,8 @@ desktop model =
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
             , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] (hinted "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off."))
             , view "settings" "Settings" Widget.SettingsIcon (Drawn settings)
-            , view "problems" "Problems" Widget.FailureIcon (widgetOr [ "Problems", "Build" ] (hinted "No problems widget" "Add demo/widgets/29-Problems.elm, or the Build widget on an OCaml project."))
+            , view "problems" "Problems" Widget.FailureIcon (System Problems)
+            , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
             , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "Tests" "Add a test widget, such as TestExplorer or TestRunner."))
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] (hinted "No output" "The dev server's or the build's output shows here."))
@@ -179,8 +180,14 @@ desktop model =
         documents =
             [ "board" ]
 
+        sidebar shown =
+            Stack [] shown (List.filter (\id -> id /= shown && not (List.member id documents)) (rail ++ foot))
+
         left shown =
-            { grid = Just (Stack [] shown (List.filter (\id -> id /= shown && not (List.member id documents)) (rail ++ foot))), size = 272, shown = Shown }
+            { grid = Just (sidebar shown), size = 272, shown = Shown }
+
+        outlined shown =
+            { grid = Just (Split Widget.Down ( 3, sidebar shown ) ( 2, Stack [] "outline" [] ) []), size = 272, shown = Shown }
 
         bottom =
             { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output", "timeline", "threads" ]), size = 216, shown = Shown }
@@ -206,7 +213,7 @@ desktop model =
     { views = views
     , layouts =
         [ { name = "Code"
-          , frame = { rail = rail, foot = foot, left = left "explorer", right = Desktop.dock 400 [ "agent", "evidence" ], bottom = bottom, center = Documents [] }
+          , frame = { rail = rail, foot = foot, left = outlined "explorer", right = Desktop.dock 400 [ "agent", "evidence" ], bottom = bottom, center = Documents [] }
           }
         , { name = "Review"
           , frame =

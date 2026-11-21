@@ -1,4 +1,4 @@
-module Placement exposing (Axis(..), Grid(..), Grids, Place(..), Placed, Rect, Tree(..), effective, stackKeys)
+module Placement exposing (Axis(..), Grid(..), Grids, Place(..), Placed, Rect, Tree(..), effective, holding, stackKeys)
 
 {-| Where the person's placements put a pack's views (docs/os.md §3.2): the docks' grids as the program declared them, with each placed view taken out of its default stack and put where the person moved it (a stack, at an index) or floating over the workbench. Stacks and splits keep the key the program's structure gave them, so the person's picks and sizes still find them; a stack left empty disappears and a split left with one part becomes that part (a split the program nests in one of its axis stays as declared). A placement of a view the program no longer declares, or into a stack it no longer has, stays dormant and the view keeps its default place. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
 -}
@@ -61,6 +61,20 @@ stackKeys tree =
 
         Just (Parted split) ->
             List.concatMap (\( _, part ) -> stackKeys (Just part)) split.parts
+
+
+holding : List String -> Tree -> Maybe { key : String, before : List String, shown : String, after : List String }
+holding views tree =
+    case tree of
+        Stacked stack ->
+            if List.any (\view -> List.member view views) (stack.before ++ stack.shown :: stack.after) then
+                Just stack
+
+            else
+                Nothing
+
+        Parted split ->
+            List.head (List.filterMap (\( _, part ) -> holding views part) split.parts)
 
 
 effective : List String -> List ( String, Place ) -> Grids -> Placed
