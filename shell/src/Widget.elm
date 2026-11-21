@@ -353,10 +353,14 @@ view widget =
             String.length word > 20
 
         clipped value =
+            let
+                words =
+                    String.split " " value
+            in
             if long value && not (spaced value) then
                 Html.span [ class "cds--text-truncate--front w-clip", attribute "title" value ] [ Html.text ("\u{200E}" ++ value ++ "\u{200E}") ]
 
-            else if List.any long (String.split " " value) then
+            else if List.any long words then
                 Html.span []
                     (List.intersperse (Html.text " ")
                         (List.map
@@ -367,7 +371,7 @@ view widget =
                                 else
                                     Html.text word
                             )
-                            (String.split " " value)
+                            words
                         )
                     )
 
