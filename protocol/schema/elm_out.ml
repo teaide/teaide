@@ -33,7 +33,7 @@ let rec encoder : Schema.ty -> string -> string =
   | List inner -> Printf.sprintf "(Encode.list (\\item -> %s) %s)" (encoder inner "item") value
   | Id id -> Printf.sprintf "Encode.string (%sToString %s)" (Names.elm_field (Names.ocaml_id id)) value
   | Variant name -> Printf.sprintf "(encode%s %s)" (Names.elm_constructor name) value
-  | Record name -> failwith ("commands cannot carry " ^ name)
+  | Record name -> Printf.sprintf "(encode%s %s)" (Names.elm_constructor name) value
   | Json -> value
 
 let record (fields : Schema.field list) =
@@ -161,6 +161,30 @@ let module_ (schema : Schema.t) =
                 variant.cases)))
       carried
   in
+  let rec records_in : Schema.ty -> string list = function
+    | Record name -> [ name ]
+    | Option inner | List inner -> records_in inner
+    | String | Int | Float | Id _ | Variant _ | Json -> []
+  in
+  let sent =
+    List.filter
+      (fun (record_ : Schema.record) ->
+        List.exists
+          (fun (message : Schema.message) -> List.exists (fun (field : Schema.field) -> List.mem record_.name (records_in field.ty)) message.fields)
+          schema.commands)
+      schema.records
+  in
+  let record_encoders =
+    List.map
+      (fun (record_ : Schema.record) ->
+        let name = Names.elm_constructor record_.name in
+        Printf.sprintf "encode%s : %s -> Encode.Value\nencode%s value =\n    Encode.object [ %s ]\n" name name name
+          (String.concat ", "
+             (List.map
+                (fun (field : Schema.field) -> Printf.sprintf "( %S, %s )" field.name (encoder field.ty ("value." ^ Names.elm_field field.name)))
+                record_.fields)))
+      sent
+  in
   let command_case (message : Schema.message) =
     Printf.sprintf
       "        %s payload ->\n            Encode.object\n                [ ( \"kind\", Encode.string %S )\n                , ( \"payload\", Encode.object [ %s ] )\n                ]\n"
@@ -182,7 +206,7 @@ let module_ (schema : Schema.t) =
        "import Json.Encode as Encode";
        "";
      ]
-    @ ids @ records @ variants @ variant_encoders
+    @ ids @ records @ variants @ variant_encoders @ record_encoders
     @ [
         "type alias Event =\n    { seq : Int, ts : Float, session : SessionId, body : Body }\n";
         custom "Body" schema.events [ "Unknown String" ];

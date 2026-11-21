@@ -69,6 +69,8 @@ let protocol =
         { name = "citation"; fields = [ field "path" String; field "line" (Option Int) ] };
         { name = "pane_size"; fields = [ field "pane" String; field "size" Int ] };
         { name = "tab_group"; fields = [ field "tabs" (List String); field "active" String ] };
+        { name = "held"; fields = [ field "surface" (Id "widget"); field "have" Int ] };
+        { name = "painted"; fields = [ field "surface" (Id "widget"); field "version" Int ] };
       ];
     variants =
       [
@@ -387,6 +389,9 @@ let protocol =
             ];
         };
         { name = "layout_fold"; cases = [ named "open" "pane_open" []; named "shut" "pane_shut" [] ] };
+        { name = "visibility"; cases = [ case "shown" []; case "hidden" [] ] };
+        { name = "widget_shape"; cases = [ named "screen" "screen_shape" [ field "title" String ]; named "card" "card_shape" [] ] };
+        { name = "widget_part"; cases = [ named "terminal" "holds_terminal" []; named "find_in_files" "finds_in_files" []; named "embed" "embeds" [] ] };
         { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
         {
           name = "layout_change";
@@ -476,10 +481,9 @@ let protocol =
           kind = "widget.failed";
           fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
         };
-        { kind = "widget.tree"; fields = [ field "widget" (Id "widget"); field "tree" Json ] };
         {
-          kind = "widget.patch";
-          fields = [ field "widget" (Id "widget"); field "version" Int; field "edits" Json ];
+          kind = "widget.live";
+          fields = [ field "widget" (Id "widget"); field "shape" (Variant "widget_shape"); field "parts" (List (Variant "widget_part")) ];
         };
         {
           kind = "person.invited";
@@ -636,6 +640,9 @@ let protocol =
           fields = [ field "conversation" (Id "conversation"); field "text" String; field "context" Json ];
         };
         { kind = "conversation.fork"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
+        { kind = "display.attach"; fields = [ field "surfaces" (List (Record "held")) ] };
+        { kind = "display.acks"; fields = [ field "acks" (List (Record "painted")) ] };
+        { kind = "surface.visibility"; fields = [ field "surface" (Id "widget"); field "visibility" (Variant "visibility") ] };
         {
           kind = "conversation.set";
           fields = [ field "conversation" (Id "conversation"); field "setting" (Variant "conversation_setting") ];
@@ -680,6 +687,10 @@ let protocol =
         };
         { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
         { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
+        {
+          kind = "display.frame";
+          fields = [ field "surface" (Id "widget"); field "version" Int; field "base" Int; field "edits" Json ];
+        };
         { kind = "conversation.started"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
       ];

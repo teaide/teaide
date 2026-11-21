@@ -145,14 +145,13 @@ let fold events =
     | Widget_installed { widget = Widget_id name; _ } ->
         { folded with hosted = hosting name (fun h -> { h with built = (match h.built with `Live -> `Live | `Building | `Failed -> `Building) }) }
     | Widget_failed { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = `Failed }) }
-    | Widget_tree { widget = Widget_id name; tree } ->
+    | Widget_live { widget = Widget_id name; shape; _ } ->
         {
           folded with
-          hosted =
-            hosting name (fun h -> { h with built = `Live; shape = (match tree with `List (`String "Screen" :: _) -> `Screen | _ -> `Card) });
+          hosted = hosting name (fun h -> { h with built = `Live; shape = (match shape with Screen_shape _ -> `Screen | Card_shape -> `Card) });
         }
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
-    | Widget_patch _ | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
+    | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
     | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_asked _ | Question_step _
     | Question_answered _ | Question_failed _ | Viewer_set _ | Layout_committed _ | Device_paired _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ ->

@@ -584,7 +584,14 @@ view handlers parts arrangement layout desktop =
                         (List.map
                             (\each ->
                                 ( each.id
-                                , Html.div [ class "wb-view", attribute "data-view" each.id ] [ Widget.view (Tuple.second (content each)) ]
+                                , Html.div [ class "wb-view", attribute "data-view" each.id ]
+                                    (case each.shows of
+                                        Named name ->
+                                            [ Widget.surface name, Widget.view (Tuple.second (content each)) ]
+
+                                        _ ->
+                                            [ Widget.view (Tuple.second (content each)) ]
+                                    )
                                 )
                             )
                             (List.filter (\each -> each.id == chosen) found)

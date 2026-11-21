@@ -70,8 +70,11 @@ let () =
             | `Assoc members -> `Assoc (List.map (fun (key, value) -> (key, poisoned value)) members)
             | scalar -> scalar
           in
-          let body = Protocol.Widget_tree { widget = Widget_id "w"; tree = `List [ poisoned tree; `Float Float.nan ] } in
-          match Yojson.Safe.to_string ~std:true (Protocol.event_to_json { seq = 1; ts = 0.; session = Session_id "s"; body }) with
+          let frame =
+            Protocol.Display_frame
+              { surface = Widget_id "w"; version = 1; base = 0; edits = `List [ `Assoc [ ("path", `List []); ("set", `List [ poisoned tree; `Float Float.nan ]) ] ] }
+          in
+          match Yojson.Safe.to_string ~std:true (Protocol.inbound_to_json (Replied frame)) with
           | _ -> true
           | exception Yojson.Json_error report -> Test.fail_reportf "%s" report);
     ]

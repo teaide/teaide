@@ -1,20 +1,26 @@
-(** A widget whose file compiled: its program, its model, and what it was last fed and drew. *)
-type running = {
-  program : Interp.t;
-  live : Live.t;
-  fed : (string * string) list;
-  view : Value.t option;
-  drawn : drawn option;
-}
+(** What the log says of a widget's tree: its shape, and the parts the shell routes commands to. *)
+type looks = { shape : Protocol.widget_shape; parts : Protocol.widget_part list }
 
-(** The last tree sent for a widget, and how many patches went out since that full tree. *)
-and drawn = { tree : Yojson.Safe.t; version : int; since_full : int }
+(** A view a widget drew: the value its events are read against, and how its tree looks. *)
+type drawn = { value : Value.t; looks : looks }
+
+(** How a widget's last view stands against its model. *)
+type view =
+  | Current of drawn  (** Drawn from the model as it is. *)
+  | Behind of drawn  (** The model moved on since; drawn again once a compositor shows the widget. *)
+
+(** A widget whose file compiled: its program, its model, a digest of what each source last fed it, and its last view. *)
+type running = { program : Interp.t; live : Live.t; fed : (string * string) list; view : view }
 
 (** What became of a widget file the last time it was built. *)
 type built = Running of running | Broken
 
-(** A widget file as last built: its modification time, and the integrations it was built against. *)
-type entry = { stamp : float; generation : int; built : built }
+(** A widget file as last built: its modification time and the integrations' generation it was checked at, the digest of
+    everything it compiled from, and what became of it. *)
+type entry = { stamp : float; generation : int; key : Digest.t; built : built }
+
+(** Whether the sources moved a widget's model on. *)
+type course = Still | Moved
 
 (** Where a widget file comes from: the project's [widgets/], or a workspace pack, by the pack's name. *)
 type origin = Project | Pack of string
@@ -36,6 +42,10 @@ type t = {
   viewer : (Interp.t, Protocol.widget_failure) result Lazy.t;  (** The program that draws any value with [Auto.view]. *)
   active : Yojson.Safe.t ref;  (** The Code screen's active file as a shell last reported it, as [{path}]. *)
   focused : unit Lwt_condition.t;  (** Signalled when [active] changes. *)
+  display : Display.t;
+  rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, and how long the log was when they were folded. *)
+  digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested, and its digest. *)
+  calls : (int * Digest.t) ref;  (** The integrations' generation, and the digest of their modules' sources. *)
 }
 
 (** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
@@ -44,7 +54,7 @@ type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id }
 
-let create log ~hub ~project ~session ~packs =
+let create log ~hub ~project ~session ~packs ~display =
   {
     log;
     hub;
@@ -97,6 +107,10 @@ let create log ~hub ~project ~session ~packs =
     lock = Lwt_mutex.create ();
     watchers = Hashtbl.create 4;
     watcher = ref 0;
+    display;
+    rows = ref (-1, []);
+    digests = Hashtbl.create 64;
+    calls = ref (-1, Digest.string "");
     viewer =
       lazy
         (Result.map
@@ -150,7 +164,12 @@ let taken t =
 
 let made t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
 let make t order ~reply = reply (Blueprint.replied (made t order))
-let bus (t : t) name = { rows = Rows.sources (Log.since t.log 0); host = t; audience = Nobody; widget = Protocol.Widget_id name }
+let rows t =
+  let last = Log.last t.log in
+  if fst !(t.rows) <> last then t.rows := (last, Rows.sources (Log.since t.log 0));
+  snd !(t.rows)
+
+let bus (t : t) name = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name }
 
 let data bus source =
   match List.assoc_opt source bus.rows with
@@ -264,64 +283,71 @@ let failure_code : Protocol.widget_failure -> string = function
   | Endless_commands -> "endless_commands"
   | Restless_subscriptions -> "restless_subscriptions"
 
-let redrawn t name running =
+let drew t name live previous =
   let widget_attribute = ("teaide.widget", `String name) in
   Telemetry.Span.run ~measure:{ histogram = Widget_view; attributes = [ widget_attribute ] } Nested "widget.view" [ widget_attribute ]
   @@ fun span ->
   Telemetry.Span.outcome span failure_code
-  @@
-  match Live.drawn running.live with
-  | Error error -> Error (failure error)
-  | Ok view ->
-      let tree = Wire.json view in
-      let widget = Protocol.Widget_id name in
-      let full version =
-        Telemetry.Metric.add Widget_trees 1 [ widget_attribute ];
-        append t (Widget_tree { widget; tree });
-        Some { tree; version; since_full = 0 }
-      in
-      let drawn =
-        match running.drawn with
-        | None -> full 0
-        | Some previous -> (
-            match Wire.diff previous.tree tree with
-            | [] -> Some previous
-            | edits ->
-                let edits = `List (List.map Wire.edit_json edits) in
-                let version = previous.version + 1 in
-                if previous.since_full >= 50 || String.length (Yojson.Safe.to_string edits) * 2 > String.length (Yojson.Safe.to_string tree)
-                then full version
-                else begin
-                  Telemetry.Metric.add Widget_patches 1 [ widget_attribute ];
-                  append t (Widget_patch { widget; version; edits });
-                  Some { tree; version; since_full = previous.since_full + 1 }
-                end)
-      in
-      Ok { running with view = Some view; drawn }
+  @@ Result.map
+       (fun value ->
+         let tree = Wire.json value in
+         let rec parts found (json : Yojson.Safe.t) =
+           match json with
+           | `List (`String tag :: rest) ->
+               List.fold_left parts
+                 (Option.fold ~none:found
+                    ~some:(fun part -> if List.mem part found then found else found @ [ part ])
+                    (List.assoc_opt tag [ ("Terminal", Protocol.Holds_terminal); ("FindInFiles", Finds_in_files); ("Embed", Embeds) ]))
+                 rest
+           | `List items -> List.fold_left parts found items
+           | `Assoc members -> List.fold_left (fun found (_, value) -> parts found value) found members
+           | _ -> found
+         in
+         let looks =
+           {
+             shape =
+               (match tree with
+               | `List [ `String "Screen"; `Assoc fields ] -> (
+                   match List.assoc_opt "title" fields with Some (`String title) -> Protocol.Screen_shape { title } | Some _ | None -> Card_shape)
+               | _ -> Card_shape);
+             parts = parts [] tree;
+           }
+         in
+         if Some looks <> previous then append t (Widget_live { widget = Widget_id name; shape = looks.shape; parts = looks.parts });
+         Display.publish t.display (Widget_id name) tree;
+         { value; looks })
+       (Result.map_error failure (Live.drawn live))
 
 let broken t name failure =
   Telemetry.Log.write Error "widget.failed" [ ("teaide.widget", `String name); ("teaide.failure", `String (failure_code failure)) ];
   append t (Widget_failed { widget = Widget_id name; failure });
   Broken
 
-let moved t name running =
+let listened t name program live fed =
   let open Lwt_result.Syntax in
   let bus = bus t name in
-  let rec listened fuel (running : running) =
-    let* listens = Lwt.return (Result.map_error failure (Live.listening running.live)) in
-    let running =
-      { running with fed = List.filter (fun (source, _) -> List.exists (fun (l : Live.listening) -> l.source = source) listens) running.fed }
-    in
-    let fed source = Yojson.Safe.to_string (Option.value ~default:`Null (data bus source)) in
+  let digest source json =
+    match Hashtbl.find_opt t.digests source with
+    | Some (seen, digest) when seen == json -> digest
+    | Some _ | None ->
+        let digest = Digest.to_hex (Digest.string (Yojson.Safe.to_string json)) in
+        Hashtbl.replace t.digests source (json, digest);
+        digest
+  in
+  let rec go fuel course live fed =
+    let* listens = Lwt.return (Result.map_error failure (Live.listening live)) in
+    let fed = List.filter (fun (source, _) -> List.exists (fun (l : Live.listening) -> l.source = source) listens) fed in
     let unfed (listening : Live.listening) =
       match data bus listening.source with
-      | None | Some `Null -> false
-      | Some _ -> List.assoc_opt listening.source running.fed <> Some (fed listening.source)
+      | None | Some `Null -> None
+      | Some json ->
+          let digest = digest listening.source json in
+          if List.assoc_opt listening.source fed = Some digest then None else Some (listening, digest)
     in
-    match List.find_opt unfed listens with
-    | None -> Lwt.return_ok running
+    match List.find_map unfed listens with
+    | None -> Lwt.return_ok (live, fed, course)
     | Some _ when fuel = 0 -> Lwt.return_error Protocol.Restless_subscriptions
-    | Some listening ->
+    | Some (listening, digest) ->
         let* live =
           Telemetry.Span.lwt
             ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "listen") ] }
@@ -330,27 +356,33 @@ let moved t name running =
             [ ("teaide.widget", `String name); ("teaide.source", `String listening.source) ]
             (fun span ->
               Lwt.map (Telemetry.Span.outcome span failure_code)
-                (let* message = ran bus running.program listening.task in
-                 let* live, tasks = Lwt.return (Result.map_error failure (Live.updated running.live message)) in
-                 settled bus running.program live tasks))
+                (let* message = ran bus program listening.task in
+                 let* live, tasks = Lwt.return (Result.map_error failure (Live.updated live message)) in
+                 settled bus program live tasks))
         in
-        listened (fuel - 1)
-          {
-            running with
-            live;
-            fed =
-              (listening.source, fed listening.source)
-              :: List.remove_assoc listening.source running.fed;
-          }
+        go (fuel - 1) Moved live ((listening.source, digest) :: List.remove_assoc listening.source fed)
   in
-  Lwt.map
-    (fun result ->
-      match Result.bind result (redrawn t name) with
-      | Ok running -> Running running
-      | Error failure -> broken t name failure)
-    (listened 32 running)
+  go 32 Still live fed
 
-let build (t : t) name file =
+let refreshed t name (running : running) =
+  match (running.view, Display.shown t.display (Widget_id name)) with
+  | Behind drawn, Shown ->
+      Result.fold ~ok:(fun drawn -> Running { running with view = Current drawn }) ~error:(broken t name) (drew t name running.live (Some drawn.looks))
+  | Behind _, Hidden | Current _, (Shown | Hidden) -> Running running
+
+let moved t name (running : running) =
+  Lwt.map
+    (Result.fold ~error:(broken t name) ~ok:(fun (live, fed, course) ->
+         refreshed t name
+           {
+             running with
+             live;
+             fed;
+             view = (match (course, running.view) with Moved, Current drawn -> Behind drawn | Still, view | Moved, (Behind _ as view) -> view);
+           }))
+    (listened t name running.program running.live running.fed)
+
+let build (t : t) name source =
   Telemetry.Span.lwt Entry "widget.build" [ ("teaide.widget", `String name) ] @@ fun span ->
   Lwt.map (fun built ->
       ignore (Telemetry.Span.outcome span Fun.id (match built with Running _ -> Ok () | Broken -> Error "widget.failed"));
@@ -360,7 +392,6 @@ let build (t : t) name file =
   if List.mem name (taken t) then
     Lwt.return (broken t name Name_taken)
   else
-    let source = In_channel.with_open_bin file In_channel.input_all in
     let imported =
       List.filter_map
         (fun (library, text) ->
@@ -383,22 +414,24 @@ let build (t : t) name file =
         match Live.started program main with
         | Error error -> Lwt.return (broken t name (failure error))
         | Ok (live, tasks) ->
-            let running = { program; live; fed = []; view = None; drawn = None } in
-            Lwt.bind (settled (bus t name) program live tasks) (function
-              | Error failure -> Lwt.return (broken t name failure)
-              | Ok live ->
-                  let sources =
-                    Result.fold ~error:(fun _ -> [])
-                      ~ok:
-                        (List.map (fun (l : Live.listening) ->
-                             match String.index_opt l.source '/' with
-                             | Some slash when String.starts_with ~prefix:"mcp:" l.source -> String.sub l.source 4 (slash - 4)
-                             | _ -> l.source))
-                      (Live.listening live)
-                    |> List.sort_uniq compare
-                  in
-                  append t (Widget_installed { widget = Widget_id name; title = name; source = String.concat ", " sources });
-                  moved t name { running with live }))
+            let open Lwt_result.Syntax in
+            Lwt.map
+              (Result.fold ~error:(broken t name) ~ok:(fun running -> Running running))
+              (let* live = settled (bus t name) program live tasks in
+               let sources =
+                 Result.fold ~error:(fun _ -> [])
+                   ~ok:
+                     (List.map (fun (l : Live.listening) ->
+                          match String.index_opt l.source '/' with
+                          | Some slash when String.starts_with ~prefix:"mcp:" l.source -> String.sub l.source 4 (slash - 4)
+                          | _ -> l.source))
+                   (Live.listening live)
+                 |> List.sort_uniq compare
+               in
+               append t (Widget_installed { widget = Widget_id name; title = name; source = String.concat ", " sources });
+               let* live, fed, _ = listened t name program live [] in
+               let* drawn = Lwt.return (drew t name live None) in
+               Lwt.return_ok { program; live; fed; view = Current drawn }))
 
 let run (t : t) =
   let listed folder = match Sys.readdir folder with exception Sys_error _ -> [] | names -> Array.to_list names in
@@ -432,7 +465,18 @@ let run (t : t) =
             let generation = Integration.Hub.generation t.hub in
             match Hashtbl.find_opt t.entries name with
             | Some entry when entry.stamp = stamp && entry.generation = generation -> Lwt.return_unit
-            | Some _ | None -> Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; built }) (build t name path))
+            | known -> (
+                match In_channel.with_open_bin path In_channel.input_all with
+                | exception Sys_error _ -> Lwt.return_unit
+                | source -> (
+                    if fst !(t.calls) <> generation then
+                      t.calls := (generation, Digest.string (String.concat "\000" (List.map Device.source (devices t))));
+                    let key = Digest.string (Digest.to_hex (snd !(t.calls)) ^ source) in
+                    match known with
+                    | Some ({ built = Running _; _ } as entry) when Digest.equal entry.key key ->
+                        Hashtbl.replace t.entries name { entry with stamp; generation };
+                        Lwt.return_unit
+                    | Some _ | None -> Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; key; built }) (build t name source))))
         | exception Unix.Unix_error _ -> Lwt.return_unit)
       found
   in
@@ -499,24 +543,28 @@ let run (t : t) =
   in
   let rec loop seen generation =
     Lwt.bind
-      (Lwt.pick [ Lwt.map ignore (Log.after t.log seen); Integration.Hub.changed t.hub; Lwt_condition.wait t.focused; Lwt_unix.sleep 0.7 ])
+      (Lwt.pick
+         [ Lwt.map ignore (Log.after t.log seen); Integration.Hub.changed t.hub; Lwt_condition.wait t.focused; Display.sighted t.display; Lwt_unix.sleep 0.7 ])
       (fun () ->
         let now = Log.last t.log and generation = briefed generation in
         Lwt.bind
           (Lwt_mutex.with_lock t.lock (fun () ->
                Lwt.map
                  (fun () ->
-                   Integration.Hub.keep t.hub
-                     (Hashtbl.fold
-                        (fun _ entry sources ->
-                          match entry.built with
-                          | Running running ->
-                              Result.fold ~error:(fun _ -> sources)
-                                ~ok:(List.fold_left (fun sources (l : Live.listening) -> l.source :: sources) sources)
-                                (Live.listening running.live)
-                          | Broken -> sources)
-                        t.entries
-                        (List.concat (List.of_seq (Hashtbl.to_seq_values t.watchers)))))
+                   let sources =
+                     Hashtbl.fold
+                       (fun _ entry sources ->
+                         match entry.built with
+                         | Running running ->
+                             Result.fold ~error:(fun _ -> sources)
+                               ~ok:(List.fold_left (fun sources (l : Live.listening) -> l.source :: sources) sources)
+                               (Live.listening running.live)
+                         | Broken -> sources)
+                       t.entries
+                       (List.concat (List.of_seq (Hashtbl.to_seq_values t.watchers)))
+                   in
+                   Hashtbl.filter_map_inplace (fun source kept -> if List.mem source sources then Some kept else None) t.digests;
+                   Integration.Hub.keep t.hub sources)
                  (Lwt.bind (scan ()) draw)))
           (fun () -> loop now generation))
   in
@@ -546,9 +594,10 @@ let event t ~widget ~path ~text ~reply =
         [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ]
       @@ fun _ ->
       match (Hashtbl.find_opt t.entries name, steps) with
-      | Some ({ built = Running ({ view = Some view; _ } as running); _ } as entry), Some steps -> (
+      | Some ({ built = Running running; _ } as entry), Some steps -> (
           let arguments = Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text in
-          match Result.bind (Live.message running.live ~view steps arguments) (Live.updated running.live) with
+          let (Current drawn | Behind drawn) = running.view in
+          match Result.bind (Live.message running.live ~view:drawn.value steps arguments) (Live.updated running.live) with
           | Error error -> problem (Widget_rejected_event { widget; failure = failure error })
           | Ok (live, tasks) ->
               Lwt.bind (settled { (bus t name) with audience = Person reply } running.program live tasks) (function
@@ -558,7 +607,7 @@ let event t ~widget ~path ~text ~reply =
                 | Ok live ->
                     Lwt.map
                       (fun built -> Hashtbl.replace t.entries name { entry with built })
-                      (moved t name { running with live })))
+                      (moved t name { running with live; view = Behind drawn })))
       | _, None -> problem (Widget_path_unreadable { widget })
       | _ -> problem (Widget_not_running { widget }))
 
@@ -572,7 +621,7 @@ let watch t ~sources ~reply =
     let found, woken =
       match List.filter (fun source -> not (List.mem_assoc source read)) sources with
       | [] -> (read, [])
-      | _ :: _ -> (read @ Rows.sources (Log.since t.log 0), [ Lwt.map ignore (Log.after t.log seen) ])
+      | _ :: _ -> (read @ rows t, [ Lwt.map ignore (Log.after t.log seen) ])
     in
     let fresh =
       List.filter_map

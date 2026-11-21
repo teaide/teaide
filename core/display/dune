@@ -1,0 +1,4 @@
+(library
+ (name display)
+ (public_name teaide.display)
+ (libraries protocol telemetry teagent.wire yojson lwt unix))

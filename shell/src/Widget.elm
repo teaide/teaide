@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, stateWord, statusTag, view)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, stateWord, statusTag, surface, view)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -1513,7 +1513,7 @@ view widget =
                 ]
 
         Embedded embedded ->
-            Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ view embedded.body ]
+            Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ surface embedded.name, view embedded.body ]
 
         Terminal terminal ->
             Html.node "x-terminal"
@@ -2900,6 +2900,13 @@ actionOf wiring path =
                     _ ->
                         Decode.fail ("unknown action " ++ tag)
             )
+
+
+{-| Where a widget is drawn: the display channel shows a surface exactly while one of its markers is in the document (shell/www/display.js).
+-}
+surface : String -> Html msg
+surface name =
+    Html.node "x-surface" [ attribute "surface" name ] []
 
 
 icon : String -> List (Html.Attribute msg) -> Html msg

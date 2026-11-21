@@ -1,12 +1,9 @@
-let payload body =
-  match Protocol.event_to_json { seq = 1; ts = 0.; session = Session_id "pbt"; body } with
-  | `Assoc fields -> List.assoc "payload" fields
-  | json -> json
+let payload reply = Yojson.Safe.Util.(Protocol.inbound_to_json (Replied reply) |> member "reply" |> member "payload")
 
 let answer : Yojson.Safe.t -> Yojson.Safe.t = function
   | `Assoc [ ("diff", `List [ `String old; `String new_ ]) ] ->
       let edits = Wire.diff (Yojson.Safe.from_string old) (Yojson.Safe.from_string new_) in
-      payload (Widget_patch { widget = Widget_id "w"; version = 1; edits = `List (List.map Wire.edit_json edits) })
+      payload (Display_frame { surface = Widget_id "w"; version = 1; base = 1; edits = `List (List.map Wire.edit_json edits) })
   | `Assoc [ ("position", `List [ `String text; `Int line; `Int column ]) ] ->
       Lsp_text.position (Lsp_text.of_string text) { line; column }
   | `Assoc [ ("place", `List [ `String text; `Int line; `Int character ]) ] ->

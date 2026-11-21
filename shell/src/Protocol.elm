@@ -160,6 +160,26 @@ tabGroupDecoder =
         (Decode.field "tabs" (Decode.list Decode.string))
         (Decode.field "active" Decode.string)
 
+type alias Held =
+    { surface : WidgetId, have : Int }
+
+heldDecoder : Decode.Decoder Held
+heldDecoder =
+    Decode.map2
+        (\surface have ->  { surface = surface, have = have })
+        (Decode.field "surface" (Decode.map WidgetId Decode.string))
+        (Decode.field "have" Decode.int)
+
+type alias Painted =
+    { surface : WidgetId, version : Int }
+
+paintedDecoder : Decode.Decoder Painted
+paintedDecoder =
+    Decode.map2
+        (\surface version ->  { surface = surface, version = version })
+        (Decode.field "surface" (Decode.map WidgetId Decode.string))
+        (Decode.field "version" Decode.int)
+
 type Author
     = ByAgent AgentId
     | ByPerson
@@ -1689,6 +1709,72 @@ layoutFoldDecoder =
                         Decode.fail ("unknown layout_fold " ++ tag)
             )
 
+type Visibility
+    = Shown
+    | Hidden
+
+visibilityDecoder : Decode.Decoder Visibility
+visibilityDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "shown" ->
+                        Decode.succeed Shown
+
+                    "hidden" ->
+                        Decode.succeed Hidden
+
+                    _ ->
+                        Decode.fail ("unknown visibility " ++ tag)
+            )
+
+type WidgetShape
+    = ScreenShape { title : String }
+    | CardShape
+
+widgetShapeDecoder : Decode.Decoder WidgetShape
+widgetShapeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "screen" ->
+                        Decode.map
+                            (\title -> ScreenShape { title = title })
+                            (Decode.field "title" Decode.string)
+
+                    "card" ->
+                        Decode.succeed CardShape
+
+                    _ ->
+                        Decode.fail ("unknown widget_shape " ++ tag)
+            )
+
+type WidgetPart
+    = HoldsTerminal
+    | FindsInFiles
+    | Embeds
+
+widgetPartDecoder : Decode.Decoder WidgetPart
+widgetPartDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "terminal" ->
+                        Decode.succeed HoldsTerminal
+
+                    "find_in_files" ->
+                        Decode.succeed FindsInFiles
+
+                    "embed" ->
+                        Decode.succeed Embeds
+
+                    _ ->
+                        Decode.fail ("unknown widget_part " ++ tag)
+            )
+
 type ViewedMark
     = FileViewed
     | FileUnviewed
@@ -1827,6 +1913,16 @@ firingDecoder =
                         Decode.fail ("unknown firing " ++ tag)
             )
 
+encodeVisibility : Visibility -> Encode.Value
+encodeVisibility value =
+    case value of
+        Shown ->
+            Encode.object [ ( "tag", Encode.string "shown" ) ]
+
+        Hidden ->
+            Encode.object [ ( "tag", Encode.string "hidden" ) ]
+
+
 encodeConversationSetting : ConversationSetting -> Encode.Value
 encodeConversationSetting value =
     case value of
@@ -1855,6 +1951,14 @@ encodeConversationSetting value =
             Encode.object [ ( "tag", Encode.string "delete" ) ]
 
 
+encodeHeld : Held -> Encode.Value
+encodeHeld value =
+    Encode.object [ ( "surface", Encode.string (widgetIdToString value.surface) ), ( "have", Encode.int value.have ) ]
+
+encodePainted : Painted -> Encode.Value
+encodePainted value =
+    Encode.object [ ( "surface", Encode.string (widgetIdToString value.surface) ), ( "version", Encode.int value.version ) ]
+
 type alias Event =
     { seq : Int, ts : Float, session : SessionId, body : Body }
 
@@ -1872,8 +1976,7 @@ type Body
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
-    | WidgetTree { widget : WidgetId, tree : Decode.Value }
-    | WidgetPatch { widget : WidgetId, version : Int, edits : Decode.Value }
+    | WidgetLive { widget : WidgetId, shape : WidgetShape, parts : List WidgetPart }
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
     | DevicePaired { device : DeviceId, name : String, pairing : String }
     | DeviceRevoked { device : DeviceId, by : Revoker }
@@ -1942,6 +2045,9 @@ type Command
     | ConversationAsk { question : String, context : Decode.Value }
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
+    | DisplayAttach { surfaces : List Held }
+    | DisplayAcks { acks : List Painted }
+    | SurfaceVisibility { surface : WidgetId, visibility : Visibility }
     | ConversationSet { conversation : ConversationId, setting : ConversationSetting }
 
 type Reply
@@ -1957,6 +2063,7 @@ type Reply
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
+    | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
     | ConversationStarted { conversation : ConversationId, turn : String }
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
 
@@ -2055,17 +2162,12 @@ bodyDecoder kind =
                 (\widget failure -> WidgetFailed { widget = widget, failure = failure })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "failure" widgetFailureDecoder)
-        "widget.tree" ->
-            Decode.map2
-                (\widget tree -> WidgetTree { widget = widget, tree = tree })
-                (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                (Decode.field "tree" Decode.value)
-        "widget.patch" ->
+        "widget.live" ->
             Decode.map3
-                (\widget version edits -> WidgetPatch { widget = widget, version = version, edits = edits })
+                (\widget shape parts -> WidgetLive { widget = widget, shape = shape, parts = parts })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                (Decode.field "version" Decode.int)
-                (Decode.field "edits" Decode.value)
+                (Decode.field "shape" widgetShapeDecoder)
+                (Decode.field "parts" (Decode.list widgetPartDecoder))
         "person.invited" ->
             Decode.map4
                 (\person name colour role -> PersonInvited { person = person, name = name, colour = colour, role = role })
@@ -2313,6 +2415,13 @@ replyDecoder kind =
                 (\call tree -> AutoViewed { call = call, tree = tree })
                 (Decode.field "call" Decode.string)
                 (Decode.field "tree" Decode.value)
+        "display.frame" ->
+            Decode.map4
+                (\surface version base edits -> DisplayFrame { surface = surface, version = version, base = base, edits = edits })
+                (Decode.field "surface" (Decode.map WidgetId Decode.string))
+                (Decode.field "version" Decode.int)
+                (Decode.field "base" Decode.int)
+                (Decode.field "edits" Decode.value)
         "conversation.started" ->
             Decode.map2
                 (\conversation turn -> ConversationStarted { conversation = conversation, turn = turn })
@@ -2498,6 +2607,21 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "conversation.fork" )
                 , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "turn", Encode.string payload.turn ) ] )
+                ]
+        DisplayAttach payload ->
+            Encode.object
+                [ ( "kind", Encode.string "display.attach" )
+                , ( "payload", Encode.object [ ( "surfaces", (Encode.list (\item -> (encodeHeld item)) payload.surfaces) ) ] )
+                ]
+        DisplayAcks payload ->
+            Encode.object
+                [ ( "kind", Encode.string "display.acks" )
+                , ( "payload", Encode.object [ ( "acks", (Encode.list (\item -> (encodePainted item)) payload.acks) ) ] )
+                ]
+        SurfaceVisibility payload ->
+            Encode.object
+                [ ( "kind", Encode.string "surface.visibility" )
+                , ( "payload", Encode.object [ ( "surface", Encode.string (widgetIdToString payload.surface) ), ( "visibility", (encodeVisibility payload.visibility) ) ] )
                 ]
         ConversationSet payload ->
             Encode.object
