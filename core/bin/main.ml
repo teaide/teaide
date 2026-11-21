@@ -82,6 +82,22 @@ let () =
                     (Sys.getenv_opt "TEAIDE_ORIGIN");
               }
           in
+          let pairing = Devices.Pairing.create ~log ~session ~dir:root_dir in
+          let lan =
+            Option.map
+              (fun text ->
+                match Devices.Lan.parse text with
+                | Ok lan -> lan
+                | Error (`Lan refusal) ->
+                    prerr_endline
+                      ("teaide: TEAIDE_LAN must be a private IPv4 address of this machine, optionally with a port, not " ^ text
+                      ^ (match refusal with
+                        | Devices.Lan.Not_ipv4 -> " (not an IPv4 address)"
+                        | Devices.Lan.Not_private -> " (not a private address)"
+                        | Devices.Lan.Bad_port -> " (the port is not 1 to 65535)"));
+                    exit 1)
+              (Sys.getenv_opt "TEAIDE_LAN")
+          in
           let owner = author (Collab.Relay.owner collab) in
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
@@ -131,14 +147,71 @@ let () =
               editor_focused = Widgets.Host.focus host;
             }
           in
+          let store =
+            match (Sys.getenv_opt "TEAIDE_VAPID_STORE", Sys.file_exists "/usr/bin/security") with
+            | Some "file", _ | None, false | Some _, false ->
+                (try Unix.mkdir (Filename.concat root_dir ".teaide") 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+                (try Unix.mkdir (Filename.concat (Filename.concat root_dir ".teaide") "push") 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+                Push.Keys.File (List.fold_left Filename.concat root_dir [ ".teaide"; "push"; "vapid.key" ])
+            | (None | Some _), true -> Push.Keys.Keychain
+          in
           Lwt_main.run
-            (Lwt.bind
-               (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub)
-                  { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host })
-               (fun started ->
-                 Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
-                 Integration.Hub.serving hub ~origin:started.origin;
-                 Lwt.async (fun () -> Widgets.Host.run host);
-                 Lwt.async (fun () -> Converse.watch converse ~owner);
-                 started.stopped)))
+            (Lwt.bind (Push.Keys.load store) (fun loaded ->
+                 let outbox =
+                   match loaded with
+                   | Ok keys ->
+                       Some
+                         (Outbox.create ~log ~session ~dir:root_dir ~keys
+                            ~subject:
+                              (Option.value (Sys.getenv_opt "TEAIDE_PUSH_CONTACT")
+                                 ~default:(Option.fold ~none:"mailto:teaide@localhost" ~some:Collab.Origin.to_string (Collab.Relay.remote collab)))
+                            ~also:(Sys.getenv_opt "TEAIDE_PUSH_SERVICE"))
+                   | Error (`Keys (Push.Keys.Unreadable reason | Push.Keys.Unwritable reason)) ->
+                       prerr_endline ("teaide: push notifications are off, the VAPID key: " ^ reason);
+                       None
+                   | Error (`Keychain error) ->
+                       prerr_endline ("teaide: push notifications are off, the Keychain: " ^ Yojson.Safe.to_string (Integration.Keychain.json_of_error error));
+                       None
+                 in
+                 let notifier =
+                   Option.map
+                     (fun outbox ->
+                       {
+                         Server.key = (fun () -> Some (Outbox.key outbox));
+                         subscribe =
+                           (fun ~device json ->
+                             Result.map_error
+                               (fun (`Subscription refusal) ->
+                                 Protocol.Push_subscription_refused
+                                   {
+                                     refusal =
+                                       (match refusal with
+                                       | Push.Subscription.Not_json -> Protocol.Not_json
+                                       | Push.Subscription.Not_https endpoint -> Protocol.Not_https { endpoint }
+                                       | Push.Subscription.Unknown_service host -> Protocol.Unknown_service { host }
+                                       | Push.Subscription.Bad_key -> Protocol.Bad_key
+                                       | Push.Subscription.Bad_secret -> Protocol.Bad_secret);
+                                   })
+                               (Outbox.subscribe outbox ~device json));
+                         unsubscribe = Outbox.unsubscribe outbox;
+                         test =
+                           (fun ~device ->
+                             Lwt.map
+                               (Result.map_error (function
+                                 | `Outbox Outbox.Unsubscribed -> Protocol.Push_failed { device; report = "this device has no push subscription" }
+                                 | `Outbox (Outbox.Undelivered report) -> Protocol.Push_failed { device; report }))
+                               (Outbox.test outbox ~device));
+                       })
+                     outbox
+                 in
+                 Lwt.bind
+                   (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier
+                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host })
+                   (fun started ->
+                     Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
+                     Integration.Hub.serving hub ~origin:started.origin;
+                     Lwt.async (fun () -> Widgets.Host.run host);
+                     Lwt.async (fun () -> Converse.watch converse ~owner);
+                     Option.iter (fun outbox -> Lwt.async (fun () -> Outbox.run outbox)) outbox;
+                     started.stopped))))
   | Ok command -> exit (Verbs.code (Lwt_main.run (Verbs.run command)))

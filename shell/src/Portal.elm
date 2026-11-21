@@ -26,7 +26,7 @@ type alias Portal =
 
 
 type alias Actions msg =
-    { close : msg, edit : msg, save : String -> msg, changed : msg, external : msg, staged : msg }
+    { close : msg, edit : msg, save : String -> msg, send : msg, changed : msg, external : msg, staged : msg }
 
 
 view : Actions msg -> Portal -> Html msg
@@ -108,5 +108,5 @@ view actions portal =
                 [ footerButton "secondary" "Open in external editor" actions.external, footerButton "primary" "Edit" actions.edit ]
 
             ( Loaded _, Writable ) ->
-                [ footerButton "secondary" "Open in external editor" actions.external ]
+                [ footerButton "secondary" "Open in external editor" actions.external, footerButton "primary" "Send for review" actions.send ]
         )

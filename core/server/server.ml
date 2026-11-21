@@ -2,6 +2,13 @@ type commands = {
   handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
+type notifier = {
+  key : unit -> string option;
+  subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
+  unsubscribe : device:Protocol.device_id -> endpoint:string -> unit;
+  test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
+}
+
 type started = { url : string; origin : string; stopped : unit Lwt.t }
 
 (** The launch secret; a socket that does not present it is refused. *)
@@ -99,25 +106,24 @@ end = struct
         | Some _ | None -> Lwt.return_none)
 end
 
-(** A WebSocket upgrade that passed the origin and token checks. *)
+(** Who is behind a request: the owner by the launch token, a guest by an invite, or a paired device by its cookie. *)
+type principal = Launch | Invited | Phone of Devices.Device.t
+
+(** A WebSocket upgrade that passed the origin and credential checks. *)
 module Upgrade : sig
-  type t = private { key : string; accept : string }
+  type t = private { key : string; accept : string; principal : principal }
   type refusal = Not_websocket | Wrong_origin | Wrong_token
 
   val admit :
-    origin:(string -> string option) -> token:(string -> unit option) -> Request.t -> (t, [> `Upgrade of refusal ]) result
+    origin:(string -> string option) -> principal:(Request.t -> principal option) -> Request.t -> (t, [> `Upgrade of refusal ]) result
 end = struct
-  type t = { key : string; accept : string }
+  type t = { key : string; accept : string; principal : principal }
   type refusal = Not_websocket | Wrong_origin | Wrong_token
 
-  let admit ~origin ~token (request : Request.t) =
+  let admit ~origin ~principal (request : Request.t) =
     let header name = List.assoc_opt name request.headers in
-    match
-      ( header "sec-websocket-key",
-        Option.bind (header "origin") origin,
-        Option.bind (List.assoc_opt "token" request.query) token )
-    with
-    | Some key, Some _, Some _ ->
+    match (header "sec-websocket-key", Option.bind (header "origin") origin, principal request) with
+    | Some key, Some _, Some principal ->
         Ok
           {
             key;
@@ -125,6 +131,7 @@ end = struct
               Digestif.SHA1.(
                 to_raw_string (digest_string (key ^ "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")))
               |> Base64.encode_exn;
+            principal;
           }
     | Some _, None, _ -> Error (`Upgrade Wrong_origin)
     | Some _, Some _, None -> Error (`Upgrade Wrong_token)
@@ -185,34 +192,92 @@ end = struct
   let close = "\x88\x00"
 end
 
-let start ?callback ~root ~log ?collab ?pty commands =
+(** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
+type side = Loopback | Network
+
+let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
-  let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
-  Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
-  Lwt.bind (Lwt_unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, 0))) (fun () ->
-      Lwt_unix.listen socket 16;
-      let port =
-        match Lwt_unix.getsockname socket with
-        | Unix.ADDR_INET (_, port) -> port
-        | Unix.ADDR_UNIX _ -> 0
-      in
+  let listen address port =
+    let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
+    Lwt.map
+      (fun () ->
+        Lwt_unix.listen socket 16;
+        ( socket,
+          match Lwt_unix.getsockname socket with
+          | Unix.ADDR_INET (_, port) -> port
+          | Unix.ADDR_UNIX _ -> 0 ))
+      (Lwt_unix.bind socket (Unix.ADDR_INET (address, port)))
+  in
+  Lwt.bind (listen Unix.inet_addr_loopback 0) (fun (socket, port) ->
       let origin = Printf.sprintf "http://127.0.0.1:%d" port in
-      let origins sent =
-        Option.fold collab
-          ~none:(if sent = origin then Some sent else None)
-          ~some:(fun relay -> Collab.Relay.origin relay ~local:origin sent)
-      in
-      let tokens candidate =
-        Option.fold collab
-          ~none:(Option.map ignore (Token.matches token candidate))
-          ~some:(fun relay -> Option.map ignore (Collab.Relay.person relay candidate))
-      in
       let respond output status headers body =
         Lwt_io.write output
           (Printf.sprintf "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" status
              (String.concat "" (List.map (fun (k, v) -> k ^ ": " ^ v ^ "\r\n") headers))
              (String.length body) body)
+      in
+      let answer output status ?(headers = []) json =
+        Lwt.bind
+          (respond output status
+             (("Content-Type", "application/json") :: ("Cache-Control", "no-store") :: headers)
+             (Yojson.Safe.to_string json))
+          (fun () -> Lwt_io.flush output)
+      in
+      let refusal problem = `Assoc [ ("problem", Protocol.problem_to_json problem) ] in
+      let cookie (request : Request.t) =
+        Option.bind (List.assoc_opt "cookie" request.headers) (fun header ->
+            List.find_map
+              (fun part ->
+                Option.bind (String.index_opt part '=') (fun at ->
+                    if String.trim (String.sub part 0 at) = "teaide_device" then
+                      Some (String.trim (String.sub part (at + 1) (String.length part - at - 1)))
+                    else None))
+              (String.split_on_char ';' header))
+      in
+      let standing request =
+        Option.bind pairing (fun pairing -> Option.bind (cookie request) (Devices.Pairing.holder pairing))
+      in
+      let phone request =
+        Option.bind (standing request) (function Devices.Registry.Paired device -> Some device | Devices.Registry.Revoked _ -> None)
+      in
+      let principal side (request : Request.t) =
+        let tokened =
+          match side with
+          | Network -> None
+          | Loopback ->
+              Option.bind (List.assoc_opt "token" request.query) (fun candidate ->
+                  Option.fold (Token.matches token candidate)
+                    ~some:(fun _ -> Some Launch)
+                    ~none:
+                      (Option.bind collab (fun relay ->
+                           Option.map
+                             (fun (person : Collab.Person.t) -> match person.role with Protocol.Owner -> Launch | Protocol.Guest -> Invited)
+                             (Collab.Relay.person relay candidate))))
+        in
+        Option.fold tokened ~some:Option.some ~none:(Option.map (fun device -> Phone device) (phone request))
+      in
+      let lan_port = Option.fold lan ~none:port ~some:(fun lan -> Option.value (Devices.Lan.port lan) ~default:port) in
+      let lan_origin = Option.map (fun lan -> Devices.Lan.origin lan ~port:lan_port) lan in
+      let origins side sent =
+        match side with
+        | Network -> Option.bind lan_origin (fun lan_origin -> if sent = lan_origin then Some sent else None)
+        | Loopback ->
+            Option.fold collab
+              ~none:(if sent = origin then Some sent else None)
+              ~some:(fun relay -> Collab.Relay.origin relay ~local:origin sent)
+      in
+      let reach () =
+        match (Option.bind collab Collab.Relay.remote, lan_origin) with
+        | Some remote, _ -> (Protocol.Remote, Collab.Origin.to_string remote)
+        | None, Some lan_origin -> (Protocol.Lan, lan_origin)
+        | None, None -> (Protocol.Local, origin)
+      in
+      let guarded principal serving =
+        match (principal, pairing) with
+        | Phone device, Some pairing -> Lwt.pick [ serving; Lwt.protected (Devices.Pairing.revoked pairing device.id) ]
+        | (Launch | Invited | Phone _), _ -> serving
       in
       let serve_file output (request : Request.t) =
         let path = if request.path = "/" then "/index.html" else request.path in
@@ -228,6 +293,8 @@ let start ?callback ~root ~log ?collab ?pty commands =
               (".woff2", "font/woff2");
               (".woff", "font/woff");
               (".svg", "image/svg+xml");
+              (".png", "image/png");
+              (".webmanifest", "application/manifest+json");
             ]
         in
         match
@@ -240,13 +307,114 @@ let start ?callback ~root ~log ?collab ?pty commands =
         | _ -> respond output "404 Not Found" [] ""
         | exception Sys_error _ -> respond output "404 Not Found" [] ""
       in
-      let stream input output (upgrade : Upgrade.t) =
+      let devices side output (request : Request.t) =
+        Option.fold
+          ~none:(fun () -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
+          ~some:(fun pairing () ->
+            let sent = Option.bind (List.assoc_opt "origin" request.headers) (origins side) in
+            match (request.verb, request.path, sent) with
+            | Request.Get, "/device", _ -> (
+                match standing request with
+                | Some (Devices.Registry.Paired device) ->
+                    let reached, _ = reach () in
+                    let (Protocol.Device_id id) = device.id in
+                    answer output "200 OK"
+                      (`Assoc
+                        [
+                          ("device", `String id);
+                          ("name", `String (Collab.Person.Name.to_string device.name));
+                          ("push", Option.fold ~none:`Null ~some:(fun key -> `String key) (Option.bind notifier (fun notifier -> notifier.key ())));
+                          ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reached));
+                        ])
+                | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
+                | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
+            | Request.Post body, "/pair", Some sent -> (
+                let field name =
+                  match Yojson.Safe.from_string body with
+                  | `Assoc fields -> ( match List.assoc_opt name fields with Some (`String text) -> text | Some _ | None -> "")
+                  | _ -> ""
+                  | exception Yojson.Json_error _ -> ""
+                in
+                match Devices.Pairing.redeem pairing ~master:(Token.to_string token) ~code:(field "code") ~name:(field "name") with
+                | Ok (device, credential) ->
+                    let (Protocol.Device_id id) = device.id in
+                    answer output "200 OK"
+                      ~headers:
+                        [
+                          ( "Set-Cookie",
+                            "teaide_device=" ^ Devices.Credential.to_string credential ^ "; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+                            ^ if String.starts_with ~prefix:"https://" sent then "; Secure" else "" );
+                        ]
+                      (`Assoc [ ("device", `String id); ("name", `String (Collab.Person.Name.to_string device.name)) ])
+                | Error (`Registry Devices.Registry.Code_unknown) -> answer output "400 Bad Request" (refusal Pairing_code_unknown)
+                | Error (`Registry Devices.Registry.Code_used) -> answer output "400 Bad Request" (refusal Pairing_code_used)
+                | Error (`Registry Devices.Registry.Code_expired) -> answer output "400 Bad Request" (refusal Pairing_code_expired)
+                | Error (`Registry Devices.Registry.Locked) -> answer output "429 Too Many Requests" (refusal Pairing_locked)
+                | Error (`Registry (Devices.Registry.Device_unknown device)) -> answer output "400 Bad Request" (refusal (Device_unknown { device }))
+                | Error (`Name Collab.Person.Name.Empty) -> answer output "400 Bad Request" (refusal Name_empty)
+                | Error (`Name Collab.Person.Name.Too_long) -> answer output "400 Bad Request" (refusal (Name_too_long { name = field "name" }))
+                | Error (`Name Collab.Person.Name.Not_text) -> answer output "400 Bad Request" (refusal (Name_not_text { name = field "name" }))
+                | Error (`Pairing (Devices.Pairing.Unwritable report)) -> answer output "500 Internal Server Error" (refusal (Pairing_unsaved { report })))
+            | Request.Post _, "/unpair", Some _ -> (
+                match phone request with
+                | Some device ->
+                    ignore (Devices.Pairing.revoke pairing ~by:Protocol.By_device device.id);
+                    answer output "200 OK"
+                      ~headers:[ ("Set-Cookie", "teaide_device=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict") ]
+                      (`Assoc [])
+                | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
+            | Request.Post _, ("/pair" | "/unpair"), None -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
+            | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
+          pairing ()
+      in
+      let stream principal input output (upgrade : Upgrade.t) =
         let send text =
           Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "out") ];
           Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
           Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output
         in
         let inbound frame = send (Yojson.Safe.to_string (Protocol.inbound_to_json frame)) in
+        let say reply = inbound (Protocol.Replied reply) in
+        let problem problem = say (Problem { problem }) in
+        let personal command =
+          match (command, pairing, notifier) with
+          | Protocol.Device_pair { replaces }, Some pairing, _ ->
+              Some
+                (match principal with
+                | Launch ->
+                    let reached, base = reach () in
+                    let minted = Devices.Pairing.offer pairing ~base ~replaces in
+                    say
+                      (Pairing_minted
+                         { pairing = minted.pairing; code = minted.code; link = minted.link; qr = minted.qr; lifetime = minted.lifetime; reach = reached })
+                | Invited | Phone _ -> problem Owner_only)
+          | Protocol.Device_revoke { device }, Some pairing, _ ->
+              Some
+                (match principal with
+                | Launch -> Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_owner device)
+                | Phone own when own.id = device ->
+                    Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_device device)
+                | Invited | Phone _ -> problem Owner_only)
+          | Protocol.Push_subscribe { subscription }, _, Some notifier ->
+              Some
+                (match principal with
+                | Phone own -> Result.fold ~ok:Lwt.return ~error:problem (notifier.subscribe ~device:own.id subscription)
+                | Launch | Invited -> problem Device_only)
+          | Protocol.Push_unsubscribe { endpoint }, _, Some notifier ->
+              Some
+                (match principal with
+                | Phone own -> Lwt.return (notifier.unsubscribe ~device:own.id ~endpoint)
+                | Launch | Invited -> problem Device_only)
+          | Protocol.Push_test { device }, _, Some notifier ->
+              Some
+                (match principal with
+                | Launch ->
+                    Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
+                | Phone own when own.id = device ->
+                    Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
+                | Invited | Phone _ -> problem Owner_only)
+          | _ -> None
+        in
         let rec feed seq =
           Lwt.bind (Log.after log seq) (fun events ->
               Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) events) (fun () ->
@@ -262,8 +430,7 @@ let start ?callback ~root ~log ?collab ?pty commands =
                 Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "in") ];
                 let handled =
                   match Yojson.Safe.from_string text with
-                  | exception Yojson.Json_error report ->
-                      inbound (Protocol.Replied (Problem { problem = Command_not_json { report } }))
+                  | exception Yojson.Json_error report -> problem (Command_not_json { report })
                   | json -> (
                       match Protocol.command_of_json json with
                       | Ok (Protocol.Log_since { seq }) ->
@@ -272,7 +439,7 @@ let start ?callback ~root ~log ?collab ?pty commands =
                           Lwt.return_unit
                       | Ok (Protocol.Source_watch { sources }) ->
                           Lwt.cancel !watching;
-                          watching := commands.watch ~sources ~reply:(fun reply -> inbound (Protocol.Replied reply));
+                          watching := commands.watch ~sources ~reply:say;
                           Lwt.return_unit
                       | Ok command ->
                           let kind = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "kind" json)) in
@@ -282,9 +449,8 @@ let start ?callback ~root ~log ?collab ?pty commands =
                                (Option.bind Yojson.Safe.Util.(to_string_option (member "traceparent" json)) Telemetry.Context.of_traceparent))
                             ("command " ^ kind)
                             [ ("teaide.command", `String kind) ]
-                            (fun _ -> commands.handle ~reply:(fun reply -> inbound (Protocol.Replied reply)) command)
-                      | Error (`Protocol fault) ->
-                          inbound (Protocol.Replied (Problem { problem = Command_unreadable { fault } })))
+                            (fun _ -> match personal command with Some handled -> handled | None -> commands.handle ~reply:say command)
+                      | Error (`Protocol fault) -> problem (Command_unreadable { fault }))
                 in
                 Lwt.bind handled listen)
         in
@@ -302,15 +468,16 @@ let start ?callback ~root ~log ?collab ?pty commands =
                     Lwt.cancel !watching;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in
-      let connection fd =
+      let connection side fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
+        let local = match side with Loopback -> origin | Network -> Option.value lan_origin ~default:origin in
         Lwt.finalize
           (fun () ->
             Lwt.catch
               (fun () ->
                 Lwt.bind (Request.read input) (function
                   | None -> Lwt.return_unit
-                  | Some ({ verb = Post body; path = "/v1/traces"; _ } as request) ->
+                  | Some ({ verb = Post body; path = "/v1/traces"; _ } as request) when side = Loopback ->
                       let status =
                         match
                           ( Option.bind (List.assoc_opt "token" request.query) (Token.matches token),
@@ -326,43 +493,54 @@ let start ?callback ~root ~log ?collab ?pty commands =
                       in
                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
                   | Some request -> (
+                      let admitted = Upgrade.admit ~origin:(origins side) ~principal:(principal side) request in
                       match
                         ( Option.bind collab (fun relay ->
                               if String.starts_with ~prefix:"/collab/" request.path then Some relay else None),
                           Option.bind pty (fun route -> route ~path:request.path ~query:request.query),
-                          Upgrade.admit ~origin:origins ~token:tokens request )
+                          admitted )
                       with
-                      | Some relay, _, _ ->
-                          Collab.Relay.serve relay ~local:origin
-                            { path = request.path; query = request.query; headers = request.headers }
-                            input output
-                      | None, Some terminal, Ok upgrade -> Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal
-                      | None, None, Ok upgrade when request.path = "/ws" -> stream input output upgrade
+                      | Some relay, _, _ -> (
+                          match (side, principal side request) with
+                          | Network, (None | Some (Launch | Invited)) -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
+                          | _, Some (Phone device) ->
+                              guarded (Phone device)
+                                (Collab.Relay.serve relay ~local ~vouched:(Collab.Relay.owner relay)
+                                   { path = request.path; query = request.query; headers = request.headers }
+                                   input output)
+                          | Loopback, (None | Some (Launch | Invited)) ->
+                              Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
+                      | None, Some terminal, Ok upgrade ->
+                          guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
+                      | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
-                          match (request.path, callback) with
-                          | "/oauth/callback", Some answered ->
+                          match (request.path, callback, side) with
+                          | "/oauth/callback", Some answered, Loopback ->
                               Lwt.bind
                                 (Lwt.bind (answered request.query) (fun page ->
                                      respond output "200 OK"
                                        [ ("Content-Type", "text/html; charset=utf-8"); ("Cache-Control", "no-store") ]
                                        page))
                                 (fun () -> Lwt_io.flush output)
-                          | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
+                          | _ -> devices side output request)
                       | None, _, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
                           Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
               (fun _ -> Lwt.return_unit))
           (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
       in
-      let rec accept () =
+      let rec accept side socket =
         Lwt.bind (Lwt_unix.accept socket) (fun (fd, _) ->
             (try Lwt_unix.setsockopt fd Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
-            Lwt.async (fun () -> connection fd);
-            accept ())
+            Lwt.async (fun () -> connection side fd);
+            accept side socket)
       in
-      Lwt.return
-        {
-          url = Printf.sprintf "%s/?token=%s" origin (Token.to_string token);
-          origin;
-          stopped = accept ();
-        })
+      Lwt.map
+        (fun networked ->
+          {
+            url = Printf.sprintf "%s/?token=%s" origin (Token.to_string token);
+            origin;
+            stopped = Lwt.join (accept Loopback socket :: Option.to_list (Option.map (accept Network) networked));
+          })
+        (Option.fold lan ~none:Lwt.return_none ~some:(fun lan ->
+             Lwt.map (fun (networked, _) -> Some networked) (listen (Devices.Lan.address lan) lan_port))))

@@ -74,6 +74,8 @@ The `debug` integration (`teaide-mcp debug`) starts an adapter per session, foun
 - C, C++, Rust, Swift: `lldb-dap` from the Xcode command line tools (Apache-2.0 with LLVM exceptions); `xcode-select --install`.
 `debug_adapters` tells which are ready, missing (with the install command) or installable.
 
+TeaIDE from a phone (pairing by code, the paired device's cookie, Web Push decrypted from a fake push service and delivered to the service worker over CDP, the Mobile arrangement's flows; iPhone 15 and Pixel 8 descriptors on Chrome): `cd test/e2e && node mobile.mjs [build] [shots]`; shots are taken in g100 and g10. The Mobile arrangement under the layout rules: `cd test/e2e && TEAIDE_LAYOUT_MOBILE=1 node layout.mjs [shots]`. To try it on a real phone, start the core with `TEAIDE_ORIGIN` behind Tailscale Serve (or `TEAIDE_LAN=<this machine's private IPv4>:<port>` on a trusted network), open Phones and tablets in the header, and scan the code; `TEAIDE_VAPID_STORE=file` keeps the VAPID key in `.teaide/push/vapid.key` instead of the Keychain, and `TEAIDE_PUSH_SERVICE=<origin>` allows one more push service (tests only). The PWA icons are drawn by `node shell/kit/icons.mjs`.
+
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
 Live agents run in the core. A goal typed in the command line needs `.teaide/model.json` in the project:

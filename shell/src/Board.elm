@@ -403,6 +403,18 @@ settle body board =
         PersonInvited _ ->
             board
 
+        DevicePaired _ ->
+            board
+
+        DeviceRevoked _ ->
+            board
+
+        PushSubscribed _ ->
+            board
+
+        PushUnsubscribed _ ->
+            board
+
         CommentAdded _ ->
             board
 

@@ -35,6 +35,9 @@ import branch from "@carbon/icons/es/branch/16.js";
 import plug from "@carbon/icons/es/plug/16.js";
 import notification20 from "@carbon/icons/es/notification/20.js";
 import task20 from "@carbon/icons/es/task/20.js";
+import add20 from "@carbon/icons/es/add/20.js";
+import mobile20 from "@carbon/icons/es/mobile/20.js";
+import arrowLeft from "@carbon/icons/es/arrow--left/16.js";
 import rule16 from "@carbon/icons/es/rule/16.js";
 import chat16 from "@carbon/icons/es/chat/16.js";
 import bot20 from "@carbon/icons/es/bot/20.js";
@@ -90,6 +93,9 @@ const icons = {
   "plug": plug,
   "notification/20": notification20,
   "task/20": task20,
+  "add/20": add20,
+  "mobile/20": mobile20,
+  "arrow--left": arrowLeft,
   "rule": rule16,
   "chat": chat16,
   "bot/20": bot20,

@@ -49,7 +49,9 @@ let exchange ~headers ?body meth url receive configure =
       | () -> Ok (Curl.get_responsecode handle, List.rev !lines)
       | exception Curl.CurlException (_, _, reason) -> Error (`Http (Unreachable reason)))
 
-let request ?(headers = []) ?body meth url =
+type redirects = Follow | Stay
+
+let request ?(headers = []) ?body ?(redirects = Follow) meth url =
   Lwt_preemptive.detach
     (fun () ->
       let received = Buffer.create 4096 in
@@ -57,7 +59,9 @@ let request ?(headers = []) ?body meth url =
         (fun (status, headers) -> { status; headers; body = Buffer.contents received })
         (exchange ~headers ?body meth url
            (fun _ chunk -> Buffer.add_string received chunk)
-           (fun handle -> Curl.set_timeout handle 120)))
+           (fun handle ->
+             Curl.set_timeout handle 120;
+             match redirects with Stay -> Curl.set_followlocation handle false | Follow -> ())))
     ()
 
 let header response name = List.assoc_opt (String.lowercase_ascii name) response.headers

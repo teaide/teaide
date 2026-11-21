@@ -53,7 +53,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -79,6 +79,20 @@ let protocol =
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
+        { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
+        { name = "revoker"; cases = [ case "by_owner" []; case "by_device" [] ] };
+        { name = "push_ending"; cases = [ case "turned_off" []; case "expired" []; case "revoked" [] ] };
+        {
+          name = "subscription_refusal";
+          cases =
+            [
+              case "not_json" [];
+              case "not_https" [ field "endpoint" String ];
+              case "unknown_service" [ field "host" String ];
+              case "bad_key" [];
+              case "bad_secret" [];
+            ];
+        };
         { name = "file_access"; cases = [ case "writable" []; case "read_only" [] ] };
         { name = "baseline"; cases = [ case "head" []; case "index" []; case "commit" [ field "hash" String ] ] };
         {
@@ -244,6 +258,18 @@ let protocol =
               case "name_too_long" [ field "name" String ];
               case "name_not_text" [ field "name" String ];
               case "owner_only" [];
+              case "pairing_code_unknown" [];
+              case "pairing_code_used" [];
+              case "pairing_code_expired" [];
+              case "pairing_locked" [];
+              case "pairing_unsaved" [ field "report" String ];
+              case "device_unpaired" [];
+              case "credential_revoked" [ field "device" (Id "device") ];
+              case "device_unknown" [ field "device" (Id "device") ];
+              case "device_only" [];
+              case "push_subscription_refused" [ field "refusal" (Variant "subscription_refusal") ];
+              case "push_unavailable" [ field "report" String ];
+              case "push_failed" [ field "device" (Id "device"); field "report" String ];
               case "version_conflict" [ field "path" String; field "version" String ];
               case "view_failed" [ field "call" String; field "failure" (Variant "widget_failure") ];
               case "consent_not_found" [ field "consent" (Id "consent") ];
@@ -275,6 +301,7 @@ let protocol =
               case "widget_ready" [ field "widget" (Id "widget"); field "attempt" Int ];
               case "goal_started" [ field "goal" (Id "goal") ];
               case "widget_created" [ field "widget" (Id "widget") ];
+              case "push_sent" [ field "device" (Id "device") ];
             ];
         };
         {
@@ -444,6 +471,10 @@ let protocol =
           fields =
             [ field "person" (Id "person"); field "name" String; field "colour" String; field "role" (Variant "role") ];
         };
+        { kind = "device.paired"; fields = [ field "device" (Id "device"); field "name" String; field "pairing" String ] };
+        { kind = "device.revoked"; fields = [ field "device" (Id "device"); field "by" (Variant "revoker") ] };
+        { kind = "push.subscribed"; fields = [ field "device" (Id "device") ] };
+        { kind = "push.unsubscribed"; fields = [ field "device" (Id "device"); field "ending" (Variant "push_ending") ] };
         {
           kind = "comment.added";
           fields =
@@ -570,6 +601,11 @@ let protocol =
         { kind = "comment.reply"; fields = [ field "thread" (Id "comment"); field "text" String ] };
         { kind = "thread.resolve"; fields = [ field "thread" (Id "comment") ] };
         { kind = "person.invite"; fields = [ field "name" String ] };
+        { kind = "device.pair"; fields = [ field "replaces" (Option String) ] };
+        { kind = "device.revoke"; fields = [ field "device" (Id "device") ] };
+        { kind = "push.subscribe"; fields = [ field "subscription" Json ] };
+        { kind = "push.unsubscribe"; fields = [ field "endpoint" String ] };
+        { kind = "push.test"; fields = [ field "device" (Id "device") ] };
         { kind = "source.watch"; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
         { kind = "goal.stop"; fields = [ field "goal" (Id "goal") ] };
@@ -612,6 +648,18 @@ let protocol =
         {
           kind = "invite.minted";
           fields = [ field "person" (Id "person"); field "name" String; field "link" String ];
+        };
+        {
+          kind = "pairing.minted";
+          fields =
+            [
+              field "pairing" String;
+              field "code" String;
+              field "link" String;
+              field "qr" String;
+              field "lifetime" Int;
+              field "reach" (Variant "reach");
+            ];
         };
         { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
         { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
