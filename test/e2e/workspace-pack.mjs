@@ -396,8 +396,8 @@ check("the moved terminal attached no new pty", ptySockets.length === ptyBefore,
 await page.waitForTimeout(300);
 const movedCommits = sent.filter((frame) => frame.payload.includes('"kind":"layout.commit"')).length - committedBefore;
 check("moving a view is one gesture and one commit", movedCommits === 1, String(movedCommits));
-await page.locator('.wb-stack-tabbed cds-tab[data-view="problems"]').dragTo(page.locator('.wb-stack[data-view-drop="left"] .wb-pane-header'));
-check("a bottom tab dragged onto the left dock's header moves the view there", await settled(() => document.querySelector('.wb-stack[data-view-drop="left"] .wb-pane-title')?.textContent === "Problems", null, 5000));
+await page.locator('.wb-stack-tabbed cds-tab[data-view="problems"]').dragTo(page.locator('.wb-stack[data-view-drop="left/0"] .wb-pane-header'));
+check("a bottom tab dragged onto the left dock's header moves the view there", await settled(() => document.querySelector('.wb-stack[data-view-drop="left/0"] .wb-pane-title')?.textContent === "Problems", null, 5000));
 
 // maximize and restore
 const leftBefore = await leftWidth();
@@ -407,8 +407,8 @@ await page.locator(".wb-stack-tabbed .wb-tab-strip").dblclick({ position: { x: 4
 check("a second double click restores every pane to its size", await settled((width) => document.querySelector(".wb")?.dataset.maximized === "" && Math.abs((document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 0) - width) <= 2, leftBefore, 5000), `${leftBefore} → ${await leftWidth()}`);
 
 // a view floating over the workbench, moved by its header and kept across a reload
-await page.locator('.wb-stack[data-view-drop="left"] [data-view-menu="problems"]').click();
-await page.locator('.wb-stack[data-view-drop="left"] [data-view-menu="problems"] cds-menu-item[label="Float"]').click();
+await page.locator('.wb-stack[data-view-drop="left/0"] [data-view-menu="problems"]').click();
+await page.locator('.wb-stack[data-view-drop="left/0"] [data-view-menu="problems"] cds-menu-item[label="Float"]').click();
 check("Float puts the view in a panel over the workbench", await settled(() => !!document.querySelector('.wb-float[data-view="problems"]'), null, 5000));
 const handle = await page.locator('.wb-float[data-view="problems"] .wb-float-handle').boundingBox();
 await page.mouse.move(handle.x + 40, handle.y + 12);

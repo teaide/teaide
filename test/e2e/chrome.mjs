@@ -122,3 +122,8 @@ export const tokens = (page) => page.getAttribute(packed ? '[data-status="tokens
 export const connection = packed ? '[data-status="core"]' : "#connection";
 export const connectionWords = packed ? "title" : "aria-label";
 export const queue = "#queue-action";
+
+export const showView = async (page, view, { timeout = 10000 } = {}) => {
+  if (!(await page.locator(`.wb-view[data-view="${view}"]`).count())) await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
+  await page.waitForSelector(`.wb-view[data-view="${view}"]`, { timeout });
+};

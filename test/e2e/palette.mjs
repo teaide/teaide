@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, cpSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -34,7 +35,9 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-await page.goto(url);
+console.log(`workspace: ${chrome.mode}`);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const items = () => page.evaluate(() => [...document.querySelectorAll("#finder [role=option]")].map((item) => item.innerText.replace(/\s+/g, " ").trim()));
 const highlighted = () => page.evaluate(() => document.querySelector("#finder .cds--list-box__menu-item--highlighted")?.innerText.replace(/\s+/g, " ").trim() ?? "");
@@ -44,8 +47,9 @@ const palette = async () => {
   return settled(() => !!document.querySelector("#finder") && document.querySelector("#file-search")?.value === ">", null, 5000);
 };
 
-await settled(() => document.querySelectorAll("cds-side-nav-link").length >= 3, null, 30000);
-await page.mouse.click(1200, 600);
+const neutral = () => (chrome.packed ? page.evaluate(() => document.activeElement?.blur()) : page.mouse.click(1200, 600));
+if (!chrome.packed) await settled(() => document.querySelectorAll("cds-side-nav-link").length >= 3, null, 30000);
+await neutral();
 
 check("⌘⇧P opens the command palette with >", await palette());
 check("the palette lists shell commands", await settled(() => /Show Widgets/.test(document.querySelector("#finder")?.innerText ?? "") && /Toggle inline blame/.test(document.querySelector("#finder")?.innerText ?? ""), null, 5000));
@@ -71,7 +75,10 @@ check("a tool that changes things is tagged changes", await settled(() => [...do
 await query(">shwwid");
 check("fuzzy matching finds Show Widgets from shwwid", await settled(() => /^Show Widgets/.test(document.querySelector("#finder [role=option]")?.innerText ?? ""), null, 5000), (await items()).slice(0, 3).join(" | "));
 await page.locator("#file-search input").press("Enter");
-check("Enter runs the command: the Widgets place shows", await settled(() => !document.querySelector("#finder") && /Widgets/.test(document.querySelector("#screen .cds--page-header")?.innerText ?? ""), null, 5000));
+check(
+  "Enter runs the command: the Widgets place shows",
+  await settled((packed) => !document.querySelector("#finder") && (packed ? document.querySelector("#code-tabs")?.getAttribute("value") === "doc:gallery" : /Widgets/.test(document.querySelector("#screen .cds--page-header")?.innerText ?? "")), chrome.packed, 5000),
+);
 
 await palette();
 await query(">workspace");
@@ -105,7 +112,7 @@ check("debugger commands are listed", await settled(() => /Debug: Step over/.tes
 await page.keyboard.press("Escape");
 check("Esc closes the palette", await settled(() => !document.querySelector("#finder"), null, 5000));
 
-await page.mouse.click(1200, 600);
+await neutral();
 await page.keyboard.press(" ");
 await settled(() => !!document.querySelector("#finder"), null, 5000);
 check("Space opens Quick Open on files", (await page.evaluate(() => document.querySelector("#file-search")?.value)) === "");
@@ -140,8 +147,18 @@ check("@ lists the open file's symbols and goes to one", symbols && listed && (a
   return !!view && view.state.doc.lineAt(view.state.selection.main.head).number === line;
 }, symbol?.line ?? -1, 5000)), `${JSON.stringify(symbol)} listed ${listed}: ${shownSymbols.slice(0, 3).join(" | ")}`);
 
-await page.locator("#problems-action").click();
-check("the problems action in the header opens the Problems pane of the Code screen", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-side cds-content-switcher")?.getAttribute("value") === "problems", null, 5000));
+await page.locator(chrome.packed ? '.wb-status [data-status="problems"]' : "#problems-action").click();
+check(
+  "the problems action in the header opens the Problems pane of the Code screen",
+  await settled(
+    (packed) =>
+      packed
+        ? document.querySelector('.wb-stack-tabbed cds-tabs')?.getAttribute("value") === "problems" && !!document.querySelector('.wb-view[data-view="problems"] .code-docked-problems')
+        : !document.querySelector("#code")?.hidden && document.querySelector("#code-side cds-content-switcher")?.getAttribute("value") === "problems",
+    chrome.packed,
+    5000,
+  ),
+);
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
 await browser.close();

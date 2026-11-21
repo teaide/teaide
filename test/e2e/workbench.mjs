@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -61,12 +62,15 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 const cdp = await page.context().newCDPSession(page);
-await page.goto(url);
+console.log(`workspace: ${chrome.mode}`);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const group = (number) => `#code .code-group[data-group="${number}"]`;
-const shownIn = (number) => `${group(number)} .code-editor:not([hidden])`;
+const editorsOf = (number) => (chrome.packed ? `#code .wb-layer [data-surface][data-group="${number}"]` : group(number));
+const shownIn = (number) => `${editorsOf(number)} .code-editor:not([hidden])`;
 const focusedGroup = () => page.evaluate(() => document.querySelector("#code .code-group-focused")?.dataset.group ?? "");
 const groupCount = () => page.evaluate(() => document.querySelectorAll("#code .code-group").length);
 const lineOf = (path, needle) => readFileSync(join(project, path), "utf8").split("\n").findIndex((line) => line.includes(needle)) + 1;
@@ -93,6 +97,7 @@ const openFile = (path, line) =>
     { path, line },
   );
 const palette = async (query) => {
+  if (chrome.packed) return chrome.command(page, query);
   await page.mouse.click(800, 10);
   await page.keyboard.press(`${mod}+Shift+P`);
   await page.waitForSelector("#finder", { timeout: 5000 });
@@ -140,8 +145,11 @@ const traced = async (text) => {
   return result;
 };
 
-check("the Code screen is in the side navigation", await settled(() => [...document.querySelectorAll("cds-side-nav-link")].some((n) => n.innerText.trim() === "Code"), null, 30000));
-await page.locator("cds-side-nav-link", { hasText: "Code" }).click();
+check(
+  "the Code screen is in the side navigation",
+  await settled((packed) => (packed ? !!document.querySelector("#code .wb-editors") : [...document.querySelectorAll("cds-side-nav-link")].some((n) => n.innerText.trim() === "Code")), chrome.packed, 30000),
+);
+await chrome.go(page, "Code");
 await openFile("lib/utils.ts", 1);
 check("a file opens in the first editor group", await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("export function cn"), shownIn(1), 20000));
 
@@ -346,10 +354,13 @@ check(
   JSON.stringify(errors.slice(errorsBefore, errorsBefore + 2)),
 );
 
-await page.mouse.click(800, 10);
-await page.keyboard.press(`${mod}+Shift+P`);
+if (chrome.packed) await page.locator("#command-centre").click();
+else {
+  await page.mouse.click(800, 10);
+  await page.keyboard.press(`${mod}+Shift+P`);
+}
 await page.waitForSelector("#finder", { timeout: 5000 });
-const tools = ["lsp_inlay_hints", "lsp_semantic_tokens", "lsp_call_hierarchy", "lsp_type_hierarchy", "lsp_document_highlight", "lsp_type_definition", "lsp_implementation"];
+const tools =["lsp_inlay_hints", "lsp_semantic_tokens", "lsp_call_hierarchy", "lsp_type_hierarchy", "lsp_document_highlight", "lsp_type_definition", "lsp_implementation"];
 const listed = [];
 for (const tool of tools) {
   await page.locator("#file-search input").fill(`>${tool}`);
@@ -369,7 +380,7 @@ await page.keyboard.press("Escape");
 await openFile(docs, 1);
 await settled((selector) => (document.querySelector(`${selector} .cm-content`)?.innerText ?? "").includes("docsConfig"), shownIn(2), 15000);
 await palette("Open changes against HEAD");
-const diffEditor = `${group(2)} .code-editor[data-key="head:${docs}"]:not([hidden])`;
+const diffEditor = `${editorsOf(2)} .code-editor[data-key="head:${docs}"]:not([hidden])`;
 check("open changes against HEAD shows a side-by-side diff", await settled((selector) => !!document.querySelector(`${selector} .cm-mergeView`) && (document.querySelector(`${selector} .cm-merge-a .cm-content`)?.innerText ?? "").includes('title: "Documentation"') && (document.querySelector(`${selector} .cm-merge-b .cm-content`)?.innerText ?? "").includes('title: "Docs"'), diffEditor, 20000));
 check("the diff marks the changed lines", await settled((selector) => document.querySelectorAll(`${selector} .cm-merge-b .cm-changedLine`).length >= 2, diffEditor, 5000));
 check("each change has Stage and Revert", await settled((selector) => document.querySelectorAll(`${selector} .cm-teaide-chunk-stage`).length === 2, diffEditor, 10000), String(await page.evaluate((selector) => document.querySelectorAll(`${selector} .cm-teaide-chunk-stage`).length, diffEditor)));
@@ -392,7 +403,7 @@ check(
 );
 check("the staged change loses its Stage button", await settled((selector) => document.querySelectorAll(`${selector} .cm-teaide-chunk-stage`).length === 1, diffEditor, 10000));
 await palette("Open changes against the index");
-const indexEditor = `${group(2)} .code-editor[data-key="index:${docs}"]:not([hidden])`;
+const indexEditor = `${editorsOf(2)} .code-editor[data-key="index:${docs}"]:not([hidden])`;
 check("open changes against the index shows only the unstaged change", await settled((selector) => (document.querySelector(`${selector} .cm-merge-a .cm-content`)?.innerText ?? "").includes('title: "Docs"') && document.querySelectorAll(`${selector} .cm-teaide-chunk-revert`).length === 1, indexEditor, 20000));
 await page.locator(`${indexEditor} .cm-teaide-chunk-revert`).click();
 check(
@@ -407,18 +418,21 @@ check(
 );
 check("the editor reloads the reverted file", await settled((selector) => !(document.querySelector(`${selector} .cm-merge-b .cm-content`)?.innerText ?? "x/docs/introduction").includes("/docs/introduction"), indexEditor, 10000));
 
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
-await settled(() => !!document.querySelector("#w-SourceControl") && /config\/docs\.ts/.test(document.querySelector("#w-SourceControl")?.innerText ?? ""), null, 60000);
+const sourceControl = chrome.packed ? '.wb-view[data-view="scm"]' : "#w-SourceControl";
+const showSourceControl = () => (chrome.packed ? chrome.showView(page, "scm") : chrome.go(page, "Widgets"));
+await showSourceControl();
+await settled((at) => !!document.querySelector(at) && /config\/docs\.ts/.test(document.querySelector(at)?.innerText ?? ""), sourceControl, 60000);
+await chrome.go(page, "Widgets");
 writeFileSync(join(project, "config/site.ts"), readFileSync(join(project, "config/site.ts"), "utf8") + "\nexport const fromWidget = 1\n");
 await settled(() => /config\/site\.ts/.test(document.querySelector("#w-Changes")?.innerText ?? ""), null, 30000);
 await page.locator("#w-Changes").scrollIntoViewIfNeeded();
 await page.locator("#w-Changes cds-table-row", { hasText: "config/site.ts" }).locator("cds-button", { hasText: "Open changes" }).click();
 check("Open changes in the Changes widget opens the diff against HEAD", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "head:config/site.ts", null, 20000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
 check("the widget's diff shows the new line", await settled(() => [...document.querySelectorAll('#code .code-editor[data-key="head:config/site.ts"] .cm-merge-b .cm-changedLine')].some((line) => line.textContent.includes("fromWidget")), null, 20000));
-await page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
-await page.locator("#w-SourceControl").scrollIntoViewIfNeeded();
-await page.locator("#w-SourceControl").getByText("config/site.ts", { exact: true }).first().click();
-await page.locator("#w-SourceControl cds-button", { hasText: "Open changes" }).first().click();
+await showSourceControl();
+await page.locator(sourceControl).scrollIntoViewIfNeeded();
+await page.locator(sourceControl).getByText("config/site.ts", { exact: true }).first().click();
+await page.locator(`${sourceControl} cds-button`, { hasText: "Open changes" }).first().click();
 check("Open changes in the Source control widget opens the unstaged diff against the index", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "index:config/site.ts", null, 20000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
