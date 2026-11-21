@@ -675,7 +675,7 @@ view context wiring model =
 
                 option index entry =
                     Html.div
-                        [ class
+                        ([ class
                             (if index == model.chosen then
                                 "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
 
@@ -692,6 +692,14 @@ view context wiring model =
                             )
                         , Html.Events.onClick (Picked index)
                         ]
+                        ++ (case entry of
+                                Run command ->
+                                    [ attribute "data-command" command.id ]
+
+                                _ ->
+                                    []
+                           )
+                        )
                         [ Html.div [ class "cds--list-box__menu-item__option palette-option" ] (line entry) ]
 
                 tag tone text =
@@ -705,7 +713,7 @@ view context wiring model =
                         Run command ->
                             case wiring.placement of
                                 Centred ->
-                                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text command.name ], muted command.keys ]
+                                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], muted command.keys ]
 
                                 Dropped ->
                                     [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], chips command.keys ]

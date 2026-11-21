@@ -74,6 +74,21 @@ export const offers = async (page, title) => {
   return found;
 };
 
+// The titles of every screen the shell offers: the side navigation's links past its places, or the palette's
+// "Show <screen>" commands.
+export const screens = async (page) => {
+  if (!packed)
+    return page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].map((link) => link.textContent.trim()).filter((name) => !["Agents", "Widgets", "Code", "Projects"].includes(name)));
+  await page.locator("#command-centre").click();
+  await page.waitForSelector("#finder", { timeout: 5000 });
+  await page.locator("#file-search input").fill(">Show");
+  await page.locator('#finder [data-command^="screen:"]').first().waitFor({ timeout: 5000 }).catch(() => null);
+  const titles = await page.evaluate(() => [...document.querySelectorAll('#finder [data-command^="screen:"] .palette-name')].map((name) => name.textContent.trim().replace(/^Show /, "")));
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#finder", { state: "detached", timeout: 5000 }).catch(() => null);
+  return titles;
+};
+
 // Where a goal or a question is typed: the header's command line, or the pack's agent pane composer (shown first).
 export const composer = async (page) => {
   if (packed) {

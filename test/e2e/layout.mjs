@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 
 // The layout rules of docs/design.md, checked on the demo as the person runs it (demo/run.sh --step 1, or --step 2 with
 // TEAIDE_LAYOUT_STEP=2), on every screen and state at four viewports: one scroll owner per axis and region, no
@@ -12,7 +13,8 @@ import { start } from "./harness.mjs";
 // 1.5 screens, no screen taller than 4, no table cell cut at its card's edge, table columns that line up and prose that
 // is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead).
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead;
-// TEAIDE_LAYOUT_WORKSPACE=classic-ide checks a workspace pack's states instead of the built-in screens.
+// TEAIDE_WORKSPACE=builtin or classic-ide picks the chrome (chrome.mjs); a pack's own states (its layouts, docks,
+// review tab) come first, then the same walk as the built-in screens through the pack's chrome.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const shots = process.argv[2];
@@ -56,9 +58,10 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: viewports[0], ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
-const workspace = process.env.TEAIDE_LAYOUT_WORKSPACE;
-await page.goto(`${url}${mobile ? "&arrangement=mobile" : ""}${workspace ? `&workspace=${workspace}` : ""}`);
-await page.waitForSelector(workspace ? ".wb-rail" : "cds-side-nav-link", { state: "attached", timeout: 120000 });
+await page.goto(`${chrome.address(url)}${mobile ? "&arrangement=mobile" : ""}`);
+if (mobile) await page.waitForSelector("cds-side-nav-link", { state: "attached", timeout: 120000 });
+else await chrome.drawn(page);
+console.log(`workspace: ${chrome.mode}`);
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
@@ -375,7 +378,8 @@ const examine = async (name) => {
 
 const go = async (screen) => {
   await page.evaluate(() => document.activeElement?.blur());
-  await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${screen}\\s*$`) }).first().evaluate((link) => link.click());
+  if (chrome.packed) await chrome.go(page, screen);
+  else await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${screen}\\s*$`) }).first().evaluate((link) => link.click());
   await frames();
 };
 const slug = (text) => text.toLowerCase().replace(/\W+/g, "-");
@@ -397,7 +401,7 @@ const closeOverlays = async () => {
 };
 
 // A workspace pack: its layouts and the states the person reaches in them.
-if (workspace) {
+if (chrome.packed && !mobile) {
   const pick = async (branch) => {
     await page.locator(`.wb-view[data-view="explorer"] cds-tree-node[data-branch="${branch}"]`).first().click({ position: { x: 80, y: 12 } });
     await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`) || document.querySelector("#code-tabs")?.getAttribute("value") === branch, branch, 8000);
@@ -455,9 +459,9 @@ if (workspace) {
   await examine("pack-screens");
   await switchTo("Code");
 }
-// The Mobile arrangement's own walk; a pack or the Mobile arrangement ends here.
-if (workspace || mobile) {
-  if (mobile) await (await import("./layout-mobile.mjs")).walk({ page, examine, settled, frames, demo });
+// The Mobile arrangement's own walk ends here.
+if (mobile) {
+  await (await import("./layout-mobile.mjs")).walk({ page, examine, settled, frames, demo });
   console.log(`states: ${states.length} (${states.join(", ")})`);
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   const failed = results.filter((result) => !result.ok);
@@ -471,11 +475,12 @@ await go("Agents");
 await examine("agents-empty");
 
 // The command line's composer: Goal and Ask, an @-mention list, a context tag; the notification panel.
-await page.locator("#command-line input").fill("Explain @route");
+await chrome.composer(page);
+await page.locator(chrome.composerSelector).fill("Explain @route");
 if (await settled(() => document.querySelectorAll("#command-mentions [role=option]").length > 0, null, 10000)) await examine("command-mentions");
-await page.locator("#command-line input").press("Enter");
+await page.locator(chrome.composerSelector).press("Enter");
 if (await settled(() => !!document.querySelector("#command-panel cds-dismissible-tag"), null, 5000)) await examine("command-context");
-await page.locator("#command-line input").fill("");
+await page.locator(chrome.composerSelector).fill("");
 await page.evaluate(() => [...document.querySelectorAll("#command-panel cds-dismissible-tag")].forEach((tag) => tag.shadowRoot?.querySelector("button")?.click()));
 await settled(() => !document.querySelector("#command-panel"), null, 5000);
 await page.click("#notifications-action");
@@ -487,7 +492,7 @@ await go("Widgets");
 await settled((cards) => document.querySelectorAll("#screen .hosted").length >= cards, demo.cards, 60000);
 for (let step = 0; step < 40; step++) {
   const done = await page.evaluate(() => {
-    const place = document.querySelector("#screen");
+    const place = document.querySelector("#screen").closest(".wb-document") ?? document.querySelector("#screen");
     place.scrollTop += place.clientHeight;
     return place.scrollTop + place.clientHeight >= place.scrollHeight - 1;
   });
@@ -496,14 +501,14 @@ for (let step = 0; step < 40; step++) {
 }
 await settled(() => document.querySelectorAll("#screen .w-unseen").length === 0, null, 20000);
 await settled(() => document.querySelectorAll("#screen .hosted .cds--skeleton__text").length === 0, null, 20000);
-await page.evaluate(() => (document.querySelector("#screen").scrollTop = 0));
+await page.evaluate(() => ((document.querySelector("#screen").closest(".wb-document") ?? document.querySelector("#screen")).scrollTop = 0));
 await examine("widgets");
 
 // Every screen in the side navigation.
-const screens = await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].map((link) => link.textContent.trim()).filter((name) => !["Agents", "Widgets", "Code"].includes(name)));
+const screens = await chrome.screens(page);
 for (const screen of screens) {
   await go(screen);
-  await settled(() => !!document.querySelector("#screen .cds--page-header"), null, 20000);
+  await settled(() => !!document.querySelector("#screen .cds--page-header, #screen .w-page"), null, 20000);
   await settled(() => document.querySelectorAll("#screen .cds--skeleton__text").length === 0, null, 10000);
   await examine(`screen-${slug(screen)}`);
 }
@@ -516,7 +521,7 @@ if (screens.includes("Search")) {
   await examine("search-results");
   await page.locator("#replace-in-files input").fill(demo.search[1]);
   await settled(() => document.querySelectorAll("#screen .w-inserted").length > 0, null, 10000);
-  await page.locator("#screen .cds--page-header cds-button", { hasText: "Replace all" }).click();
+  await page.locator("#screen .cds--page-header cds-button, #screen .w-page-bar cds-button", { hasText: "Replace all" }).click();
   if (await settled(() => !!document.querySelector("#screen cds-modal[open]"), null, 5000)) await examine("search-replace-modal");
   await page.locator("#screen cds-modal[open] cds-modal-footer-button", { hasText: "Cancel" }).click();
   await settled(() => !document.querySelector("#screen cds-modal[open]"), null, 5000);
@@ -624,8 +629,8 @@ await closeOverlays();
 
 // Agents with the replay goal: tiles, then each kind of card in the review queue.
 await go("Agents");
-await page.locator("#command-line input").fill(demo.goal);
-await page.locator("#command-line input").press("Enter");
+await page.locator(chrome.composerSelector).fill(demo.goal);
+await page.locator(chrome.composerSelector).press("Enter");
 await settled((count) => document.querySelectorAll(".node.agent").length >= count, demo.agents, 60000);
 await examine("agents-goal");
 const seen = new Set();
@@ -674,15 +679,15 @@ if (await settled(() => document.querySelectorAll("#notifications-panel .notice-
 await page.click("#notifications-action");
 
 // Ask mode: the answer with its sources.
-await page.locator("#command-line input").fill("Why");
+await page.locator(chrome.composerSelector).fill("Why");
 await page.locator("#command-mode cds-content-switcher-item[value=ask]").click();
-await page.locator("#command-line input").fill("Why does GET /api/posts fail after the migration?");
-await page.locator("#command-line input").press("Enter");
+await page.locator(chrome.composerSelector).fill("Why does GET /api/posts fail after the migration?");
+await page.locator(chrome.composerSelector).press("Enter");
 if (await settled(() => document.querySelectorAll("#ask .ask-sources cds-link").length > 0, null, 30000)) await examine("ask-answer");
 await closeOverlays();
-await page.locator("#command-line input").fill("x");
+await page.locator(chrome.composerSelector).fill("x");
 await page.locator("#command-mode cds-content-switcher-item[value=goal]").click();
-await page.locator("#command-line input").fill("");
+await page.locator(chrome.composerSelector).fill("");
 if (await page.evaluate(() => document.querySelectorAll("#notices cds-toast-notification").length > 0)) await examine("toasts");
 
 console.log(`states: ${states.length} (${states.join(", ")})`);

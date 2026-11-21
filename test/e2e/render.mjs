@@ -318,6 +318,39 @@ await check("a change inside one keyed item mutates only that item's elements", 
     if (!ok) console.log(JSON.stringify({ width, ...found, expected: rowsOf(tree) }));
     return ok;
   });
+  const action = fc.tuple(fc.constantFrom("Run all", "Replace all", "Refresh", "Start debugging", "x"), fc.constantFrom("Muted", "Accent", "Danger")).map(([label, tone]) => ["Button", { label, tone }]);
+  const screen = fc
+    .tuple(text, fc.constantFrom("", "57 results in 24 files", "a phrase of several words that wraps in a narrow dock"), fc.uniqueArray(action, { maxLength: 4, selector: ([, { label }]) => label }), fc.array(part, { maxLength: 2 }))
+    .map(([title, subtitle, actions, rest]) => ["Screen", { title, body: ["Stack", "Column", [["PageHeader", { title, subtitle, actions }], ...rest]] }]);
+  await check("a screen opened as a pack document keeps what its page header says and every action, as sm buttons in a bar that fits a document of any width", fc.tuple(screen, fc.integer({ min: 256, max: 1200 })), async ([tree, width]) => {
+    const found = await dock.evaluate(
+      async ({ tree, width, from }) => {
+        const view = document.getElementById("dock");
+        view.style.inlineSize = `${width}px`;
+        app.ports.trees.send({ step: from, patched: tree, fresh: null });
+        await window.painted();
+        const page = document.querySelector("#patched .w-page");
+        const bar = page?.querySelector(":scope > .w-page-bar");
+        const edge = view.getBoundingClientRect().right;
+        return {
+          header: !!page?.querySelector(".cds--page-header"),
+          said: bar?.querySelector(".w-page-bar-said")?.textContent ?? null,
+          buttons: [...(bar?.querySelectorAll(".w-page-bar-actions > cds-button") ?? [])].map((button) => [button.textContent.trim(), button.getAttribute("size")]),
+          past: [...(bar?.querySelectorAll("*") ?? [])].filter((element) => element.getBoundingClientRect().right > edge + 1).length,
+        };
+      },
+      { tree, width, from: step },
+    );
+    step += 1;
+    const { subtitle, actions } = tree[1].body[2][0][1];
+    const ok =
+      !found.header &&
+      (subtitle === "" && actions.length === 0
+        ? found.said === null && found.buttons.length === 0
+        : found.said === subtitle && JSON.stringify(found.buttons) === JSON.stringify(actions.map(([, { label }]) => [label, "sm"])) && found.past === 0);
+    if (!ok) console.log(JSON.stringify({ width, subtitle, actions, ...found }));
+    return ok;
+  });
   await dock.close();
 }
 
