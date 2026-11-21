@@ -1393,8 +1393,33 @@ table look key rows =
 
                         Nothing ->
                             []
-                    , [ Widget.table (List.map humanize columns)
-                            (List.map (\row -> List.map (\name -> cell name (Maybe.withDefault Null (find name row))) columns) (List.take 100 matching))
+                    , [ let
+                            shown =
+                                List.take 100 matching
+
+                            keys =
+                                List.filterMap
+                                    (\row ->
+                                        case find "id" row of
+                                            Just (Text id) ->
+                                                Just id
+
+                                            Just (Number id) ->
+                                                Just (String.fromFloat id)
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    shown
+
+                            cells row =
+                                List.map (\name -> cell name (Maybe.withDefault Null (find name row))) columns
+                        in
+                        if List.length keys == List.length shown && List.all (\key -> List.length (List.filter ((==) key) keys) == 1) keys then
+                            Widget.keyedTable (List.map humanize columns) (List.map2 (\key row -> ( key, cells row )) keys shown)
+
+                        else
+                            Widget.table (List.map humanize columns) (List.map cells shown)
                       ]
                     , if List.length matching > 100 then
                         [ Widget.muted ("Showing 100 of " ++ String.fromInt (List.length matching)) ]

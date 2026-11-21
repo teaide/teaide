@@ -21,7 +21,7 @@ for file in "$@"; do
     log="$work/.teaide/log/events.jsonl"
     if [ -f "$log" ]; then
       failed=$(grep -n "\"widget.failed\",\"payload\":{\"widget\":\"$name\"" "$log" | tail -1 | cut -d: -f1)
-      drawn=$(grep -n "\"widget.tree\",\"payload\":{\"widget\":\"$name\"" "$log" | tail -1 | cut -d: -f1)
+      drawn=$(grep -n "\"widget.live\",\"payload\":{\"widget\":\"$name\"" "$log" | tail -1 | cut -d: -f1)
       if [ -n "$drawn" ] && [ "${drawn:-0}" -gt "${failed:-0}" ]; then
         verdict="OK"; break
       fi

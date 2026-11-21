@@ -391,6 +391,8 @@ type Widget msg
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
     | PaneBar (List (Widget msg))
+    | Keyed (List ( String, Widget msg ))
+    | KeyedTable { columns : List String, rows : List ( String, List (Widget msg) ) }
     | Wired (Wiring msg) (List Encode.Value) Decode.Value
 
 
@@ -504,7 +506,7 @@ view widget =
                 Fits
 
         fitting content =
-            case content of
+            case peek content of
                 Text _ value ->
                     worded value
 
@@ -585,7 +587,7 @@ view widget =
                 (List.range 0 (List.foldl (\row widest -> max widest (List.length row)) (List.length columns) body - 1))
 
         cell content =
-            case content of
+            case peek content of
                 Button _ ->
                     quiet "sm" "danger-ghost" "ghost" content
 
@@ -1002,6 +1004,34 @@ view widget =
                         ]
                     ]
                 )
+
+        KeyedTable table ->
+            let
+                classes =
+                    fits table.columns (List.map Tuple.second table.rows)
+
+                count =
+                    List.length table.rows
+            in
+            paged count
+                (Html.div [ class "w-table" ]
+                    [ Html.node "cds-table"
+                        [ attribute "size" "sm" ]
+                        [ Html.node "cds-table-head"
+                            []
+                            [ Html.node "cds-table-header-row" [] (List.map2 (\fit name -> Html.node "cds-table-header-cell" [ class fit ] [ Html.text name ]) classes table.columns) ]
+                        , Html.Keyed.node "cds-table-body"
+                            []
+                            (List.indexedMap
+                                (\index ( rowKey, row ) -> ( rowKey, Html.node "cds-table-row" (pagedItem count index) (List.map2 (\fit item -> Html.node "cds-table-cell" [ class fit ] [ cell item ]) classes row) ))
+                                table.rows
+                            )
+                        ]
+                    ]
+                )
+
+        Keyed items ->
+            Html.Keyed.node "div" [ class "cds--stack-vertical cds--stack-scale-3 w-keyed" ] (List.map (\( itemKey, body ) -> ( itemKey, view body )) items)
 
         Code code ->
             Html.node "cds-code-snippet"
@@ -2378,6 +2408,16 @@ decoded depth wiring path =
 
                     "Code" ->
                         Decode.map Code (at 1 Decode.string)
+
+                    "Keyed" ->
+                        Decode.map Keyed (at 1 (indexed (\index -> Decode.map2 Tuple.pair (text "key") (Decode.field "body" (child [ int 1, int index, key "body" ])))))
+
+                    "KeyedTable" ->
+                        at 1
+                            (Decode.map2 (\names rows -> KeyedTable { columns = names, rows = rows })
+                                (strings "columns")
+                                (Decode.field "rows" (indexed (\row -> Decode.map2 Tuple.pair (text "key") (Decode.field "cells" (indexed (\at_ -> child [ int 1, key "rows", int row, key "cells", int at_ ]))))))
+                            )
 
                     "Tooltip" ->
                         at 1 (Decode.map2 (\term definition -> Tooltip { term = term, definition = definition }) (text "term") (text "definition"))
