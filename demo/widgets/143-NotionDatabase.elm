@@ -516,7 +516,58 @@ tableView known rows =
         Widget.emptyState Widget.NoData "No rows yet" "Add the first row with New row." []
 
     else
-        Widget.table (List.map name known.columns) (List.map (\row -> List.map (\column -> cellView column row) known.columns) rows)
+        let
+            facts row =
+                List.filter (\fact -> not (String.isEmpty fact))
+                    (List.filterMap
+                        (\column ->
+                            case column of
+                                PlainColumn named ->
+                                    Just (cell named row)
+
+                                DateColumn named ->
+                                    Just (cell ("date:" ++ named ++ ":start") row)
+
+                                _ ->
+                                    Nothing
+                        )
+                        known.columns
+                    )
+
+            own =
+                List.filterMap
+                    (\column ->
+                        case column of
+                            PlainColumn _ ->
+                                Nothing
+
+                            DateColumn _ ->
+                                Nothing
+
+                            _ ->
+                                Just column
+                    )
+                    known.columns
+        in
+        Widget.table (List.map name own)
+            (List.map
+                (\row ->
+                    List.map
+                        (\column ->
+                            case ( column, facts row ) of
+                                ( TitleColumn _, [] ) ->
+                                    cellView column row
+
+                                ( TitleColumn _, stacked ) ->
+                                    Widget.column [ cellView column row, Widget.muted (String.join " · " stacked) ]
+
+                                _ ->
+                                    cellView column row
+                        )
+                        own
+                )
+                rows
+            )
 
 
 cellView : Column -> Row -> Widget.Widget Msg

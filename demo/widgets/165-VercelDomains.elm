@@ -101,8 +101,7 @@ view model =
                             |> List.concatMap (\( _, found ) -> Feed.withDefault [] found)
                             |> List.map
                                 (\domain ->
-                                    [ Widget.code domain.name
-                                    , Widget.text project
+                                    [ Widget.column [ Widget.code domain.name, Widget.muted project ]
                                     , case domain.serves of
                                         ProductionDomain ->
                                             Widget.tag Widget.Blue "Production"
@@ -123,7 +122,7 @@ view model =
                     Widget.skeleton 4
 
                 else
-                    Widget.table [ "Domain", "Project", "Serves" ] rows
+                    Widget.table [ "Domain", "Serves" ] rows
 
             Feed.Waiting ->
                 Widget.skeleton 4

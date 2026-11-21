@@ -1689,7 +1689,7 @@ block("gitlab", async () => {
   check("GitLab: merge requests stand alone as a widget", !!(await shows("GitlabMergeRequests", /!31[\s\S]*!26/)));
   check("GitLab: a merge request stands alone with its changes and discussion", !!(await shows("GitlabMergeRequest", /!31 Terraform[\s\S]*Approved by Oleg[\s\S]*Changes[\s\S]*Discussion/)), (await text("GitlabMergeRequest")).slice(0, 200));
   check("GitLab: pipelines stand alone with jobs", !!(await shows("GitlabPipelines", /#5214[\s\S]*Jobs of #\d+[\s\S]*validate/)), (await text("GitlabPipelines")).slice(0, 200));
-  check("GitLab: issues stand alone as a widget", !!(await shows("GitlabIssues", /#17[\s\S]*Deploy job migrates before it builds/)));
+  check("GitLab: issues stand alone as a widget", !!(await shows("GitlabIssues", /Deploy job migrates before it builds[\s\S]*#17/)));
   await press("#w-GitlabPipelines", "Cancel");
   check("GitLab: Cancel in the pipelines widget cancels a running pipeline", !!(await until(async () => ((await pipelineOf(5214))?.status === "canceled" ? true : null))));
   await shoot("GitlabMergeRequest");

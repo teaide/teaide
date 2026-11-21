@@ -44,9 +44,10 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 @media (min-width: 66rem) { .w-grid { --cds-grid-columns: 16; } }
 .w-grid-even { align-items: stretch; }
 .w-grid-even > .cds--css-grid-column > .cds--tile, .w-grid-even > .cds--css-grid-column > cds-tile { box-sizing: border-box; block-size: 100%; }
-/* A grid nested in a card or a canvas node follows the width it has, not the window's: md's mapping below 40 rem, sm's below 24 rem */
+/* A grid nested in a card or a canvas node follows the width it has, not the window's: md's mapping below 50 rem (the
+   narrowest page at lg: 66 rem less the 16 rem side nav), sm's below 24 rem */
 .w-grid-frame { container: w-grid / inline-size; }
-@container w-grid (max-width: 40rem) {
+@container w-grid (max-width: 50rem) {
   .w-grid { --cds-grid-columns: 8; }
   .w-grid > .w-wide { grid-column: span 8 / span 8; }
   .w-grid > .w-narrow { grid-column: span 4 / span 4; }
@@ -76,7 +77,9 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
    one long widget never makes the page many screens tall; tables and lists page before they get there */
 .w-card-scroll { max-block-size: 40rem; overflow: hidden auto; }
 .hosted > .cds--layer-two { block-size: 100%; align-content: start; }
-.w-unseen { min-block-size: 12rem; }
+/* A card far from the viewport holds a skeleton of its last height (or 16 rem) until it comes near (x-lazy) */
+x-lazy { display: block; }
+.w-unseen { block-size: var(--w-lazy-size, 32rem); max-block-size: 40rem; content-visibility: auto; }
 
 /* Agents board */
 .node { box-sizing: border-box; inline-size: 20rem; }
@@ -99,13 +102,15 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 
 /* Data tables fill their card: a column of single words (names, paths, tags, numbers) keeps one line at its content's
    width and a long path is cut at its start with the whole path as the tooltip (Carbon's front-line truncation); a
-   column with any phrase wraps and shares the rest of the room. More than ten rows page with Carbon's pagination
+   column with any phrase wraps and shares the rest of the room; a token over 20 characters inside a phrase (an id, a
+   metric, a URL) may break anywhere, so it does not hold its column wide. More than ten rows page with Carbon's pagination
    under the table. A table that still cannot fit scrolls sideways inside its card */
 .w-table { overflow-x: auto; max-inline-size: 100%; container-type: inline-size; }
 .w-table cds-table { inline-size: 100%; }
 .w-fit { white-space: nowrap; inline-size: 1%; }
 cds-table-header-cell.w-fit, .cds--structured-list-th.w-fit { white-space: normal; }
 .w-wrap { overflow-wrap: break-word; }
+.w-break { overflow-wrap: anywhere; }
 .w-clip { inline-size: auto; max-inline-size: min(12rem, 20cqi); vertical-align: bottom; }
 cds-code-snippet[type="inline"] { white-space: nowrap; }
 .w-wrap cds-code-snippet[type="inline"] { white-space: normal; }
