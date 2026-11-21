@@ -7,9 +7,9 @@ let source = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
 let harness =
   String.concat "\n"
     [
-      "module Harness exposing (run)";
+      "module Harness exposing (holds, run)";
       "";
-      "import Placement exposing (Grid, Place, Placed, effective)";
+      "import Placement exposing (Grid, Place, Placed, effective, holding)";
       "";
       "";
       "run : List String -> List ( String, Place ) -> List ( String, Grid ) -> Placed";
@@ -20,17 +20,22 @@ let harness =
       "    in";
       "    effective declared placements { left = find \"left\", right = find \"right\", bottom = find \"bottom\" }";
       "";
+      "";
+      "holds : List String -> List ( String, Place ) -> List ( String, Grid ) -> List String -> Maybe String";
+      "holds declared placements docks views =";
+      "    Maybe.map .key (Maybe.andThen (holding views) (run declared placements docks).left)";
+      "";
     ]
 
-let run =
-  let entry = { Value.module_name = "Harness"; name = "run" } in
-  match Lang.compile_modules Lang.Calls.pure [ ("Placement", source); ("Harness", harness) ] ~entries:[ entry ] with
+let program, run, holds =
+  let entry name = { Value.module_name = "Harness"; name } in
+  match Lang.compile_modules Lang.Calls.pure [ ("Placement", source); ("Harness", harness) ] ~entries:[ entry "run"; entry "holds" ] with
   | Error report -> failwith report
   | Ok modules -> (
       let program = Interp.load ~budget:(Each 10_000_000) modules in
-      match Interp.lookup program entry with
-      | Ok (V_closure closure) -> (program, closure)
-      | _ -> failwith "Harness.run is not a function")
+      match (Interp.lookup program (entry "run"), Interp.lookup program (entry "holds")) with
+      | Ok (V_closure run), Ok (V_closure holds) -> (program, run, holds)
+      | _ -> failwith "Harness.run or Harness.holds is not a function")
 
 (** A dock's arrangement as the program declares it, before its views are numbered. *)
 type shape = Stack of int | Split of [ `Across | `Down ] * (int * shape) list
@@ -107,13 +112,17 @@ let print (docks, declared, placements) =
     (String.concat "," declared)
     (String.concat ", " (List.map (fun (view, place) -> view ^ "→" ^ match place with In_stack (key, index) -> Printf.sprintf "%s@%d" key index | Floating _ -> "floating") placements))
 
-let placed (docks, declared, placements) =
-  let program, closure = run in
-  let applied value = function Value.V_closure closure -> Interp.apply program closure value | _ -> Error (`Interp (Interp.Stuck "not a function")) in
-  Result.map Wire.json
-    (Result.bind (Interp.apply program closure (V_list (List.map (fun view -> Value.V_string view) declared))) (fun partial ->
-         Result.bind (applied (V_list (List.map (fun (view, place) -> Value.V_tuple [ V_string view; place_value place ]) placements)) partial) (fun partial ->
-             applied (V_list (List.map (fun (name, grid) -> Value.V_tuple [ V_string name; grid_value grid ]) docks)) partial)))
+let applied value = function Value.V_closure closure -> Interp.apply program closure value | _ -> Error (`Interp (Interp.Stuck "not a function"))
+
+let declared_in closure (docks, declared, placements) =
+  Result.bind (Interp.apply program closure (V_list (List.map (fun view -> Value.V_string view) declared))) (fun partial ->
+      Result.bind (applied (V_list (List.map (fun (view, place) -> Value.V_tuple [ V_string view; place_value place ]) placements)) partial) (fun partial ->
+          applied (V_list (List.map (fun (name, grid) -> Value.V_tuple [ V_string name; grid_value grid ]) docks)) partial))
+
+let placed case = Result.map Wire.json (declared_in run case)
+
+let held case views =
+  Result.map Wire.json (Result.bind (declared_in holds case) (applied (V_list (List.map (fun view -> Value.V_string view) views))))
 
 (** A tree as the module answers it: each node under its key. *)
 type tree = Parted of string * string * (int * tree) list | Stacked of string * string list * string
@@ -159,6 +168,11 @@ let resolves (docks, declared, _) view place =
 
 let checked name check = Test.make ~name ~count:(Pbt.count 300) ~print case (fun case -> match placed case with Ok json -> check case json | Error _ -> Test.fail_report "the module stopped")
 
+(** A case and the views of a rail, some of them declared, some not. *)
+let railed = Gen.(case >>= fun ((_, declared, _) as case) -> map (fun rail -> (case, rail)) (list_size (int_range 0 3) (oneof_list ("unknown" :: declared))))
+
+let print_railed (case, rail) = Printf.sprintf "%s; rail %s" (print case) (String.concat "," rail)
+
 let () =
   Pbt.run
     [
@@ -202,4 +216,15 @@ let () =
               | In_stack (key, _) when List.mem_assoc key stacks -> List.mem view (List.assoc key stacks)
               | In_stack _ -> List.exists (fun (_, views) -> List.mem view views) stacks)
             last);
+      Test.make ~name:"the rail's stack in the left dock is the first stack, in reading order, holding a view of the rail, and none when no stack does"
+        ~count:(Pbt.count 300) ~print:print_railed railed (fun (case, rail) ->
+          match (placed case, held case rail) with
+          | Ok json, Ok answer ->
+              let expected =
+                Option.bind (List.assoc_opt "left" (docks_of json)) (fun tree ->
+                    List.find_map (fun (key, views) -> if List.exists (fun view -> List.mem view rail) views then Some key else None) (stacks_of tree))
+              in
+              let got = match answer with `List [ `String "Just"; `String key ] -> Some key | _ -> None in
+              got = expected
+          | _ -> Test.fail_report "the module stopped");
     ]
