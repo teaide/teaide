@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, exis
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as chrome from "./chrome.mjs";
 
 // Live agents on the replay provider: goal → planner → agents → question → consent card → diff return and accept →
 // merge into the goal branch → stop, and a goal that runs out of its token budget. No tokens are spent.
@@ -48,7 +49,10 @@ const errors = [];
 const foreign = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await page.goto(url);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
+console.log(`workspace: ${chrome.mode}`);
+await chrome.go(page, "Agents");
 
 const until = async (probe, timeout = 30000) => {
   const deadline = Date.now() + timeout;
@@ -63,8 +67,9 @@ const goalText = (goal) => page.evaluate((id) => document.getElementById(`g-${id
 const goals = () => page.evaluate(() => [...document.querySelectorAll(".node.goal")].map((n) => n.id.replace(/^g-/, "")));
 const submit = async (text) => {
   const before = await goals();
-  await page.locator("#command-line input").fill(text);
-  await page.locator("#command-line input").press("Enter");
+  const line = await chrome.composer(page);
+  await line.fill(text);
+  await line.press("Enter");
   return until(async () => (await goals()).find((goal) => !before.includes(goal)), 15000);
 };
 const waiting = () => page.evaluate(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0"));

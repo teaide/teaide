@@ -7,6 +7,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 
 // Ask threads on the replay provider: a question and its follow-ups in one thread, search, rename, pin, archive,
 // fork, share through git with redaction, export; two people in one thread live, with presence; the project folder
@@ -71,9 +72,25 @@ const opened = async (link) => {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true });
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(link);
-  await page.waitForSelector("cds-side-nav-link", { state: "attached" });
+  await page.goto(chrome.address(link));
+  await chrome.drawn(page);
   return page;
+};
+console.log(`workspace: ${chrome.mode}`);
+const threadsShown = (p) => p.evaluate(() => !!document.querySelector("#threads-panel") && (document.querySelector("#threads-panel").closest("[data-placed]")?.dataset.placed ?? "here") === "here");
+const showThreads = async (p) => {
+  if (chrome.packed) await chrome.command(p, "Show the Ask threads");
+  else await p.locator("#threads-action").click();
+};
+const openThreads = async (p) => {
+  if (await threadsShown(p)) return;
+  if (chrome.packed) await chrome.command(p, "Show the Ask threads");
+  else await p.locator("#threads-header-action").click();
+};
+const closeThreads = async (p) => {
+  if (!(await threadsShown(p))) return;
+  if (chrome.packed) await p.locator(".wb-stack-tabbed .wb-dock-close").click();
+  else await p.locator("#threads-header-action").click();
 };
 let page = await opened(url);
 const until = async (probe, timeout = 30000) => {
@@ -154,12 +171,13 @@ const migrated = seeded.filter((t) => t.title === "Which ORM does the project us
 check("an old Ask question became a thread of one question and its answer", migrated.length === 1 && migrated[0].turns === 2, JSON.stringify(migrated));
 
 // Ask, then follow up twice in the same thread.
-await page.locator("#command-line input").click();
-await page.locator("#command-line input").fill("Why");
+const line = await chrome.composer(page);
+await line.click();
+await line.fill("Why");
 await page.waitForSelector("#command-panel #command-mode");
 await page.locator("#command-mode cds-content-switcher-item[value=ask]").click();
-await page.locator("#command-line input").fill("Why does GET /api/posts fail after the Prisma migration?");
-await page.locator("#command-line input").press("Enter");
+await line.fill("Why does GET /api/posts fail after the Prisma migration?");
+await line.press("Enter");
 check("asking opens the thread", !!(await until(() => page.evaluate(() => !!document.querySelector("#ask")), 5000)));
 check(
   "the first answer arrives with its sources",
@@ -211,7 +229,7 @@ check("the fork has two turns and the original keeps all six", forked?.turns ===
 await page.keyboard.press("Escape");
 
 // The history panel: search, rename, pin, archive, share, export.
-await page.locator("#threads-action").click();
+await showThreads(page);
 check("the Threads panel opens from the Agents page", !!(await until(() => page.evaluate(() => document.querySelectorAll("#threads-panel .threads-item").length > 0), 10000)));
 if (shots) await page.screenshot({ path: join(shots, "threads-panel.png") });
 await page.locator("#threads-search input").fill("regenerate prisma");
@@ -251,8 +269,8 @@ check("archiving moves it out of the current list", !!(await until(async () => !
 await page.locator("#threads-listing cds-content-switcher-item[value=archived]").click();
 check("the Archived tab lists it", !!(await until(() => page.evaluate((id) => !!document.querySelector(`#threads-panel .threads-item[data-thread="${id}"]`), asked.id), 10000)));
 await page.locator("#threads-listing cds-content-switcher-item[value=recent]").click();
-await page.locator("#threads-header-action").click();
-check("the header action closes the panel again", !!(await until(() => page.evaluate(() => !document.querySelector("#threads-panel")), 5000)));
+await closeThreads(page);
+check("the header action closes the panel again", !!(await until(async () => !(await threadsShown(page)), 5000)));
 
 // Redaction: a known secret is replaced, anything token-shaped refuses the share.
 const secretive = await call("ask", { question: "Is sekret-value-90210-xyz used anywhere?" });
@@ -278,9 +296,9 @@ const minted = await socket("/collab/feed", [{ kind: "person.invite", payload: {
 check("the owner invites a guest", !!minted?.payload?.link, JSON.stringify(minted));
 const guest = await opened(minted.payload.link);
 await page.evaluate(() => document.activeElement?.blur());
-await page.locator("#threads-header-action").click();
+await openThreads(page);
 await page.locator(`#threads-panel .threads-item[data-thread="${shared.id}"]`).click();
-await guest.locator("#threads-action").click();
+await showThreads(guest);
 await guest.waitForSelector(`#threads-panel .threads-item[data-thread="${shared.id}"]`, { timeout: 10000 });
 await guest.locator(`#threads-panel .threads-item[data-thread="${shared.id}"]`).click();
 check(
@@ -329,7 +347,7 @@ check(
 );
 const listing = await call("threads", { state: "all" });
 check("the list names every worktree that has threads", (listing.places ?? []).some((place) => place.worktree === agentPlace?.worktree) && (listing.places ?? []).some((place) => place.worktree === "."), JSON.stringify(listing.places));
-await page.locator("#threads-header-action").click();
+await openThreads(page);
 await page.locator("#threads-listing cds-content-switcher-item[value=archived]").click();
 await page.locator("#threads-worktree").click();
 await page.locator(`#threads-worktree cds-dropdown-item[value="${agentPlace?.worktree}"]`).click();
@@ -342,7 +360,7 @@ if (shots) await page.screenshot({ path: join(shots, "threads-worktree.png") });
 await page.locator("#threads-worktree").click();
 await page.locator('#threads-worktree cds-dropdown-item[value=""]').click();
 await page.locator("#threads-listing cds-content-switcher-item[value=recent]").click();
-await page.locator("#threads-header-action").click();
+await closeThreads(page);
 
 // Another machine's sheet arrives through git.
 const remote = "01KAB0F0000000000000000ZZ1";

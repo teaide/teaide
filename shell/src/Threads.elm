@@ -143,7 +143,7 @@ view wrap panel =
 
 pane : (Event -> msg) -> Panel -> Html msg
 pane wrap panel =
-    Html.div [ class "cds--stack-vertical cds--stack-scale-4 threads-pane" ] (browsing wrap panel)
+    Html.div [ id "threads-panel", class "cds--stack-vertical cds--stack-scale-4 threads-pane" ] (browsing wrap panel)
 
 
 browsing : (Event -> msg) -> Panel -> List (Html msg)
