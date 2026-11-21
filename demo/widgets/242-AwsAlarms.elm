@@ -131,16 +131,15 @@ view model =
                 [ Widget.notification Widget.Error "The DescribeAlarms script was refused" why ]
 
             Answered alarms ->
-                [ Widget.table [ "Alarm", "State", "Metric", "Since", "" ]
+                [ Widget.table [ "Alarm", "State", "Since", "" ]
                     (List.map
                         (\alarm ->
-                            [ Widget.text alarm.name
+                            [ Widget.column [ Widget.text alarm.name, Widget.muted (alarm.namespace ++ " · " ++ alarm.description) ]
                             , if alarm.state == "ALARM" then
                                 Widget.tag Widget.Red "ALARM"
 
                               else
                                 Widget.tag Widget.Gray alarm.state
-                            , Widget.muted (alarm.namespace ++ " · " ++ alarm.description)
                             , Widget.muted (String.slice 11 16 alarm.since)
                             , Widget.link "Chart" (Chart alarm)
                             ]

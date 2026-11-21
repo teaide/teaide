@@ -11,6 +11,7 @@ type item =
   | Url of { url : string }
   | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }
   | Goal of { goal : Protocol.goal_id }
+  | Conversation of { conversation : Protocol.conversation_id }
 
 type error =
   | Malformed of { index : int; report : string }
@@ -21,6 +22,7 @@ type error =
   | Changes of { index : int; integration : string; tool : string }
   | Unfetched of { index : int; url : string; report : string }
   | Unknown_goal of { index : int; goal : string }
+  | Unknown_conversation of { index : int; conversation : string }
 
 type resolved = { item : item; text : string; fit : Protocol.fit }
 
@@ -98,6 +100,9 @@ let parse json =
     | "goal" ->
         let* goal = text "goal" in
         Ok (Goal { goal = Protocol.Goal_id (String.trim goal) })
+    | "conversation" | "thread" ->
+        let* conversation = given "conversation" (function `String text when String.trim text <> "" -> Some text | _ -> None) in
+        Ok (Conversation { conversation = Protocol.Conversation_id (String.trim conversation) })
     | other -> malformed ("unknown kind " ^ other)
   in
   let listed =
@@ -128,7 +133,7 @@ let capped raw =
             (room - String.length text, { item; text; fit } :: done_))
           (total_cap, []) raw))
 
-let resolve ~project ~hub log items =
+let resolve ~project ~hub ~recall log items =
   let file path = match In_channel.with_open_bin (Filename.concat project path) In_channel.input_all with exception Sys_error _ -> None | text -> Some text in
   let slice index path first last =
     Option.fold
@@ -196,6 +201,8 @@ let resolve ~project ~hub log items =
         match List.filter concerned events with
         | [] -> Lwt.return (Error (`Context (Unknown_goal { index; goal = key })))
         | found -> Lwt.return (Ok (String.concat "\n" (List.map (fun event -> Yojson.Safe.to_string (Protocol.event_to_json event)) found))))
+    | Conversation { conversation = Conversation_id key as conversation } ->
+        Lwt.return (Option.to_result ~none:(`Context (Unknown_conversation { index; conversation = key })) (recall conversation))
   in
   Lwt.map
     (Result.map (fun raw -> capped (List.rev raw)))
@@ -212,7 +219,7 @@ let paths resolved =
     (fun { item; _ } ->
       match item with
       | File { path } | Lines { path; _ } | Selection { path; _ } | Symbol { path; _ } | Diff { path } | Problem { path; _ } -> Some path
-      | Terminal _ | Output _ | Commit _ | Url _ | Tool _ | Goal _ -> None)
+      | Terminal _ | Output _ | Commit _ | Url _ | Tool _ | Goal _ | Conversation _ -> None)
     resolved
 
 let source item : Protocol.context_source =
@@ -229,6 +236,7 @@ let source item : Protocol.context_source =
   | Url { url } -> Of_url { url }
   | Tool { integration; tool; _ } -> Of_tool { integration; tool }
   | Goal { goal } -> Of_goal { goal }
+  | Conversation { conversation } -> Of_conversation { conversation }
 
 let to_protocol { item; text; fit } : Protocol.context_item = { source = source item; fit; bytes = String.length text }
 
@@ -273,3 +281,4 @@ let json_of_error error =
   | Changes { index; integration; tool } -> coded "tool_changes" index [ ("integration", `String integration); ("tool", `String tool) ]
   | Unfetched { index; url; report } -> coded "unfetched" index [ ("url", `String url); ("report", `String report) ]
   | Unknown_goal { index; goal } -> coded "unknown_goal" index [ ("goal", `String goal) ]
+  | Unknown_conversation { index; conversation } -> coded "unknown_conversation" index [ ("conversation", `String conversation) ]

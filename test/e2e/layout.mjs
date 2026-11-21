@@ -407,7 +407,7 @@ for (let step = 0; step < 40; step++) {
   await frames();
   if (done) break;
 }
-await settled(() => document.querySelectorAll("#screen x-lazy").length === 0, null, 20000);
+await settled(() => document.querySelectorAll("#screen .w-unseen").length === 0, null, 20000);
 await settled(() => document.querySelectorAll("#screen .hosted .cds--skeleton__text").length === 0, null, 20000);
 await page.evaluate(() => (document.querySelector("#screen").scrollTop = 0));
 await examine("widgets");

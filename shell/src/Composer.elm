@@ -23,6 +23,7 @@ type Item
     | Output { terminal : String, text : String }
     | Commit { hash : String, subject : String }
     | Problem { path : String, line : Int, message : String }
+    | Thread { id : String, title : String }
 
 
 {-| A problem the Code screen knows, offered as a mention.
@@ -309,6 +310,9 @@ encode item =
         Problem problem ->
             object "problem" [ ( "path", Encode.string problem.path ), ( "line", Encode.int problem.line ), ( "message", Encode.string problem.message ) ]
 
+        Thread thread ->
+            object "conversation" [ ( "conversation", Encode.string thread.id ) ]
+
 
 label : Item -> String
 label item =
@@ -336,6 +340,9 @@ label item =
 
         Problem problem ->
             problem.path ++ ":" ++ String.fromInt problem.line ++ " " ++ problem.message
+
+        Thread thread ->
+            thread.title
 
 
 sourceLabel : ContextSource -> String
@@ -376,6 +383,9 @@ sourceLabel source =
 
         OfGoal goal ->
             "Goal " ++ Protocol.goalIdToString goal.goal
+
+        OfConversation conversation ->
+            "Thread " ++ String.right 6 (Protocol.conversationIdToString conversation.conversation)
 
 
 spanned : String -> Int -> Int -> String
@@ -418,6 +428,9 @@ view problems wrap composer =
 
                 Problem _ ->
                     "Problem"
+
+                Thread _ ->
+                    "Thread"
 
         switcher =
             Html.node "cds-content-switcher"

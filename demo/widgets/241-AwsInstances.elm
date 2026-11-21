@@ -162,12 +162,10 @@ view model =
                         Widget.notification Widget.Error "The DescribeInstances script was refused" why
 
                     Answered instances ->
-                        Widget.table [ "Instance", "Type", "Zone", "State", "" ]
+                        Widget.table [ "Instance", "State", "" ]
                             (List.map
                                 (\instance ->
-                                    [ Widget.column [ Widget.text instance.name, Widget.muted instance.id ]
-                                    , Widget.muted instance.kind
-                                    , Widget.muted instance.zone
+                                    [ Widget.column [ Widget.text instance.name, Widget.muted (instance.id ++ " · " ++ instance.kind ++ " · " ++ instance.zone) ]
                                     , case instance.state of
                                         "running" ->
                                             Widget.status Bus.Done "running"
