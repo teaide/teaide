@@ -28,7 +28,7 @@ const review = EditorView.theme(
     ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", lineHeight: "20px" },
     ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-helper)", border: "none" },
     ".cm-changedLine, .cm-inlineChangedLine": { backgroundColor: "color-mix(in srgb, var(--cds-support-success) 12%, transparent)" },
-    ".cm-changedText": { background: "color-mix(in srgb, var(--cds-support-success) 34%, transparent)" },
+    ".cm-changedText, .cm-insertedLine .cm-changedText": { background: "color-mix(in srgb, var(--cds-support-success) 34%, transparent)", backgroundImage: "none", textDecoration: "none" },
     ".cm-deletedChunk": { backgroundColor: "color-mix(in srgb, var(--cds-support-error) 12%, transparent)" },
     ".cm-deletedChunk .cm-deletedText, .cm-deletedChunk del": { background: "color-mix(in srgb, var(--cds-support-error) 34%, transparent)", textDecoration: "none" },
     ".cm-changeGutter": { inlineSize: "3px", paddingInlineStart: "0" },
@@ -77,7 +77,7 @@ export const show = (view, path, language, before, after) => {
       effects: [
         view.language.reconfigure(highlight),
         view.original.reconfigure(
-          unifiedMergeView({ original: before, gutter: true, highlightChanges: true, syntaxHighlightDeletions: true, mergeControls: false, collapseUnchanged: { margin: 3, minSize: 6 } }),
+          unifiedMergeView({ original: before, gutter: true, highlightChanges: before !== "", syntaxHighlightDeletions: true, mergeControls: false, collapseUnchanged: { margin: 3, minSize: 6 } }),
         ),
       ],
     });

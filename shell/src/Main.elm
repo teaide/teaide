@@ -1716,7 +1716,28 @@ acted act model =
             summoned prefix model
 
         Widget.SwitchLayout name ->
-            rearranged "" [ Arrange.Picked "layout" name ] model
+            let
+                switched =
+                    rearranged "" [ Arrange.Picked "layout" name ] model
+
+                entered =
+                    case model.workspace of
+                        Packed pack ->
+                            Maybe.withDefault [] (Maybe.map (\layout -> layout.frame.center) (Maybe.andThen (Chrome.current name) (desktopOf pack model)))
+
+                        Builtin ->
+                            []
+            in
+            List.foldl
+                (\ref ( done, commands ) ->
+                    let
+                        ( next, more ) =
+                            acted (Widget.OpenRef ref) done
+                    in
+                    ( next, Cmd.batch [ commands, more ] )
+                )
+                switched
+                entered
 
 
 ruling : Board -> Widget.Ruling -> Html Msg
