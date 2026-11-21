@@ -23,11 +23,11 @@ type alias Entry =
     { path : String, name : String, kind : Kind, depth : Int }
 
 
-{-| The project tree as the workspace last sent it.
+{-| The project tree as the workspace last sent it, with the project's absolute root.
 -}
 type Tree
     = Waiting
-    | Listed (List Entry)
+    | Listed { root : String, entries : List Entry }
     | Unlisted String
 
 
@@ -131,8 +131,8 @@ parent path =
 kindOf : Model -> String -> Maybe Kind
 kindOf model path =
     case model.tree of
-        Listed entries ->
-            Maybe.map .kind (List.head (List.filter (\entry -> entry.path == path) entries))
+        Listed listed ->
+            Maybe.map .kind (List.head (List.filter (\entry -> entry.path == path) listed.entries))
 
         _ ->
             Nothing
@@ -228,17 +228,20 @@ update msg model =
                             )
 
                 listed =
-                    Decode.field "entries"
-                        (Decode.list
-                            (Decode.map4 Entry
-                                (Decode.field "path" Decode.string)
-                                (Decode.field "name" Decode.string)
-                                (Decode.field "kind" kind)
-                                (Decode.field "depth" Decode.int)
+                    Decode.map2 (\root entries -> Listed { root = root, entries = entries })
+                        (Decode.field "root" Decode.string)
+                        (Decode.field "entries"
+                            (Decode.list
+                                (Decode.map4 Entry
+                                    (Decode.field "path" Decode.string)
+                                    (Decode.field "name" Decode.string)
+                                    (Decode.field "kind" kind)
+                                    (Decode.field "depth" Decode.int)
+                                )
                             )
                         )
             in
-            case Decode.decodeValue (Decode.oneOf [ Decode.null Waiting, Decode.map Listed listed ]) value of
+            case Decode.decodeValue (Decode.oneOf [ Decode.null Waiting, listed ]) value of
                 Ok tree ->
                     ( { model | tree = tree }, Cmd.none )
 
@@ -593,9 +596,24 @@ view model =
             [ Widget.iconButton Widget.NewFileIcon "New file" (Action.Tell (Drafted (Creating File target)))
             , Widget.iconButton Widget.NewFolderIcon "New folder" (Action.Tell (Drafted (Creating Directory target)))
             , Widget.iconButton Widget.CollapseIcon "Collapse folders" (Action.Tell CollapsedAll)
-            , Widget.menu
-                (Maybe.withDefault [] (Maybe.map (\path -> [ ( "Rename", Drafted (Renaming path) ), ( "Delete", AskedDelete path ) ]) model.selected)
-                    ++ [ ( "Reveal the active file", Revealed ) ]
+            , Widget.menuOf
+                (Maybe.withDefault []
+                    (Maybe.map
+                        (\path ->
+                            [ Widget.menuItem "Rename" (Drafted (Renaming path))
+                            , Widget.menuItem "Delete" (AskedDelete path)
+                            ]
+                                ++ (case model.tree of
+                                        Listed listed ->
+                                            [ Widget.menuCopy "Copy path" (listed.root ++ "/" ++ path), Widget.menuCopy "Copy relative path" path ]
+
+                                        _ ->
+                                            []
+                                   )
+                        )
+                        model.selected
+                    )
+                    ++ [ Widget.menuItem "Reveal the active file" Revealed ]
                 )
             ]
         , outcome
@@ -606,7 +624,7 @@ view model =
             Listed listed ->
                 Widget.fileTree
                     { label = "Project"
-                    , branches = draft "" ++ Tuple.first (nest 0 listed)
+                    , branches = draft "" ++ Tuple.first (nest 0 listed.entries)
                     , selected = model.selected
                     , naming =
                         Maybe.map

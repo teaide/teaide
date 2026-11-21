@@ -60,10 +60,16 @@ const leaf = fc.oneof(
   fc.tuple(fc.constantFrom("Running", "Queued", "Done", "NeedsYou", "Failed", "Stopped"), word).map(([state, text]) => ["Status", state, text]),
   fc.tuple(fc.constantFrom("Red", "Blue", "Green", "Gray"), word).map(([color, label]) => ["Tag", { color, label }]),
 );
+const menuItem = fc.oneof(
+  word.map((label) => ["Pressing", { label, onPress: ["Tell", 0] }]),
+  fc.tuple(word, fc.oneof(word, fc.constantFrom("/abs/notes/a b.txt", "notes/\"quoted\".md", "dir/ünïcode.ml", ""))).map(([label, text]) => ["Copying", { label, text }]),
+);
+const menu = fc.array(menuItem, { maxLength: 6 }).map((items) => ["OverflowMenu", items]);
 const { widget } = fc.letrec((tie) => ({
   widget: fc.oneof(
     { depthSize: "small", withCrossShrink: true },
     leaf,
+    menu,
     fc.tuple(fc.constantFrom("Row", "Column"), fc.array(tie("widget"), { maxLength: 4 })).map(([direction, children]) => ["Stack", direction, children]),
     fc.array(tie("widget"), { maxLength: 3 }).map((children) => ["Tile", children]),
     fc.tuple(word, tie("widget")).map(([title, body]) => ["Card", { title, body, footer: [] }]),
@@ -204,6 +210,21 @@ await check("a change inside one keyed item mutates only that item's elements", 
   step += 1;
   if (outside.length > 0) console.log(outside.slice(0, 5).join(", "));
   return outside.length === 0;
+});
+
+await check("an overflow menu draws its entries in order; a copy entry carries its text for the clipboard, a pressing entry none", menu, async (tree) => {
+  const drawn = await page.evaluate(
+    async ({ tree, from }) => {
+      app.ports.trees.send({ step: from, patched: JSON.parse(JSON.stringify(tree)), fresh: null });
+      await window.painted();
+      return [...document.querySelectorAll("#patched cds-overflow-menu cds-menu-item")].map((item) => ({ label: item.getAttribute("label"), copy: item.hasAttribute("data-copy") ? item.dataset.copy : null }));
+    },
+    { tree, from: step },
+  );
+  step += 1;
+  const wanted = tree[1].map(([kind, entry]) => ({ label: entry.label, copy: kind === "Copying" ? entry.text : null }));
+  if (!isDeepStrictEqual(drawn, wanted)) console.log(JSON.stringify({ drawn, wanted }));
+  return isDeepStrictEqual(drawn, wanted);
 });
 
 {
