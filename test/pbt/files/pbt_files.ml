@@ -1,0 +1,150 @@
+open QCheck2
+
+(** What an entry on disk is. *)
+type kind = File | Directory
+
+(** A change the Explorer asks of the workspace, on paths given as their segments. *)
+type change =
+  | Create_file of string list
+  | Create_directory of string list
+  | Rename of string list * string list
+  | Delete of string list
+
+(** How a call ended: done, or refused with the workspace's code. *)
+type outcome = Done | Refused of string
+
+(** What the project holds, as the workspace should list it: every entry by its segments, in the order of a walk. *)
+module Project = struct
+  type t = (string list * kind) list
+
+  let empty : t = []
+  let parent path = List.rev (List.tl (List.rev path))
+  let find project path = List.assoc_opt path project
+
+  let rec under prefix path =
+    match (prefix, path) with
+    | [], rest -> Some rest
+    | p :: ps, q :: qs when p = q -> under ps qs
+    | _ :: _, _ -> None
+
+  let file_above project path =
+    List.find_opt (fun (entry, kind) -> kind = File && List.length entry < List.length path && Option.is_some (under entry path)) project
+
+  let add project path kind = List.sort compare ((path, kind) :: List.remove_assoc path project)
+
+  let rec ensured project = function
+    | [] -> project
+    | path -> Option.fold ~none:(add (ensured project (parent path)) path Directory) ~some:(fun _ -> project) (find project path)
+
+  let apply project = function
+    | Create_file path -> (
+        match file_above project path with
+        | Some _ -> (project, Refused "uncreatable")
+        | None ->
+            let project = ensured project (parent path) in
+            Option.fold ~none:(add project path File, Done) ~some:(fun _ -> (project, Refused "exists")) (find project path))
+    | Create_directory path -> (
+        match file_above project path with
+        | Some _ -> (project, Refused "uncreatable")
+        | None ->
+            let project = ensured project path in
+            (project, match find project path with Some File -> Refused "not_directory" | Some Directory | None -> Done))
+    | Rename (source, target) -> (
+        match (find project target, file_above project target) with
+        | Some _, _ -> (project, Refused "exists")
+        | None, Some _ -> (project, Refused "unreadable")
+        | None, None -> (
+            let project = ensured project (parent target) in
+            match (find project source, under source target) with
+            | None, _ | Some _, Some _ -> (project, Refused "unrenamable")
+            | Some _, None ->
+                ( List.sort compare
+                    (List.map (fun (path, kind) -> Option.fold ~none:(path, kind) ~some:(fun rest -> (target @ rest, kind)) (under source path)) project),
+                  Done )))
+    | Delete path -> (
+        match find project path with
+        | None -> (project, Refused "untrashable")
+        | Some _ -> (List.filter (fun (entry, _) -> Option.is_none (under path entry)) project, Done))
+end
+
+let segment = Gen.oneof_list [ "a"; "b"; "é d" ]
+let path = Gen.(list_size (int_range 1 3) segment)
+
+let change =
+  Gen.(
+    oneof_weighted
+      [
+        (3, map (fun path -> Create_file path) path);
+        (3, map (fun path -> Create_directory path) path);
+        (3, map2 (fun source target -> Rename (source, target)) path path);
+        (2, map (fun path -> Delete path) path);
+      ])
+
+let joined = String.concat "/"
+
+let print_change = function
+  | Create_file path -> "create file " ^ joined path
+  | Create_directory path -> "create folder " ^ joined path
+  | Rename (source, target) -> "rename " ^ joined source ^ " to " ^ joined target
+  | Delete path -> "delete " ^ joined path
+
+let call tools name arguments =
+  match List.find_opt (fun (tool : Tool.t) -> tool.name = name) tools with
+  | None -> Test.fail_reportf "no tool %s" name
+  | Some tool -> (match tool.run (`Assoc arguments) with Ok _ -> Done | Error (failure : Tool.failure) -> Refused failure.code)
+
+let run tools = function
+  | Create_file path -> call tools "create_file" [ ("path", `String (joined path)) ]
+  | Create_directory path -> call tools "create_directory" [ ("path", `String (joined path)) ]
+  | Rename (source, target) -> call tools "rename_path" [ ("from", `String (joined source)); ("to", `String (joined target)) ]
+  | Delete path -> call tools "delete_path" [ ("path", `String (joined path)) ]
+
+let listed tools =
+  match List.find_opt (fun (tool : Tool.t) -> tool.name = "directory_tree") tools with
+  | None -> Test.fail_reportf "no directory_tree"
+  | Some tool -> (
+      match tool.run (`Assoc []) with
+      | Error (failure : Tool.failure) -> Test.fail_reportf "directory_tree refused: %s" failure.text
+      | Ok answer ->
+          List.map
+            (fun entry ->
+              let open Yojson.Safe.Util in
+              let segments = String.split_on_char '/' (to_string (member "path" entry)) in
+              let kind = match to_string (member "kind" entry) with "directory" -> Directory | _ -> File in
+              (segments, kind, to_int (member "depth" entry)))
+            Yojson.Safe.Util.(to_list (member "entries" answer)))
+
+let show_outcome = function Done -> "done" | Refused code -> code
+let show_entries entries = String.concat ", " (List.map (fun (path, kind) -> joined path ^ match kind with Directory -> "/" | File -> "") entries)
+
+let () =
+  let count = Pbt.count 60 in
+  Pbt.run
+    [
+      Test.make ~name:"create, rename and delete in any order keep the listed tree equal to the disk, and each call answers as the disk allows"
+        ~count ~print:(fun changes -> String.concat "; " (List.map print_change changes))
+        Gen.(list_size (int_range 1 14) change)
+        (fun changes ->
+          let root = Filename.temp_dir "teaide-pbt-files" "" in
+          let tools = Files.tools root in
+          Fun.protect
+            ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root)))
+            (fun () ->
+              ignore
+                (List.fold_left
+                   (fun project change ->
+                     let expected, predicted = Project.apply project change in
+                     let answered = run tools change in
+                     let tree = listed tools in
+                     if answered <> predicted then
+                       Test.fail_reportf "%s answered %s, expected %s" (print_change change) (show_outcome answered) (show_outcome predicted)
+                     else if List.map (fun (path, kind, _) -> (path, kind)) tree <> expected then
+                       Test.fail_reportf "after %s the tree lists %s, the disk holds %s" (print_change change)
+                         (show_entries (List.map (fun (path, kind, _) -> (path, kind)) tree))
+                         (show_entries expected)
+                     else if List.exists (fun (path, _, depth) -> depth <> List.length path - 1) tree then
+                       Test.fail_reportf "after %s a depth disagrees with its path" (print_change change)
+                     else expected)
+                   Project.empty changes);
+              true));
+    ]

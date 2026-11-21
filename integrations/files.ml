@@ -138,17 +138,25 @@ let trash root path =
     Printf.sprintf "%04d%02d%02d-%02d%02d%02d-%03d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
       (int_of_float (Float.rem now 1. *. 1000.))
   in
-  let target = String.concat "/" [ ".teaide"; "trash"; stamp; path ] in
+  let rec free attempt =
+    let folder = if attempt = 0 then stamp else Printf.sprintf "%s-%d" stamp attempt in
+    let target = String.concat "/" [ ".teaide"; "trash"; folder; path ] in
+    match Unix.lstat (Filename.concat root target) with
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> target
+    | _ -> free (attempt + 1)
+  in
   match
     ignore (Unix.lstat (Filename.concat root path));
+    let target = free 0 in
     ensure_directory root (Filename.dirname target);
     Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc ] 0o644 (Filename.concat root ".teaide/trash/.gitignore") (fun channel ->
         Out_channel.output_string channel "*\n");
-    Unix.rename (Filename.concat root path) (Filename.concat root target)
+    Unix.rename (Filename.concat root path) (Filename.concat root target);
+    target
   with
   | exception Sys_error report -> Error (`Files (Untrashable { path; report }))
   | exception Unix.Unix_error (error, _, _) -> Error (`Files (Untrashable { path; report = Unix.error_message error }))
-  | () -> Ok target
+  | target -> Ok target
 
 let walk root =
   let rec go relative depth acc =
