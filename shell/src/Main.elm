@@ -2265,7 +2265,13 @@ packView model name =
                                                     Maybe.map
                                                         (\hosted ->
                                                             ( key
-                                                            , { title = hosted.title
+                                                            , { title =
+                                                                    case hosted.shape of
+                                                                        Protocol.ScreenShape screen ->
+                                                                            screen.title
+
+                                                                        _ ->
+                                                                            hosted.title
                                                               , icon = "dashboard"
                                                               , body =
                                                                     Html.div

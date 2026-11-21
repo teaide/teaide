@@ -318,6 +318,44 @@ await check("a change inside one keyed item mutates only that item's elements", 
     if (!ok) console.log(JSON.stringify({ width, ...found, expected: rowsOf(tree) }));
     return ok;
   });
+
+  // A screen opened as a document draws its page header Dense, as a bar under the tab that names the screen: the
+  // header's own title when it says more than the screen's, what it says, its actions; no bar when it would be empty.
+  const screenTitle = fc.constantFrom("GitHub", "PR review", "Gallery");
+  const header = fc.record({
+    title: fc.constantFrom("", "GitHub", "PR review", "taxonomy-team/taxonomy", "Posts API: read author_id with a fallback #92 and a title long enough to need an ellipsis in a narrow document"),
+    subtitle: fc.constantFrom("", "Open, merged and closed pull requests", "x"),
+    actions: fc.array(fc.constantFrom("New issue", "Close pull request"), { maxLength: 2 }).map((labels) => labels.map((label) => ["Button", { label, tone: "Muted" }])),
+  });
+  await check("a screen drawn Dense keeps its page header's title when it says more than the screen's, and draws no empty bar", fc.tuple(screenTitle, header, fc.integer({ min: 256, max: 720 })), async ([title, said, width]) => {
+    const tree = ["Screen", { title, body: ["Stack", "Column", [["PageHeader", said], ["Text", "Normal", "body"]]] }];
+    const found = await dock.evaluate(
+      async ({ tree, width, from }) => {
+        const view = document.getElementById("dock");
+        view.style.inlineSize = `${width}px`;
+        app.ports.trees.send({ step: from, patched: tree, fresh: null });
+        await window.painted();
+        const bar = document.querySelector("#patched .w-page > .w-page-bar");
+        const edge = view.getBoundingClientRect().right;
+        return {
+          bar: bar !== null,
+          named: bar?.querySelector(".w-page-bar-title")?.textContent ?? null,
+          said: bar?.querySelector(".w-page-bar-said")?.textContent ?? null,
+          actions: bar?.querySelectorAll(".w-page-bar-actions cds-button").length ?? 0,
+          past: [...(bar?.querySelectorAll("*") ?? [])].filter((element) => element.getBoundingClientRect().right > edge + 1).length,
+        };
+      },
+      { tree, width, from: step },
+    );
+    step += 1;
+    const named = said.title !== "" && said.title !== title ? said.title : null;
+    const drawn = named !== null || said.subtitle !== "" || said.actions.length > 0;
+    const ok = drawn
+      ? found.bar && found.named === named && found.said === said.subtitle && found.actions === said.actions.length && found.past === 0
+      : !found.bar;
+    if (!ok) console.log(JSON.stringify({ title, said, width, found }));
+    return ok;
+  });
   await dock.close();
 }
 

@@ -2147,9 +2147,12 @@ page density widget =
 
         last =
             List.map peek (List.take 1 (List.reverse flat))
+
+        named =
+            List.filter (\own -> own /= title && not (String.isEmpty own)) [ header.title ]
     in
     Html.div [ class "w-page" ]
-        [ case ( density, String.isEmpty header.subtitle && List.isEmpty header.actions ) of
+        [ case ( density, List.isEmpty named && String.isEmpty header.subtitle && List.isEmpty header.actions ) of
             ( Roomy, _ ) ->
                 pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
 
@@ -2158,9 +2161,11 @@ page density widget =
 
             ( Dense, False ) ->
                 Html.div [ class "w-page-bar" ]
-                    [ Html.p [ class "cds--type-label-01 tone-muted w-page-bar-said", attribute "title" header.subtitle ] [ Html.text header.subtitle ]
-                    , Html.div [ class "w-page-bar-actions" ] (List.map (quiet "sm" "danger-tertiary" "primary") header.actions)
-                    ]
+                    (List.map (\own -> Html.h2 [ class "cds--type-heading-compact-01 w-page-bar-title", attribute "title" own ] [ Html.text own ]) named
+                        ++ [ Html.p [ class "cds--type-label-01 tone-muted w-page-bar-said", attribute "title" header.subtitle ] [ Html.text header.subtitle ]
+                           , Html.div [ class "w-page-bar-actions" ] (List.map (quiet "sm" "danger-tertiary" "primary") header.actions)
+                           ]
+                    )
         , case ( List.map peek flat, last ) of
             ( [ Canvas _ ], _ ) ->
                 Html.div [ class "w-page-canvas" ] (List.map view flat)

@@ -193,6 +193,7 @@
    actions as sm buttons at the right), its grid a set of panes split by hairlines, its cards panes with a 32 px header,
    its KPI tiles a summary strip */
 .w-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
+.w-page-bar-title { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-page-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02); }
 .wb-document-page .w-page-body { padding: 0; }
