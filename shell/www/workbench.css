@@ -119,7 +119,7 @@
 /* The surface layer (docs/os.md §4.5): views and editors live in one flat layer over the frame, each positioned over
    the empty slot of its key by layer.js; a surface whose slot is gone or hidden is hidden, not destroyed. Docked
    surfaces sit under the sashes; floating panels over them, and floating views over their panels. */
-.wb-layer, .wb-floats { position: absolute; inset: 0; pointer-events: none; }
+.wb-layer, .wb-floats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .wb-surface { position: absolute; inset-block-start: 0; inset-inline-start: 0; pointer-events: auto; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 .wb-surface.wb-view { display: block; }
 .wb-surface.wb-view:has(> x-terminal), .wb-surface.wb-view:has(> .w-terminal) { display: flex; }
