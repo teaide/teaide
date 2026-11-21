@@ -489,7 +489,7 @@ const showView = async (view) => {
 await showView("explorer");
 await settled(() => !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden]) cds-tree-node[data-branch="app"]'), null, 10000);
 await page.locator('#code-tabs cds-tab[value="app/api/posts/route.ts"]').click();
-await settled(() => !!document.querySelector('.wb-editors .code-editor[data-path="app/api/posts/route.ts"]:not([hidden]) .cm-content'), null, 10000);
+await settled(() => !!document.querySelector('.wb-layer .code-editor[data-path="app/api/posts/route.ts"]:not([hidden]) .cm-content'), null, 10000);
 check(
   "the Explorer's tree has xs rows (24 px)",
   await page.evaluate(() => {
@@ -509,7 +509,7 @@ check(
       return getComputedStyle(probe).color;
     });
     probe.remove();
-    const colours = new Set([...document.querySelectorAll(".wb-editors .code-editor:not([hidden]) .cm-content span")].map((span) => getComputedStyle(span).color));
+    const colours = new Set([...document.querySelectorAll(".wb-layer .code-editor:not([hidden]) .cm-content span")].map((span) => getComputedStyle(span).color));
     return tokens.some((colour) => colours.has(colour)) && !colours.has("rgb(198, 120, 221)") && !colours.has("rgb(152, 195, 121)");
   }, null, 10000),
 );

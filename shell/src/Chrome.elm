@@ -722,22 +722,21 @@ view handlers parts arrangement current desktop =
                     ( actions, Widget.Stack Widget.Column rest )
 
                 Widget.Stack Widget.Column ((Widget.PageHeader header) :: rest) ->
-                    ( List.map
-                        (\action ->
-                            case Widget.peek action of
-                                Widget.Button button ->
-                                    Widget.ActButton { label = button.label, run = Just button.onPress }
-
-                                other ->
-                                    other
-                        )
-                        header.actions
+                    ( []
                     , Widget.Stack Widget.Column
-                        (if String.isEmpty header.subtitle then
-                            rest
+                        ((if String.isEmpty header.subtitle then
+                            []
 
-                         else
-                            Widget.Text Widget.Muted header.subtitle :: rest
+                          else
+                            [ Widget.Text Widget.Muted header.subtitle ]
+                         )
+                            ++ (if List.isEmpty header.actions then
+                                    []
+
+                                else
+                                    [ Widget.Stack Widget.Row header.actions ]
+                               )
+                            ++ rest
                         )
                     )
 
