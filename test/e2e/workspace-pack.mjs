@@ -96,7 +96,7 @@ const chromeDrawn = Date.now() - loaded;
 await settled(() => document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
 const explorerDrawn = Date.now() - loaded;
 budget("first render: navigation to the pack's chrome drawn", chromeDrawn, 1000);
-budget("first render: navigation to the Explorer's tree drawn", explorerDrawn, 2000);
+budget("first render: navigation to the Explorer's tree drawn", explorerDrawn, 1000);
 
 // rail switching
 const leftWidth = () => page.evaluate(() => document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 0);
@@ -300,6 +300,8 @@ await page.setViewportSize({ width: 1920, height: 1080 });
 await page.waitForTimeout(1000);
 await shoot("code-1920");
 
+const rendering = readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter((line) => /"kind":"widget\.(tree|patch)"/.test(line));
+check("the log holds no widget rendering (frames go over the display channel)", rendering.length === 0, `${rendering.length} lines`);
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 check("no requests outside the core", foreign.length === 0, foreign.slice(0, 3).join(", "));
 await browser.close();

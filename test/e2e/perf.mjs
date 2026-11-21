@@ -124,14 +124,14 @@ const logged = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "ut
 {
   let live = "";
   for (let quiet = 0, tries = 0; quiet < 6 && tries < 120; tries++) {
-    const now = await page.evaluate(() => document.querySelector(".w-page-tags")?.innerText ?? "");
+    const now = await page.evaluate(() => [...document.querySelectorAll(".w-page-tags")].map((tags) => tags.innerText).join(" "));
     quiet = now === live ? quiet + 1 : 0;
     live = now;
     await page.waitForTimeout(500);
   }
   console.log(`widgets before the reload: ${live.replace(/\s+/g, " ")}`);
   const started = Date.now();
-  await page.reload();
+  await page.reload({ waitUntil: "commit" });
   await page.waitForFunction(() => [...document.querySelectorAll("cds-side-nav-link")].some((item) => /Widgets/.test(item.innerText)), null, { timeout: 30000 });
   const chrome = Date.now() - started;
   await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
