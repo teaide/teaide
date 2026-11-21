@@ -103,17 +103,15 @@ view model =
                         Widget.skeleton 5
 
                     Feed.Ready workloads ->
-                        Widget.table [ "Deployment", "Namespace", "Ready", "Age", "Replicas" ]
+                        Widget.table [ "Deployment", "Ready", "Replicas" ]
                             (List.map
                                 (\workload ->
-                                    [ Widget.code workload.name
-                                    , Widget.muted workload.namespace
+                                    [ Widget.column [ Widget.code workload.name, Widget.muted (workload.namespace ++ " · " ++ workload.age) ]
                                     , if workload.available < workload.wanted then
                                         Widget.toned Widget.Danger workload.ready
 
                                       else
                                         Widget.text workload.ready
-                                    , Widget.muted workload.age
                                     , Widget.line
                                         [ Widget.button "−" (Scale workload (max 0 (workload.wanted - 1)))
                                         , Widget.text (String.fromInt workload.wanted)

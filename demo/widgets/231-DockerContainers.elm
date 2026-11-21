@@ -136,11 +136,10 @@ view model =
                         Widget.skeleton 5
 
                     Feed.Ready containers ->
-                        Widget.table [ "Name", "Image", "Status", "" ]
+                        Widget.table [ "Container", "Status", "" ]
                             (List.map
                                 (\container ->
-                                    [ Widget.text container.name
-                                    , Widget.code container.image
+                                    [ Widget.column [ Widget.text container.name, Widget.code container.image ]
                                     , case container.power of
                                         Up ->
                                             Widget.status Bus.Done "running"

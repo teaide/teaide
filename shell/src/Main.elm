@@ -245,8 +245,19 @@ type Msg
 main : Program Decode.Value Model Msg
 main =
     let
-        observed before ( after, command ) =
+        observed before ( changed, command ) =
             let
+                after =
+                    case ( changed.place, changed.revealed ) of
+                        ( OnWidgets, _ ) ->
+                            changed
+
+                        ( _, [] ) ->
+                            changed
+
+                        _ ->
+                            { changed | revealed = [] }
+
                 open =
                     Code.openPaths after.code
 
@@ -2613,21 +2624,32 @@ view model =
 card : Dict String Widget.Fold -> Dict String Hosted -> Sight -> Hosted -> Html Msg
 card folds all sight hosted =
     let
-        ( title, content ) =
+        key =
+            property "key" (Encode.string (Protocol.widgetIdToString hosted.id))
+
+        ( title, content, comments ) =
             case sight of
                 Seen ->
-                    case drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
-                        Stack Column ((Label label) :: rest) ->
-                            ( label, Widget.view (Stack Column rest) )
+                    let
+                        ( named, widget ) =
+                            case drawn folds all [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
+                                Stack Column ((Label label) :: rest) ->
+                                    ( label, Stack Column rest )
 
-                        widget ->
-                            ( hosted.title, Widget.view widget )
+                                whole ->
+                                    ( hosted.title, whole )
+                    in
+                    ( named
+                    , Html.node "x-lazy" [ key, property "sight" (Encode.string "seen") ] [ Widget.view widget ]
+                    , [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
+                    )
 
                 Unseen ->
                     ( hosted.title
                     , Html.node "x-lazy"
-                        [ Html.Events.on "lazy-visible" (Decode.succeed (Revealed hosted.id)) ]
-                        [ Html.div [ class "w-unseen" ] [] ]
+                        [ key, property "sight" (Encode.string "unseen"), Html.Events.on "lazy-visible" (Decode.succeed (Revealed hosted.id)) ]
+                        [ Html.div [ class "cds--skeleton__placeholder w-unseen" ] [] ]
+                    , []
                     )
     in
     Html.div
@@ -2640,7 +2662,7 @@ card folds all sight hosted =
                         :: List.map
                             (\source -> Html.div [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text source ] ])
                             (List.filter (\source -> not (String.isEmpty source)) (List.map String.trim (String.split "," hosted.source)))
-                        ++ [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
+                        ++ comments
                     )
                 , Html.div [ class "w-card-scroll" ] [ content ]
                 ]
