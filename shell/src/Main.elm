@@ -268,6 +268,7 @@ type Msg
     | ShowStaged
     | FromBoard Agents.Event
     | Dismissed Int
+    | Quieted Int
     | Pinned Pin.Msg
     | Followed { screen : String, file : Maybe String }
     | FromCode Code.Msg
@@ -1761,6 +1762,9 @@ update msg model =
         Dismissed number ->
             ( { model | toasts = List.filter (\toast -> toast.number /= number) model.toasts }, Cmd.none )
 
+        Quieted number ->
+            ( { model | toasts = List.filter (\toast -> toast.severity == Fault || toast.number > number) model.toasts }, Cmd.none )
+
         Followed followed ->
             let
                 moved =
@@ -2227,7 +2231,7 @@ packView model name =
                                 , palette = Pressing (Summon "")
                                 , queue = OpenQueue 0
                                 , notices = Toggled
-                                , quieted = Dismissed
+                                , quieted = Quieted
                                 }
                                 { editors = Code.workbench FromCode documents model.code
                                 , evidence = Review.evidence model.board active

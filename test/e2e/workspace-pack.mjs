@@ -2,7 +2,9 @@
 // workbench (rail, docks, editor area, status bar) from its desktop; rail switching, the Explorer opening a file in the
 // real editor, ⌘-hover inside the pack, a sash dragged at frame rate with no message to the core until it is let go,
 // then kept across a reload, a tab moved and kept, the agent pane's question answered, the review tab's Accept, live
-// status items, the named layouts, keystroke to paint and the first render.
+// status items, the named layouts, keystroke to paint and the first render; then the content half of the parity list:
+// xs rows, Carbon's syntax tokens, widgets that fit the dock, the shell's places, the dropped palette, the status bar's
+// messages and the Explorer's file operations.
 // Usage: node workspace-pack.mjs [build dir] [screenshots dir]. PACK_WIDGETS=all copies every demo widget (Step 1's
 // load) instead of the few the pack's views use.
 import { chromium } from "playwright-core";
@@ -76,7 +78,7 @@ const shoot = async (name) => shots && (await page.screenshot({ path: join(shots
 
 await page.goto(packed);
 check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status"), null, 120000));
-check("the rail lists the pack's views", (await page.locator(".wb-rail-item").count()) === 9, String(await page.locator(".wb-rail-item").count()));
+check("the rail lists the pack's views", (await page.locator(".wb-rail-item").count()) === 10, String(await page.locator(".wb-rail-item").count()));
 check("the status bar shows the branch from git", await settled(() => /main|master/.test(document.querySelector('[data-status="branch"]')?.textContent ?? ""), null, 120000));
 check("the Explorer view shows the project tree", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden]) cds-tree-node[data-branch="app"]'), null, 60000));
 
@@ -300,6 +302,146 @@ check("back to the Code layout, its dock sizes are its own", await settled(() =>
 await page.setViewportSize({ width: 1920, height: 1080 });
 await page.waitForTimeout(1000);
 await shoot("code-1920");
+
+// the content half of the parity list: dense rows, Carbon's syntax tokens, widgets that read in a dock, the shell's
+// places as documents and panels, the palette dropped from the command centre, routine news in the status bar, and
+// the Explorer's file operations
+await page.setViewportSize({ width: 1440, height: 900 });
+const showView = async (view) => {
+  if (!(await page.evaluate((view) => !!document.querySelector(`.wb-view[data-view="${view}"]`), view))) await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
+  await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"]:not([hidden])`), view, 10000);
+};
+await showView("explorer");
+await settled(() => !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden]) cds-tree-node[data-branch="app"]'), null, 10000);
+await page.locator('#code-tabs cds-tab[value="app/api/posts/route.ts"]').click();
+await settled(() => !!document.querySelector('.wb-editors .code-editor[data-path="app/api/posts/route.ts"]:not([hidden]) .cm-content'), null, 10000);
+check(
+  "the Explorer's tree has xs rows (24 px)",
+  await page.evaluate(() => {
+    const tree = document.querySelector('.wb-view[data-view="explorer"] cds-tree-view');
+    const node = tree?.querySelector('cds-tree-node[data-branch="app"]');
+    const label = node?.shadowRoot?.querySelector(".cds--tree-node__label");
+    return tree?.getAttribute("size") === "xs" && Math.round(label?.getBoundingClientRect().height ?? 0) === 24;
+  }),
+);
+check(
+  "the editor colours code with Carbon's $syntax-* tokens, not One Dark",
+  await settled(() => {
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    const tokens = ["keyword", "module-keyword", "control-keyword", "definition-keyword", "string", "variable-name", "property-name"].map((name) => {
+      probe.style.color = `var(--cds-syntax-${name})`;
+      return getComputedStyle(probe).color;
+    });
+    probe.remove();
+    const colours = new Set([...document.querySelectorAll(".wb-editors .code-editor:not([hidden]) .cm-content span")].map((span) => getComputedStyle(span).color));
+    return tokens.some((colour) => colours.has(colour)) && !colours.has("rgb(198, 120, 221)") && !colours.has("rgb(152, 195, 121)");
+  }, null, 10000),
+);
+
+// widgets made for pages read in the 17 rem dock: nothing scrolls sideways or reaches past the dock's edge
+for (const view of ["search", "scm"]) {
+  await showView(view);
+  await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"]:not([hidden]) .cds--stack-vertical`), view, 10000);
+  await page.waitForTimeout(1500);
+  const overflow = await page.evaluate((view) => {
+    const pane = document.querySelector(`.wb-view[data-view="${view}"]`);
+    const edge = pane.getBoundingClientRect().right;
+    return [...pane.querySelectorAll("*")]
+      .filter((element) => {
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const sideways = /auto|scroll/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1;
+        return box.width > 0 && style.visibility !== "hidden" && (sideways || box.right > edge + 1);
+      })
+      .map((element) => `${element.localName}.${String(element.className).split(" ")[0]}`)
+      .slice(0, 5);
+  }, view);
+  check(`the ${view} widget fits the dock: no sideways scroller, nothing past its edge`, overflow.length === 0, overflow.join(", "));
+}
+await showView("search");
+await page.locator('.wb-view[data-view="search"] cds-search').first().click();
+await page.keyboard.type("posts");
+await page.keyboard.press("Enter");
+check("Search's matches act through icon buttons in the dock", await settled(() => !!document.querySelector('.wb-view[data-view="search"] .w-excerpt') && !!document.querySelector('.wb-view[data-view="search"] cds-icon-button'), null, 15000));
+check(
+  "Search's results fit the dock",
+  await page.evaluate(() => {
+    const pane = document.querySelector('.wb-view[data-view="search"]');
+    const edge = pane.getBoundingClientRect().right;
+    return ![...pane.querySelectorAll(".cds--structured-list-row, cds-link")].some((element) => element.getBoundingClientRect().right > edge + 1);
+  }),
+);
+await shoot("search-dock-1440");
+
+// the shell's places: the agents board from the rail, the gallery of cards, the projects, the Ask threads
+await page.locator('.wb-rail-item[data-view="board"]').click();
+check("the rail's agents board opens as a document with its canvas", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:board" && !!document.querySelector(".wb-document:not([hidden]) .wb-board :is(x-canvas, .board-empty)"), null, 10000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+await showView("widgets");
+await page.locator('.wb-pane-actions cds-icon-button', { hasText: "Every widget as a card" }).click();
+check("the Widgets panel opens the gallery of cards as a document", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:gallery" && document.querySelectorAll(".wb-document:not([hidden]) .wb-gallery x-lazy").length > 0, null, 10000));
+await page.locator('cds-header-menu[data-menu="project"]').click();
+await page.locator("cds-header-menu-item", { hasText: "Projects and hosts" }).click();
+check("the project menu opens the projects and hosts as a document", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:projects" && !!document.querySelector(".wb-document:not([hidden]) .wb-projects"), null, 10000));
+await page.locator('.wb-tab-strip cds-tab[value="threads"]').click();
+check("the Ask threads sit in the bottom panel", await settled(() => !!document.querySelector('.wb-view[data-view="threads"] .threads-pane :is(#threads-list, #threads-empty)'), null, 10000));
+await shoot("places-1440");
+
+// the palette drops from the command centre
+const summon = async () => {
+  await page.locator("#command-centre").click();
+  await settled(() => document.activeElement?.id === "file-search", null, 5000);
+};
+await summon();
+check(
+  "the palette is a floating layer under the command centre, not a modal",
+  await settled(() => {
+    const layer = document.querySelector(".wb-palette#finder");
+    const centre = document.querySelector("#command-centre")?.getBoundingClientRect();
+    return !!layer && !document.querySelector("cds-modal#finder") && Math.abs(layer.getBoundingClientRect().top - centre.bottom) <= 8;
+  }, null, 5000),
+);
+await page.keyboard.type(">");
+check("the palette's commands carry their keys as chips", await settled(() => document.querySelectorAll(".wb-palette .palette-keys .wb-key").length > 3, null, 5000));
+await shoot("palette-1440");
+await page.keyboard.press("Escape");
+check("Escape closes the dropped palette", await settled(() => !document.querySelector(".wb-palette"), null, 5000));
+
+// routine news and cautions go to the status bar beside the bell and fade; toasts only for errors
+await summon();
+await page.keyboard.type(">Open changes against HEAD");
+await settled(() => /Open changes against HEAD/.test(document.querySelector('.wb-palette [role="option"]')?.textContent ?? ""), null, 5000);
+await page.keyboard.press("Enter");
+check(
+  "a caution is said in the status bar, not toasted",
+  await settled(() => /Open a file first/.test(document.querySelector(".wb-status .wb-status-message")?.textContent ?? "") && !document.querySelector("#notices cds-toast-notification"), null, 5000),
+  await page.evaluate(() => document.querySelector(".wb-status")?.innerText ?? ""),
+);
+check("the status message fades by itself", await settled(() => !document.querySelector(".wb-status .wb-status-message"), null, 12000));
+check("no info toast in the pack", (await page.locator('#notices cds-toast-notification[kind="info"]').count()) === 0);
+
+// the Explorer's file operations
+await showView("explorer");
+await pick("lib");
+await settled(() => !!document.querySelector('cds-tree-node[data-branch="lib"] cds-tree-node'), null, 5000);
+await page.locator('.wb-pane-actions cds-icon-button', { hasText: "New file" }).click();
+check("New file types the name in place, in the selected folder", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"] cds-tree-node[data-branch=":new"] x-naming'), null, 10000));
+await page.locator('.wb-view[data-view="explorer"] x-naming input').fill("pack-note.ts");
+await page.locator('.wb-view[data-view="explorer"] x-naming input').press("Enter");
+check("Enter creates the file on disk and opens it", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/pack-note.ts", null, 15000) && existsSync(join(project, "lib/pack-note.ts")));
+const paneMenu = async (label) => {
+  await page.locator('.wb-pane-header cds-overflow-menu').first().click();
+  await page.locator("cds-overflow-menu-item, cds-menu-item", { hasText: label }).first().click();
+};
+await paneMenu("Rename");
+check("Rename types the new name in place", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"] cds-tree-node[data-branch="lib/pack-note.ts"] x-naming'), null, 10000));
+await page.locator('.wb-view[data-view="explorer"] x-naming input').fill("pack-renamed.ts");
+await page.locator('.wb-view[data-view="explorer"] x-naming input').press("Enter");
+check("Enter renames the file on disk", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"] cds-tree-node[data-branch="lib/pack-renamed.ts"]'), null, 15000) && existsSync(join(project, "lib/pack-renamed.ts")) && !existsSync(join(project, "lib/pack-note.ts")));
+await paneMenu("Delete");
+check("Delete asks in a Carbon danger modal", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"] cds-modal[open][danger]'), null, 5000));
+await page.locator('.wb-view[data-view="explorer"] cds-modal[open] cds-modal-footer-button[kind="danger"]').click();
+check("confirming moves the file to the project's trash", await settled(() => !document.querySelector('.wb-view[data-view="explorer"] cds-tree-node[data-branch="lib/pack-renamed.ts"]'), null, 15000) && !existsSync(join(project, "lib/pack-renamed.ts")) && existsSync(join(project, ".teaide/trash")));
 
 const rendering = readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter((line) => /"kind":"widget\.(tree|patch)"/.test(line));
 check("the log holds no widget rendering (frames go over the display channel)", rendering.length === 0, `${rendering.length} lines`);

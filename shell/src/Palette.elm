@@ -1024,7 +1024,7 @@ view context wiring model =
 
     in
     let
-        floating name label heading body footer =
+        floating name label heading escaping body footer =
             case wiring.placement of
                 Centred ->
                     Modal.view { name = name, label = label, heading = heading, size = Modal.Medium, close = wiring.close } body footer
@@ -1033,22 +1033,12 @@ view context wiring model =
                     Html.div [ class "wb-palette-layer" ]
                         [ Html.div [ class "wb-palette-scrim", Html.Events.onClick wiring.close ] []
                         , Html.div
-                            [ id name
-                            , class "wb-palette"
-                            , attribute "role" "dialog"
-                            , attribute "aria-label" (label ++ ": " ++ heading)
-                            , Html.Events.on "keydown"
-                                (Decode.field "key" Decode.string
-                                    |> Decode.andThen
-                                        (\key ->
-                                            if key == "Escape" then
-                                                Decode.succeed wiring.close
-
-                                            else
-                                                Decode.fail key
-                                        )
-                                )
-                            ]
+                            (id name
+                                :: class "wb-palette"
+                                :: attribute "role" "dialog"
+                                :: attribute "aria-label" (label ++ ": " ++ heading)
+                                :: escaping
+                            )
                             (body
                                 ++ (if List.isEmpty footer then
                                         []
@@ -1087,12 +1077,24 @@ view context wiring model =
                         Line _ ->
                             ( Maybe.withDefault "No open file" context.active, "Go to a line" )
             in
-            floating "finder" label heading [ Html.map wiring.wrap choosing ] []
+            floating "finder" label heading [] [ Html.map wiring.wrap choosing ] []
 
         Filling filling ->
             floating "palette-tool"
                 (filling.tool.title ++ " · tool")
                 filling.tool.name
+                [ Html.Events.on "keyup"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\key ->
+                                if key == "Escape" then
+                                    Decode.succeed wiring.close
+
+                                else
+                                    Decode.fail key
+                            )
+                    )
+                ]
                 [ Html.map wiring.wrap (form filling) ]
                 [ footerButton "secondary" "Back" [] (wiring.wrap Back)
                 , footerButton "primary" "Run" [ id "palette-run" ] (wiring.wrap Ran)
