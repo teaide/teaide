@@ -5,8 +5,11 @@ type response = { status : int; headers : (string * string) list; body : string 
 
 type error = Unreachable of string  (** libcurl gave up, with its reason. *)
 
+(** Whether a request follows a server's redirects (up to five), or takes the first answer as it is. *)
+type redirects = Follow | Stay
+
 val request :
-  ?headers:string list -> ?body:string -> Api.meth -> string -> (response, [> `Http of error ]) result Lwt.t
+  ?headers:string list -> ?body:string -> ?redirects:redirects -> Api.meth -> string -> (response, [> `Http of error ]) result Lwt.t
 
 val header : response -> string -> string option
 

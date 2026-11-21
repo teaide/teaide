@@ -1,0 +1,85 @@
+// TeaIDE's service worker, registered only by a paired device. It keeps the shell (the page, its scripts, styles,
+// fonts and icons) so an installed TeaIDE opens without the network, always asking the network first; it never keeps
+// data: the log, widgets and files only travel over the WebSocket, and /device, /pair and /unpair are never cached.
+// It shows Web Push notifications and opens the item a notification is about.
+const shell = "teaide-shell-1";
+const kept = /\.(?:html|js|css|woff2?|png|svg|webmanifest)$/;
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(shell)
+      .then((cache) => cache.addAll(["./", "index.html", "main.js", "connect.js", "kit.js", "kit.css", "shell.css", "mobile.css", "manifest.webmanifest", "icons/icon-192.png"]))
+      .catch(() => null)
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((names) => Promise.all(names.filter((name) => name !== shell).map((name) => caches.delete(name))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
+  const page = event.request.mode === "navigate";
+  if (!page && !kept.test(url.pathname)) return;
+  const key = page ? "index.html" : url.pathname.slice(1);
+  event.respondWith(
+    fetch(event.request)
+      .then((answer) => {
+        if (answer.ok) {
+          const copy = answer.clone();
+          caches.open(shell).then((cache) => cache.put(key, copy));
+        }
+        return answer;
+      })
+      .catch(() => caches.open(shell).then((cache) => cache.match(key)).then((hit) => hit ?? Response.error())),
+  );
+});
+
+const screenOf = (target) => {
+  if (!target) return "#/inbox";
+  if (["decision", "consent", "diff", "conflict"].includes(target.kind)) return `#/item/${target.kind}:${target.id}`;
+  if (target.kind === "question") return "#/threads";
+  return "#/goals";
+};
+
+self.addEventListener("push", (event) => {
+  const message = (() => {
+    try {
+      return event.data?.json() ?? {};
+    } catch {
+      return { body: event.data?.text() ?? "" };
+    }
+  })();
+  event.waitUntil(
+    self.registration.showNotification(message.title ?? "TeaIDE", {
+      body: message.body ?? "",
+      tag: message.tag ?? "teaide",
+      icon: "icons/icon-192.png",
+      badge: "icons/badge-96.png",
+      data: { target: message.target ?? null },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = event.notification.data?.target ?? null;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+      if (open) {
+        open.postMessage({ type: "open", target });
+        return open.focus();
+      }
+      return self.clients.openWindow("./" + screenOf(target));
+    }),
+  );
+});

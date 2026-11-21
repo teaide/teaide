@@ -1,4 +1,4 @@
 (library
  (name server)
  (public_name teaide.server)
- (libraries protocol log collab telemetry yojson lwt lwt.unix digestif.c base64 eqaf))
+ (libraries protocol log collab devices telemetry yojson lwt lwt.unix digestif.c base64 eqaf))

@@ -29,8 +29,10 @@ let origin (t : t) ~local sent =
   else Option.map Origin.to_string (Option.bind t.remote (fun remote -> Origin.matches remote sent))
 
 let person t token = People.holder t.people token
+let owner t = People.owner t.people
+let remote (t : t) = t.remote
 
-let serve (t : t) ~local { path; query; headers } input output =
+let serve (t : t) ~local ?vouched { path; query; headers } input output =
   let decoded text =
     let rec from at found =
       match String.index_from_opt text at '%' with
@@ -151,7 +153,7 @@ let serve (t : t) ~local { path; query; headers } input output =
   match
     ( header "sec-websocket-key",
       Option.bind (header "origin") (origin t ~local),
-      Option.bind (List.assoc_opt "token" query) (person t),
+      Option.fold vouched ~none:(Option.bind (List.assoc_opt "token" query) (person t)) ~some:Option.some,
       name )
   with
   | Some key, Some _, Some person, Some "feed" -> Lwt.bind (Socket.accept ~key input output) (feed person)

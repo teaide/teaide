@@ -14,7 +14,11 @@
  (deps
   index.html
   shell.css
+  mobile.css
   connect.js
+  sw.js
+  manifest.webmanifest
+  (source_tree icons)
   kit.js
   kit.css
   (source_tree fonts)

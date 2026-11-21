@@ -22,4 +22,4 @@ let send vapid ~subject ~urgency ~ttl subscription text =
                ^ Vapid.authorization vapid ~audience:(Subscription.audience subscription) ~subject
                    ~expires:(Unix.gettimeofday () +. 43_200.);
              ]
-           ~body Api.Post (Subscription.endpoint subscription))
+           ~body ~redirects:Integration.Http.Stay Api.Post (Subscription.endpoint subscription))

@@ -1,5 +1,6 @@
 const params = new URLSearchParams(location.search);
 const token = params.get("token");
+const session = token ? "linked" : "device";
 const viewer = (() => {
   try {
     const known = localStorage.getItem("teaide-viewer");
@@ -13,22 +14,166 @@ const viewer = (() => {
 })();
 const permission = () => ("Notification" in window ? Notification.permission : "unsupported");
 const attention = () => (document.visibilityState === "visible" && document.hasFocus() ? "here" : "away");
-const app = Dartea.Main.init({ node: document.getElementById("main"), flags: { viewer, permission: permission(), attention: attention() } });
-const attended = () => app.ports.inbound.send({ tag: "attention", state: attention() });
+
+// The Mobile arrangement: a touch screen, or a window narrower than Carbon's md breakpoint; ?arrangement= overrides.
+// It follows the system's light or dark appearance with Carbon's g10 and g100 themes; ?theme= overrides.
+const coarse = matchMedia("(pointer: coarse)");
+const narrow = matchMedia("(max-width: 41.98rem)");
+const light = matchMedia("(prefers-color-scheme: light)");
+const arrangement = () => {
+  const asked = params.get("arrangement");
+  if (asked === "mobile" || asked === "workbench") return asked;
+  return coarse.matches || narrow.matches ? "mobile" : "workbench";
+};
+const theme = () => {
+  const asked = params.get("theme");
+  if (asked === "g10" || asked === "g100") return asked;
+  return arrangement() === "mobile" && light.matches ? "g10" : "g100";
+};
+const dress = () => {
+  document.documentElement.dataset.arrangement = arrangement();
+  document.documentElement.dataset.theme = theme();
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme() === "g10" ? "#f4f4f4" : "#161616");
+};
+dress();
+
+const offered = () => {
+  const code = location.hash.startsWith("#pair=") ? decodeURIComponent(location.hash.slice("#pair=".length)) : "";
+  if (code !== "") history.replaceState(null, "", location.pathname + location.search);
+  return code;
+};
+const pairing = offered();
+let paired = false;
+const app = Dartea.Main.init({
+  node: document.getElementById("main"),
+  flags: { viewer, permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+});
+const tell = (message) => app.ports.inbound.send(message);
+const attended = () => tell({ tag: "attention", state: attention() });
 document.addEventListener("visibilitychange", attended);
 window.addEventListener("focus", attended);
 window.addEventListener("blur", attended);
+const rearranged = () => {
+  dress();
+  tell({ tag: "arrangement", value: arrangement() });
+};
+for (const query of [coarse, narrow]) query.addEventListener("change", rearranged);
+light.addEventListener("change", dress);
+window.addEventListener("popstate", () => tell({ tag: "screen", path: location.hash }));
+window.addEventListener("hashchange", () => {
+  if (session === "device" && !paired && location.hash.startsWith("#pair=")) tell({ tag: "device", state: "unpaired", code: offered(), name: deviceName() });
+});
+
+// A paired device: its credential is an HttpOnly cookie the core set at /pair, so no secret is ever in an address.
+const deviceName = () => {
+  const agent = navigator.userAgent;
+  if (/iPhone/.test(agent)) return "iPhone";
+  if (/iPad/.test(agent)) return "iPad";
+  if (/Android/.test(agent)) return /Mobile/.test(agent) ? "Android phone" : "Android tablet";
+  if (/Macintosh/.test(agent)) return "Mac";
+  return "Browser";
+};
+let pushKey = null;
+const bytes = (text) => {
+  const plain = atob(text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "="));
+  return Uint8Array.from(plain, (c) => c.charCodeAt(0));
+};
+const pushBlocker = () => {
+  if (!window.isSecureContext || !("serviceWorker" in navigator)) return "Notifications need TeaIDE's HTTPS address (TEAIDE_ORIGIN, an HTTPS tunnel); a plain http:// address cannot have them.";
+  if (!("PushManager" in window))
+    return /iPhone|iPad/.test(navigator.userAgent)
+      ? "On iPhone and iPad, add TeaIDE to the Home Screen first (Share, then Add to Home Screen; iOS 16.4 or later) and open it from there."
+      : "This browser has no push notifications.";
+  if (pushKey === null) return "Push notifications are off in the core on your computer.";
+  return null;
+};
+const subscription = async () => {
+  if (pushBlocker() !== null) return null;
+  const registration = await navigator.serviceWorker.ready;
+  return registration.pushManager.getSubscription();
+};
+const pushState = async () => {
+  const blocker = pushBlocker();
+  if (blocker !== null) return { push: "unsupported", reason: blocker };
+  if (Notification.permission === "denied") return { push: "blocked" };
+  return { push: (await subscription()) ? "on" : "off" };
+};
+const standing = async () => {
+  const answer = await fetch("/device", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+  if (answer === null) return { state: "offline" };
+  const body = await answer.json().catch(() => ({}));
+  return answer.ok ? { state: "paired", ...body } : { state: "unpaired", problem: body.problem };
+};
+const check = async () => {
+  const found = await standing();
+  paired = found.state === "paired";
+  if (found.state === "paired") {
+    pushKey = found.push ?? null;
+    if (window.isSecureContext && "serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
+    tell({ tag: "device", state: "paired", device: found.device, name: found.name, ...(await pushState()) });
+    open();
+  } else if (found.state === "unpaired") {
+    const refused = found.problem && found.problem.tag !== "device_unpaired" ? { problem: found.problem } : {};
+    tell({ tag: "device", state: "unpaired", code: pairing, name: deviceName(), ...refused });
+  } else setTimeout(check, 2000);
+};
+
+navigator.serviceWorker?.addEventListener("message", (event) => {
+  if (event.data?.type === "open" && event.data.target) tell({ tag: "notified", target: event.data.target });
+});
+
 app.ports.browser.subscribe(async (order) => {
   if (order.action === "permission" && "Notification" in window) {
     const state = await Notification.requestPermission();
-    app.ports.inbound.send({ tag: "permission", state });
+    tell({ tag: "permission", state });
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {
       window.focus();
-      app.ports.inbound.send({ tag: "notified", target: order.target });
+      tell({ tag: "notified", target: order.target });
       shown.close?.();
     };
+  } else if (order.action === "screen") {
+    if (location.hash !== order.path) history[order.mode === "replace" ? "replaceState" : "pushState"](null, "", order.path);
+  } else if (order.action === "pair") {
+    const answer = await fetch("/pair", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: order.code, name: order.name }),
+    }).catch(() => null);
+    if (answer?.ok) {
+      history.replaceState(null, "", location.pathname + location.search + "#/inbox");
+      check();
+    } else {
+      const body = answer === null ? {} : await answer.json().catch(() => ({}));
+      tell({ tag: "device", state: "refused", problem: body.problem ?? { tag: "device_unpaired" } });
+    }
+  } else if (order.action === "push-on") {
+    const blocker = pushBlocker();
+    if (blocker !== null) return tell({ tag: "push", state: "unsupported", reason: blocker });
+    tell({ tag: "push", state: "asking" });
+    const granted = await Notification.requestPermission();
+    if (granted !== "granted") return tell({ tag: "push", state: granted === "denied" ? "blocked" : "off" });
+    const registration = await navigator.serviceWorker.ready;
+    const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pushKey) }).catch(() => null);
+    if (made === null) tell({ tag: "push", state: "unsupported", reason: "The browser's push service did not answer; try again later." });
+    else tell({ tag: "push", state: "on", subscription: made.toJSON() });
+  } else if (order.action === "push-off") {
+    const known = await subscription();
+    if (known !== null) {
+      const endpoint = known.endpoint;
+      await known.unsubscribe().catch(() => null);
+      if (socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "push.unsubscribe", payload: { endpoint } }));
+    }
+    tell({ tag: "push", state: "off" });
+  } else if (order.action === "unpair") {
+    const known = await subscription().catch(() => null);
+    await known?.unsubscribe().catch(() => null);
+    await fetch("/unpair", { method: "POST", credentials: "same-origin" }).catch(() => null);
+    paired = false;
+    socket?.close();
+    tell({ tag: "device", state: "unpaired", code: "", name: deviceName() });
   }
 });
 const trees = new Map();
@@ -70,26 +215,32 @@ const settled = (frame) => {
 
 const open = () => {
   socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
-  socket.onopen = () => app.ports.inbound.send({ tag: "open" });
+  socket.onopen = async () => {
+    tell({ tag: "open" });
+    if (session === "device") {
+      const known = await subscription().catch(() => null);
+      if (known) tell({ tag: "push", state: "on", subscription: known.toJSON() });
+    }
+  };
   socket.onmessage = (message) => {
     const frame = settled(JSON.parse(message.data));
-    if (frame !== null) app.ports.inbound.send({ tag: "frame", frame });
+    if (frame !== null) tell({ tag: "frame", frame });
   };
-  socket.onclose = () => app.ports.inbound.send({ tag: "closed" });
+  socket.onclose = () => tell({ tag: "closed" });
 };
 
 app.ports.outbound.subscribe((command) => {
   if (socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(command));
 });
-app.ports.reconnect.subscribe(() => setTimeout(open, 500));
+app.ports.reconnect.subscribe(() => setTimeout(session === "device" ? check : open, 500));
 document.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "p") event.preventDefault();
 });
 const wide = matchMedia("(min-width: 66rem)");
 const fold = () => {
-  const nav = document.querySelector("cds-side-nav");
-  if (nav !== null && !wide.matches) nav.expanded = false;
+  for (const nav of document.querySelectorAll("cds-side-nav")) if (!wide.matches) nav.expanded = false;
 };
 wide.addEventListener("change", fold);
 document.addEventListener("click", (event) => event.target.closest?.("cds-side-nav-link") && fold());
-open();
+if (session === "device") check();
+else open();

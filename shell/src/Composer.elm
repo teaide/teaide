@@ -1,4 +1,4 @@
-module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, drafted, empty, encode, label, listed, mentioning, answered, setMode, sourceLabel, update, view, withItem)
+module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, drafted, empty, encode, kindOf, label, listed, mentioning, answered, setMode, sourceLabel, suggestions, update, view, withItem)
 
 {-| The command line's composer: Ask or Goal, the context items the person attached, and the @-mention list that offers files, symbols, terminals, commits and problems.
 -}
@@ -278,6 +278,34 @@ update problems msg draft composer =
             ( { composer | mentioning = Quiet }, draft )
 
 
+kindOf : Item -> String
+kindOf item =
+    case item of
+        File _ ->
+            "File"
+
+        Lines _ ->
+            "Lines"
+
+        Selection _ ->
+            "Selection"
+
+        Symbol _ ->
+            "Symbol"
+
+        Terminal _ ->
+            "Terminal"
+
+        Output _ ->
+            "Output"
+
+        Commit _ ->
+            "Commit"
+
+        Problem _ ->
+            "Problem"
+
+
 encode : Item -> Encode.Value
 encode item =
     let
@@ -392,33 +420,6 @@ spanned path first last =
 view : List Diagnosis -> (Msg -> msg) -> Composer -> Html msg
 view problems wrap composer =
     let
-        kindOf : Item -> String
-        kindOf item =
-            case item of
-                File _ ->
-                    "File"
-
-                Lines _ ->
-                    "Lines"
-
-                Selection _ ->
-                    "Selection"
-
-                Symbol _ ->
-                    "Symbol"
-
-                Terminal _ ->
-                    "Terminal"
-
-                Output _ ->
-                    "Output"
-
-                Commit _ ->
-                    "Commit"
-
-                Problem _ ->
-                    "Problem"
-
         switcher =
             Html.node "cds-content-switcher"
                 [ attribute "size" "sm"

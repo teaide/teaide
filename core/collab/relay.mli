@@ -16,5 +16,9 @@ val create : log:Log.t -> session:Protocol.session_id -> dir:string -> settings 
 val own : t -> string -> unit
 val origin : t -> local:string -> string -> string option
 val person : t -> string -> Person.t option
+val owner : t -> Person.t
+val remote : t -> Origin.t option
 
-val serve : t -> local:string -> request -> Lwt_io.input_channel -> Lwt_io.output_channel -> unit Lwt.t
+val serve :
+  t -> local:string -> ?vouched:Person.t -> request -> Lwt_io.input_channel -> Lwt_io.output_channel -> unit Lwt.t
+(** [vouched] is who the server already admitted by other means than a token (the owner, for a paired device). *)
