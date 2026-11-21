@@ -2608,8 +2608,8 @@ perform action model =
         ( Packed _, Terminal ) ->
             acted (Widget.ToggleView "terminal") model
 
-        ( Packed _, InFiles _ ) ->
-            acted (Widget.ShowView "search") model
+        ( Packed _, InFiles field ) ->
+            acted (Widget.ShowView "search") { model | overlay = Bare, focusing = Just { id = fieldId field, frames = 12 } }
 
         ( Packed _, Zoom pane ) ->
             Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (Chrome.zooming pane current model.arranged) model) (sceneOf model))
@@ -2750,17 +2750,7 @@ performed action model =
                     ( { model
                         | place = OnScreen first.id
                         , overlay = Bare
-                        , focusing =
-                            Just
-                                { id =
-                                    case field of
-                                        FindField ->
-                                            "find-in-files"
-
-                                        ReplaceField ->
-                                            "replace-in-files"
-                                , frames = 12
-                                }
+                        , focusing = Just { id = fieldId field, frames = 12 }
                       }
                     , Cmd.none
                     )
@@ -3340,6 +3330,16 @@ send command =
 focusNote : Cmd Msg
 focusNote =
     focus "return-note"
+
+
+fieldId : Field -> String
+fieldId field =
+    case field of
+        FindField ->
+            "find-in-files"
+
+        ReplaceField ->
+            "replace-in-files"
 
 
 focus : String -> Cmd Msg
