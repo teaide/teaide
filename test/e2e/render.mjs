@@ -217,14 +217,17 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
     async ({ tree, from }) => {
       app.ports.trees.send({ step: from, patched: JSON.parse(JSON.stringify(tree)), fresh: null });
       await window.painted();
-      return [...document.querySelectorAll("#patched cds-overflow-menu cds-menu-item")].map((item) => ({ label: item.getAttribute("label"), copy: item.hasAttribute("data-copy") ? item.dataset.copy : null }));
+      return [...document.querySelectorAll("#patched cds-overflow-menu")].map((menu) =>
+        [...menu.querySelectorAll(":scope > cds-menu > cds-menu-item")].map((item) => ({ label: item.getAttribute("label"), copy: item.hasAttribute("data-copy") ? item.dataset.copy : null })),
+      );
     },
     { tree, from: step },
   );
   step += 1;
   const wanted = tree[1].map(([kind, entry]) => ({ label: entry.label, copy: kind === "Copying" ? entry.text : null }));
-  if (!isDeepStrictEqual(drawn, wanted)) console.log(JSON.stringify({ drawn, wanted }));
-  return isDeepStrictEqual(drawn, wanted);
+  const ok = drawn.length > 0 && drawn.every((items) => isDeepStrictEqual(items, wanted));
+  if (!ok) console.log(JSON.stringify({ drawn, wanted }));
+  return ok;
 });
 
 {
