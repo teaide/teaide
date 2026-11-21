@@ -62,12 +62,15 @@ case "$project" in
     fi
     rmdir "$work"
     git clone -q "$source" "$work"
-    printf '.teaide/\nwidgets/\npackage-lock.json\nprisma/dev.db\nprisma/dev.db-journal\nsrc/report.ml\nsrc/csv.ml\nsrc/auth/\nsrc/http/\n' >> "$work/.git/info/exclude"
+    printf '/.teaide/*\n!/.teaide/threads/\nwidgets/\npackage-lock.json\nprisma/dev.db\nprisma/dev.db-journal\nsrc/report.ml\nsrc/csv.ml\nsrc/auth/\nsrc/http/\n' >> "$work/.git/info/exclude"
     mocks="$here/projects/taxonomy-mocks"
     git -C "$work" apply "$mocks/taxonomy.patch"
     cp -R "$mocks/files/." "$work/"
     git -C "$work" add -A
     git -C "$work" -c user.name=Taxonomy -c user.email=dev@example.com commit -qm "Run locally on mocks (DEMO=1)"
+    node "$here/agents/threads.mjs" "$script" "$work"
+    git -C "$work" add .teaide/threads
+    git -C "$work" -c user.name="Maya Chen" -c user.email=maya@example.com commit -qm "Share the Ask thread on silent 500s in the API routes"
     export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-taxonomy}"
     ;;
   dream)
@@ -86,7 +89,7 @@ case "$project" in
     fi
     rmdir "$work"
     git clone -q "$source" "$work"
-    printf '.teaide/\nwidgets/\n_build/\n' >> "$work/.git/info/exclude"
+    printf '/.teaide/*\n!/.teaide/threads/\nwidgets/\n_build/\n' >> "$work/.git/info/exclude"
     git -C "$work" apply "$here/projects/dream-demo/dream.patch"
     git -C "$work" add -A
     git -C "$work" -c user.name=Dream -c user.email=dev@example.com commit -qm "Build the demo's subset (no Mirage, no cram, examples with installed deps)"

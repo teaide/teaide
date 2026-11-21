@@ -62,7 +62,7 @@ let problem (problem : Protocol.problem) =
   | `Assoc (("tag", tag) :: fields) -> `Assoc (("code", tag) :: fields)
   | other -> failed "refused" [ ("problem", other) ]
 
-let host log ~session ~project agents hub =
+let host log ~session ~project agents converse ~owner hub =
   let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources (Log.since log 0))) in
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let number key arguments =
@@ -151,7 +151,7 @@ let host log ~session ~project agents hub =
     Lwt.bind
       (match Assist.Context.parse (Yojson.Safe.Util.member "context" arguments) with
       | Error error -> Lwt.return_error error
-      | Ok items -> Assist.Context.resolve ~project ~hub log items)
+      | Ok items -> Assist.Context.resolve ~project ~hub ~recall:(Converse.recall converse) log items)
       (function Ok context -> found context | Error (`Context error) -> Lwt.return_error (Assist.Context.json_of_error error))
   in
   let tag_of_kind kind = Yojson.Safe.Util.(to_string (member "tag" (Protocol.notice_kind_to_json kind))) in
@@ -159,7 +159,7 @@ let host log ~session ~project agents hub =
     List.filter_map
       (fun (event : Protocol.event) ->
         match event.body with
-        | Question_asked { question = Question_id id as question; text; items } ->
+        | Question_asked { question = Question_id id as question; text; items; _ } ->
             let later = List.filter (fun (later : Protocol.event) -> later.seq > event.seq) events in
             let steps =
               List.filter_map
@@ -277,6 +277,31 @@ let host log ~session ~project agents hub =
   in
 
   let schedule_id = ("schedule", Text, "A schedule id, such as s40.") in
+  let thread_id = ("thread", Text, "A thread id, a ULID such as 01JDA1B2C3D4E5F6G7H8J9K0MN.") in
+  let answered posting =
+    Lwt.bind posting (function
+      | Error refused -> Lwt.return_error (problem refused)
+      | Ok ({ conversation = Conversation_id thread; turn; answer } : Converse.posted) ->
+          Lwt.map
+            (function
+              | Ok ({ answer; sources; _ } : Agents.answered) ->
+                  Ok
+                    (`Assoc
+                      [
+                        ("thread", `String thread);
+                        ("turn", `String turn);
+                        ("answer", `String answer);
+                        ("sources", `List (List.map Protocol.citation_to_json sources));
+                      ])
+              | Error fault -> Error (failed "question_failed" [ ("thread", `String thread); ("turn", `String turn); ("fault", Protocol.question_fault_to_json fault) ]))
+            answer)
+  in
+  let setting arguments change =
+    needed "thread" arguments (fun thread ->
+        Lwt.map
+          (Result.fold ~ok:(fun () -> Ok (`Assoc [ ("thread", `String thread) ])) ~error:(fun refused -> Error (problem refused)))
+          (Converse.set converse ~author:owner (Conversation_id thread) change))
+  in
   let timeline arguments =
     needed "id" arguments (fun id ->
         let concerned = Hashtbl.create 8 in
@@ -413,28 +438,87 @@ let host log ~session ~project agents hub =
                        ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ]))
                        ~error:(fun refused -> Error (problem refused))
                        (Agents.start agents ~context text)))));
-      tool "ask" "Answers a question about the project from a read-only session: it reads and searches, changes nothing and starts no goal."
+      tool "ask" "Answers a question about the project from a read-only session, as the first turn of a new thread: it reads and searches, changes nothing and starts no goal."
         Integration.Client.Changes
         [ ("question", Text, "What to find out about the project."); context_argument ]
         [ "question" ]
         (fun arguments ->
           needed "question" arguments (fun question ->
-              resolved arguments (fun context ->
-                  match Agents.ask agents ~context question with
-                  | Error refused -> Lwt.return_error (problem refused)
-                  | Ok (Question_id id, outcome) ->
-                      Lwt.map
-                        (function
-                          | Ok ({ answer; sources } : Agents.answered) ->
-                              Ok
-                                (`Assoc
-                                  [
-                                    ("question", `String id);
-                                    ("answer", `String answer);
-                                    ("sources", `List (List.map Protocol.citation_to_json sources));
-                                  ])
-                          | Error fault -> Error (failed "question_failed" [ ("question", `String id); ("fault", Protocol.question_fault_to_json fault) ]))
-                        outcome)));
+              answered (Converse.ask converse ~author:owner ~context:(Yojson.Safe.Util.member "context" arguments) question)));
+      tool "reply" "Follows up in a thread: the earlier turns, newest kept, go to a new read-only session that answers."
+        Integration.Client.Changes
+        [ thread_id; ("text", Text, "The follow-up."); context_argument ]
+        [ "thread"; "text" ]
+        (fun arguments ->
+          needed "thread" arguments (fun thread ->
+              needed "text" arguments (fun text ->
+                  answered
+                    (Converse.reply converse ~author:owner ~context:(Yojson.Safe.Util.member "context" arguments) (Conversation_id thread) text))));
+      tool "threads" "Ask threads, newest first: title, who started and wrote in each, the worktree and branch each started on and the agent worktrees linked to it, turns, whether pinned, archived or shared, and every worktree with threads."
+        Integration.Client.Reads
+        [
+          ("query", Text, "Words every listed thread contains.");
+          ("state", One_of [ "current"; "pinned"; "archived"; "shared"; "all" ], "Which threads: current (the default, pinned first), pinned, archived, shared or all.");
+          ("limit", Whole, "At most this many; 50 by default.");
+          ("worktree", Text, "Only threads started in or linked to this worktree, relative to the main checkout: . or .teaide/worktrees/g3-a5.");
+          ("branch", Text, "Only threads started on or linked to this branch, such as main or teaide/g3-a5.");
+        ]
+        []
+        (fun arguments ->
+          match
+            List.assoc_opt (Option.value ~default:"current" (text "state" arguments))
+              [ ("current", Converse.Current); ("pinned", Pinned); ("archived", Archived); ("shared", Shared); ("all", All) ]
+          with
+          | Some listing ->
+              let given key = Option.bind (text key arguments) (fun value -> match String.trim value with "" -> None | value -> Some value) in
+              Lwt.return_ok
+                (Converse.listed converse
+                   {
+                     query = text "query" arguments;
+                     listing;
+                     worktree = given "worktree";
+                     branch = given "branch";
+                     limit = Option.value ~default:50 (number "limit" arguments);
+                   })
+          | None -> Lwt.return_error (failed "unknown_state" [ ("state", Yojson.Safe.Util.member "state" arguments) ]));
+      tool "thread" "One thread: every turn with its author, the answers with their sources, what is being answered now, and its settings; or the threads a commit names in its TeaIDE-Thread trailers."
+        Integration.Client.Reads
+        [ thread_id; ("commit", Text, "A commit whose TeaIDE-Thread trailers name threads.") ]
+        []
+        (fun arguments ->
+          match (text "thread" arguments, text "commit" arguments) with
+          | Some thread, _ -> Lwt.return (Result.map_error problem (Converse.shown converse (Conversation_id thread)))
+          | None, Some commit -> Lwt.map Result.ok (Converse.cited converse ~commit)
+          | None, None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "thread") ]));
+      tool "fork" "Starts a new thread from another at one of its turns: the turns up to it are copied, the original stays as it is."
+        Integration.Client.Changes
+        [ thread_id; ("turn", Text, "The turn to fork at, from thread.") ]
+        [ "thread"; "turn" ]
+        (fun arguments ->
+          needed "thread" arguments (fun thread ->
+              needed "turn" arguments (fun turn ->
+                  Lwt.return
+                    (Result.fold
+                       ~ok:(fun (Protocol.Conversation_id id) -> Ok (`Assoc [ ("thread", `String id) ]))
+                       ~error:(fun refused -> Error (problem refused))
+                       (Converse.fork converse ~author:owner (Conversation_id thread) ~turn)))));
+      tool "rename" "Gives a thread a title." Integration.Client.Changes [ thread_id; ("title", Text, "The new title.") ] [ "thread"; "title" ] (fun arguments ->
+          needed "title" arguments (fun title -> setting arguments (Set_title { title })));
+      tool "pin" "Pins a thread to the top of the list on this checkout." Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments ->
+          setting arguments Set_pinned);
+      tool "unpin" "Unpins a thread." Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments -> setting arguments Set_unpinned);
+      tool "archive" "Archives a thread on this checkout: it leaves the current list and stays searchable." Integration.Client.Changes [ thread_id ] [ "thread" ]
+        (fun arguments -> setting arguments Set_archived);
+      tool "restore" "Brings an archived thread back to the current list." Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments ->
+          setting arguments Set_restored);
+      tool "share" "Shares a thread: it is written to .teaide/threads/ for git, with known secrets redacted; refused while anything token-shaped remains."
+        Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments -> setting arguments Set_shared);
+      tool "unshare" "Makes a thread private again and removes its file from .teaide/threads/; copies others already pulled stay theirs."
+        Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments -> setting arguments Set_private);
+      tool "delete" "Deletes a thread. The person who started it deletes it everywhere it is shared; anyone else only hides it on this checkout."
+        Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments -> setting arguments Set_deleted);
+      tool "export" "A thread as a Markdown document." Integration.Client.Reads [ thread_id ] [ "thread" ] (fun arguments ->
+          needed "thread" arguments (fun thread -> Lwt.return (Result.map_error problem (Converse.exported converse (Conversation_id thread)))));
       tool "questions" "Every question asked in Ask mode: its text, context, steps, and the answer with its sources or why it failed."
         Integration.Client.Reads [] [] (fun _ -> Lwt.return_ok (`Assoc [ ("questions", `List (questions (Log.since log 0))) ]));
       tool "rules" "Which project rules apply, and why: to a path, to the agents of a goal, or every rule in the project."
@@ -562,5 +646,5 @@ let host log ~session ~project agents hub =
   Result.map
     (fun () -> Lwt.async tick)
     (Integration.Hub.host hub ~name:"agents" ~title:"Agents" ~category:"TeaIDE"
-       ~changed:(fun () -> Lwt.map ignore (Log.after log (Log.last log)))
+       ~changed:(fun () -> Lwt.pick [ Lwt.map ignore (Log.after log (Log.last log)); Converse.grown converse ])
        tools)
