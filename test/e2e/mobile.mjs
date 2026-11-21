@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 
 // TeaIDE from a phone, on the replay provider: the owner pairs a phone by a one-time code (QR modal), the phone gets a
 // credential of its own (an HttpOnly cookie, never the launch token), starts a goal with @-context picked by touch,
@@ -107,8 +108,10 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const errors = [];
 const desk = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 desk.on("pageerror", (e) => errors.push(`desk: ${e}`));
-await desk.goto(url);
-await desk.waitForSelector("cds-side-nav-link", { state: "attached" });
+await desk.goto(chrome.address(url));
+await chrome.drawn(desk);
+console.log(`workspace: ${chrome.mode}`);
+const phones = () => (chrome.packed ? chrome.command(desk, "Pair a phone or a tablet") : desk.click("#phones-action"));
 
 const until = async (probe, timeout = 30000) => {
   const deadline = Date.now() + timeout;
@@ -172,10 +175,10 @@ const tapText = async (selector, text) => {
 const noSideways = () => phone.evaluate(() => [document.scrollingElement, ...document.querySelectorAll(".place")].every((element) => element.scrollWidth <= element.clientWidth + 1));
 
 // 1. Pairing.
-await phone.goto(origin + "/");
+await phone.goto(chrome.address(origin + "/"));
 check("an unpaired phone sees the pairing form", !!(await until(() => phone.locator("#pairing").isVisible())));
 await shot("pair-form");
-await desk.click("#phones-action");
+await phones();
 await desk.waitForSelector("#devices");
 check("the computer's Phones and tablets modal lists no device yet", !!(await until(() => desk.evaluate(() => /No phone is paired/.test(document.querySelector("#devices")?.innerHTML ?? "")))));
 await desk.locator("#devices cds-modal-footer-button", { hasText: "Pair a phone" }).click();
@@ -190,7 +193,7 @@ await phone.locator("#pairing-code-input input").fill("ZZZZ-ZZZZ");
 await tap("#pairing-submit");
 check("a wrong code is refused with a typed reason", !!(await until(() => phone.evaluate(() => /not valid/.test(document.querySelector("#pairing-refusal")?.getAttribute("subtitle") ?? "")))));
 await shot("pair-refused");
-await phone.goto(link);
+await phone.goto(chrome.address(link));
 check("the QR link fills the code in", !!(await until(() => phone.evaluate((code) => document.querySelector("#pairing-code-input")?.value === code, code))));
 check("the code leaves the address bar at once", !(await phone.evaluate(() => location.href.includes("pair="))));
 await phone.locator("#pairing-name-input input").fill("Test iPhone");
@@ -344,7 +347,7 @@ check("the goal shows as done with its merge", !!(await until(() => phone.evalua
 await shot("goals-done");
 
 // 8. Revocation cuts the phone off.
-await desk.click("#phones-action");
+await phones();
 await desk.waitForSelector("#devices .device-revoke");
 await desk.locator("#devices .device-revoke").first().click();
 check("revoking the phone is logged", !!(await until(() => kinds("device.revoked").length === 1)));
@@ -359,7 +362,7 @@ await desk.locator("#devices cds-modal-footer-button", { hasText: "Pair a phone"
 const second = await until(() => desk.evaluate(() => document.querySelector("#pairing-code")?.textContent.trim() || null));
 const pixel = await (await browser.newContext({ ...devices["Pixel 8"], viewport: { width: 360, height: 800 } })).newPage();
 pixel.on("pageerror", (e) => errors.push(`pixel: ${e}`));
-await pixel.goto(origin + "/");
+await pixel.goto(chrome.address(origin + "/"));
 await pixel.locator("#pairing-code-input input").fill(second.replace("-", "").toLowerCase());
 await pixel.locator("#pairing-submit").tap();
 check("a typed code pairs a second device, case and dashes aside", !!(await until(() => pixel.evaluate(() => document.querySelector("#mobile-place")?.dataset.screen === "#/inbox"))));
@@ -371,7 +374,7 @@ if (shots)
   }
 const tablet = await (await browser.newContext({ ...devices["iPad Mini"], viewport: { width: 768, height: 1024 } })).newPage();
 tablet.on("pageerror", (e) => errors.push(`tablet: ${e}`));
-await tablet.goto(origin + "/");
+await tablet.goto(chrome.address(origin + "/"));
 await desk.locator("#devices cds-modal-footer-button", { hasText: "Pair another phone" }).click();
 const third = await until(() => desk.evaluate(() => document.querySelector("#pairing-code")?.textContent.trim() || null));
 await tablet.locator("#pairing-code-input input").fill(third);
