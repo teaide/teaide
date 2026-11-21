@@ -1,5 +1,4 @@
-(** The daemon's protocol: one JSON request per line and one answer per line with the same id, over the daemon's Unix
-    socket and over the ssh channel between two daemons. A request with [host] goes on to that host's daemon. *)
+(** The daemon's protocol: a JSON request and a JSON answer per line, same id; [host] sends a request on to that host's daemon. *)
 
 type request =
   | Status

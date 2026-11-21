@@ -1,5 +1,4 @@
-(** Where a remote TeaIDE runs: an ssh destination, as [user@host:port/path], [user@host:path], [ssh://user@host:port/path]
-    or a bare alias from the person's ssh config, and the folder to open there. *)
+(** A remote destination: [user@host:port/path], [user@host:path], [ssh://…] or an ssh config alias, and the folder to open there. *)
 
 (** The machine, as ssh is given it. *)
 type host =

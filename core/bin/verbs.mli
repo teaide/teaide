@@ -1,5 +1,4 @@
-(** The [teaide] verbs other than running a core: each speaks to this machine's daemon (started when needed), prints
-    text or JSON, and ends with a typed exit code. *)
+(** The [teaide] verbs besides running a core: each asks this machine's daemon, prints text or JSON, ends with a typed code. *)
 
 (** How a command ended; each has its own exit code. *)
 type ending =

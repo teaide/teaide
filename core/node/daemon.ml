@@ -45,7 +45,6 @@ type t = {
 }
 
 let quietly f = Lwt.catch f (fun _ -> Lwt.return_unit)
-let failure = Control.failure
 let report exn = match exn with Unix.Unix_error (code, _, _) -> Unix.error_message code | other -> Printexc.to_string other
 
 let write path json =
@@ -70,9 +69,8 @@ let save t =
     (`List (Hashtbl.fold (fun _ host known -> Control.envelope_to_json { id = host.key; host = None; request = Connect host.remote } :: known) t.hosts []))
 
 let living pid = match Unix.kill pid 0 with () -> `Alive | exception Unix.Unix_error _ -> `Gone
-let tail path = match In_channel.with_open_bin path In_channel.input_all with text -> String.sub text (max 0 (String.length text - 600)) (min 600 (String.length text)) | exception Sys_error _ -> ""
-
 let rec launch t (project : project) =
+  let tail path = match In_channel.with_open_bin path In_channel.input_all with text -> String.sub text (max 0 (String.length text - 600)) (min 600 (String.length text)) | exception Sys_error _ -> "" in
   Option.iter
     (fun (entry : Registry.entry) ->
       let settled, settle = Lwt.wait () in
@@ -142,24 +140,6 @@ and exited t project parent =
         Lwt.return_unit)
   | Running _ | Starting _ | Failed _ | Ended -> Lwt.return_unit
 
-let adopt t project ~pid ~port ~token =
-  match living pid with
-  | `Gone -> Lwt.return (launch t project)
-  | `Alive -> (
-      let* connected = Wire.connect ~port ~token in
-      match connected with
-      | Error (`Wire _) -> Lwt.return (launch t project)
-      | Ok wire ->
-          let parent = Adopted pid in
-          project.core <- Running { parent; port; token };
-          project.wire <- Some wire;
-          let rec watch () =
-            let* () = Lwt_unix.sleep 2. in
-            match living pid with `Alive -> watch () | `Gone -> exited t project parent
-          in
-          Lwt.async watch;
-          Lwt.return_unit)
-
 let halt project =
   let previous = project.core in
   project.core <- Ended;
@@ -183,12 +163,12 @@ let rec running t project =
       let* () = Lwt.pick [ settled; Lwt_unix.sleep 120. ] in
       match project.core with
       | Running { port; token; _ } -> Lwt.return_ok (port, token)
-      | Failed problem -> Lwt.return_error (failure "core_failed" [ ("project", `String project.id); ("report", `String problem) ])
-      | Starting _ | Ended -> Lwt.return_error (failure "core_failed" [ ("project", `String project.id); ("report", `String "it did not start") ]))
+      | Failed problem -> Lwt.return_error (Control.failure "core_failed" [ ("project", `String project.id); ("report", `String problem) ])
+      | Starting _ | Ended -> Lwt.return_error (Control.failure "core_failed" [ ("project", `String project.id); ("report", `String "it did not start") ]))
   | Ended ->
       launch t project;
       running t project
-  | Failed problem -> Lwt.return_error (failure "core_failed" [ ("project", `String project.id); ("report", `String problem) ])
+  | Failed problem -> Lwt.return_error (Control.failure "core_failed" [ ("project", `String project.id); ("report", `String problem) ])
 
 let describe t project =
   let path = Option.fold ~none:`Null ~some:(fun (entry : Registry.entry) -> `String entry.folder.real) (Registry.find t.registry project.id) in
@@ -215,14 +195,6 @@ let project_of t id =
       let project = { id; core = Ended; wire = None; restarts = [] } in
       Hashtbl.replace t.projects id project;
       project
-
-let reconcile t =
-  let gone = Hashtbl.fold (fun id project gone -> match Registry.find t.registry id with None -> project :: gone | Some _ -> gone) t.projects [] in
-  List.iter
-    (fun project ->
-      Hashtbl.remove t.projects project.id;
-      Lwt.async (fun () -> halt project))
-    gone
 
 let locate t text =
   Option.map
@@ -259,25 +231,13 @@ let on_core t project act =
             let* answered = act wire in
             match (answered, again) with
             | Ok result, _ -> Lwt.return_ok result
-            | Error (`Refused problem), _ -> Lwt.return_error (failure "tool_refused" [ ("problem", problem) ])
+            | Error (`Refused problem), _ -> Lwt.return_error (Control.failure "tool_refused" [ ("problem", problem) ])
             | Error (`Wire Wire.Closed), `Again ->
                 project.wire <- None;
                 attempt `Once
             | Error (`Wire error), _ -> Lwt.return_error (Wire.json_of_error error))
       in
       attempt `Again
-
-let status t =
-  `Assoc
-    [
-      ("protocol", `Int Control.version);
-      ("build", Option.fold ~none:`Null ~some:(fun build -> `String build) t.build);
-      ("pid", `Int (Unix.getpid ()));
-      ("home", `String t.home.root);
-      ("platform", `String (Bundle.Platform.to_string (Bundle.Platform.local ())));
-      ("projects", `Int (List.length (Registry.entries t.registry)));
-      ("hosts", `Int (Hashtbl.length t.hosts));
-    ]
 
 let swapped argv =
   match (Option.bind (Sys.getenv_opt "TEAIDE_SSH") (function "" -> None | ssh -> Some ssh), argv) with
@@ -286,19 +246,18 @@ let swapped argv =
 
 let program argv = match swapped argv with first :: _ as argv -> (first, Array.of_list argv) | [] -> ("", [||])
 
-let state_of host =
-  match Option.map Link.state host.link with
-  | None -> [ ("state", `String "idle") ]
-  | Some Up -> [ ("state", `String "connected") ]
-  | Some (Down { attempt = 0 } | Dialing { attempt = 0 }) -> [ ("state", `String "connecting") ]
-  | Some (Down { attempt } | Dialing { attempt }) -> [ ("state", `String "reconnecting"); ("attempt", `Int attempt) ]
-  | Some (Closed (Error error)) -> [ ("state", `String "failed"); ("error", error) ]
-  | Some (Closed (Ok _)) -> [ ("state", `String "failed") ]
-
 let described host =
+  let state =
+    match Option.map Link.state host.link with
+    | None -> [ ("state", `String "idle") ]
+    | Some Up -> [ ("state", `String "connected") ]
+    | Some (Down { attempt = 0 } | Dialing { attempt = 0 }) -> [ ("state", `String "connecting") ]
+    | Some (Down { attempt } | Dialing { attempt }) -> [ ("state", `String "reconnecting"); ("attempt", `Int attempt) ]
+    | Some (Closed (Error error)) -> [ ("state", `String "failed"); ("error", error) ]
+    | Some (Closed (Ok _)) -> [ ("state", `String "failed") ] in
   `Assoc
     ([ ("id", `String host.key); ("target", `String (Target.to_string host.remote.target)); ("name", `String (Target.host_text host.remote.target)) ]
-    @ state_of host
+    @ state
     @ [
         ("build", Option.fold ~none:`Null ~some:(fun build -> `String build) host.installed);
         ("projects", `List (Hashtbl.fold (fun id proxied known -> `Assoc [ ("id", `String id); ("local_port", `Int proxied.proxy.port) ] :: known) host.proxies []));
@@ -367,7 +326,7 @@ and dial t host =
               | Ok () ->
                   step t host Link.Opened;
                   Lwt.return_unit)))
-    (fun exn -> Lwt.return (fail (failure "ssh_failed" [ ("report", `String (report exn)) ])))
+    (fun exn -> Lwt.return (fail (Control.failure "ssh_failed" [ ("report", `String (report exn)) ])))
 
 and master host =
   let check () = Lwt.map (function Unix.WEXITED 0 -> `Up | _ -> `Down) (Lwt_process.exec ~stdout:`Dev_null ~stderr:`Dev_null (program (Ssh.check host.ssh))) in
@@ -396,14 +355,14 @@ and master host =
             let* () = reading in
             let code = match status with Unix.WEXITED code -> code | WSIGNALED signal | WSTOPPED signal -> 128 + signal in
             Lwt.return_error (Ssh.json_of_error (Ssh.classify host.ssh ~status:code (Buffer.contents errors)))
-        | Lwt.Fail exn -> Lwt.return_error (failure "ssh_failed" [ ("report", `String (report exn)) ])
+        | Lwt.Fail exn -> Lwt.return_error (Control.failure "ssh_failed" [ ("report", `String (report exn)) ])
         | Lwt.Sleep -> (
             let* up = check () in
             match up with
             | `Up -> Lwt.return_ok ()
             | `Down when waited > 20. ->
                 process#terminate;
-                Lwt.return_error (failure "host_unreachable" [ ("host", `String host.key); ("report", `String "ssh did not connect in 20 s") ])
+                Lwt.return_error (Control.failure "host_unreachable" [ ("host", `String host.key); ("report", `String "ssh did not connect in 20 s") ])
             | `Down ->
                 let* () = Lwt_unix.sleep 0.2 in
                 wait (waited +. 0.2))
@@ -452,9 +411,9 @@ and install t host =
             | Ok (_, manifest) when Bundle.build_of_manifest manifest = build ->
                 host.installed <- Some build;
                 Lwt.return_ok ()
-            | Ok _ -> Lwt.return_error (failure "checksum_mismatch" [ ("build", `String build) ])
+            | Ok _ -> Lwt.return_error (Control.failure "checksum_mismatch" [ ("build", `String build) ])
             | Error error -> Lwt.return_error error)
-        | _ -> Lwt.return_error (failure "install_failed" [ ("output", `String (String.trim (out ^ err))) ])
+        | _ -> Lwt.return_error (Control.failure "install_failed" [ ("output", `String (String.trim (out ^ err))) ])
       in
       match (platform, Bundle.local ~executable:t.executable) with
       | Some platform, Ok bundle when platform = local -> (
@@ -480,7 +439,7 @@ and install t host =
               Lwt.return_ok ()
           | _, None ->
               Lwt.return_error
-                (failure "binary_mismatch"
+                (Control.failure "binary_mismatch"
                    [
                      ("local", `String (Bundle.Platform.to_string local));
                      ("remote", Option.fold ~none:`Null ~some:(fun platform -> `String (Bundle.Platform.to_string platform)) platform);
@@ -512,11 +471,11 @@ and channel t host upgrade =
   match greeted with
   | None ->
       process#terminate;
-      Lwt.return_error (failure "daemon_unreachable" [ ("host", `String host.key); ("report", `String "the remote daemon did not answer") ])
+      Lwt.return_error (Control.failure "daemon_unreachable" [ ("host", `String host.key); ("report", `String "the remote daemon did not answer") ])
   | Some details when to_int_option (member "protocol" details) <> Some Control.version ->
       process#terminate;
       Lwt.return_error
-        (failure "binary_mismatch" [ ("local_protocol", `Int Control.version); ("remote_protocol", member "protocol" details); ("host", `String host.key) ])
+        (Control.failure "binary_mismatch" [ ("local_protocol", `Int Control.version); ("remote_protocol", member "protocol" details); ("host", `String host.key) ])
   | Some details when (match (upgrade, to_string_option (member "build" details), host.installed) with `Upgrade, Some running, Some installed -> running <> installed | _ -> false) ->
       let* () =
         quietly (fun () ->
@@ -570,40 +529,38 @@ let ask t host request =
   perform t host actions;
   answer
 
-let forward t host port =
-  Lwt_mutex.with_lock host.forwarding @@ fun () ->
-  match List.assoc_opt port host.forwards with
-  | Some path -> Lwt.return_ok path
-  | None -> (
-      let path = Filename.concat t.home.run (Printf.sprintf "f%s-%d.sock" (String.sub Digestif.SHA256.(to_hex (digest_string host.key)) 0 8) port) in
-      (try Sys.remove path with Sys_error _ -> ());
-      let* status = Lwt_process.exec ~stdout:`Dev_null ~stderr:`Dev_null (program (Ssh.forward host.ssh ~local:path ~port)) in
-      match status with
-      | Unix.WEXITED 0 ->
-          host.forwards <- (port, path) :: host.forwards;
-          Lwt.return_ok path
-      | _ -> Lwt.return_error "ssh did not forward the port")
-
-let upstream t host id () =
-  match (Hashtbl.find_opt host.proxies id, Option.map Link.state host.link) with
-  | Some proxied, Some Up ->
-      let rec connect again =
-        let* path = forward t host proxied.port in
-        match path with
-        | Error problem -> Lwt.return_error problem
-        | Ok path -> (
-            let fd = Lwt_unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
-            Lwt.catch
-              (fun () -> Lwt.map (fun () -> Ok fd) (Lwt_unix.connect fd (Unix.ADDR_UNIX path)))
-              (fun exn ->
-                let* () = quietly (fun () -> Lwt_unix.close fd) in
-                host.forwards <- List.remove_assoc proxied.port host.forwards;
-                match again with `Again -> connect `Once | `Once -> Lwt.return_error (report exn)))
-      in
-      connect `Again
-  | _ -> Lwt.return_error "the host is not connected"
-
 let proxied t host project =
+  let forward port =
+    Lwt_mutex.with_lock host.forwarding @@ fun () ->
+    match List.assoc_opt port host.forwards with
+    | Some path -> Lwt.return_ok path
+    | None -> (
+        let path = Filename.concat t.home.run (Printf.sprintf "f%s-%d.sock" (String.sub Digestif.SHA256.(to_hex (digest_string host.key)) 0 8) port) in
+        (try Sys.remove path with Sys_error _ -> ());
+        let* status = Lwt_process.exec ~stdout:`Dev_null ~stderr:`Dev_null (program (Ssh.forward host.ssh ~local:path ~port)) in
+        match status with
+        | Unix.WEXITED 0 ->
+            host.forwards <- (port, path) :: host.forwards;
+            Lwt.return_ok path
+        | _ -> Lwt.return_error "ssh did not forward the port") in
+  let upstream id () =
+    match (Hashtbl.find_opt host.proxies id, Option.map Link.state host.link) with
+    | Some proxied, Some Up ->
+        let rec connect again =
+          let* path = forward proxied.port in
+          match path with
+          | Error problem -> Lwt.return_error problem
+          | Ok path -> (
+              let fd = Lwt_unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+              Lwt.catch
+                (fun () -> Lwt.map (fun () -> Ok fd) (Lwt_unix.connect fd (Unix.ADDR_UNIX path)))
+                (fun exn ->
+                  let* () = quietly (fun () -> Lwt_unix.close fd) in
+                  host.forwards <- List.remove_assoc proxied.port host.forwards;
+                  match again with `Again -> connect `Once | `Once -> Lwt.return_error (report exn)))
+        in
+        connect `Again
+    | _ -> Lwt.return_error "the host is not connected" in
   let open Yojson.Safe.Util in
   match (member "id" project, member "port" project, member "token" project) with
   | `String id, `Int port, `String token ->
@@ -614,7 +571,7 @@ let proxied t host project =
             Lwt.return known
         | None ->
             let* proxy =
-              Proxy.start ~upstream:(upstream t host id) ~remote:(fun () ->
+              Proxy.start ~upstream:(upstream id) ~remote:(fun () ->
                   Printf.sprintf "http://127.0.0.1:%d" (Option.fold ~none:port ~some:(fun known -> known.port) (Hashtbl.find_opt host.proxies id)))
             in
             let record = { proxy; port } in
@@ -669,7 +626,18 @@ let release host =
 
 let rec handle t (request : Control.request) =
   match request with
-  | Status -> Lwt.return_ok (status t)
+  | Status ->
+      Lwt.return_ok
+        (`Assoc
+          [
+            ("protocol", `Int Control.version);
+            ("build", Option.fold ~none:`Null ~some:(fun build -> `String build) t.build);
+            ("pid", `Int (Unix.getpid ()));
+            ("home", `String t.home.root);
+            ("platform", `String (Bundle.Platform.to_string (Bundle.Platform.local ())));
+            ("projects", `Int (List.length (Registry.entries t.registry)));
+            ("hosts", `Int (Hashtbl.length t.hosts));
+          ])
   | Projects ->
       Lwt.return_ok
         (`Assoc [ ("projects", `List (List.map (fun (entry : Registry.entry) -> describe t (project_of t entry.id)) (Registry.entries t.registry))) ])
@@ -679,7 +647,12 @@ let rec handle t (request : Control.request) =
       | Ok folder -> (
           let registry, opened = Registry.open_ t.registry folder in
           t.registry <- registry;
-          reconcile t;
+          let gone = Hashtbl.fold (fun id project gone -> match Registry.find t.registry id with None -> project :: gone | Some _ -> gone) t.projects [] in
+          List.iter
+            (fun project ->
+              Hashtbl.remove t.projects project.id;
+              Lwt.async (fun () -> halt project))
+            gone;
           let entry, how =
             match opened with
             | Added entry -> (entry, "added")
@@ -710,12 +683,12 @@ let rec handle t (request : Control.request) =
           Lwt.return_ok (`Assoc [ ("project", `String found.id); ("was", `String "open") ]))
   | Call { project; integration; tool; arguments } ->
       Option.fold
-        ~none:(Lwt.return_error (failure "unknown_project" [ ("project", `String project) ]))
+        ~none:(Lwt.return_error (Control.failure "unknown_project" [ ("project", `String project) ]))
         ~some:(fun found -> on_core t found (fun wire -> Wire.call wire ~integration ~tool arguments))
         (locate t project)
   | Command { project; command } ->
       Option.fold
-        ~none:(Lwt.return_error (failure "unknown_project" [ ("project", `String project) ]))
+        ~none:(Lwt.return_error (Control.failure "unknown_project" [ ("project", `String project) ]))
         ~some:(fun found -> on_core t found (fun wire -> Lwt_result.map (fun () -> `Assoc [ ("sent", `Bool true) ]) (Wire.command wire command)))
         (locate t project)
   | Hosts -> Lwt.return_ok (`Assoc [ ("hosts", `List (Hashtbl.fold (fun _ host known -> described host :: known) t.hosts [])) ])
@@ -735,15 +708,15 @@ let rec handle t (request : Control.request) =
             fresh
       in
       save t;
-      let* answered = Lwt.pick [ ask t host Status; Lwt.map (fun () -> Error (failure "host_unreachable" [ ("host", `String key); ("report", `String "no connection in 120 s") ])) (Lwt_unix.sleep 120.) ] in
+      let* answered = Lwt.pick [ ask t host Status; Lwt.map (fun () -> Error (Control.failure "host_unreachable" [ ("host", `String key); ("report", `String "no connection in 120 s") ])) (Lwt_unix.sleep 120.) ] in
       match answered with
       | Ok remote_status -> Lwt.return_ok (`Assoc [ ("host", described host); ("remote", remote_status) ])
       | Error error -> Lwt.return_error error)
   | Disconnect { host = text } -> (
       match host_of t text with
-      | None -> Lwt.return_error (failure "unknown_host" [ ("host", `String text) ])
+      | None -> Lwt.return_error (Control.failure "unknown_host" [ ("host", `String text) ])
       | Some host ->
-          step t host (Link.Abandoned (Error (failure "disconnected" [ ("host", `String host.key) ])));
+          step t host (Link.Abandoned (Error (Control.failure "disconnected" [ ("host", `String host.key) ])));
           host.link <- None;
           release host;
           let* () = Lwt.join (Hashtbl.fold (fun _ proxied stops -> proxied.proxy.stop () :: stops) host.proxies []) in
@@ -766,87 +739,6 @@ and shutdown t cores =
   (try Sys.remove (Home.socket t.home) with Sys_error _ -> ());
   Lwt.wakeup_later t.stopped ();
   Lwt.return_unit
-
-let dispatch t ?host request =
-  match host with
-  | None | Some "local" -> handle t request
-  | Some text -> (
-      match host_of t text with
-      | None -> Lwt.return_error (failure "unknown_host" [ ("host", `String text) ])
-      | Some host -> (
-          let* answer = ask t host request in
-          let open Yojson.Safe.Util in
-          match (request, answer) with
-          | Open _, Ok json ->
-              let* project = proxied t host (member "project" json) in
-              Lwt.return_ok (`Assoc (("project", project) :: List.remove_assoc "project" (to_assoc json)))
-          | Projects, Ok json ->
-              let* projects =
-                Lwt_list.map_s
-                  (fun project ->
-                    match member "id" project with
-                    | `String id when Hashtbl.mem host.proxies id -> proxied t host project
-                    | _ -> Lwt.return (`Assoc (("host", `String host.key) :: List.filter (fun (key, _) -> key <> "url") (to_assoc project))))
-                  (to_list (member "projects" json))
-              in
-              Lwt.return_ok (`Assoc [ ("projects", `List projects) ])
-          | _ -> Lwt.return answer))
-
-let serve t fd =
-  let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
-  let session = ref None in
-  let send json =
-    quietly (fun () -> Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write_line output (Yojson.Safe.to_string json)) (fun () -> Lwt_io.flush output)) output)
-  in
-  let deduped (envelope : Control.envelope) run =
-    match !session with
-    | None -> run ()
-    | Some session -> (
-        let key = session ^ "/" ^ envelope.id in
-        match Hashtbl.find_opt t.seen key with
-        | Some answer -> answer
-        | None ->
-            let answer = run () in
-            Hashtbl.replace t.seen key answer;
-            Queue.push key t.order;
-            if Queue.length t.order > 4096 then Hashtbl.remove t.seen (Queue.pop t.order);
-            answer)
-  in
-  let* () =
-    send
-      (`Assoc
-        [
-          ( "hello",
-            `Assoc [ ("protocol", `Int Control.version); ("build", Option.fold ~none:`Null ~some:(fun build -> `String build) t.build); ("pid", `Int (Unix.getpid ())) ]
-          );
-        ])
-  in
-  let rec listen () =
-    Lwt.bind (Lwt_io.read_line_opt input) (function
-      | None -> Lwt.return_unit
-      | Some line ->
-          (match Yojson.Safe.from_string line with
-          | exception Yojson.Json_error report -> Lwt.async (fun () -> send (failure "bad_request" [ ("report", `String report) ]))
-          | `Assoc [ ("session", `String given) ] -> session := Some given
-          | json -> (
-              match Control.envelope_of_json json with
-              | Error (`Control (Control.Malformed report)) ->
-                  Lwt.async (fun () ->
-                      send
-                        (Control.answer_to_json
-                           { answered = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "id" json)); outcome = Error (failure "bad_request" [ ("report", `String report) ]) }))
-              | Ok envelope ->
-                  Lwt.async (fun () ->
-                      let* outcome =
-                        deduped envelope (fun () ->
-                            Lwt.catch
-                              (fun () -> dispatch t ?host:envelope.host envelope.request)
-                              (fun exn -> Lwt.return_error (failure "daemon_failed" [ ("report", `String (report exn)) ])))
-                      in
-                      send (Control.answer_to_json { answered = envelope.id; outcome }))));
-          listen ())
-  in
-  Lwt.finalize (fun () -> quietly listen) (fun () -> quietly (fun () -> Lwt_unix.close fd))
 
 let run home ~executable =
   let socket = Home.socket home in
@@ -875,6 +767,102 @@ let run home ~executable =
           ended;
         }
       in
+      let adopt project ~pid ~port ~token =
+        match living pid with
+        | `Gone -> Lwt.return (launch t project)
+        | `Alive -> (
+            let* connected = Wire.connect ~port ~token in
+            match connected with
+            | Error (`Wire _) -> Lwt.return (launch t project)
+            | Ok wire ->
+                let parent = Adopted pid in
+                project.core <- Running { parent; port; token };
+                project.wire <- Some wire;
+                let rec watch () =
+                  let* () = Lwt_unix.sleep 2. in
+                  match living pid with `Alive -> watch () | `Gone -> exited t project parent
+                in
+                Lwt.async watch;
+                Lwt.return_unit) in
+      let dispatch ?host request =
+        match host with
+        | None | Some "local" -> handle t request
+        | Some text -> (
+            match host_of t text with
+            | None -> Lwt.return_error (Control.failure "unknown_host" [ ("host", `String text) ])
+            | Some host -> (
+                let* answer = ask t host request in
+                let open Yojson.Safe.Util in
+                match (request, answer) with
+                | Open _, Ok json ->
+                    let* project = proxied t host (member "project" json) in
+                    Lwt.return_ok (`Assoc (("project", project) :: List.remove_assoc "project" (to_assoc json)))
+                | Projects, Ok json ->
+                    let* projects =
+                      Lwt_list.map_s
+                        (fun project ->
+                          match member "id" project with
+                          | `String id when Hashtbl.mem host.proxies id -> proxied t host project
+                          | _ -> Lwt.return (`Assoc (("host", `String host.key) :: List.filter (fun (key, _) -> key <> "url") (to_assoc project))))
+                        (to_list (member "projects" json))
+                    in
+                    Lwt.return_ok (`Assoc [ ("projects", `List projects) ])
+                | _ -> Lwt.return answer)) in
+      let serve fd =
+        let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
+        let session = ref None in
+        let send json =
+          quietly (fun () -> Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write_line output (Yojson.Safe.to_string json)) (fun () -> Lwt_io.flush output)) output)
+        in
+        let deduped (envelope : Control.envelope) run =
+          match !session with
+          | None -> run ()
+          | Some session -> (
+              let key = session ^ "/" ^ envelope.id in
+              match Hashtbl.find_opt t.seen key with
+              | Some answer -> answer
+              | None ->
+                  let answer = run () in
+                  Hashtbl.replace t.seen key answer;
+                  Queue.push key t.order;
+                  if Queue.length t.order > 4096 then Hashtbl.remove t.seen (Queue.pop t.order);
+                  answer)
+        in
+        let* () =
+          send
+            (`Assoc
+              [
+                ( "hello",
+                  `Assoc [ ("protocol", `Int Control.version); ("build", Option.fold ~none:`Null ~some:(fun build -> `String build) t.build); ("pid", `Int (Unix.getpid ())) ]
+                );
+              ])
+        in
+        let rec listen () =
+          Lwt.bind (Lwt_io.read_line_opt input) (function
+            | None -> Lwt.return_unit
+            | Some line ->
+                (match Yojson.Safe.from_string line with
+                | exception Yojson.Json_error report -> Lwt.async (fun () -> send (Control.failure "bad_request" [ ("report", `String report) ]))
+                | `Assoc [ ("session", `String given) ] -> session := Some given
+                | json -> (
+                    match Control.envelope_of_json json with
+                    | Error (`Control (Control.Malformed report)) ->
+                        Lwt.async (fun () ->
+                            send
+                              (Control.answer_to_json
+                                 { answered = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "id" json)); outcome = Error (Control.failure "bad_request" [ ("report", `String report) ]) }))
+                    | Ok envelope ->
+                        Lwt.async (fun () ->
+                            let* outcome =
+                              deduped envelope (fun () ->
+                                  Lwt.catch
+                                    (fun () -> dispatch ?host:envelope.host envelope.request)
+                                    (fun exn -> Lwt.return_error (Control.failure "daemon_failed" [ ("report", `String (report exn)) ])))
+                            in
+                            send (Control.answer_to_json { answered = envelope.id; outcome }))));
+                listen ())
+        in
+        Lwt.finalize (fun () -> quietly listen) (fun () -> quietly (fun () -> Lwt_unix.close fd)) in
       List.iter
         (fun json ->
           match Control.envelope_of_json json with
@@ -892,7 +880,7 @@ let run home ~executable =
             let project = project_of t entry.id in
             let open Yojson.Safe.Util in
             match Option.map (fun core -> (member "pid" core, member "port" core, member "token" core)) (List.assoc_opt entry.id cores) with
-            | Some (`Int pid, `Int port, `String token) -> adopt t project ~pid ~port ~token
+            | Some (`Int pid, `Int port, `String token) -> adopt project ~pid ~port ~token
             | Some _ | None -> Lwt.return (launch t project))
           (Registry.entries registry)
       in
@@ -900,7 +888,7 @@ let run home ~executable =
       List.iter
         (fun signal -> ignore (Lwt_unix.on_signal signal (fun _ -> Lwt.async (fun () -> shutdown t End_cores))))
         [ Sys.sigterm; Sys.sigint ];
-      let rec accept () = Lwt.bind (Lwt_unix.accept listener) (fun (fd, _) -> Lwt.async (fun () -> serve t fd); accept ()) in
+      let rec accept () = Lwt.bind (Lwt_unix.accept listener) (fun (fd, _) -> Lwt.async (fun () -> serve fd); accept ()) in
       Lwt.async (fun () -> quietly accept);
       t.ended
 

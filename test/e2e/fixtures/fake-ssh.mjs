@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 const alive = (pid) => {
+  if (!(pid > 0)) return false;
   try {
     process.kill(pid, 0);
     return true;

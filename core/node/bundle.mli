@@ -1,6 +1,4 @@
-(** The files one TeaIDE build runs from ([bin/teaide], [bin/teaide-mcp], the shell under [www/]) and their SHA-256
-    manifest, which names the build and lets a remote check every file it received. The install and probe scripts take
-    a home and build of [A-Za-z0-9._/-] only, as [Cli] admits them, so they need no quoting in any remote shell. *)
+(** One build's files ([bin/teaide], [bin/teaide-mcp], [www/]) and their SHA-256 manifest; install scripts take paths of [A-Za-z0-9._/-] only. *)
 
 (** An operating system and processor, as [uname -sm] names them, lowercased. *)
 module Platform : sig

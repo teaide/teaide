@@ -3,7 +3,7 @@ type scope = { host : string option; project : string option }
 type item = Goal of string | Agent of string
 type recipient = To_question of string | To_agent of string
 type cores = End_cores | Keep_cores
-type daemon = Start | Stop of cores | Status | Run | Attach of { session : string option }
+type daemon = Start | Stop of cores | Status | Run | Attach
 type person = Give_up | Keep_waiting
 type trust = Known_hosts | Accept_new
 
@@ -48,10 +48,6 @@ type error =
   | Bad_value of { flag : string; value : string; expected : string }
   | Bad_id of { expected : string; given : string }
 
-let verbs =
-  [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "help" ]
-
-let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person" ]
 let grants = [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny) ]
 
 let usage =
@@ -59,7 +55,7 @@ let usage =
     [
       "usage: teaide <verb> [arguments] [--json]";
       "  teaide [core] [FOLDER] [--shell DIR]        one core in the foreground";
-      "  teaide daemon start|stop [--keep-cores]|status|run|attach [--session S]";
+      "  teaide daemon start|stop [--keep-cores]|status|run|attach";
       "  teaide open [FOLDER] [--host H]               open a project, print its address";
       "  teaide close PROJECT [--host H]";
       "  teaide ls [--host H] [--project P]            projects, worktrees, goals, agents";
@@ -77,6 +73,9 @@ let usage =
     ]
 
 let parse arguments =
+  let verbs =
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "help" ] in
+  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
   let rec split verb (values, on, positional) = function
@@ -158,8 +157,8 @@ let parse arguments =
           let* () = allowed [] in
           Ok (Daemon Run)
       | [ "attach" ] ->
-          let* () = allowed [ "session" ] in
-          Ok (Daemon (Attach { session = value "session" }))
+          let* () = allowed [] in
+          Ok (Daemon Attach)
       | [] -> fail (Missing_argument { verb; argument = "start, stop, status, run or attach" })
       | given :: [] -> fail (Bad_value { flag = "daemon"; value = given; expected = "start, stop, status, run or attach" })
       | _ :: extra :: _ -> fail (Extra_argument extra))
@@ -295,7 +294,7 @@ let arguments t =
   | Daemon (Stop Keep_cores) -> [ "daemon"; "stop"; "--keep-cores" ]
   | Daemon Status -> [ "daemon"; "status" ]
   | Daemon Run -> [ "daemon"; "run" ]
-  | Daemon (Attach { session }) -> [ "daemon"; "attach" ] @ given "session" session
+  | Daemon Attach -> [ "daemon"; "attach" ]
   | Open { folder; host; output } -> line "open" (given "host" host @ json output) (Option.to_list folder)
   | Close { project; host } -> line "close" (given "host" host) [ project ]
   | Ls { scope = where; output } -> line "ls" (scope where @ json output) []

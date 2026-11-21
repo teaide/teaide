@@ -1,6 +1,4 @@
-(** The person's own ssh, run as a program: one master connection per host (ControlMaster), commands and port
-    forwards through it. Keys, the agent, the config (ProxyJump included) and known_hosts are ssh's; TeaIDE never sees or
-    keeps a password. *)
+(** The person's own ssh as a program: a master connection per host, commands and forwards through it; it never handles a password. *)
 
 type t = private {
   target : Target.t;

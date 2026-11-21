@@ -1,7 +1,4 @@
-(** A loopback port that stands in for a remote core: the browser opens [http://127.0.0.1:<port>], each connection is
-    carried to the remote core (through the ssh forward), and the request's [Origin] is rewritten from this port's
-    origin to the core's own, so the core's origin and token checks stay as they are. A request from any other origin
-    is refused here. *)
+(** A loopback port standing in for a remote core: it carries each connection over ssh and rewrites [Origin] from its own to the core's. *)
 
 type t = private { port : int; stop : unit -> unit Lwt.t }
 

@@ -17,52 +17,50 @@ type t = {
 let random_bytes count =
   In_channel.with_open_bin "/dev/urandom" (fun channel -> Option.get (In_channel.really_input_string channel count))
 
-let frame payload =
-  let length = String.length payload in
-  let mask = random_bytes 4 in
-  let header =
-    if length < 126 then Printf.sprintf "\x81%c" (Char.chr (0x80 lor length))
-    else if length < 65536 then Printf.sprintf "\x81\xfe%c%c" (Char.chr (length lsr 8)) (Char.chr (length land 0xff))
-    else
-      let size = Bytes.create 8 in
-      Bytes.set_int64_be size 0 (Int64.of_int length);
-      "\x81\xff" ^ Bytes.to_string size
-  in
-  header ^ mask ^ String.mapi (fun at c -> Char.chr (Char.code c lxor Char.code mask.[at land 3])) payload
-
-let read_message input =
-  let bytes length =
-    let buffer = Bytes.create length in
-    Lwt.map (fun () -> Bytes.to_string buffer) (Lwt_io.read_into_exactly input buffer 0 length)
-  in
-  let rec next pieces =
-    Lwt.bind (bytes 2) (fun head ->
-        let fin = Char.code head.[0] land 0x80 <> 0 and opcode = Char.code head.[0] land 0x0f in
-        let masked = Char.code head.[1] land 0x80 <> 0 in
-        let length =
-          match Char.code head.[1] land 0x7f with
-          | 126 -> Lwt.map (fun b -> (Char.code b.[0] lsl 8) lor Char.code b.[1]) (bytes 2)
-          | 127 -> Lwt.map (fun b -> Int64.to_int (String.get_int64_be b 0)) (bytes 8)
-          | short -> Lwt.return short
-        in
-        Lwt.bind length (fun length ->
-            Lwt.bind (if masked then bytes 4 else Lwt.return "") (fun mask ->
-                Lwt.bind (bytes length) (fun payload ->
-                    let payload = if masked then String.mapi (fun at c -> Char.chr (Char.code c lxor Char.code mask.[at land 3])) payload else payload in
-                    match (opcode, fin) with
-                    | 0x8, _ -> Lwt.return_none
-                    | (0x1 | 0x0), true -> Lwt.return_some (String.concat "" (List.rev (payload :: pieces)))
-                    | (0x1 | 0x0), false -> next (payload :: pieces)
-                    | _ -> next pieces))))
-  in
-  Lwt.catch (fun () -> next []) (fun _ -> Lwt.return_none)
-
 let send t text =
+  let frame payload =
+    let length = String.length payload in
+    let mask = random_bytes 4 in
+    let header =
+      if length < 126 then Printf.sprintf "\x81%c" (Char.chr (0x80 lor length))
+      else if length < 65536 then Printf.sprintf "\x81\xfe%c%c" (Char.chr (length lsr 8)) (Char.chr (length land 0xff))
+      else
+        let size = Bytes.create 8 in
+        Bytes.set_int64_be size 0 (Int64.of_int length);
+        "\x81\xff" ^ Bytes.to_string size
+    in
+    header ^ mask ^ String.mapi (fun at c -> Char.chr (Char.code c lxor Char.code mask.[at land 3])) payload in
   Lwt.catch
     (fun () -> Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (frame text)) (fun () -> Lwt_io.flush output)) t.output)
     (fun _ -> Lwt.return_unit)
 
 let connect ~port ~token =
+  let read_message input =
+    let bytes length =
+      let buffer = Bytes.create length in
+      Lwt.map (fun () -> Bytes.to_string buffer) (Lwt_io.read_into_exactly input buffer 0 length)
+    in
+    let rec next pieces =
+      Lwt.bind (bytes 2) (fun head ->
+          let fin = Char.code head.[0] land 0x80 <> 0 and opcode = Char.code head.[0] land 0x0f in
+          let masked = Char.code head.[1] land 0x80 <> 0 in
+          let length =
+            match Char.code head.[1] land 0x7f with
+            | 126 -> Lwt.map (fun b -> (Char.code b.[0] lsl 8) lor Char.code b.[1]) (bytes 2)
+            | 127 -> Lwt.map (fun b -> Int64.to_int (String.get_int64_be b 0)) (bytes 8)
+            | short -> Lwt.return short
+          in
+          Lwt.bind length (fun length ->
+              Lwt.bind (if masked then bytes 4 else Lwt.return "") (fun mask ->
+                  Lwt.bind (bytes length) (fun payload ->
+                      let payload = if masked then String.mapi (fun at c -> Char.chr (Char.code c lxor Char.code mask.[at land 3])) payload else payload in
+                      match (opcode, fin) with
+                      | 0x8, _ -> Lwt.return_none
+                      | (0x1 | 0x0), true -> Lwt.return_some (String.concat "" (List.rev (payload :: pieces)))
+                      | (0x1 | 0x0), false -> next (payload :: pieces)
+                      | _ -> next pieces))))
+    in
+    Lwt.catch (fun () -> next []) (fun _ -> Lwt.return_none) in
   let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
   Lwt.catch
     (fun () ->

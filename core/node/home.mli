@@ -1,6 +1,4 @@
-(** Where one machine's daemon keeps its state: [$TEAIDE_HOME], else [~/.teaide]. Sockets live in [run/] under it, or,
-    when that path is too long for a Unix socket, in a short folder of [/tmp] named after it. Both are private to the
-    person (0700). *)
+(** The daemon's state folder, [$TEAIDE_HOME] or [~/.teaide], and its sockets' folder; both private (0700). *)
 
 type t = private { root : string; run : string }
 

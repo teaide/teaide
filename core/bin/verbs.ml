@@ -136,7 +136,7 @@ let run (command : Node.Cli.t) =
       let* answered = ask Status in
       match answered with Ok json -> shown Json json (fun _ -> []) | Error failure -> fail Json failure)
   | Daemon Run -> Lwt.map (fun () -> Done) (Node.Daemon.run home ~executable)
-  | Daemon (Attach _) -> Lwt.map (fun () -> Done) (Node.Daemon.attach home ~executable)
+  | Daemon Attach -> Lwt.map (fun () -> Done) (Node.Daemon.attach home ~executable)
   | Open { folder; host; output } ->
       started output (fun () ->
           let folder = match host with None -> absolute (Option.value folder ~default:(Sys.getcwd ())) | Some _ -> Option.value folder ~default:"." in

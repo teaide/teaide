@@ -1,7 +1,4 @@
-(** Requests and answers over a connection that drops and comes back. A request asked while the connection is down
-    waits; every request not yet answered is sent again on each new connection, and the far side answers a repeated id
-    from what it did the first time; each answer reaches its asker once, and an answer for an id nobody waits on is
-    dropped. Pure: the caller runs the actions. *)
+(** Requests over a connection that drops and returns: unanswered ones are resent on each connection, each answer reaches its asker once. Pure. *)
 
 type ('request, 'response) t
 

@@ -16,7 +16,7 @@ type recipient = To_question of string | To_agent of string
 type cores = End_cores | Keep_cores
 
 (** [teaide daemon …]. *)
-type daemon = Start | Stop of cores | Status | Run | Attach of { session : string option }
+type daemon = Start | Stop of cores | Status | Run | Attach
 
 (** What a headless run does when the goal waits for the person. *)
 type person = Give_up | Keep_waiting

@@ -524,10 +524,13 @@ view model =
                     [ Html.node "cds-tree-node" [ attribute "label" ("Worktrees unavailable: " ++ text), attribute "disabled" "" ] [] ]
 
                 Nothing ->
-                    []
+                    [ Html.node "cds-tree-node" [ attribute "label" "Select the project to list its worktrees", attribute "disabled" "" ] [] ]
 
         projectNodes host =
             case Dict.get host model.projects of
+                Just (Loaded []) ->
+                    [ Html.node "cds-tree-node" [ attribute "label" "No projects open", attribute "disabled" "" ] [] ]
+
                 Just (Loaded projects) ->
                     List.map
                         (\project ->
@@ -550,7 +553,7 @@ view model =
                     [ Html.node "cds-tree-node" [ attribute "label" ("Projects unavailable: " ++ text), attribute "disabled" "" ] [] ]
 
                 _ ->
-                    []
+                    [ Html.node "cds-tree-node" [ attribute "label" "Reading projects…", attribute "disabled" "" ] [] ]
 
         tree =
             case model.hosts of

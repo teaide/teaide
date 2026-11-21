@@ -243,7 +243,7 @@ const before = (await tool("agents", "timeline", { id: goalId }))?.events?.lengt
 const killed = spawnSync("pgrep", ["-f", "--", "-M -N -S"], { encoding: "utf8" })
   .stdout.trim()
   .split("\n")
-  .filter((pid) => pid && spawnSync("ps", ["-o", "command=", "-p", pid], { encoding: "utf8" }).stdout.trim().endsWith("-- teaide-remote"))
+  .filter((pid) => pid && spawnSync("ps", ["-ww", "-o", "command=", "-p", pid], { encoding: "utf8" }).stdout.trim().endsWith("-- teaide-remote"))
   .map((pid) => (process.kill(Number(pid), "SIGKILL"), pid));
 if (transport === "sshd" && sshd) sshd.kill("SIGTERM");
 check("the ssh connection was cut", killed.length > 0, "no ssh master found");
@@ -281,10 +281,10 @@ const one = cli(["thread", asked?.thread ?? "", "--host", "teaide-remote", "--pr
 check("teaide thread shows the thread with its turns", one.status === 0 && JSON.stringify(one.json ?? {}).includes("GET /api/posts"), `${one.status} ${one.out.slice(0, 300)}`);
 await page.locator("cds-side-nav-link", { hasText: "Projects" }).click();
 check("the Projects view lists this machine's projects", !!(await until(() => page.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="project"]')].length > 0), 15000)));
-await page.locator('#hosts-tree cds-tree-node[data-kind="project"]').first().click();
+await page.locator('#hosts-tree cds-tree-node[data-kind="project"]').first().locator("#label").first().click();
 check("selecting the project shows its worktrees", !!(await until(() => page.evaluate(() => document.querySelectorAll("#hosts-worktrees cds-table-row").length >= 3), 15000)));
 await page.locator("#hosts-refresh").click();
-await page.locator('#hosts-tree cds-tree-node[data-kind="project"]').first().click();
+await page.locator('#hosts-tree cds-tree-node[data-kind="project"]').first().locator("#label").first().click();
 await until(() => page.evaluate(() => document.querySelectorAll("#hosts-worktrees cds-table-row").length >= 3), 15000);
 await page.locator("#hosts-worktrees a", { hasText: (linked?.relative ?? "-a").split("/").pop() }).first().click();
 check("an agent worktree opens with its branch, its agent and its threads", !!(await until(() => page.evaluate(() => /teaide\/g\d+-a\d+/.test(document.querySelector("#hosts-worktree")?.innerText ?? "") && !!document.querySelector("#hosts-threads a[data-thread]")), 10000)));
@@ -302,7 +302,7 @@ await localPage.waitForSelector("cds-side-nav-link");
 await localPage.locator("cds-side-nav-link", { hasText: "Projects" }).click();
 check("the local Projects view shows the remote host as connected", !!(await until(() => localPage.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /teaide-remote.*connected/.test(n.getAttribute("label")))), 15000)));
 check("and lists the remote's projects under it", !!(await until(() => localPage.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /teaide-remote/.test(n.getAttribute("label")) && n.querySelector('cds-tree-node[data-kind="project"]'))), 15000)));
-await localPage.locator('#hosts-tree cds-tree-node[data-host="teaide-remote"] cds-tree-node[data-kind="project"]').first().dispatchEvent("click");
+await localPage.locator('#hosts-tree cds-tree-node[data-host="teaide-remote"] cds-tree-node[data-kind="project"]').first().locator("#label").first().click();
 const opened = context.waitForEvent("page", { timeout: 15000 }).catch(() => null);
 await localPage.locator("#hosts-open-project").click().catch(() => {});
 const tab = await opened;

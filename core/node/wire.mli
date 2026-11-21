@@ -1,5 +1,4 @@
-(** A connection to one core's [/ws], opened the way the shell opens it (the core's own origin and its token), that
-    makes tool calls and sends commands. *)
+(** A connection to a core's [/ws], opened as the shell opens it, for tool calls and commands. *)
 
 type t
 

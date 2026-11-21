@@ -1,5 +1,4 @@
-(** The projects one daemon serves. A project is a folder as the file system identifies it, by device and inode, so a
-    symlink to it or a move of it never makes a second workspace on one folder. *)
+(** The daemon's projects, each a folder identified by device and inode, so a symlink or a move never makes a second workspace. *)
 
 (** A folder: its real path, and the device and inode that stay with it when it moves. *)
 module Folder : sig

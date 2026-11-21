@@ -50,8 +50,7 @@ let cli =
     [
       pure Node.Cli.Help;
       map2 (fun project shell -> Node.Cli.Core { project; shell }) (option text) (option text);
-      oneof_list Node.Cli.[ Daemon Start; Daemon (Stop End_cores); Daemon (Stop Keep_cores); Daemon Status; Daemon Run ];
-      map (fun session -> Node.Cli.Daemon (Attach { session })) (option text);
+      oneof_list Node.Cli.[ Daemon Start; Daemon (Stop End_cores); Daemon (Stop Keep_cores); Daemon Status; Daemon Run; Daemon Attach ];
       map3 (fun folder host output -> Node.Cli.Open { folder; host; output }) (option text) (option text) output;
       map2 (fun project host -> Node.Cli.Close { project; host }) text (option text);
       map2 (fun scope output -> Node.Cli.Ls { scope; output }) scope output;
