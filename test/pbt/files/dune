@@ -1,0 +1,6 @@
+(copy_files# ../../../integrations/{tool,files,files_search,lsp_text,lsp_json}.ml)
+
+(test
+ (name pbt_files)
+ (modules :standard)
+ (libraries pbt qcheck-core yojson unix re))

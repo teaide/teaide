@@ -1,6 +1,6 @@
 module IdeWidgets exposing (main)
 
-{-| The Classic IDE's Widgets panel: the project's screens and widgets with their build state; picking one opens it as a tab of the editor area.
+{-| The Classic IDE's Widgets panel: the project's screens and widgets with their build state; picking one opens it as a tab of the editor area, and the gallery opens every widget as a card in a tab of its own.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -59,7 +59,7 @@ view widgets =
             List.filter (\hosted -> hosted.shape == Bus.Card) widgets
     in
     Widget.column
-        [ Widget.paneBar [ Widget.iconButton Widget.DashboardIcon "Screens layout" (Switch "Screens") ]
+        [ Widget.paneBar [ Widget.iconButton Widget.ViewIcon "Every widget as a card" (Open Gallery), Widget.iconButton Widget.DashboardIcon "Screens layout" (Switch "Screens") ]
         , Widget.label ("Screens · " ++ String.fromInt (List.length screens))
         , Widget.column (List.map row screens)
         , Widget.label ("Widgets · " ++ String.fromInt (List.length cards))

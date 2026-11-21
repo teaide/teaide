@@ -1,6 +1,6 @@
 module IdeAgents exposing (main)
 
-{-| The Classic IDE's agent pane: the goal with its branch, agents and budget; its agents as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review); and the composer. Which agent is picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
+{-| The Classic IDE's agent pane: the goal with its branch, agents and budget; its agents as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); and the composer. Which agent is picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -68,7 +68,7 @@ view model =
     case List.head (List.reverse model.goals) of
         Nothing ->
             Widget.column
-                [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board") ]
+                [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board"), Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads") ]
                 , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Say what should change; a planner splits it and agents work on it in their own worktrees. Their questions and diffs come here and to the review queue." ]
                 , Widget.composer "Ask, or give the agents a goal. @ adds context."
                 ]
@@ -197,7 +197,11 @@ view model =
                                         ]
 
                                 Bus.Conflict ->
-                                    Widget.callout Widget.Error "Merge conflict" [ Widget.text decision.title, Widget.act (Palette "") "Open the review queue" ]
+                                    Widget.callout Widget.Error
+                                        "Merge conflict"
+                                        [ Widget.text decision.title
+                                        , Widget.line [ Widget.ruling (Widget.KeepBranch decision.id), Widget.ruling (Widget.TakeChange decision.id) ]
+                                        ]
                     in
                     Widget.column
                         ([ Widget.label
@@ -227,6 +231,7 @@ view model =
             Widget.column
                 [ Widget.paneBar
                     [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board")
+                    , Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads")
                     , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
                     ]
                 , Widget.column

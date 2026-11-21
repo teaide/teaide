@@ -30,6 +30,7 @@ let reference =
         map2 (fun path line -> Layout.Frame.Line (path, line)) text (int_range 1 400);
         map (fun diff -> Layout.Frame.Review diff) text;
         map (fun name -> Layout.Frame.Hosted name) text;
+        oneof_list [ Layout.Frame.Agents_board; Gallery; Projects ];
       ])
 
 let frame =

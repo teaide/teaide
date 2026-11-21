@@ -1,4 +1,4 @@
-module Palette exposing (Access(..), Command, Context, Model, Msg, Outcome(..), Symbol, Tool, answered, catalog, listed, memorable, refused, start, update, view)
+module Palette exposing (Access(..), Command, Context, Model, Msg, Outcome(..), Placement(..), Symbol, Tool, answered, catalog, listed, memorable, refused, start, update, view)
 
 {-| Quick Open and the command palette in one Carbon modal: files, then > commands and every integration tool, @ symbols of the open file, # workspace symbols and : a line.
 -}
@@ -11,6 +11,13 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Modal
 import Protocol
+
+
+{-| Where the palette floats: centred as a Carbon modal over the built-in screens, or dropped from a workspace pack's command centre as a floating layer with key chips (visual.md 2.11).
+-}
+type Placement
+    = Centred
+    | Dropped
 
 
 {-| A shell command listed after >: what it does, its stable id, its name and its keys.
@@ -634,9 +641,33 @@ update context msg model =
                     ( model, Stay [] )
 
 
-view : Context action -> { close : msg, wrap : Msg -> msg } -> Model -> Html msg
+view : Context action -> { close : msg, wrap : Msg -> msg, placement : Placement } -> Model -> Html msg
 view context wiring model =
     let
+        chips keys =
+            Html.span [ class "palette-keys" ]
+                (List.concatMap
+                    (\chord ->
+                        let
+                            modifiers =
+                                List.filter (\glyph -> List.member glyph [ "⌘", "⇧", "⌥", "⌃" ]) (List.map String.fromChar (String.toList chord))
+
+                            rest =
+                                String.dropLeft (List.length modifiers) chord
+                        in
+                        List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ])
+                            (modifiers
+                                ++ (if String.isEmpty rest then
+                                        []
+
+                                    else
+                                        [ rest ]
+                                   )
+                            )
+                    )
+                    (String.words (Maybe.withDefault "" (List.head (String.split " · " keys))))
+                )
+
         choosing =
             let
                 shown =
@@ -672,7 +703,12 @@ view context wiring model =
                 line entry =
                     case entry of
                         Run command ->
-                            [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text command.name ], muted command.keys ]
+                            case wiring.placement of
+                                Centred ->
+                                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text command.name ], muted command.keys ]
+
+                                Dropped ->
+                                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], chips command.keys ]
 
                         Use tool ->
                             [ Html.span [ class "cds--type-code-02" ] [ Html.text tool.name ]
@@ -703,7 +739,14 @@ view context wiring model =
             Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                 [ Html.node "cds-search"
                     [ id "file-search"
-                    , attribute "size" "md"
+                    , attribute "size"
+                        (case wiring.placement of
+                            Centred ->
+                                "md"
+
+                            Dropped ->
+                                "lg"
+                        )
                     , attribute "label-text" "Path, or > @ # : first"
                     , attribute "placeholder" "Part of a path; > commands and tools, @ symbol in file, # workspace symbol, : line"
                     , attribute "close-button-label-text" "Clear"
@@ -980,6 +1023,40 @@ view context wiring model =
                 )
 
     in
+    let
+        floating name label heading escaping body footer =
+            case wiring.placement of
+                Centred ->
+                    Modal.view { name = name, label = label, heading = heading, size = Modal.Medium, close = wiring.close } body footer
+
+                Dropped ->
+                    Html.div [ class "wb-palette-layer" ]
+                        [ Html.div [ class "wb-palette-scrim", Html.Events.onClick wiring.close ] []
+                        , Html.div
+                            (id name
+                                :: class "wb-palette"
+                                :: attribute "role" "dialog"
+                                :: attribute "aria-label" (label ++ ": " ++ heading)
+                                :: escaping
+                            )
+                            (body
+                                ++ (if List.isEmpty footer then
+                                        []
+
+                                    else
+                                        [ Html.div [ class "wb-palette-footer" ] footer ]
+                                   )
+                            )
+                        ]
+
+        footerButton kind label attributes message =
+            case wiring.placement of
+                Centred ->
+                    Html.node "cds-modal-footer-button" (attribute "kind" kind :: Html.Events.onClick message :: attributes) [ Html.text label ]
+
+                Dropped ->
+                    Html.node "cds-button" (attribute "kind" kind :: attribute "size" "sm" :: Html.Events.onClick message :: attributes) [ Html.text label ]
+    in
     case model.stage of
         Choosing ->
             let
@@ -1000,12 +1077,25 @@ view context wiring model =
                         Line _ ->
                             ( Maybe.withDefault "No open file" context.active, "Go to a line" )
             in
-            Modal.view { name = "finder", label = label, heading = heading, size = Modal.Medium, close = wiring.close } [ Html.map wiring.wrap choosing ] []
+            floating "finder" label heading [] [ Html.map wiring.wrap choosing ] []
 
         Filling filling ->
-            Modal.view
-                { name = "palette-tool", label = filling.tool.title ++ " · tool", heading = filling.tool.name, size = Modal.Medium, close = wiring.close }
+            floating "palette-tool"
+                (filling.tool.title ++ " · tool")
+                filling.tool.name
+                [ Html.Events.on "keyup"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\key ->
+                                if key == "Escape" then
+                                    Decode.succeed wiring.close
+
+                                else
+                                    Decode.fail key
+                            )
+                    )
+                ]
                 [ Html.map wiring.wrap (form filling) ]
-                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (wiring.wrap Back) ] [ Html.text "Back" ]
-                , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", id "palette-run", Html.Events.onClick (wiring.wrap Ran) ] [ Html.text "Run" ]
+                [ footerButton "secondary" "Back" [] (wiring.wrap Back)
+                , footerButton "primary" "Run" [ id "palette-run" ] (wiring.wrap Ran)
                 ]

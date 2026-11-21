@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -138,6 +138,7 @@ type Icon
     | ScriptIcon
     | DataIcon
     | TableIcon
+    | RemoveIcon
 
 
 type Empty
@@ -218,7 +219,7 @@ type alias Item msg =
     { label : String, onPress : msg }
 
 
-{-| The drawing program's message constructors and embed drawer; a top-level constant, so lazy nodes can skip.
+{-| The drawing program's message constructors, embed drawer and density; a top-level constant, so lazy nodes can skip.
 -}
 type Hooks msg
     = Hooks
@@ -226,7 +227,15 @@ type Hooks msg
         , submit : String -> List Encode.Value -> String -> msg
         , fold : String -> Fold -> msg
         , embedded : Wiring msg -> String -> String -> Widget msg
+        , density : Density
         }
+
+
+{-| How dense the compositor draws: a workspace pack's IDE (xs rows in trees and tables, empty states as text, visual.md 2.8 and 2.16), or the built-in screens (sm rows, illustrated empty states).
+-}
+type Density
+    = Dense
+    | Roomy
 
 
 {-| How a tree reaches the core; every field is kept between views, so `Html.Lazy` skips unchanged `Wired` nodes.
@@ -265,13 +274,16 @@ type Act
     | Choose String String
 
 
-{-| Something the shell can open as a document.
+{-| Something the shell can open as a document: a file, a line, a review, a widget, or one of the shell's places.
 -}
 type Ref
     = FileRef String
     | LineRef String Int
     | ReviewRef String
     | HostedRef String
+    | BoardRef
+    | GalleryRef
+    | ProjectsRef
 
 
 {-| A decision only the person makes; the shell draws its words from the decision itself.
@@ -282,6 +294,8 @@ type Ruling
     | Answer String String
     | Allow String
     | Deny String
+    | KeepBranch String
+    | TakeChange String
 
 
 {-| Which way a split lays its panes.
@@ -317,7 +331,7 @@ type Widget msg
     | Input { name : String, placeholder : String, value : String, onInput : String -> msg, onSubmit : msg }
     | Diff { file : String, language : String, before : String, after : String }
     | Editor { path : String, text : String, version : String, access : Access, onSave : String -> msg, onChange : msg }
-    | Table { columns : List String, rows : List (List (Widget msg)) }
+    | Table { columns : List String, rows : List (List (Widget msg)), density : Density }
     | Code String
     | Field { placeholder : String, onSubmit : String -> msg }
     | Tile (List (Widget msg))
@@ -338,7 +352,7 @@ type Widget msg
     | ContainedList { label : String, items : List (Widget msg) }
     | Bullets (List (Widget msg))
     | Numbered (List (Widget msg))
-    | Tree { label : String, branches : List Branch, onSelect : String -> msg, key : String, folds : Dict String Fold, onFold : String -> Fold -> msg }
+    | Tree { label : String, branches : List Branch, onSelect : String -> msg, key : String, folds : Dict String Fold, onFold : String -> Fold -> msg, density : Density }
     | Pagination { page : Int, size : Int, total : Int, onPage : String -> msg }
     | Breadcrumb (List (Item msg))
     | TextArea { placeholder : String, onSubmit : String -> msg }
@@ -363,7 +377,7 @@ type Widget msg
     | Embedded { name : String, body : Widget msg }
     | PageHeader { title : String, subtitle : String, actions : List (Widget msg) }
     | Card { title : String, body : Widget msg, footer : List (Widget msg) }
-    | EmptyState { kind : Empty, title : String, text : String, actions : List (Widget msg) }
+    | EmptyState { kind : Empty, title : String, text : String, actions : List (Widget msg), density : Density }
     | BigNumber { label : String, value : Float, unit : String, tone : Tone }
     | Indicator { state : State, label : String }
     | Form (List (Widget msg))
@@ -377,7 +391,7 @@ type Widget msg
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
     | Preview { url : String, title : String }
     | Terminal { session : Maybe String, place : String }
-    | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg }
+    | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg, density : Density }
     | Excerpt { before : String, match : String, after : String, swap : Swap }
     | TextInput { label : String, placeholder : String, onInput : String -> msg }
     | FindInFiles { placeholder : String, onInput : String -> msg }
@@ -394,7 +408,7 @@ type Widget msg
     | ActButton { label : String, run : Maybe msg }
     | PaneBar (List (Widget msg))
     | Keyed (List ( String, Widget msg ))
-    | KeyedTable { columns : List String, rows : List ( String, List (Widget msg) ) }
+    | KeyedTable { columns : List String, rows : List ( String, List (Widget msg) ), density : Density }
     | Wired (Wiring msg) (List Encode.Value) Decode.Value
 
 
@@ -461,6 +475,17 @@ view widget =
 
         pressing message =
             Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True ))
+
+        rowSize density =
+            case density of
+                Dense ->
+                    "xs"
+
+                Roomy ->
+                    "sm"
+
+        tableCells classes columns row =
+            List.map3 (\fit name item -> Html.node "cds-table-cell" [ class fit, attribute "data-column" name ] [ cell item ]) classes (columns ++ List.repeat (List.length row) "") row
 
         valueText =
             Decode.oneOf [ Decode.string, Decode.map String.fromFloat Decode.float ]
@@ -993,14 +1018,14 @@ view widget =
             paged count
                 (Html.div [ class "w-table" ]
                     [ Html.node "cds-table"
-                        [ attribute "size" "sm" ]
+                        [ attribute "size" (rowSize table.density) ]
                         [ Html.node "cds-table-head"
                             []
                             [ Html.node "cds-table-header-row" [] (List.map2 (\fit name -> Html.node "cds-table-header-cell" [ class fit ] [ Html.text name ]) classes table.columns) ]
                         , Html.node "cds-table-body"
                             []
                             (List.indexedMap
-                                (\index row -> Html.node "cds-table-row" (pagedItem count index) (List.map2 (\fit item -> Html.node "cds-table-cell" [ class fit ] [ cell item ]) classes row))
+                                (\index row -> Html.node "cds-table-row" (pagedItem count index) (tableCells classes table.columns row))
                                 table.rows
                             )
                         ]
@@ -1018,14 +1043,14 @@ view widget =
             paged count
                 (Html.div [ class "w-table" ]
                     [ Html.node "cds-table"
-                        [ attribute "size" "sm" ]
+                        [ attribute "size" (rowSize table.density) ]
                         [ Html.node "cds-table-head"
                             []
                             [ Html.node "cds-table-header-row" [] (List.map2 (\fit name -> Html.node "cds-table-header-cell" [ class fit ] [ Html.text name ]) classes table.columns) ]
                         , Html.Keyed.node "cds-table-body"
                             []
                             (List.indexedMap
-                                (\index ( rowKey, row ) -> ( rowKey, Html.node "cds-table-row" (pagedItem count index) (List.map2 (\fit item -> Html.node "cds-table-cell" [ class fit ] [ cell item ]) classes row) ))
+                                (\index ( rowKey, row ) -> ( rowKey, Html.node "cds-table-row" (pagedItem count index) (tableCells classes table.columns row) ))
                                 table.rows
                             )
                         ]
@@ -1229,7 +1254,7 @@ view widget =
             in
             Html.Keyed.node "cds-tree-view"
                 [ attribute "label" tree.label
-                , attribute "size" "sm"
+                , attribute "size" (rowSize tree.density)
                 , Html.Events.on "click" (Decode.map tree.onSelect branchOfTarget)
                 , Html.Events.on "keydown"
                     (Decode.field "key" Decode.string
@@ -1669,7 +1694,7 @@ view widget =
                 [ Html.Keyed.node "cds-tree-view"
                     [ attribute "label" files.label
                     , attribute "hide-label" ""
-                    , attribute "size" "sm"
+                    , attribute "size" (rowSize files.density)
                     , Html.Events.on "click" (Decode.map files.onSelect target)
                     , Html.Events.on "keydown"
                         (Decode.field "key" Decode.string
@@ -1917,9 +1942,18 @@ view widget =
                 ]
 
         EmptyState empty ->
-            Html.node "clabs-empty-state"
-                [ attribute "title" empty.title, attribute "subtitle" empty.text, attribute "kind" (emptyName empty.kind), attribute "size" "sm" ]
-                (List.map (\action -> Html.div [ attribute "slot" "action" ] [ view action ]) empty.actions)
+            case empty.density of
+                Dense ->
+                    Html.div [ class "w-empty" ]
+                        (Html.p [ class "cds--type-body-compact-01" ] [ Html.text empty.title ]
+                            :: Html.p [ class "cds--type-helper-text-01" ] [ Html.text empty.text ]
+                            :: List.map view empty.actions
+                        )
+
+                Roomy ->
+                    Html.node "clabs-empty-state"
+                        [ attribute "title" empty.title, attribute "subtitle" empty.text, attribute "kind" (emptyName empty.kind), attribute "size" "sm" ]
+                        (List.map (\action -> Html.div [ attribute "slot" "action" ] [ view action ]) empty.actions)
 
         BigNumber number ->
             Html.node "cds-big-number"
@@ -2373,7 +2407,7 @@ decoded depth wiring path =
                         Decode.map2 Status (at 1 stateOf) (at 2 Decode.string)
 
                     "Table" ->
-                        at 1 (Decode.map2 (\names rows -> Table { columns = names, rows = rows }) (strings "columns") (cells "rows"))
+                        at 1 (Decode.map2 (\names rows -> Table { columns = names, rows = rows, density = hooks.density }) (strings "columns") (cells "rows"))
 
                     "Button" ->
                         at 1 (Decode.map2 (\label tone -> Button { label = label, tone = tone, onPress = pressed [ int 1, key "onPress" ] }) (text "label") (Decode.field "tone" toneOf))
@@ -2438,7 +2472,7 @@ decoded depth wiring path =
 
                     "KeyedTable" ->
                         at 1
-                            (Decode.map2 (\names rows -> KeyedTable { columns = names, rows = rows })
+                            (Decode.map2 (\names rows -> KeyedTable { columns = names, rows = rows, density = hooks.density })
                                 (strings "columns")
                                 (Decode.field "rows" (indexed (\row -> Decode.map2 Tuple.pair (text "key") (Decode.field "cells" (indexed (\at_ -> child [ int 1, key "rows", int row, key "cells", int at_ ]))))))
                             )
@@ -2484,7 +2518,7 @@ decoded depth wiring path =
 
                     "Tree" ->
                         at 1
-                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.folds, onFold = hooks.fold })
+                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.folds, onFold = hooks.fold, density = hooks.density })
                                 (text "label")
                                 (Decode.field "branches" (Decode.list (branchOf ())))
                             )
@@ -2609,7 +2643,7 @@ decoded depth wiring path =
 
                     "EmptyState" ->
                         at 1
-                            (Decode.map4 (\kind title body actions -> EmptyState { kind = kind, title = title, text = body, actions = actions })
+                            (Decode.map4 (\kind title body actions -> EmptyState { kind = kind, title = title, text = body, actions = actions, density = hooks.density })
                                 (Decode.field "kind" (nullary [ ( "NoData", NoData ), ( "NotFound", NotFound ), ( "Unexpected", Unexpected ), ( "Unauthorized", Unauthorized ), ( "NoNotifications", NoNotifications ), ( "NoTags", NoTags ) ]))
                                 (text "title")
                                 (text "text")
@@ -2715,6 +2749,7 @@ decoded depth wiring path =
                                         , onCancel = pressed [ int 1, key "onCancel" ]
                                         , onDrag = sent [ int 1, key "onDrag" ]
                                         , onDrop = sent [ int 1, key "onDrop" ]
+                                        , density = hooks.density
                                         }
                                 )
                                 (text "label")
@@ -2912,6 +2947,12 @@ decoded depth wiring path =
                                             "Allow" ->
                                                 Decode.map Allow (at 1 Decode.string)
 
+                                            "KeepBranch" ->
+                                                Decode.map KeepBranch (at 1 Decode.string)
+
+                                            "TakeChange" ->
+                                                Decode.map TakeChange (at 1 Decode.string)
+
                                             _ ->
                                                 Decode.map Deny (at 1 Decode.string)
                                     )
@@ -3003,6 +3044,7 @@ iconOf =
             , ( "ScriptIcon", ScriptIcon )
             , ( "DataIcon", DataIcon )
             , ( "TableIcon", TableIcon )
+            , ( "RemoveIcon", RemoveIcon )
             ]
     in
     Decode.string
@@ -3055,29 +3097,53 @@ actionOf wiring path =
                         Decode.map2 Choose (Decode.index 1 Decode.string) (Decode.index 2 Decode.string) |> Decode.andThen local
 
                     "Open" ->
-                        Decode.index 1
-                            (Decode.index 0 Decode.string
-                                |> Decode.andThen
-                                    (\kind ->
-                                        case kind of
-                                            "File" ->
-                                                Decode.map FileRef (Decode.index 1 Decode.string)
-
-                                            "Line" ->
-                                                Decode.map2 LineRef (Decode.index 1 Decode.string) (Decode.index 2 Decode.int)
-
-                                            "Review" ->
-                                                Decode.map ReviewRef (Decode.index 1 Decode.string)
-
-                                            _ ->
-                                                Decode.map HostedRef (Decode.index 1 Decode.string)
-                                    )
-                            )
+                        Decode.index 1 refOf
                             |> Decode.andThen (\ref -> local (OpenRef ref))
 
                     _ ->
                         Decode.fail ("unknown action " ++ tag)
             )
+
+
+refOf : Decode.Decoder Ref
+refOf =
+    Decode.oneOf
+        [ Decode.string
+            |> Decode.andThen
+                (\place ->
+                    case place of
+                        "AgentsBoard" ->
+                            Decode.succeed BoardRef
+
+                        "Gallery" ->
+                            Decode.succeed GalleryRef
+
+                        "Projects" ->
+                            Decode.succeed ProjectsRef
+
+                        _ ->
+                            Decode.fail ("unknown place " ++ place)
+                )
+        , Decode.index 0 Decode.string
+            |> Decode.andThen
+                (\kind ->
+                    case kind of
+                        "File" ->
+                            Decode.map FileRef (Decode.index 1 Decode.string)
+
+                        "Line" ->
+                            Decode.map2 LineRef (Decode.index 1 Decode.string) (Decode.index 2 Decode.int)
+
+                        "Review" ->
+                            Decode.map ReviewRef (Decode.index 1 Decode.string)
+
+                        "Hosted" ->
+                            Decode.map HostedRef (Decode.index 1 Decode.string)
+
+                        _ ->
+                            Decode.fail ("unknown reference " ++ kind)
+                )
+        ]
 
 
 surface : String -> Html msg
@@ -3275,6 +3341,9 @@ iconName shape =
 
         TableIcon ->
             "table"
+
+        RemoveIcon ->
+            "subtract"
 
 
 iconTone : Icon -> List (Html.Attribute msg)

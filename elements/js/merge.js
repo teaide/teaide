@@ -2,7 +2,6 @@ import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { EditorState, Compartment } from "@codemirror/state";
 import { syntaxHighlighting } from "@codemirror/language";
-import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import { languageOf } from "./editor.js";
 import { carbon } from "./syntax.js";
 
@@ -41,7 +40,7 @@ const review = EditorView.theme(
 
 const side = (language) => ({
   doc: "",
-  extensions: [lineNumbers(), look, syntaxHighlighting(oneDarkHighlightStyle), language.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+  extensions: [lineNumbers(), look, syntaxHighlighting(carbon), language.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
 });
 
 export const create = (parent, layout) => {

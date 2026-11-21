@@ -2,7 +2,7 @@ type axis = Across | Down
 type grid = Split of axis * (int * grid) * (int * grid) * (int * grid) list | Stack of string list * string * string list
 type shown = Shown | Hidden
 type dock = { grid : grid option; size : int; shown : shown }
-type ref_ = File of string | Line of string * int | Review of string | Hosted of string
+type ref_ = File of string | Line of string * int | Review of string | Hosted of string | Agents_board | Gallery | Projects
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : ref_ list }
 type error = Misshaped of { part : string; found : string }
 
@@ -46,6 +46,9 @@ let of_wire json =
     | `List [ `String "Line"; path; line ] -> Result.bind (text "a file" path) (fun path -> Result.map (fun line -> Line (path, line)) (number "a line" line))
     | `List [ `String "Review"; diff ] -> Result.map (fun diff -> Review diff) (text "a review" diff)
     | `List [ `String "Hosted"; name ] -> Result.map (fun name -> Hosted name) (text "a widget" name)
+    | `String "AgentsBoard" -> Ok Agents_board
+    | `String "Gallery" -> Ok Gallery
+    | `String "Projects" -> Ok Projects
     | other -> misshaped "a document" other
   in
   Result.bind (listed "the rail" (text "a view") (member "rail" json)) (fun rail ->
@@ -88,7 +91,10 @@ let to_wire t =
                    | File path -> `List [ `String "File"; `String path ]
                    | Line (path, line) -> `List [ `String "Line"; `String path; `Int line ]
                    | Review diff -> `List [ `String "Review"; `String diff ]
-                   | Hosted name -> `List [ `String "Hosted"; `String name ])
+                   | Hosted name -> `List [ `String "Hosted"; `String name ]
+                   | Agents_board -> `String "AgentsBoard"
+                   | Gallery -> `String "Gallery"
+                   | Projects -> `String "Projects")
                  t.center);
           ] );
       ("foot", strings t.foot);
@@ -145,6 +151,9 @@ let to_elm ~pack ~name t =
     | Line (path, line) -> Printf.sprintf "Line %s %s" (quoted path) (number line)
     | Review diff -> "Review " ^ quoted diff
     | Hosted widget -> "Hosted " ^ quoted widget
+    | Agents_board -> "AgentsBoard"
+    | Gallery -> "Gallery"
+    | Projects -> "Projects"
   in
   String.concat "\n"
     [

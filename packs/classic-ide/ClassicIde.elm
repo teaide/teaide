@@ -1,6 +1,6 @@
 module ClassicIde exposing (main)
 
-{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop. It declares what can be placed (views), three named layouts that place them (Code, Review, Screens), the status bar and the header; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets) and in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets.
+{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop. It declares what can be placed (views), three named layouts that place them (Code, Review, Screens), the status bar and the header; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -165,20 +165,24 @@ desktop model =
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] (hinted "No output" "The dev server's or the build's output shows here."))
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
             , view "evidence" "Agent" Widget.BotIcon (System Evidence)
-            , view "board" "Agents board" Widget.ChartIcon (System Board)
+            , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
+            , view "threads" "Threads" Widget.HistoryIcon (System Threads)
             ]
 
         rail =
-            [ "explorer", "search", "scm", "agents", "debug", "tests", "widgets" ]
+            [ "explorer", "search", "scm", "agents", "board", "debug", "tests", "widgets" ]
 
         foot =
             [ "integrations", "settings" ]
 
+        documents =
+            [ "board" ]
+
         left shown =
-            { grid = Just (Stack [] shown (List.filter (\id -> id /= shown) (rail ++ foot))), size = 272, shown = Shown }
+            { grid = Just (Stack [] shown (List.filter (\id -> id /= shown && not (List.member id documents)) (rail ++ foot))), size = 272, shown = Shown }
 
         bottom =
-            { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output" ]), size = 216, shown = Shown }
+            { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output", "threads" ]), size = 216, shown = Shown }
 
         branchName =
             case model.branch of
@@ -268,7 +272,7 @@ desktop model =
             { id = "project"
             , icon = Widget.FolderIcon
             , text = model.project
-            , items = [ ( "Show the Explorer", Show "explorer" ), ( "Find a file", Palette "" ), ( "Find in files", Show "search" ) ]
+            , items = [ ( "Show the Explorer", Show "explorer" ), ( "Find a file", Palette "" ), ( "Find in files", Show "search" ), ( "Projects and hosts", Open Projects ) ]
             }
         , Menu
             { id = "branch"

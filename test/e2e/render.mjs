@@ -38,7 +38,7 @@ await page.setContent('<!doctype html><div id="main"></div>');
 await page.addScriptTag({ content: readFileSync(out, "utf8") });
 await page.addScriptTag({ content: readFileSync(join(root, "shell/www/display.js"), "utf8") });
 await page.evaluate(() => {
-  window.app = Dartea.Render.init({ node: document.getElementById("main") });
+  window.app = Dartea.Render.init({ node: document.getElementById("main"), flags: { density: "roomy" } });
   window.painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   window.keyedElements = () => {
     const found = new Map();
@@ -244,6 +244,81 @@ await check("a change inside one keyed item mutates only that item's elements", 
   const ok = median(timings) <= 1;
   if (!ok) failures += 1;
   console.log(`${ok ? "ok  " : "FAIL"}  one leaf of one widget changes: render work <= 1 ms — ${median(timings).toFixed(2)} ms`);
+}
+
+// A pack's dock: widgets made for pages drawn Dense (xs rows, empty states as text) in a .wb-view of any width from 16 rem
+// (a dock narrower than its 17 rem default) to 45 rem, with tables of up to three columns of paths, tags, links and row actions, with Carbon's kit and the shell's styles: every table row is drawn, nothing scrolls
+// sideways and no box or line of text reaches past the dock's edge (os.md 4.2, the container queries of the docks).
+{
+  const dock = await browser.newPage();
+  dock.on("pageerror", (error) => errors.push(String(error)));
+  await dock.setContent('<!doctype html><html><body style="margin:0"><div class="wb-view" id="dock" style="block-size:900px"><div id="main"></div></div></body></html>');
+  for (const sheet of ["kit.css", "shell.css", "workbench.css"]) await dock.addStyleTag({ content: readFileSync(join(build, "shell/www", sheet), "utf8") });
+  await dock.addScriptTag({ content: readFileSync(join(build, "shell/www/kit.js"), "utf8"), type: "module" });
+  await dock.addScriptTag({ content: readFileSync(out, "utf8") });
+  await dock.waitForFunction(() => !!customElements.get("cds-table") && !!customElements.get("cds-icon-button"), null, { timeout: 30000 });
+  await dock.evaluate(() => {
+    window.app = Dartea.Render.init({ node: document.getElementById("main"), flags: { density: "dense" } });
+    window.painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
+  });
+  const text = fc.constantFrom("README.md", "x", "Stage", "app/(dashboard)/dashboard/settings/loading.tsx", "lib/a-very-long-file-name-without-any-break.ts", "a phrase of several words that wraps in a narrow dock", "+24 −1");
+  const cell = fc.oneof(
+    text.map((label) => ["Text", "Normal", label]),
+    text.map((label) => ["Link", { label }]),
+    fc.constantFrom("U", "M", "A", "D", "+24 −1").map((label) => ["Tag", { color: "Gray", label }]),
+    fc.constantFrom("Stage", "Discard", "Dismiss").map((label) => ["IconButton", { icon: "AddIcon", label, run: ["Tell", 0] }]),
+    fc.constantFrom("Open", "Push").map((label) => ["Button", { label, tone: "Muted" }]),
+    fc.array(fc.constantFrom("Stage", "Discard"), { minLength: 1, maxLength: 2 }).map((labels) => ["Stack", "Row", labels.map((label) => ["IconButton", { icon: "RevertIcon", label, run: ["Tell", 0] }])]),
+  );
+  const table = fc.integer({ min: 2, max: 3 }).chain((width) =>
+    fc.tuple(fc.array(fc.constantFrom("File", "", "Status", "Duration"), { minLength: width, maxLength: width }), fc.array(fc.array(cell, { minLength: width, maxLength: width }), { minLength: 1, maxLength: 8 })).map(([columns, rows]) => ["Table", { columns, rows }]),
+  );
+  const part = fc.oneof(
+    table,
+    fc.array(cell, { minLength: 1, maxLength: 6 }).map((items) => ["Stack", "Row", items]),
+    fc.tuple(text, text).map(([title, body]) => ["EmptyState", { kind: "NoData", title, text: body, actions: [] }]),
+    fc.tuple(table, table).map(([master, detail]) => ["Grid", [{ span: 6, body: master }, { span: 10, body: detail }]]),
+  );
+  const docked = fc.array(part, { minLength: 1, maxLength: 4 }).map((parts) => ["Stack", "Column", parts]);
+  const rowsOf = (node) =>
+    Array.isArray(node)
+      ? node[0] === "Table"
+        ? node[1].rows.length
+        : node.reduce((sum, child) => sum + rowsOf(child), 0)
+      : node !== null && typeof node === "object"
+        ? Object.values(node).reduce((sum, value) => sum + rowsOf(value), 0)
+        : 0;
+  await check("a widget made for a page, drawn Dense in a dock of any width, draws every row and nothing scrolls sideways or reaches past the edge", fc.tuple(docked, fc.integer({ min: 256, max: 720 })), async ([tree, width]) => {
+    const found = await dock.evaluate(
+      async ({ tree, width, from }) => {
+        const view = document.getElementById("dock");
+        view.style.inlineSize = `${width}px`;
+        app.ports.trees.send({ step: from, patched: tree, fresh: null });
+        await window.painted();
+        const edge = view.getBoundingClientRect().right;
+        const patched = document.getElementById("patched").firstElementChild.firstElementChild;
+        const past = [];
+        for (const element of patched.querySelectorAll("*")) {
+          const box = element.getBoundingClientRect();
+          if (box.width > 0 && box.right > edge + 1) past.push(`${element.localName}.${String(element.className).split(" ")[0]} ends at ${Math.round(box.right)}`);
+        }
+        const walker = document.createTreeWalker(patched, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) if (rect.width > 0 && rect.right > edge + 1) past.push(`text "${node.textContent.trim().slice(0, 30)}" ends at ${Math.round(rect.right)}`);
+        }
+        return { past: past.slice(0, 4), sideways: view.scrollWidth > view.clientWidth + 1, rows: patched.querySelectorAll("cds-table-row").length };
+      },
+      { tree, width, from: step },
+    );
+    step += 1;
+    const ok = found.past.length === 0 && !found.sideways && found.rows === rowsOf(tree);
+    if (!ok) console.log(JSON.stringify({ width, ...found, expected: rowsOf(tree) }));
+    return ok;
+  });
+  await dock.close();
 }
 
 console.log(errors.length === 0 ? "ok    no page errors" : `FAIL  page errors: ${errors.slice(0, 3).join(" | ")}`);

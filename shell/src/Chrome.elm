@@ -1,4 +1,4 @@
-module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Scene, Shows(..), View, decoder, floating, hiding, layered, moving, placedViews, saved, scene, showing, toggling, view, zooming)
+module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Said(..), Scene, Shows(..), View, decoder, floating, hiding, layered, moving, opening, placedViews, saved, scene, showing, toggling, view, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -39,6 +39,8 @@ type Shows msg
     | Named String
     | Evidence
     | BoardView
+    | ThreadsView
+    | Opening Widget.Ref
 
 
 type alias Layout =
@@ -96,7 +98,7 @@ type Head msg
     | People
 
 
-{-| What the chrome asks of the shell when the person acts on it; a gesture's changes arrive together and are committed once.
+{-| What the chrome asks of the shell when the person acts on it; a gesture's changes arrive together and are committed once, and `quieted` drops a status message once it has faded.
 -}
 type alias Handlers msg =
     { act : Act -> msg
@@ -105,7 +107,15 @@ type alias Handlers msg =
     , palette : msg
     , queue : msg
     , notices : msg
+    , quieted : Int -> msg
     }
+
+
+{-| A routine event the status bar says for a moment, by its number: news, or a caution about what the person did (visual.md 2.14).
+-}
+type Said
+    = Told Int String
+    | Warned Int String
 
 
 {-| What only the shell draws or knows, handed to the chrome: the editor area, the trusted views, any widget by name, and the facts of the header and the status bar.
@@ -115,6 +125,8 @@ type alias Parts msg =
     , surfaces : List ( String, Html msg )
     , evidence : Html msg
     , board : Html msg
+    , threads : Html msg
+    , said : Maybe Said
     , widget : String -> Maybe (Widget msg)
     , waiting : Int
     , unread : Int
@@ -183,15 +195,22 @@ decoder wiring =
                             "WidgetNamed" ->
                                 Decode.map Named (Decode.index 1 Decode.string)
 
+                            "Opens" ->
+                                Decode.map Opening (Decode.index 1 Widget.refOf)
+
                             _ ->
                                 Decode.index 1 Decode.string
                                     |> Decode.map
                                         (\system ->
-                                            if system == "Board" then
-                                                BoardView
+                                            case system of
+                                                "Board" ->
+                                                    BoardView
 
-                                            else
-                                                Evidence
+                                                "Threads" ->
+                                                    ThreadsView
+
+                                                _ ->
+                                                    Evidence
                                         )
                     )
 
@@ -209,24 +228,6 @@ decoder wiring =
                 (Decode.field "size" Decode.int)
                 (Decode.field "shown" (Decode.map (\shown -> if shown == "Hidden" then Hidden else Shown) Decode.string))
 
-        refOf =
-            Decode.index 0 Decode.string
-                |> Decode.andThen
-                    (\kind ->
-                        case kind of
-                            "File" ->
-                                Decode.map Widget.FileRef (Decode.index 1 Decode.string)
-
-                            "Line" ->
-                                Decode.map2 Widget.LineRef (Decode.index 1 Decode.string) (Decode.index 2 Decode.int)
-
-                            "Review" ->
-                                Decode.map Widget.ReviewRef (Decode.index 1 Decode.string)
-
-                            _ ->
-                                Decode.map Widget.HostedRef (Decode.index 1 Decode.string)
-                    )
-
         frameOf =
             Decode.map6 Frame
                 (Decode.field "rail" (Decode.list Decode.string))
@@ -234,7 +235,7 @@ decoder wiring =
                 (Decode.field "left" dockOf)
                 (Decode.field "right" dockOf)
                 (Decode.field "bottom" dockOf)
-                (Decode.field "center" (Decode.index 1 (Decode.list refOf)))
+                (Decode.field "center" (Decode.index 1 (Decode.list Widget.refOf)))
 
         itemOf index =
             Decode.map4 Item
@@ -428,6 +429,22 @@ placedViews current =
     List.filterMap
         (\( id, title ) -> Maybe.map (\place -> { id = id, title = title, dock = place.dock }) (placeOf id current))
         current.declared
+
+
+opening : String -> Desktop msg -> Maybe Widget.Ref
+opening viewId desktop =
+    List.head
+        (List.filterMap
+            (\found ->
+                case found.shows of
+                    Opening ref ->
+                        Just ref
+
+                    _ ->
+                        Nothing
+            )
+            (List.filter (\found -> found.id == viewId) desktop.views)
+        )
 
 
 showing : String -> Scene -> List Change
@@ -638,6 +655,15 @@ saved current arrangement center =
 
                             Widget.HostedRef widget ->
                                 Encode.list identity [ Encode.string "Hosted", Encode.string widget ]
+
+                            Widget.BoardRef ->
+                                Encode.string "AgentsBoard"
+
+                            Widget.GalleryRef ->
+                                Encode.string "Gallery"
+
+                            Widget.ProjectsRef ->
+                                Encode.string "Projects"
                     )
                     center
                 ]
@@ -688,7 +714,7 @@ view handlers parts arrangement current desktop =
                     Nothing
 
         lifted widget =
-            case widget of
+            case Widget.peek widget of
                 Widget.Screen screen ->
                     lifted screen.body
 
@@ -696,7 +722,24 @@ view handlers parts arrangement current desktop =
                     ( actions, Widget.Stack Widget.Column rest )
 
                 Widget.Stack Widget.Column ((Widget.PageHeader header) :: rest) ->
-                    ( header.actions, Widget.Stack Widget.Column rest )
+                    ( List.map
+                        (\action ->
+                            case Widget.peek action of
+                                Widget.Button button ->
+                                    Widget.ActButton { label = button.label, run = Just button.onPress }
+
+                                other ->
+                                    other
+                        )
+                        header.actions
+                    , Widget.Stack Widget.Column
+                        (if String.isEmpty header.subtitle then
+                            rest
+
+                         else
+                            Widget.Text Widget.Muted header.subtitle :: rest
+                        )
+                    )
 
                 Widget.Stack Widget.Column ((Widget.Label _) :: rest) ->
                     ( [], Widget.Stack Widget.Column rest )
@@ -718,6 +761,12 @@ view handlers parts arrangement current desktop =
 
                 BoardView ->
                     ( [], Widget.Native parts.board )
+
+                ThreadsView ->
+                    ( [], Widget.Native parts.threads )
+
+                Opening _ ->
+                    ( [], Widget.Native (Html.text "") )
 
         sizes text =
             List.filterMap
@@ -1053,11 +1102,14 @@ view handlers parts arrangement current desktop =
                                  , class "wb-rail-item"
                                  , attribute "data-view" each.id
                                  , Html.Events.onClick
-                                    (case pick of
-                                        Widget.Picked ->
+                                    (case ( pick, each.shows ) of
+                                        ( _, Opening ref ) ->
+                                            handlers.act (OpenRef ref)
+
+                                        ( Widget.Picked, _ ) ->
                                             arrange [ Toggled "left" Hidden ]
 
-                                        Widget.Unpicked ->
+                                        ( Widget.Unpicked, _ ) ->
                                             handlers.act (ShowView each.id)
                                     )
                                  ]
@@ -1210,8 +1262,34 @@ view handlers parts arrangement current desktop =
                                     Html.span [ class "wb-status-item", attribute "title" "Connection to the core lost", attribute "data-status" item.id ] [ Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ], Html.span [] [ Html.text "Core lost" ] ]
 
                         NoticeBell ->
-                            Html.button [ class "wb-status-item", attribute "type" "button", attribute "title" ("Notifications: " ++ String.fromInt parts.unread ++ " unread"), attribute "data-status" item.id, Html.Events.onClick handlers.notices ]
-                                [ Widget.icon "notification" [ class "wb-status-icon" ] ]
+                            Html.Keyed.node "span"
+                                [ class "wb-status-said" ]
+                                (Maybe.withDefault []
+                                    (Maybe.map
+                                        (\said ->
+                                            let
+                                                ( number, glyph, text ) =
+                                                    case said of
+                                                        Told told words ->
+                                                            ( told, [], words )
+
+                                                        Warned told words ->
+                                                            ( told, [ Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ] ], words )
+                                            in
+                                            [ ( String.fromInt number
+                                              , Html.span [ class "wb-status-item wb-status-message", attribute "role" "status", attribute "title" text, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
+                                                    (glyph ++ [ Html.span [] [ Html.text text ] ])
+                                              )
+                                            ]
+                                        )
+                                        parts.said
+                                    )
+                                    ++ [ ( "bell"
+                                         , Html.button [ class "wb-status-item", attribute "type" "button", attribute "title" ("Notifications: " ++ String.fromInt parts.unread ++ " unread"), attribute "data-status" item.id, Html.Events.onClick handlers.notices ]
+                                            [ Widget.icon "notification" [ class "wb-status-icon" ] ]
+                                         )
+                                       ]
+                                )
 
         iconTone shape =
             case shape of

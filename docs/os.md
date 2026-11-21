@@ -361,6 +361,8 @@ The compositor (the shell, compiled, TeaIDE's own code) owns:
 
 Clients (the workspace program, widgets) describe structure and react to committed events. They never see pixels, sizes or pointer positions: a widget's tree is laid out by CSS in the compositor (Carbon's grid, container queries for narrow panes, design.md §2–3), so resizing a pane needs no client at all. Wayland needs a configure and acknowledge handshake for every resize because its clients draw their own pixels ([xdg-shell](https://wayland.app/protocols/xdg-shell)); TeaIDE's clients send structure, so it does not.
 
+As built (2026-11-21): a pack's view (`.wb-view`) and every table are size containers; a widget made for a page reads in a 17 rem dock through their queries alone (fields inset like text, one grid column, tables that give up width before they scroll), and the compositor's density (`Widget.Density`, carried by the drawing hooks) picks Carbon's `xs` rows and text-only empty states for a pack. No widget knows where it is drawn (decisions.md, "The Classic IDE pack's content half").
+
 ### 4.3 What never crosses the wire
 
 | Interaction | Where it is handled | What crosses, and when |

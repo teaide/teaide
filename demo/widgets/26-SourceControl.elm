@@ -1,5 +1,6 @@
 module SourceControl exposing (main)
 
+import Action
 import Agent
 import Feed exposing (Feed(..))
 import Git
@@ -679,13 +680,13 @@ view (Model model) =
         rowActions (Entry e) =
             case e.side of
                 Staged ->
-                    [ Widget.button "Unstage" (Run (Unstage [ e.path ])) ]
+                    [ Widget.iconButton Widget.RemoveIcon "Unstage" (Action.Tell (Run (Unstage [ e.path ]))) ]
 
                 Unstaged ->
-                    [ Widget.tonedButton Widget.Danger "Discard" (discard [ e.path ]), Widget.button "Stage" (Run (Stage [ e.path ])) ]
+                    [ Widget.iconButton Widget.RevertIcon "Discard" (Action.Tell (discard [ e.path ])), Widget.iconButton Widget.AddIcon "Stage" (Action.Tell (Run (Stage [ e.path ]))) ]
 
                 Conflicted ->
-                    [ Widget.button "Mark resolved" (Run (Stage [ e.path ])) ]
+                    [ Widget.iconButton Widget.CheckIcon "Mark resolved" (Action.Tell (Run (Stage [ e.path ]))) ]
 
         group title side groupActions entries =
             case List.filter (\(Entry e) -> e.side == side) entries of
@@ -748,9 +749,9 @@ view (Model model) =
 
         remote =
             Widget.line
-                [ Widget.tonedButton Widget.Normal "Fetch" (Run Fetch)
-                , Widget.tonedButton Widget.Normal "Pull" (Run Pull)
-                , Widget.tonedButton Widget.Normal "Push" (Run Push)
+                [ Widget.tonedButton Widget.Muted "Fetch" (Run Fetch)
+                , Widget.tonedButton Widget.Muted "Pull" (Run Pull)
+                , Widget.tonedButton Widget.Muted "Push" (Run Push)
                 ]
 
         branchPicker =
@@ -789,7 +790,7 @@ view (Model model) =
                             )
                             (Run << Commit model.mode)
                         , Widget.line
-                            [ Widget.radio "On Ctrl+Enter"
+                            [ Widget.dropdown "On Ctrl+Enter"
                                 [ "Commit", "Commit & Push", "Amend" ]
                                 (case model.mode of
                                     Plain ->
@@ -803,7 +804,7 @@ view (Model model) =
                                 )
                                 PickMode
                             , Widget.checkbox "Sign off" model.signoff Signoff
-                            , Widget.tonedButton Widget.Normal "Amend, keep message" (Run (Commit Amend ""))
+                            , Widget.tonedButton Widget.Muted "Amend, keep message" (Run (Commit Amend ""))
                             ]
                         ]
 

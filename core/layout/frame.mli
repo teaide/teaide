@@ -14,7 +14,7 @@ type shown = Shown | Hidden
 type dock = { grid : grid option; size : int; shown : shown }
 
 (** A document of the centre. *)
-type ref_ = File of string | Line of string * int | Review of string | Hosted of string
+type ref_ = File of string | Line of string * int | Review of string | Hosted of string | Agents_board | Gallery | Projects
 
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : ref_ list }
 

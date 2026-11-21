@@ -2,7 +2,7 @@ port module Render exposing (main)
 
 {-| The shell's widget renderer on its own, for render.mjs: the same tree drawn twice, node by node from the trees the
 display channel patches (unchanged subtrees keep their identity, so lazy nodes skip them), and whole from a fresh copy
-every step, as the renderer drew before it drew node by node.
+every step, as the renderer drew before it drew node by node; in the density the flags name ("dense" for a pack's).
 -}
 
 import Browser
@@ -18,10 +18,10 @@ import Widget
 port trees : (Decode.Value -> msg) -> Sub msg
 
 
-{-| The step, the tree as the display channel patched it, and the same tree as a fresh copy.
+{-| The density drawn in, the step, the tree as the display channel patched it, and the same tree as a fresh copy.
 -}
 type alias Model =
-    { step : Int, patched : Decode.Value, fresh : Decode.Value }
+    { density : Widget.Density, step : Int, patched : Decode.Value, fresh : Decode.Value }
 
 
 type Msg
@@ -29,19 +29,39 @@ type Msg
     | Pressed
 
 
-hooks : Widget.Hooks Msg
-hooks =
+roomyHooks : Widget.Hooks Msg
+roomyHooks =
+    hooks Widget.Roomy
+
+
+denseHooks : Widget.Hooks Msg
+denseHooks =
+    hooks Widget.Dense
+
+
+hooks : Widget.Density -> Widget.Hooks Msg
+hooks density =
     Widget.Hooks
         { press = \_ _ -> Pressed
         , submit = \_ _ _ -> Pressed
         , fold = \_ _ -> Pressed
         , embedded = \_ _ _ -> Widget.Text Widget.Muted ""
+        , density = density
         }
 
 
-drawn : (Widget.Wiring Msg -> Decode.Decoder (Widget.Widget Msg)) -> Decode.Value -> Html Msg
-drawn decoder tree =
-    case Decode.decodeValue (decoder { hooks = hooks, widget = "w", scope = "w-w", folds = Dict.empty, embeds = Dict.empty, compositor = Nothing }) tree of
+drawn : Widget.Density -> (Widget.Wiring Msg -> Decode.Decoder (Widget.Widget Msg)) -> Decode.Value -> Html Msg
+drawn density decoder tree =
+    let
+        chosen =
+            case density of
+                Widget.Dense ->
+                    denseHooks
+
+                Widget.Roomy ->
+                    roomyHooks
+    in
+    case Decode.decodeValue (decoder { hooks = chosen, widget = "w", scope = "w-w", folds = Dict.empty, embeds = Dict.empty, compositor = Nothing }) tree of
         Ok widget ->
             Html.div [] [ Widget.view widget, Widget.page widget ]
 
@@ -49,17 +69,31 @@ drawn decoder tree =
             Html.text (Decode.errorToString error)
 
 
-main : Program () Model Msg
+main : Program Decode.Value Model Msg
 main =
     Browser.element
-        { init = \_ -> ( { step = 0, patched = Encode.null, fresh = Encode.null }, Cmd.none )
+        { init =
+            \flags ->
+                ( { density =
+                        case Decode.decodeValue (Decode.field "density" Decode.string) flags of
+                            Ok "dense" ->
+                                Widget.Dense
+
+                            _ ->
+                                Widget.Roomy
+                  , step = 0
+                  , patched = Encode.null
+                  , fresh = Encode.null
+                  }
+                , Cmd.none
+                )
         , update =
             \msg model ->
                 case msg of
                     Received value ->
                         ( Result.withDefault model
                             (Decode.decodeValue
-                                (Decode.map3 Model (Decode.field "step" Decode.int) (Decode.field "patched" Decode.value) (Decode.field "fresh" Decode.value))
+                                (Decode.map3 (Model model.density) (Decode.field "step" Decode.int) (Decode.field "patched" Decode.value) (Decode.field "fresh" Decode.value))
                                 value
                             )
                         , Cmd.none
@@ -70,8 +104,8 @@ main =
         , view =
             \model ->
                 Html.div []
-                    [ Html.div [ id "patched" ] [ drawn (\wiring -> Widget.fromWire wiring []) model.patched ]
-                    , Html.Keyed.node "div" [ id "fresh" ] [ ( String.fromInt model.step, drawn Widget.whole model.fresh ) ]
+                    [ Html.div [ id "patched" ] [ drawn model.density (\wiring -> Widget.fromWire wiring []) model.patched ]
+                    , Html.Keyed.node "div" [ id "fresh" ] [ ( String.fromInt model.step, drawn model.density Widget.whole model.fresh ) ]
                     ]
         , subscriptions = \_ -> trees Received
         }

@@ -92,6 +92,7 @@ import wChevronRight16 from "@carbon/icons/es/chevron--right/16.js";
 import wChevronUp16 from "@carbon/icons/es/chevron--up/16.js";
 import wTask16 from "@carbon/icons/es/task/16.js";
 import wTable16 from "@carbon/icons/es/table/16.js";
+import wSubtract16 from "@carbon/icons/es/subtract/16.js";
 import wErrorOutline16 from "@carbon/icons/es/error--outline/16.js";
 import wDotMark16 from "@carbon/icons/es/dot-mark/16.js";
 import wLayers16 from "@carbon/icons/es/layers/16.js";
@@ -189,6 +190,7 @@ const icons = {
   "chevron--up": wChevronUp16,
   "task": wTask16,
   "table": wTable16,
+  "subtract": wSubtract16,
   "error--outline": wErrorOutline16,
   "dot-mark": wDotMark16,
   "layers": wLayers16,

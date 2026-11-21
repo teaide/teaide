@@ -4,7 +4,7 @@ import { autocompletion, closeCompletion } from "@codemirror/autocomplete";
 import { linter, lintGutter, lintKeymap, forceLinting, forEachDiagnostic } from "@codemirror/lint";
 import { language, syntaxTree } from "@codemirror/language";
 import { highlightCode } from "@lezer/highlight";
-import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import { carbon } from "./syntax.js";
 import { call } from "./tools.js";
 import { offsetOf, placeOf, revealAt, replaced } from "./editor.js";
 import { valueAt } from "./debug.js";
@@ -69,7 +69,7 @@ const rendered = (view, contents) => {
         highlightCode(
           text,
           parser.parse(text),
-          oneDarkHighlightStyle,
+          carbon,
           (piece, classes) => {
             const span = document.createElement("span");
             span.textContent = piece;
