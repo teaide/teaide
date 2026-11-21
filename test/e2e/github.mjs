@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -77,7 +78,9 @@ const foreign = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await page.goto(url);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
+console.log(`workspace: ${chrome.mode}`);
 
 const until = async (probe, timeout = 20000) => {
   const deadline = Date.now() + timeout;
@@ -106,7 +109,7 @@ const retried = async (step, timeout = 15000) => {
     }
   }
 };
-const nav = (label) => retried(() => page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click({ timeout: 3000 }));
+const nav = (label) => retried(() => chrome.go(page, label, { timeout: 3000 }));
 const tab = (label) => retried(() => page.locator(`#screen .w-tab-nav cds-tab`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().click({ timeout: 3000 }));
 const link = (label) =>
   retried(async () => {
@@ -163,7 +166,7 @@ const repoArgs = { owner: "taxonomy-team", repo: "taxonomy" };
 const github = async (name, args) => (await tool("github", name, { ...repoArgs, ...args })).payload.result;
 
 // Repository home
-check("the GitHub screen appears in the side navigation", !!(await until(async () => (await page.locator("cds-side-nav-link", { hasText: /^\s*GitHub\s*$/ }).count()) > 0, 60000)));
+check("the GitHub screen appears in the side navigation", !!(await until(() => chrome.offers(page, "GitHub"), 60000)));
 await nav("GitHub");
 check("the workspace finds taxonomy-team/taxonomy from the project's github.com remote", await onScreen(/taxonomy-team\/taxonomy/, 30000), (await screenText()).slice(0, 300));
 check("the header carries stars, forks and watchers", await onScreen(/412 stars[\s\S]*38 forks[\s\S]*21 watchers/));
@@ -214,7 +217,7 @@ await press("History");
 check("History lists the commits that touched the file", await onScreen(/History[\s\S]*(shadcn|feat|fix)/i, 30000));
 await press("View file");
 await press("Open in Code");
-check("Open in Code opens the file in the Code screen", !!(await until(async () => page.evaluate(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "app/api/posts/route.ts"), 15000)));
+check("Open in Code opens the file in the Code screen", !!(await until(async () => page.evaluate(() => !document.querySelector("#code")?.hidden && (document.querySelector(".code-group-focused #code-tabs") ?? document.querySelector("#code-tabs"))?.getAttribute("value") === "app/api/posts/route.ts"), 15000)));
 await nav("GitHub");
 
 // Issues: list, filters, search, an issue's timeline, comment, labels, assignees, close and reopen, create
@@ -408,7 +411,7 @@ check("All includes read notifications", await onScreen(/1\.4\.0 release candida
 await press("Done", 0);
 await press("Mark all as read");
 await switchTo("Unread");
-check("Mark all as read empties the unread inbox", !!(await until(async () => (await page.locator('#screen clabs-empty-state[title="All caught up"]').count()) > 0)));
+check("Mark all as read empties the unread inbox", !!(await until(async () => (await (chrome.packed ? page.locator("#screen .w-empty", { hasText: "All caught up" }) : page.locator('#screen clabs-empty-state[title="All caught up"]')).count()) > 0)));
 await switchTo("All");
 await link("CI workflow run failed for feat/dark-mode-toggle branch");
 check("a notification opens what it is about", await onScreen(/CI #309/, 20000));
@@ -430,7 +433,7 @@ await link("Posts API: read author_id with a fallback");
 check("the standalone PR review opens a pull request", await onScreen(/Posts API: read author_id with a fallback #92/));
 await nav("Actions runs");
 check("Actions runs stands alone as its own screen", await onScreen(/Actions[\s\S]*Workflow runs/, 30000));
-await retried(async () => { const target = page.locator("cds-side-nav-link", { hasText: /^\s*Widgets\s*$/ }); await target.scrollIntoViewIfNeeded({ timeout: 3000 }); await target.click({ timeout: 3000 }); });
+await nav("Widgets");
 const triage = page.locator("#w-PullRequestTriage");
 check(
   "PR × Sentry × tests joins the pull request with its Sentry issues and checks",
@@ -464,7 +467,8 @@ const first = page;
 page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("request", (r) => !r.url().startsWith(new URL(liveUrl).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await page.goto(liveUrl);
+await page.goto(chrome.address(liveUrl));
+await chrome.drawn(page);
 const heading = () => page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "");
 const footer = (label) => page.locator("#queue cds-modal-footer-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
 const asked = async (pattern) =>
@@ -473,7 +477,7 @@ const asked = async (pattern) =>
     await page.locator("#queue-action").click({ timeout: 1000 }).catch(() => {});
     return false;
   }, 30000));
-check("the live GitHub integration draws the same PR review screen", !!(await until(async () => (await page.locator("cds-side-nav-link", { hasText: /^\s*PR review\s*$/ }).count()) > 0, 60000)));
+check("the live GitHub integration draws the same PR review screen", !!(await until(() => chrome.offers(page, "PR review"), 60000)));
 await nav("PR review");
 await link("Posts API: read author_id with a fallback");
 check("reading on a live integration needs no consent", await onScreen(/Posts API: read author_id with a fallback #92/, 30000));
