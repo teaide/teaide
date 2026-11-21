@@ -635,6 +635,86 @@ property(
   },
 );
 
+const layerSource = readFileSync(join(root, "shell/www/layer.js"), "utf8");
+const layerAt = layerSource.indexOf("\ncustomElements.define(");
+if (layerAt < 0) throw new Error("layer.js no longer defines its elements after TeaideLayer");
+const surfaceLayer = () => new Function(`${layerSource.slice(0, layerAt)}\nreturn globalThis.TeaideLayer;`)();
+const rect = fc.record({ left: fc.integer({ min: -50, max: 1900 }), top: fc.integer({ min: -50, max: 1000 }), width: fc.integer({ min: 0, max: 800 }), height: fc.integer({ min: 0, max: 600 }) });
+const slotOf = fc.record({ rect, shown: fc.boolean() });
+
+property(
+  "layer.js puts a surface over its first shown slot with a size, relative to the layer, and hides it when there is none",
+  fc.tuple(fc.record({ left: fc.integer({ min: 0, max: 300 }), top: fc.integer({ min: 0, max: 300 }) }), fc.array(slotOf, { maxLength: 4 })),
+  ([base, slots]) => {
+    const at = surfaceLayer().placement(base, slots);
+    const first = slots.find((slot) => slot.shown && slot.rect.width > 0 && slot.rect.height > 0);
+    return first === undefined
+      ? at === null
+      : at.x === first.rect.left - base.left && at.y === first.rect.top - base.top && at.width === first.rect.width && at.height === first.rect.height;
+  },
+);
+
+property(
+  "layer.js keeps every surface's element through any sequence of slots coming, going, moving and hiding, and puts each over its live slot",
+  fc.tuple(
+    fc.uniqueArray(fc.constantFrom("tab:a.ts", "tab:a.ts@3", "tab:b.ts", "view:terminal", "view:explorer"), { minLength: 1, maxLength: 5 }),
+    fc.array(
+      fc.oneof(
+        fc.record({ op: fc.constant("mount"), key: fc.constantFrom("tab:a.ts", "tab:a.ts@3", "tab:b.ts", "view:terminal", "view:explorer", "view:gone"), rect, hidden: fc.boolean() }),
+        fc.record({ op: fc.constant("unmount"), at: fc.nat(8) }),
+        fc.record({ op: fc.constant("move"), at: fc.nat(8), rect }),
+        fc.record({ op: fc.constant("hide"), at: fc.nat(8), hidden: fc.boolean() }),
+        fc.record({ op: fc.constant("rename"), at: fc.nat(8), key: fc.constantFrom("tab:a.ts", "tab:b.ts", "view:terminal") }),
+      ),
+      { maxLength: 30 },
+    ),
+  ),
+  ([keys, ops]) => {
+    const layer = surfaceLayer();
+    const base = { left: 48, top: 48 };
+    const surfaces = keys.map((key) => ({ dataset: { surface: key }, style: {} }));
+    const element = { getBoundingClientRect: () => base, children: surfaces };
+    layer.layers.add(element);
+    const mounted = [];
+    for (const op of ops) {
+      const slot = mounted[op.at % Math.max(1, mounted.length)];
+      if (op.op === "mount") {
+        const fresh = { key: op.key, rect: op.rect, hidden: op.hidden, isConnected: true };
+        fresh.getBoundingClientRect = () => fresh.rect;
+        mounted.push(fresh);
+        layer.register(fresh.key, fresh);
+      } else if (slot === undefined) continue;
+      else if (op.op === "unmount") {
+        mounted.splice(mounted.indexOf(slot), 1);
+        slot.isConnected = false;
+        layer.unregister(slot.key, slot);
+      } else if (op.op === "move") slot.rect = op.rect;
+      else if (op.op === "hide") slot.hidden = op.hidden;
+      else {
+        layer.unregister(slot.key, slot);
+        slot.key = op.key;
+        layer.register(slot.key, slot);
+      }
+      layer.placeAll();
+    }
+    layer.placeAll();
+    return (
+      element.children.every((surface, index) => surface === surfaces[index]) &&
+      surfaces.every((surface) => {
+        const live = [...(layer.slots.get(surface.dataset.surface) ?? [])].find((slot) => slot.isConnected && !slot.hidden && slot.rect.width > 0 && slot.rect.height > 0);
+        return live === undefined
+          ? surface.dataset.placed === "away" || (surface.dataset.placed === undefined && ops.length === 0)
+          : surface.dataset.placed === "here" &&
+              surface.style.left === `${live.rect.left - base.left}px` &&
+              surface.style.top === `${live.rect.top - base.top}px` &&
+              surface.style.width === `${live.rect.width}px` &&
+              surface.style.height === `${live.rect.height}px`;
+      }) &&
+      [...layer.slots.values()].every((set) => set.size > 0 && [...set].every((slot) => slot.isConnected && mounted.includes(slot)))
+    );
+  },
+);
+
 const failed = results.filter((ok) => !ok).length;
 console.log(`${results.length - failed}/${results.length} properties hold`);
 process.exit(failed === 0 ? 0 : 1);
