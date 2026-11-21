@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
-import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, cpSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, cpSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,6 +114,103 @@ const press = await measured(async () => {
 }
 check("the pressed widget redraws", /count: 1/.test(await page.evaluate(() => document.querySelector("#w-Counter")?.innerText ?? "")));
 check("one widget update (button press round-trip) < 50 ms of main-thread work", press < 50, `${press} ms`);
+
+// the display channel's budgets (docs/os.md §4.6) with every demo widget mounted
+const percentile = (values, at) => (values.length === 0 ? null : [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * at))]);
+const frames = [];
+page.on("websocket", (socket) => socket.on("framereceived", (frame) => String(frame.payload).includes('"kind":"display.frame"') && frames.push(Date.now())));
+const logged = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8");
+
+{
+  let live = "";
+  for (let quiet = 0, tries = 0; quiet < 6 && tries < 120; tries++) {
+    const now = await page.evaluate(() => document.querySelector(".w-page-tags")?.innerText ?? "");
+    quiet = now === live ? quiet + 1 : 0;
+    live = now;
+    await page.waitForTimeout(500);
+  }
+  console.log(`widgets before the reload: ${live.replace(/\s+/g, " ")}`);
+  const started = Date.now();
+  await page.reload();
+  await page.waitForFunction(() => [...document.querySelectorAll("cds-side-nav-link")].some((item) => /Widgets/.test(item.innerText)), null, { timeout: 30000 });
+  const chrome = Date.now() - started;
+  await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
+  const drawn = await page
+    .waitForFunction(() => {
+      const first = document.querySelector(".hosted .w-card-scroll x-lazy");
+      return first !== null && first.querySelector("x-surface") !== null && first.querySelector(".cds--skeleton__placeholder, .cds--skeleton__text") === null && first.children.length > 1;
+    }, null, { timeout: 30000 })
+    .then(() => Date.now() - started, () => null);
+  check("first render after a reload, the core settled: the shell's chrome < 1000 ms", chrome < 1000, `${chrome} ms`);
+  check(`first render after a reload, the core settled: the first widget card's content < 1000 ms`, drawn !== null && drawn < 1000, drawn === null ? "not drawn" : `${drawn} ms`);
+}
+
+{
+  await page.locator("cds-side-nav-link", { hasText: "Code" }).click();
+  await page.mouse.move(5, 5);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press(" ");
+  await page.waitForSelector("#finder", { timeout: 5000 });
+  await page.locator("#file-search input").fill("report.ml");
+  await page.waitForFunction(() => /src\/report\.ml/.test(document.querySelector("#finder")?.innerText ?? ""), null, { timeout: 5000 });
+  await page.locator("#file-search input").press("Enter");
+  const active = "#code .code-editor:not([hidden])";
+  await page.waitForFunction((selector) => !!document.querySelector(`${selector} .cm-content`)?.cmTile, active, { timeout: 15000 });
+  await page.evaluate((selector) => {
+    const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    view.focus();
+  }, active);
+  await page.keyboard.press("Enter");
+  await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline", transferMode: "ReturnAsStream" });
+  await page.keyboard.type("(* a comment typed to time each keystroke from input to paint *)", { delay: 40 });
+  const traced = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
+  await cdp.send("Tracing.end");
+  const { stream } = await traced;
+  let raw = "";
+  for (;;) {
+    const { data, eof } = await cdp.send("IO.read", { handle: stream });
+    raw += data;
+    if (eof) break;
+  }
+  await cdp.send("IO.close", { handle: stream });
+  const events = JSON.parse(raw).traceEvents ?? JSON.parse(raw);
+  const main = events.find((event) => event.name === "thread_name" && event.args?.name === "CrRendererMain" && events.some((other) => other.tid === event.tid && other.name === "EventDispatch"));
+  const onMain = events.filter((event) => main && event.pid === main.pid && event.tid === main.tid && event.ph === "X").sort((a, b) => a.ts - b.ts);
+  const keydowns = onMain.filter((event) => event.name === "EventDispatch" && event.args?.data?.type === "keydown");
+  const latencies = keydowns
+    .map((keydown, index) => {
+      const next = keydowns[index + 1]?.ts ?? Infinity;
+      const input = onMain.filter((event) => event.name === "EventDispatch" && event.ts >= keydown.ts && event.ts < next && ["input", "textInput", "keypress", "beforeinput"].includes(event.args?.data?.type)).at(-1) ?? keydown;
+      const paint = onMain.find((event) => (event.name === "Paint" || event.name === "PaintImage" || event.name === "Commit") && event.ts >= input.ts + input.dur);
+      if (paint === undefined) return null;
+      const end = paint.ts + paint.dur;
+      const busy = onMain.filter((event) => event.name === "RunTask" && event.ts < end && event.ts + event.dur > keydown.ts).reduce((total, event) => total + Math.min(end, event.ts + event.dur) - Math.max(keydown.ts, event.ts), 0);
+      return { wall: (end - keydown.ts) / 1000, busy: busy / 1000 };
+    })
+    .filter((value) => value !== null);
+  const wall = latencies.map((latency) => latency.wall);
+  const busy = latencies.map((latency) => latency.busy);
+  console.log(`keystrokes traced: ${latencies.length}, main-thread work p95 ${percentile(busy, 0.95)?.toFixed(2)} ms, max ${Math.max(...busy).toFixed(2)} ms; input to paint p50 ${percentile(wall, 0.5)?.toFixed(2)} ms, p95 ${percentile(wall, 0.95)?.toFixed(2)} ms`);
+  const p95 = percentile(wall, 0.95);
+  check(`keystroke to paint in the editor with ${expected} widgets, input to painted frame (p95) < 16 ms`, p95 !== null && p95 < 16, p95 === null ? "not measured" : `${p95.toFixed(1)} ms`);
+}
+
+{
+  await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
+  await page.waitForTimeout(1500);
+  const before = logged();
+  const counted = frames.length;
+  await page.waitForTimeout(Number(process.env.PERF_LOG_SECONDS ?? 60) * 1000);
+  const grown = logged().slice(before.length);
+  const rendering = grown.split("\n").filter((line) => /"kind":"widget\.(tree|patch)"/.test(line) || line.includes('"display.frame"')).join("\n");
+  console.log(`over ${process.env.PERF_LOG_SECONDS ?? 60} s on the Widgets page: ${frames.length - counted} display frames, the log grew ${grown.length} bytes (${grown.split("\n").filter(Boolean).map((line) => JSON.parse(line).kind).join(", ") || "nothing"})`);
+  check("rendering in the log: 0 bytes while widgets refresh", rendering.length === 0, `${rendering.length} bytes`);
+  const shown = await page.evaluate(() => document.querySelectorAll("x-surface").length);
+  const hiddenDom = await page.evaluate(() => document.querySelectorAll(".hosted x-lazy .w-unseen").length);
+  console.log(`surfaces on screen: ${shown}; cards held as skeletons with no widget DOM: ${hiddenDom}`);
+}
+
 check("no page errors", errors.length === 0, JSON.stringify(errors));
 await browser.close();
 stop(child);
