@@ -77,6 +77,19 @@ let () =
           | Ok json ->
               Yojson.Safe.Util.member "name" json = `String name
               && Layout.Frame.of_wire (Yojson.Safe.Util.member "frame" json) = Ok frame);
+      Test.make ~name:"a saved layout is only ever written inside the person's layer, in its pack's folder; a name that is not a pack's is refused"
+        ~count:(Pbt.count 200)
+        ~print:Print.(pair Fun.id Fun.id)
+        Gen.(pair (oneof [ oneof_list [ "classic-ide"; "../escape"; "a/b"; ""; ".."; "Pack"; "my-pack2" ]; Pbt.utf8 ]) text)
+        (fun (pack, name) ->
+          let folder = Filename.temp_dir "teaide-layer-" "" in
+          let frame = { Layout.Frame.rail = []; foot = []; left = { grid = None; size = 1; shown = Hidden }; right = { grid = None; size = 1; shown = Hidden }; bottom = { grid = None; size = 1; shown = Hidden }; center = [] } in
+          let written = Layout.Layer.save ~folder ~pack ~name (Layout.Frame.to_wire frame) in
+          ignore (Sys.command ("rm -rf " ^ Filename.quote folder));
+          match written with
+          | Ok path -> Filename.dirname path = Filename.concat folder pack && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack && pack <> ""
+          | Error (`Layer (Layout.Layer.Unnamed _)) -> pack = "" || not (String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack)
+          | Error (`Layer (Layout.Layer.Unreadable _ | Layout.Layer.Unwritable _)) -> false);
       Test.make ~name:"a saved layout's module name is an Elm module name made from the pack and the layout" ~count:(Pbt.count 1000) text (fun name ->
           let made = Layout.Frame.module_name ~pack:"classic-ide" ~name in
           String.starts_with ~prefix:"ClassicIdeLayout" made

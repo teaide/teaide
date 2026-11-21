@@ -6,6 +6,7 @@
 (** Why a layout was not saved. *)
 type error =
   | Unreadable of Frame.error  (** The frame the compositor sent is not a frame. *)
+  | Unnamed of string  (** Not a pack's name: lower-case letters, digits and dashes. *)
   | Unwritable of { path : string; report : string }
 
 val folder : unit -> string

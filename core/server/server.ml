@@ -452,6 +452,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                     | Ok path -> say (Layout_saved { pack; name; path })
                     | Error (`Layer (Layout.Layer.Unreadable (Layout.Frame.Misshaped { part; found }))) ->
                         problem (Layout_unreadable { report = part ^ ": " ^ found })
+                    | Error (`Layer (Layout.Layer.Unnamed pack)) -> problem (Layout_unreadable { report = "not a pack: " ^ pack })
                     | Error (`Layer (Layout.Layer.Unwritable { path; report })) -> problem (Layout_unsaved { path; report }))
                 | Invited _ | Phone _ -> problem Owner_only)
           | _ -> None

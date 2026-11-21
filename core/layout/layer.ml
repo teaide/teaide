@@ -1,4 +1,4 @@
-type error = Unreadable of Frame.error | Unwritable of { path : string; report : string }
+type error = Unreadable of Frame.error | Unnamed of string | Unwritable of { path : string; report : string }
 
 let folder () =
   let home = Option.value (Sys.getenv_opt "HOME") ~default:"." in
@@ -12,6 +12,7 @@ let folder () =
 let save ~folder ~pack ~name json =
   match Frame.of_wire json with
   | Error (`Frame error) -> Error (`Layer (Unreadable error))
+  | Ok _ when pack = "" || not (String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack) -> Error (`Layer (Unnamed pack))
   | Ok frame -> (
       let dir = Filename.concat folder pack in
       let path = Filename.concat dir (Frame.module_name ~pack ~name ^ ".elm") in
