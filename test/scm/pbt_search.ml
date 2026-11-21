@@ -56,7 +56,7 @@ let () =
           let arguments = query ~regex:true pattern "" in
           shown (hits arguments text) = shown (per_line arguments text)
           || Test.fail_reportf "found %s, line by line %s" (shown (hits arguments text)) (shown (per_line arguments text)));
-      Test.make ~name:"replacing every match leaves nothing to find, and replaces as many as were found" ~count
+      Test.make ~name:"replacing every match replaces as many as were found, and leaves nothing to find outside whole words" ~count
         ~print:(fun ((pattern, text), (_, _, replacement)) -> print_case (pattern, text) ^ " with " ^ replacement)
         Gen.(pair (pair literal text) (triple bool bool (oneof_list [ "-"; "x"; "😀" ])))
         (fun ((pattern, text), (caseless, whole, replacement)) ->
@@ -70,7 +70,13 @@ let () =
           | Error _ -> true
           | Ok parsed ->
               let after, replaced = Files_search.rewritten parsed Every text in
-              replaced = List.length (Files_search.hits parsed text) && Files_search.hits parsed after = []);
+              replaced = List.length (Files_search.hits parsed text) && (whole || Files_search.hits parsed after = []));
+      Test.make ~name:"a whole-word replacement may uncover a new whole word, as in one pass of VS Code" ~count:1 Gen.unit (fun () ->
+          match Files_search.parse (query ~bounds:Files_search.Whole_word " b" "-") with
+          | Error _ -> false
+          | Ok parsed ->
+              let after, replaced = Files_search.rewritten parsed Every " b b" in
+              after = "- b" && replaced = 1 && List.length (Files_search.hits parsed after) = 1);
       Test.make ~name:"keep and skip split the matches between them" ~count
         ~print:(fun ((pattern, text), chosen) -> print_case (pattern, text) ^ " " ^ String.concat "," (List.map string_of_int chosen))
         Gen.(pair (pair literal text) (list_size (int_range 0 4) (int_range 0 6)))
