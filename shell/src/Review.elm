@@ -41,83 +41,6 @@ title board diff =
     Maybe.withDefault ("Review " ++ diff) (Maybe.map (\found -> "Review: " ++ found.claim) (Dict.get diff board.diffs))
 
 
-files : Diff -> List File
-files diff =
-    let
-        counted hunk =
-            let
-                before =
-                    String.lines hunk.before
-
-                after =
-                    String.lines hunk.after
-
-                common left right =
-                    case ( left, right ) of
-                        ( x :: xs, y :: ys ) ->
-                            if x == y then
-                                1 + common xs ys
-
-                            else
-                                0
-
-                        _ ->
-                            0
-
-                head =
-                    common before after
-
-                tail =
-                    min (common (List.reverse before) (List.reverse after)) (min (List.length before) (List.length after) - head)
-            in
-            ( if String.isEmpty hunk.after then
-                0
-
-              else
-                List.length after - head - tail
-            , if String.isEmpty hunk.before then
-                0
-
-              else
-                List.length before - head - tail
-            )
-    in
-    List.foldl
-        (\hunk found ->
-            let
-                ( added, removed ) =
-                    counted hunk
-            in
-            if List.any (\file -> file.path == hunk.file) found then
-                List.map
-                    (\file ->
-                        if file.path == hunk.file then
-                            { file | hunks = file.hunks ++ [ { before = hunk.before, after = hunk.after } ], added = file.added + added, removed = file.removed + removed }
-
-                        else
-                            file
-                    )
-                    found
-
-            else
-                found
-                    ++ [ { path = hunk.file
-                         , hunks = [ { before = hunk.before, after = hunk.after } ]
-                         , status =
-                            if String.isEmpty hunk.before then
-                                New
-
-                            else
-                                Changed
-                         , added = added
-                         , removed = removed
-                         }
-                       ]
-        )
-        []
-        diff.hunks
-
-
 document : Handlers msg -> String -> Arrangement -> Board -> String -> Html msg
 document handlers layout arrangement board diffId =
     case Dict.get diffId board.diffs of
@@ -126,6 +49,81 @@ document handlers layout arrangement board diffId =
 
         Just diff ->
             let
+                files found =
+                    let
+                        counted hunk =
+                            let
+                                before =
+                                    String.lines hunk.before
+
+                                after =
+                                    String.lines hunk.after
+
+                                common left right =
+                                    case ( left, right ) of
+                                        ( x :: xs, y :: ys ) ->
+                                            if x == y then
+                                                1 + common xs ys
+
+                                            else
+                                                0
+
+                                        _ ->
+                                            0
+
+                                head =
+                                    common before after
+
+                                tail =
+                                    min (common (List.reverse before) (List.reverse after)) (min (List.length before) (List.length after) - head)
+                            in
+                            ( if String.isEmpty hunk.after then
+                                0
+
+                              else
+                                List.length after - head - tail
+                            , if String.isEmpty hunk.before then
+                                0
+
+                              else
+                                List.length before - head - tail
+                            )
+                    in
+                    List.foldl
+                        (\hunk found ->
+                            let
+                                ( added, removed ) =
+                                    counted hunk
+                            in
+                            if List.any (\file -> file.path == hunk.file) found then
+                                List.map
+                                    (\file ->
+                                        if file.path == hunk.file then
+                                            { file | hunks = file.hunks ++ [ { before = hunk.before, after = hunk.after } ], added = file.added + added, removed = file.removed + removed }
+
+                                        else
+                                            file
+                                    )
+                                    found
+
+                            else
+                                found
+                                    ++ [ { path = hunk.file
+                                         , hunks = [ { before = hunk.before, after = hunk.after } ]
+                                         , status =
+                                            if String.isEmpty hunk.before then
+                                                New
+
+                                            else
+                                                Changed
+                                         , added = added
+                                         , removed = removed
+                                         }
+                                       ]
+                        )
+                        []
+                        found.hunks
+
                 changed =
                     files diff
 

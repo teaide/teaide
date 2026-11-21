@@ -411,8 +411,6 @@ activePath model =
                     Just now.path
 
 
-{-| The document in front of the focused group, when it is one a program contributed rather than a file.
--}
 activeDocument : Model -> Maybe String
 activeDocument model =
     case model.workbench of
