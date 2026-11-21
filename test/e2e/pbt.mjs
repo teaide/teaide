@@ -36,11 +36,10 @@ await esbuild.build({
 });
 const editor = await import(pathToFileURL(bundle));
 
-const connect = readFileSync(join(root, "shell/www/connect.js"), "utf8");
-const from = connect.indexOf("const trees = new Map();");
-const until = connect.indexOf("\nconst open = ");
-if (from < 0 || until < 0) throw new Error("connect.js no longer has trees … open");
-const shell = () => new Function(`${connect.slice(from, until)}\nreturn { patched, settled, trees };`)();
+const displaySource = readFileSync(join(root, "shell/www/display.js"), "utf8");
+const elementAt = displaySource.indexOf("\ncustomElements.define(");
+if (elementAt < 0) throw new Error("display.js no longer defines x-surface after TeaideDisplay");
+const display = () => new Function(`${displaySource.slice(0, elementAt)}\nreturn globalThis.TeaideDisplay;`)();
 
 const results = [];
 const property = (name, arbitrary, predicate) => {
@@ -64,12 +63,14 @@ const { tree } = fc.letrec((tie) => ({
 const mutated = (value) =>
   fc.oneof(
     { weight: 3, arbitrary: Array.isArray(value)
-        ? fc.tuple(...value.map(mutated), fc.array(fc.tuple(fc.nat(value.length), tree), { maxLength: 2 }), fc.array(fc.nat(Math.max(0, value.length - 1)), { maxLength: 2 }))
+        ? fc.tuple(...value.map(mutated), fc.array(fc.tuple(fc.nat(value.length), tree), { maxLength: 2 }), fc.array(fc.nat(Math.max(0, value.length - 1)), { maxLength: 2 }), fc.option(fc.tuple(fc.nat(Math.max(0, value.length - 1)), fc.nat(Math.max(0, value.length - 1)))))
             .map(([...parts]) => {
               const inserts = parts[value.length];
               const drops = parts[value.length + 1];
+              const move = parts[value.length + 2];
               const items = parts.slice(0, value.length).filter((_, index) => !drops.includes(index));
               for (const [at, item] of inserts) items.splice(Math.min(at, items.length), 0, item);
+              if (move !== null && items.length > 1) items.splice(move[1] % items.length, 0, ...items.splice(move[0] % items.length, 1));
               return items;
             })
         : value !== null && typeof value === "object"
@@ -80,28 +81,161 @@ const mutated = (value) =>
   );
 const normal = (value) => JSON.parse(JSON.stringify(value));
 const pair = tree.chain((old) => fc.tuple(fc.constant(normal(old)), mutated(normal(old)).map(normal)));
+const history = (length) =>
+  tree.chain((first) =>
+    fc.array(fc.constant(null), { minLength: length, maxLength: length }).chain((slots) =>
+      slots.reduce((sofar) => sofar.chain((trees) => mutated(trees[trees.length - 1]).map((next) => [...trees, normal(next)])), fc.constant([normal(first)])),
+    ),
+  );
+const diffs = (pairs) => pairs.length === 0 ? [] : ask(...pairs.map(([old, fresh]) => ({ diff: [JSON.stringify(old), JSON.stringify(fresh)] }))).map((answer) => answer.edits);
 
-property("connect.js applying diff a b to a gives b, keys like __proto__ included", pair, ([old, fresh]) => {
-  const [{ edits }] = ask({ diff: [JSON.stringify(old), JSON.stringify(fresh)] });
-  const { patched } = shell();
+property("display.js applying diff a b to a gives b, keys like __proto__ included", pair, ([old, fresh]) => {
+  const [edits] = diffs([[old, fresh]]);
+  const { patched } = display();
   const before = JSON.stringify(old);
   return isDeepStrictEqual(normal(patched(JSON.parse(before), edits)), fresh) && JSON.stringify(old) === before;
 });
 
+property("display.js keeps every object off the edits' paths: an unchanged subtree is the same object, so its lazy node is skipped", pair, ([old, fresh]) => {
+  const [edits] = diffs([[old, fresh]]);
+  const { patched } = display();
+  const kept = new Set();
+  const collect = (node) => {
+    if (node !== null && typeof node === "object") {
+      kept.add(node);
+      for (const child of Object.values(node)) collect(child);
+    }
+  };
+  collect(old);
+  const touched = edits.map((edit) => JSON.stringify(edit.path).slice(0, -1));
+  const allowed = (path) => {
+    const written = JSON.stringify(path).slice(0, -1);
+    return touched.some((prefix) => written.startsWith(prefix) || prefix.startsWith(written));
+  };
+  const walk = (node, path) => {
+    if (node === null || typeof node !== "object") return true;
+    if (!kept.has(node) && !allowed(path)) return false;
+    return Object.entries(node).every(([name, child]) => walk(child, [...path, Array.isArray(node) ? Number(name) : name]));
+  };
+  return walk(patched(old, edits), []);
+});
+
+const surfaces = ["A", "B", "C"];
+const play = fc
+  .array(
+    fc.oneof(
+      { weight: 4, arbitrary: fc.record({ step: fc.constant("frame"), surface: fc.constantFrom(...surfaces), full: fc.boolean() }) },
+      { weight: 2, arbitrary: fc.record({ step: fc.constant("tick") }) },
+    ),
+    { minLength: 1, maxLength: 24 },
+  )
+  .chain((steps) => {
+    const counts = surfaces.map((surface) => steps.filter((step) => step.step === "frame" && step.surface === surface).length);
+    return fc.tuple(fc.constant(steps), fc.tuple(...counts.map((count) => history(count))));
+  });
+
 property(
-  "connect.js ends on the last tree whichever mix of full trees and patches arrives",
-  fc.array(tree, { minLength: 1, maxLength: 6 }).chain((trees) => fc.tuple(fc.constant(trees.map(normal)), fc.array(fc.boolean(), { minLength: trees.length, maxLength: trees.length }))),
-  ([trees, full]) => {
-    const { settled, trees: known } = shell();
-    if (settled({ event: { kind: "widget.patch", payload: { widget: "w", version: 1, edits: [] } } }) !== null) return false;
-    return trees.every((tree, index) => {
-      const frame =
-        index === 0 || full[index]
-          ? { event: { kind: "widget.tree", payload: { widget: "w", tree } } }
-          : { event: { kind: "widget.patch", payload: { widget: "w", version: index, ...ask({ diff: [JSON.stringify(trees[index - 1]), JSON.stringify(tree)] })[0] } } };
-      const out = settled(JSON.parse(JSON.stringify(frame)));
-      return out.event.kind === "widget.tree" && isDeepStrictEqual(normal(out.event.payload.tree), tree) && isDeepStrictEqual(normal(known.get("w").tree), tree);
-    });
+  "display.js hands Elm each changed surface once per animation frame, with its latest tree, and acknowledges just what it delivered on the next",
+  play,
+  ([steps, histories]) => {
+    const scheduled = [];
+    const sent = [];
+    const delivered = [];
+    const channel = display().create({ send: (command) => sent.push(command), deliver: (frames) => delivered.push(frames), frame: (callback) => scheduled.push(callback), soon: (callback) => callback() });
+    const next = new Map(surfaces.map((surface) => [surface, 0]));
+    const version = new Map();
+    const latest = new Map();
+    const needed = [];
+    for (const step of steps)
+      if (step.step === "frame") {
+        const trees = histories[surfaces.indexOf(step.surface)];
+        const at = next.get(step.surface);
+        next.set(step.surface, at + 1);
+        if (at > 0 && !step.full) needed.push([trees[at], trees[at + 1]]);
+      }
+    const answers = diffs(needed);
+    next.forEach((_, surface) => next.set(surface, 0));
+    let ok = true;
+    const tick = () => {
+      const due = scheduled.splice(0);
+      const before = delivered.length;
+      due.forEach((callback) => callback());
+      for (const frames of delivered.slice(before)) {
+        const named = frames.map((frame) => frame.surface);
+        if (new Set(named).size !== named.length) ok = false;
+        for (const frame of frames) if (!isDeepStrictEqual(normal(frame.tree), latest.get(frame.surface))) ok = false;
+      }
+    };
+    for (const step of steps) {
+      if (step.step === "tick") {
+        tick();
+        continue;
+      }
+      const trees = histories[surfaces.indexOf(step.surface)];
+      const at = next.get(step.surface);
+      next.set(step.surface, at + 1);
+      const fresh = trees[at + 1];
+      const base = at > 0 && !step.full ? version.get(step.surface) : 0;
+      const edits = base === 0 ? [{ path: [], set: JSON.parse(JSON.stringify(fresh)) }] : answers.shift();
+      const stamp = (version.get(step.surface) ?? 0) + 1;
+      version.set(step.surface, stamp);
+      latest.set(step.surface, fresh);
+      channel.received({ surface: step.surface, version: stamp, base, edits: JSON.parse(JSON.stringify(edits)) });
+    }
+    tick();
+    tick();
+    const acked = new Map();
+    for (const command of sent) if (command.kind === "display.acks") for (const { surface, version: painted } of command.payload.acks) acked.set(surface, painted);
+    const lastDelivered = new Map();
+    for (const frames of delivered) for (const frame of frames) lastDelivered.set(frame.surface, normal(frame.tree));
+    return (
+      ok &&
+      sent.every((command) => command.kind === "display.acks") &&
+      [...latest].every(([surface, fresh]) => isDeepStrictEqual(lastDelivered.get(surface), fresh) && acked.get(surface) === version.get(surface))
+    );
+  },
+);
+
+property("display.js asks for a full frame instead of applying one whose base it does not hold", fc.tuple(tree, fc.integer({ min: 2, max: 9 })), ([first, base]) => {
+  const sent = [];
+  const scheduled = [];
+  const channel = display().create({ send: (command) => sent.push(command), deliver: () => {}, frame: (callback) => scheduled.push(callback), soon: (callback) => callback() });
+  channel.received({ surface: "A", version: 1, base: 0, edits: [{ path: [], set: normal(first) }] });
+  channel.received({ surface: "A", version: base + 1, base, edits: [{ path: [], set: 1 }] });
+  return (
+    isDeepStrictEqual(normal(channel.held.get("A").tree), normal(first)) &&
+    channel.held.get("A").version === 1 &&
+    sent.some((command) => command.kind === "display.attach" && command.payload.surfaces[0].surface === "A" && command.payload.surfaces[0].have === 1)
+  );
+});
+
+property(
+  "a surface is reported shown exactly while some marker of it is in the document, once per change",
+  fc.array(fc.tuple(fc.constantFrom(...surfaces), fc.constantFrom("mount", "unmount"), fc.boolean()), { maxLength: 40 }),
+  (steps) => {
+    const sent = [];
+    const pending = [];
+    const channel = display().create({ send: (command) => sent.push(command), deliver: () => {}, frame: () => {}, soon: (callback) => pending.push(callback) });
+    const mounted = new Map(surfaces.map((surface) => [surface, 0]));
+    const told = new Map();
+    let ok = true;
+    const settle = () => {
+      pending.splice(0).forEach((callback) => callback());
+      for (const command of sent.splice(0)) {
+        const { surface, visibility } = command.payload;
+        if (told.get(surface) === visibility.tag) ok = false;
+        told.set(surface, visibility.tag);
+      }
+      for (const surface of surfaces) if ((told.get(surface) ?? "hidden") !== (mounted.get(surface) > 0 ? "shown" : "hidden")) ok = false;
+    };
+    for (const [surface, change, flush] of steps) {
+      if (change === "unmount" && mounted.get(surface) === 0) continue;
+      mounted.set(surface, mounted.get(surface) + (change === "mount" ? 1 : -1));
+      channel[change](surface);
+      if (flush) settle();
+    }
+    settle();
+    return ok;
   },
 );
 
