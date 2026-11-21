@@ -86,6 +86,8 @@ Moving or renaming the project folder loses nothing: threads live in `.teaide/` 
 
 ## Remote access
 
+To work on your own other machine, use `teaide remote user@host[:path]` (`docs/dev.md`): your ssh carries a loopback port here to that machine's daemon and its projects, so this section's tunnels are for letting other people in.
+
 The core listens on `127.0.0.1` only, on a random port, and nothing here opens another listener. To let someone on another machine in, carry their traffic to that loopback port through something that authenticates them first. The token is still required on every socket, and the `Origin` check still applies.
 
 ### SSH tunnel

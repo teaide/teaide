@@ -67,14 +67,16 @@ let host hub ~project =
                 (fun line -> if String.starts_with ~prefix:"?? " line then Some (`Assoc [ ("status", `String "?"); ("path", `String (String.sub line 3 (String.length line - 3))) ]) else None)
                 (lines status)
           in
-          let* thread_list =
-            match (threads, branch) with
-            | Ok _, Some branch ->
-                Lwt.map (function Ok json -> json | Error _ -> `Null) (Integration.Hub.call hub ~integration:"agents" ~tool:"threads" (`Assoc [ ("branch", `String branch) ]))
-            | _ -> Lwt.return `Null
-          in
           let relative =
             if path = root then "" else if String.starts_with ~prefix:(root ^ "/") path then String.sub path (String.length root + 1) (String.length path - String.length root - 1) else path
+          in
+          let* thread_list =
+            match threads with
+            | Ok _ ->
+                Lwt.map
+                  (function Ok json -> Yojson.Safe.Util.member "threads" json | Error _ -> `Null)
+                  (Integration.Hub.call hub ~integration:"agents" ~tool:"threads" (`Assoc [ ("worktree", `String (match relative with "" -> "." | relative -> relative)); ("state", `String "all") ]))
+            | Error _ -> Lwt.return `Null
           in
           let optional = Option.fold ~none:`Null ~some:(fun row -> row) in
           Lwt.return
@@ -154,6 +156,23 @@ let host hub ~project =
                 ~none:(Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String "project") ]))
                 ~some:(fun project -> daemon ?host (Call { project; integration = "node"; tool = "worktrees"; arguments = `Assoc [] }))
                 project);
+      tool "thread" "One Ask thread with every turn, from this project or, through the daemon, from another project or host."
+        Reads
+        [ ("thread", "The thread's id."); ("project", "A project id or folder; this project when left out."); host_argument ]
+        [ "thread" ]
+        (fun arguments ->
+          needed "thread" arguments (fun thread ->
+              let asked = `Assoc [ ("thread", `String thread) ] in
+              match (text "project" arguments, text "host" arguments) with
+              | None, None ->
+                  Lwt.map (Result.map_error (fun error -> Integration.Hub.json_of_error error)) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked)
+              | Some project, None when Some project = id || project = root ->
+                  Lwt.map (Result.map_error (fun error -> Integration.Hub.json_of_error error)) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked)
+              | project, host ->
+                  Option.fold
+                    ~none:(Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String "project") ]))
+                    ~some:(fun project -> daemon ?host (Call { project; integration = "agents"; tool = "thread"; arguments = asked }))
+                    project));
       tool "open" "Opens a folder as a project on a machine and answers its address; on a remote host, through a local port that ssh carries."
         Changes
         [ ("folder", "The project's folder on that machine."); host_argument ]

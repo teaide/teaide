@@ -298,9 +298,18 @@ let run (command : Node.Cli.t) =
       started output (fun () ->
           call output scope "agents" "threads"
             (Option.fold ~none:[] ~some:(fun worktree -> [ ("worktree", `String worktree) ]) worktree @ Option.fold ~none:[] ~some:(fun branch -> [ ("branch", `String branch) ]) branch)
-            (fun _ threads -> shown output threads (fun threads -> [ Yojson.Safe.pretty_to_string threads ])))
+            (fun _ threads ->
+              shown output threads (fun threads ->
+                  match items (member "threads" threads) with
+                  | [] -> [ "no threads here" ]
+                  | rows ->
+                      List.map
+                        (fun row ->
+                          Printf.sprintf "%s  %-40s %s turns  started on %s" (text_of (member "id" row)) (text_of (member "title" row)) (text_of (member "turns" row))
+                            (text_of (member "origin" row |> member "worktree")))
+                        rows)))
   | Thread { thread; scope; output } ->
-      started output (fun () -> call output scope "agents" "thread" [ ("id", `String thread) ] (fun _ found -> shown output found (fun found -> [ Yojson.Safe.pretty_to_string found ])))
+      started output (fun () -> call output scope "agents" "thread" [ ("thread", `String thread) ] (fun _ found -> shown output found (fun found -> [ Yojson.Safe.pretty_to_string found ])))
   | Usage { scope; output } ->
       started output (fun () ->
           call output scope "agents" "usage" [] (fun _ spent ->

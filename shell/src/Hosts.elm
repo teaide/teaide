@@ -82,11 +82,13 @@ type Msg
     | OpenProject String String
     | OpenTerminal String
     | Edit String
+    | ShowThread String String String
 
 
 type Order
     = Navigate String
     | OpenInCode String
+    | OpenThread String
 
 
 empty : Model
@@ -221,6 +223,23 @@ update msg model =
         Edit path ->
             ( model, [], Just (OpenInCode path) )
 
+        ShowThread host project thread ->
+            if host == "local" && Maybe.map .project model.here == Just project then
+                ( model, [], Just (OpenThread thread) )
+
+            else
+                case Dict.get host model.projects of
+                    Just (Loaded projects) ->
+                        case List.head (List.filter (\known -> known.id == project) projects) of
+                            Just found ->
+                                ( { model | notice = Just "The thread opens in its own project's window." }, [ call ("open:" ++ host) "open" (( "folder", Encode.string found.path ) :: on host) ], Nothing )
+
+                            Nothing ->
+                                ( model, [], Nothing )
+
+                    _ ->
+                        ( model, [], Nothing )
+
 
 field : String -> Decode.Decoder String
 field key =
@@ -279,10 +298,7 @@ worktreeDecoder =
                 (Decode.oneOf [ Decode.field "title" Decode.string, Decode.field "text" Decode.string, Decode.field "id" Decode.string ])
 
         threads =
-            Decode.oneOf
-                [ Decode.field "threads" (Decode.oneOf [ Decode.map Just (Decode.list thread), Decode.map Just (Decode.field "threads" (Decode.list thread)), Decode.succeed Nothing ])
-                , Decode.succeed Nothing
-                ]
+            Decode.oneOf [ Decode.field "threads" (Decode.nullable (Decode.list thread)), Decode.succeed Nothing ]
     in
     Decode.map6 Worktree
         (field "path")
@@ -479,7 +495,17 @@ view model =
                                 (picked (OnWorktree host project.id worktree.path)
                                     [ attribute "label" (worktreeLabel worktree), attribute "data-kind" "worktree", attribute "data-path" worktree.relative ]
                                 )
-                                (List.map (\thread -> Html.node "cds-tree-node" [ attribute "label" ("Thread " ++ thread.title), attribute "data-kind" "thread" ] []) (Maybe.withDefault [] worktree.threads)
+                                (List.map
+                                    (\thread ->
+                                        Html.node "cds-tree-node"
+                                            [ attribute "label" ("Thread · " ++ thread.title)
+                                            , attribute "data-kind" "thread"
+                                            , attribute "data-thread" thread.id
+                                            , Html.Events.stopPropagationOn "click" (Decode.succeed ( ShowThread host project.id thread.id, True ))
+                                            ]
+                                            []
+                                    )
+                                    (Maybe.withDefault [] worktree.threads)
                                     ++ (case worktree.role of
                                             OfGoal goal ->
                                                 List.map (\agent -> Html.node "cds-tree-node" [ attribute "label" (agent.id ++ " · " ++ agent.task), attribute "data-kind" "agent" ] []) goal.agents
@@ -798,13 +824,34 @@ view model =
                                        , Html.h3 [ class "cds--type-heading-02" ] [ Html.text "Threads" ]
                                        , case worktree.threads of
                                             Just (first :: rest) ->
-                                                table "hosts-threads" [ "Thread", "Title" ] (List.map (\thread -> [ Html.code [] [ Html.text thread.id ], Html.text thread.title ]) (first :: rest))
+                                                table "hosts-threads"
+                                                    [ "Thread", "Id" ]
+                                                    (List.map
+                                                        (\thread ->
+                                                            [ Html.a
+                                                                [ attribute "href" "#"
+                                                                , attribute "data-thread" thread.id
+                                                                , Html.Events.preventDefaultOn "click" (Decode.succeed ( ShowThread host project thread.id, True ))
+                                                                ]
+                                                                [ Html.text
+                                                                    (if String.isEmpty thread.title then
+                                                                        "Untitled thread"
+
+                                                                     else
+                                                                        thread.title
+                                                                    )
+                                                                ]
+                                                            , Html.code [] [ Html.text thread.id ]
+                                                            ]
+                                                        )
+                                                        (first :: rest)
+                                                    )
 
                                             Just [] ->
-                                                Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "No threads on this branch yet." ]
+                                                Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "No threads started in or linked to this worktree yet." ]
 
                                             Nothing ->
-                                                Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "Threads appear here once the agents integration offers them." ]
+                                                Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "This project's core offers no threads." ]
                                        ]
                                 )
     in

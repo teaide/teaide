@@ -165,8 +165,10 @@ check(
 );
 const missing = cli(["stop", "g999", "--project", headless]);
 check("a goal that is not running is a typed exit code (4, not found)", missing.status === 4, `${missing.status} ${missing.err}`);
-const threads = cli(["threads", "--project", headless]);
-check("teaide threads before threads exist: exit 9, unsupported", threads.status === 9, `${threads.status} ${threads.err}`);
+const threads = cli(["threads", "--project", headless, "--json"]);
+check("teaide threads lists the project's Ask threads (none yet)", threads.status === 0 && Array.isArray(threads.json?.threads), `${threads.status} ${threads.out} ${threads.err}`);
+const usage = cli(["usage", "--project", headless, "--json"]);
+check("teaide usage counts the run's tokens", usage.status === 0 && usage.json?.tokens > 0, usage.out.slice(0, 200));
 
 // 2. Connecting: an unknown host key is refused, then trusted on purpose.
 if (transport === "sshd") {
@@ -220,7 +222,7 @@ const tool = (integration, name, args = {}) =>
       return answer.kind === "tool.answered" ? answer.payload.result : { refused: answer.payload.problem };
     },
     { integration, name, args },
-  );
+  ).catch(() => null);
 const hover = await until(async () => {
   const found = await tool("lsp", "lsp_hover", { path: "lib/utils.ts", line: 6, column: 17 });
   return /function cn/.test(found?.contents ?? "") ? found.contents : null;
@@ -229,11 +231,14 @@ check("the editor's hover comes from the language server on the remote", !!hover
 const terminal = await tool("terminal", "pty_run", { command: "pwd; echo remote-$((40+2))", timeout: 20 });
 check("a terminal runs in the remote project", (terminal?.transcript ?? "").includes(project) && (terminal?.transcript ?? "").includes("remote-42"), JSON.stringify(terminal).slice(0, 300));
 
-// 4. A goal on the remote; the ssh connection drops and comes back mid-goal; the goal goes on.
-const goal = cli(["run", "Fix the posts API crash after the Prisma migration", "--host", "teaide-remote", "--project", remoteProject, "--timeout", "120"]);
-check("a remote goal stops at the person's question: exit 7, needs the person", goal.status === 7 && goal.json?.outcome === "needs_person", `${goal.status} ${goal.out.slice(0, 300)}`);
-const goalId = goal.json?.goal ?? "g1";
-const question = (goal.json?.waiting ?? []).find((w) => w.waiting === "question")?.id;
+// 4. An Ask thread, then a goal started from it on the remote; the ssh connection drops and comes back mid-goal; the goal goes on.
+const asked = await tool("agents", "ask", { question: "Why does GET /api/posts fail after the migration?" });
+check("an Ask thread starts on the remote project", /^[0-9A-Z]{26}$/.test(asked?.thread ?? ""), JSON.stringify(asked).slice(0, 300));
+const started = await tool("agents", "start_goal", { text: "Fix the posts API crash after the Prisma migration", context: [{ kind: "thread", conversation: asked?.thread ?? "" }] });
+const goalId = started?.goal ?? "g1";
+const goal = cli(["wait", goalId, "--host", "teaide-remote", "--project", remoteProject, "--timeout", "120", "--json"]);
+check("teaide wait on the remote goal stops at the person's question: exit 7, needs the person", goal.status === 7 && goal.json?.outcome === "needs_you", `${goal.status} ${goal.out.slice(0, 300)}`);
+const question = await until(async () => ((await tool("agents", "waiting"))?.waiting ?? []).find((w) => w.waiting === "question")?.id, 30000);
 const before = (await tool("agents", "timeline", { id: goalId }))?.events?.length ?? 0;
 const killed = spawnSync("pgrep", ["-f", "--", "-M -N -S"], { encoding: "utf8" })
   .stdout.trim()
@@ -265,14 +270,29 @@ check(
 const tree = cli(["ls", "--host", "teaide-remote", "--project", remoteProject, "--json"]);
 const worktrees = tree.json?.worktrees ?? [];
 check("the remote project lists its main checkout, the goal's worktree and each agent's", worktrees.some((w) => w.kind === "main") && worktrees.some((w) => w.kind === "goal" && w.branch === `teaide/${goalId}`) && worktrees.some((w) => w.kind === "agent" && w.branch.startsWith(`teaide/${goalId}-a`)), tree.out.slice(0, 400));
+const linked = await until(async () => {
+  const listed = cli(["ls", "--host", "teaide-remote", "--project", remoteProject, "--json"]).json?.worktrees ?? [];
+  return listed.find((w) => w.kind === "agent" && (w.threads ?? []).some((t) => t.id === asked?.thread));
+}, 30000, 1000);
+check("the thread the goal started from shows on its agents' worktrees", !!linked, JSON.stringify(worktrees.map((w) => [w.relative, (w.threads ?? []).length])));
+const filtered = cli(["threads", "--host", "teaide-remote", "--project", remoteProject, "--worktree", linked?.relative ?? ".teaide/worktrees/none", "--json"]);
+check("teaide threads --worktree lists the thread linked to that agent worktree", filtered.status === 0 && (filtered.json?.threads ?? []).some((t) => t.id === asked?.thread), `${filtered.status} ${filtered.out.slice(0, 300)}`);
+const one = cli(["thread", asked?.thread ?? "", "--host", "teaide-remote", "--project", remoteProject, "--json"]);
+check("teaide thread shows the thread with its turns", one.status === 0 && JSON.stringify(one.json ?? {}).includes("GET /api/posts"), `${one.status} ${one.out.slice(0, 300)}`);
 await page.locator("cds-side-nav-link", { hasText: "Projects" }).click();
 check("the Projects view lists this machine's projects", !!(await until(() => page.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="project"]')].length > 0), 15000)));
 await page.locator('#hosts-tree cds-tree-node[data-kind="project"]').first().click();
 check("selecting the project shows its worktrees", !!(await until(() => page.evaluate(() => document.querySelectorAll("#hosts-worktrees cds-table-row").length >= 3), 15000)));
-await page.locator("#hosts-worktrees a", { hasText: /-a\d+$/ }).first().click();
-check("an agent worktree opens with its branch, its agent and its threads", !!(await until(() => page.evaluate(() => /teaide\/g\d+-a\d+/.test(document.querySelector("#hosts-worktree")?.innerText ?? "") && /Threads/.test(document.querySelector("#hosts-worktree")?.innerText ?? "")), 10000)));
+await page.locator("#hosts-refresh").click();
+await page.locator('#hosts-tree cds-tree-node[data-kind="project"]').first().click();
+await until(() => page.evaluate(() => document.querySelectorAll("#hosts-worktrees cds-table-row").length >= 3), 15000);
+await page.locator("#hosts-worktrees a", { hasText: (linked?.relative ?? "-a").split("/").pop() }).first().click();
+check("an agent worktree opens with its branch, its agent and its threads", !!(await until(() => page.evaluate(() => /teaide\/g\d+-a\d+/.test(document.querySelector("#hosts-worktree")?.innerText ?? "") && !!document.querySelector("#hosts-threads a[data-thread]")), 10000)));
 await page.locator("#hosts-terminal").click();
 check("a terminal opens in the agent worktree", !!(await until(() => page.evaluate(() => !!document.querySelector("#hosts-worktree x-terminal")), 10000)));
+await page.locator("#hosts-threads a[data-thread]").first().click();
+check("the agent worktree's thread opens in the conversation", !!(await until(() => page.evaluate(() => !!document.querySelector("#conversation-follow-up") && /GET \/api\/posts/.test(document.body.innerText)), 10000)));
+await page.keyboard.press("Escape");
 
 // 6. The local shell lists the remote host and opens its project.
 const local = cli(["open", headless, "--json"]);
@@ -282,7 +302,7 @@ await localPage.waitForSelector("cds-side-nav-link");
 await localPage.locator("cds-side-nav-link", { hasText: "Projects" }).click();
 check("the local Projects view shows the remote host as connected", !!(await until(() => localPage.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /teaide-remote.*connected/.test(n.getAttribute("label")))), 15000)));
 check("and lists the remote's projects under it", !!(await until(() => localPage.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /teaide-remote/.test(n.getAttribute("label")) && n.querySelector('cds-tree-node[data-kind="project"]'))), 15000)));
-await localPage.locator('#hosts-tree cds-tree-node[data-host="teaide-remote"] cds-tree-node[data-kind="project"]').first().click();
+await localPage.locator('#hosts-tree cds-tree-node[data-host="teaide-remote"] cds-tree-node[data-kind="project"]').first().dispatchEvent("click");
 const opened = context.waitForEvent("page", { timeout: 15000 }).catch(() => null);
 await localPage.locator("#hosts-open-project").click().catch(() => {});
 const tab = await opened;

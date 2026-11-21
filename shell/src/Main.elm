@@ -1812,6 +1812,9 @@ hostsDid ( hosts, commands, order ) model =
         Just (Hosts.OpenInCode path) ->
             Tuple.mapSecond (\command -> Cmd.batch (command :: sent)) (update (OpenFile path Nothing Nothing) { model | hosts = hosts })
 
+        Just (Hosts.OpenThread thread) ->
+            Tuple.mapSecond (\command -> Cmd.batch (command :: sent)) (update (FromThreads (Threads.Opened thread)) { model | hosts = hosts })
+
         Nothing ->
             ( { model | hosts = hosts }, Cmd.batch sent )
 

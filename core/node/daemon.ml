@@ -25,6 +25,7 @@ type host = {
   mutable channel : Lwt_process.process option;
   mutable master : Lwt_process.process_full option;
   mutable forwards : (int * string) list;  (** Remote ports forwarded through the current master, and their sockets. *)
+  forwarding : Lwt_mutex.t;  (** One forward is set up at a time, so two connections never race for one socket. *)
   proxies : (string, proxied) Hashtbl.t;
   mutable installed : string option;  (** The remote build this daemon installed or found. *)
 }
@@ -570,6 +571,7 @@ let ask t host request =
   answer
 
 let forward t host port =
+  Lwt_mutex.with_lock host.forwarding @@ fun () ->
   match List.assoc_opt port host.forwards with
   | Some path -> Lwt.return_ok path
   | None -> (
@@ -652,6 +654,7 @@ let made t (remote : Cli.remote) =
     channel = None;
     master = None;
     forwards = [];
+    forwarding = Lwt_mutex.create ();
     proxies = Hashtbl.create 4;
     installed = None;
   }
@@ -723,7 +726,7 @@ let rec handle t (request : Control.request) =
         | Some known when (match Option.map Link.state known.link with Some (Up | Down _ | Dialing _) -> `Live | Some (Closed _) | None -> `Idle) = `Live -> known
         | Some known ->
             release known;
-            let fresh = { (made t remote) with proxies = known.proxies } in
+            let fresh = { (made t remote) with proxies = known.proxies; forwarding = known.forwarding } in
             Hashtbl.replace t.hosts key fresh;
             fresh
         | None ->

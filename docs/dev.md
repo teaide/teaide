@@ -14,6 +14,23 @@ dune exec teaide -- ~/some/project
 
 `teaide` prints an address like `http://127.0.0.1:PORT/?token=…`; open it in a browser. The project log is written to `PROJECT/.teaide/log/`.
 
+### The `teaide` command line and the daemon
+`teaide FOLDER` (or `teaide core FOLDER`) still runs one core in the foreground. Every other verb talks to this machine's daemon, which starts by itself the first time a verb needs it (`--json` prints JSON):
+```
+teaide daemon start|status|stop [--keep-cores]|run|attach   # one daemon per machine and person, state in $TEAIDE_HOME (~/.teaide)
+teaide open [FOLDER]                     # open a project (a core per project), print its address
+teaide ls [--project P]                  # projects, their worktrees, goals and agents
+teaide run "goal" [--project P] [--timeout S] [--wait-person]   # headless: start, wait, print the timeline as JSON
+teaide attach|logs|wait|stop g3|a7       # follow, read, wait for, stop a goal or an agent
+teaide send q12 "answer"                 # answer an agent's question; teaide permit c42 once|always|deny answers a consent card
+teaide threads [--worktree W] [--branch B] | thread ID | usage
+teaide remote user@host[:port][/path]|user@host:path [--ssh-config F] [--remote-home D] [--accept-new] [--jump H] [--env NAME=VALUE]
+teaide hosts | disconnect HOST | version | bundle FILE.tar
+```
+`--project` takes a project id (`p2`) or folder (the current folder by default); `--host` sends the verb to a connected host. Exit codes: 0 done, 1 failed, 2 usage, 3 daemon unreachable, 4 not found, 5 refused, 6 goal failed, 7 needs the person, 8 timed out, 9 unsupported, 10 ssh failed, 11 unknown or changed host key, 12 no matching build for the remote, 13 ssh authentication failed. A CI job runs `teaide run "…" --project . --timeout 600` and reads the JSON; with `TEAIDE_HOME` in the job's workspace the daemon and its state stay there.
+
+`teaide remote` uses the person's own `ssh` (keys, agent, `~/.ssh/config` with ProxyJump, `known_hosts`; never a password). It copies this build to `<remote home>/versions/<build>` when the remote has the same OS and processor (checked with `sha256sum`/`shasum` against the manifest), starts or reuses the daemon there, and gives each remote project a loopback port here. For another platform, build TeaIDE there and run `teaide bundle FILE.tar`, then put the file at `~/.teaide/bundles/<os>-<arch>.tar` on this machine. Remote test: `cd test/e2e && node remote.mjs` (a user-mode `/usr/sbin/sshd` on a loopback port when it can run, else the stdio fixture `fixtures/fake-ssh.mjs`; it prints which).
+
 End-to-end test (live events, reload, core restart):
 
 ```
