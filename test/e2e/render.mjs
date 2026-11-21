@@ -1,0 +1,251 @@
+// The widget renderer under random trees and patch sequences (fast-check in headless Chrome): the shell's Widget module
+// draws the tree the display channel patches (display.js copies only along the edits' paths, so unchanged subtrees keep
+// their identity and their lazy nodes are skipped) next to the same tree drawn from scratch every step; the two DOMs
+// must be equal after every frame, and an item of a keyed list keeps its element when items move, come and go.
+// Usage: node render.mjs [build dir]. Needs $DARTEA (the renderer is compiled from test/e2e/render/Render.elm).
+import fc from "fast-check";
+import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const build = resolve(process.argv[2] ?? join(root, "_build/default"));
+const runs = 60 * Math.max(1, Number(process.env.PBT_COUNT ?? 1));
+const seed = Number(process.env.PBT_SEED ?? Date.now() % 2 ** 31);
+console.log(`PBT_SEED=${seed}`);
+
+const out = join(mkdtempSync(join(tmpdir(), "teaide-render-")), "render.js");
+execFileSync(process.env.DARTEA ?? join(homedir(), "Home/dartea/_build/default/bin/main.exe"), ["make", "Render.elm", `--output=${out}`], { cwd: join(here, "render"), stdio: ["ignore", "ignore", "inherit"] });
+const oracle = join(build, "test/pbt/oracle/oracle.exe");
+const diffs = (pairs) =>
+  pairs.length === 0
+    ? []
+    : execFileSync(oracle, { input: pairs.map(([old, fresh]) => JSON.stringify({ diff: [JSON.stringify(old), JSON.stringify(fresh)] })).join("\n") + "\n", encoding: "utf8" })
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).edits);
+
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await browser.newPage();
+const errors = [];
+page.on("pageerror", (error) => errors.push(String(error)));
+await page.setContent('<!doctype html><div id="main"></div>');
+await page.addScriptTag({ content: readFileSync(out, "utf8") });
+await page.addScriptTag({ content: readFileSync(join(root, "shell/www/display.js"), "utf8") });
+await page.evaluate(() => {
+  window.app = Dartea.Render.init({ node: document.getElementById("main") });
+  window.painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  window.keyedElements = () => {
+    const found = new Map();
+    for (const list of document.querySelectorAll("#patched .w-keyed"))
+      for (const element of list.children) {
+        const key = element.querySelector(".cds--type-heading-compact-01")?.textContent ?? "";
+        found.set(key, [...(found.get(key) ?? []), element]);
+      }
+    return found;
+  };
+});
+
+const word = fc.constantFrom("alpha", "beta", "gamma", "a longer phrase of words", "delta", "x");
+const leaf = fc.oneof(
+  fc.tuple(fc.constantFrom("Normal", "Muted", "Accent", "Good", "Attention", "Danger"), word).map(([tone, text]) => ["Text", tone, text]),
+  word.map((text) => ["Heading", text]),
+  word.map((text) => ["Label", text]),
+  word.map((text) => ["Code", text]),
+  fc.tuple(fc.constantFrom("Running", "Queued", "Done", "NeedsYou", "Failed", "Stopped"), word).map(([state, text]) => ["Status", state, text]),
+  fc.tuple(fc.constantFrom("Red", "Blue", "Green", "Gray"), word).map(([color, label]) => ["Tag", { color, label }]),
+);
+const { widget } = fc.letrec((tie) => ({
+  widget: fc.oneof(
+    { depthSize: "small", withCrossShrink: true },
+    leaf,
+    fc.tuple(fc.constantFrom("Row", "Column"), fc.array(tie("widget"), { maxLength: 4 })).map(([direction, children]) => ["Stack", direction, children]),
+    fc.array(tie("widget"), { maxLength: 3 }).map((children) => ["Tile", children]),
+    fc.tuple(word, tie("widget")).map(([title, body]) => ["Card", { title, body, footer: [] }]),
+    fc.array(fc.tuple(fc.integer({ min: 1, max: 16 }), tie("widget")), { maxLength: 3 }).map((cells) => ["Grid", cells.map(([span, body]) => ({ span, body }))]),
+    fc.array(fc.array(fc.oneof(leaf, fc.array(leaf, { maxLength: 3 }).map((items) => ["Stack", "Row", items])), { minLength: 2, maxLength: 2 }), { maxLength: 4 }).map((rows) => ["Table", { columns: ["One", "Two"], rows }]),
+    fc.tuple(word, word, fc.array(tie("widget"), { maxLength: 3 })).map(([title, subtitle, rest]) => ["Stack", "Column", [["PageHeader", { title, subtitle, actions: [] }], ...rest]]),
+    fc.tuple(word, fc.array(tie("widget"), { maxLength: 3 })).map(([title, rest]) => ["Screen", { title, body: ["Stack", "Column", rest] }]),
+  ),
+}));
+const item = (key, body) => ({ key, body: ["Stack", "Column", [["Label", key], body]] });
+const keys = fc.uniqueArray(fc.integer({ min: 0, max: 30 }).map((n) => `key-${n}`), { maxLength: 8 });
+const start = fc.tuple(keys, widget, fc.array(widget, { maxLength: 3 })).chain(([names, rest, more]) =>
+  fc.tuple(fc.array(widget, { minLength: names.length, maxLength: names.length }), fc.constant(names), fc.constant(rest), fc.constant(more)).map(([bodies, names, rest, more]) => [
+    "Stack",
+    "Column",
+    [["Keyed", names.map((name, at) => item(name, bodies[at]))], rest, ...more],
+  ]),
+);
+const change = (tree) => {
+  const items = tree[2][0][1];
+  return fc.oneof(
+    fc.tuple(fc.nat(), fc.nat()).map(([from, to]) => {
+      if (items.length < 2) return tree;
+      const moved = items.slice();
+      moved.splice(to % moved.length, 0, ...moved.splice(from % moved.length, 1));
+      return ["Stack", "Column", [["Keyed", moved], ...tree[2].slice(1)]];
+    }),
+    fc.tuple(fc.nat(), fc.integer({ min: 31, max: 60 }), widget).map(([at, n, body]) => {
+      const name = `key-${n}`;
+      if (items.some((each) => each.key === name)) return tree;
+      const grown = items.slice();
+      grown.splice(at % (grown.length + 1), 0, item(name, body));
+      return ["Stack", "Column", [["Keyed", grown], ...tree[2].slice(1)]];
+    }),
+    fc.nat().map((at) => (items.length === 0 ? tree : ["Stack", "Column", [["Keyed", items.filter((_, index) => index !== at % items.length)], ...tree[2].slice(1)]])),
+    fc.tuple(fc.nat(), widget).map(([at, body]) =>
+      items.length === 0 ? tree : ["Stack", "Column", [["Keyed", items.map((each, index) => (index === at % items.length ? item(each.key, body) : each))], ...tree[2].slice(1)]],
+    ),
+    widget.map((rest) => ["Stack", "Column", [tree[2][0], rest, ...tree[2].slice(2)]]),
+  );
+};
+const sequence = start.chain((first) =>
+  fc.integer({ min: 1, max: 6 }).chain((length) =>
+    Array.from({ length }).reduce((sofar) => sofar.chain((trees) => change(trees[trees.length - 1]).map((next) => [...trees, next])), fc.constant([first])),
+  ),
+);
+
+let failures = 0;
+let step = 0;
+const check = async (name, arbitrary, predicate) => {
+  const outcome = await fc.check(fc.asyncProperty(arbitrary, predicate), { numRuns: runs, seed });
+  if (outcome.failed) failures += 1;
+  console.log(outcome.failed ? `FAIL  ${name}\n${fc.defaultReportMessage(outcome)}` : `ok    ${name}`);
+};
+
+await check("a tree patched frame by frame draws the same DOM as the same tree drawn from scratch, keyed items keeping their elements", sequence, async (trees) => {
+  const edits = diffs(trees.slice(1).map((tree, at) => [trees[at], tree]));
+  const verdicts = await page.evaluate(
+    async ({ trees, edits, from }) => {
+      const found = [];
+      let held = JSON.parse(JSON.stringify(trees[0]));
+      for (let at = 0; at < trees.length; at++) {
+        if (at > 0) held = TeaideDisplay.patched(held, JSON.parse(JSON.stringify(edits[at - 1])));
+        const before = window.keyedElements();
+        app.ports.trees.send({ step: from + at, patched: held, fresh: JSON.parse(JSON.stringify(trees[at])) });
+        await window.painted();
+        const after = window.keyedElements();
+        const kept = [...after].filter(([key]) => before.has(key)).every(([key, elements]) => elements.every((element, copy) => before.get(key)[copy] === element));
+        const patchedHtml = document.getElementById("patched").innerHTML;
+        const freshHtml = document.getElementById("fresh").innerHTML;
+        found.push({ same: patchedHtml === freshHtml, kept, patchedHtml: patchedHtml.slice(0, 400), freshHtml: freshHtml.slice(0, 400) });
+      }
+      return found;
+    },
+    { trees, edits, from: step },
+  );
+  step += trees.length + 1;
+  const bad = verdicts.find((verdict) => !verdict.same || !verdict.kept);
+  if (bad !== undefined) console.log(JSON.stringify(bad));
+  return bad === undefined;
+});
+
+await check(
+  "any widget tree, a screen with a page header included, draws node by node exactly as it draws whole",
+  fc.array(fc.oneof(widget, fc.tuple(word, word, fc.array(widget, { maxLength: 4 })).map(([title, subtitle, rest]) => ["Screen", { title, body: ["Stack", "Column", [["PageHeader", { title, subtitle, actions: [] }], ...rest]] }])), { minLength: 1, maxLength: 4 }),
+  async (trees) => {
+    const edits = diffs(trees.slice(1).map((tree, at) => [trees[at], tree]));
+    const same = await page.evaluate(
+      async ({ trees, edits, from }) => {
+        let held = JSON.parse(JSON.stringify(trees[0]));
+        const found = [];
+        for (let at = 0; at < trees.length; at++) {
+          if (at > 0) held = TeaideDisplay.patched(held, JSON.parse(JSON.stringify(edits[at - 1])));
+          app.ports.trees.send({ step: from + at, patched: held, fresh: JSON.parse(JSON.stringify(trees[at])) });
+          await window.painted();
+          found.push(document.getElementById("patched").innerHTML === document.getElementById("fresh").innerHTML);
+        }
+        return found;
+      },
+      { trees, edits, from: step },
+    );
+    step += trees.length + 1;
+    return same.every(Boolean);
+  },
+);
+
+await check("applying the display channel's edits gives the tree the core drew", sequence, async (trees) => {
+  const edits = diffs(trees.slice(1).map((tree, at) => [trees[at], tree]));
+  const ends = await page.evaluate(
+    ({ trees, edits }) => edits.reduce((held, edit) => TeaideDisplay.patched(held, edit), JSON.parse(JSON.stringify(trees[0]))),
+    { trees, edits },
+  );
+  return isDeepStrictEqual(ends, trees[trees.length - 1]);
+});
+
+await check("a change inside one keyed item mutates only that item's elements", fc.tuple(start, fc.nat(), widget), async ([tree, at, body]) => {
+  const items = tree[2][0][1];
+  if (items.length === 0) return true;
+  const index = at % items.length;
+  const next = ["Stack", "Column", [["Keyed", items.map((each, place) => (place === index ? item(each.key, body) : each))], ...tree[2].slice(1)]];
+  const [edits] = diffs([[tree, next]]);
+  const outside = await page.evaluate(
+    async ({ tree, edits, key, from }) => {
+      const held = JSON.parse(JSON.stringify(tree));
+      app.ports.trees.send({ step: from, patched: held, fresh: held });
+      await window.painted();
+      const targets = window.keyedElements().get(key) ?? [];
+      const records = [];
+      const observer = new MutationObserver((found) => records.push(...found));
+      observer.observe(document.getElementById("patched"), { childList: true, subtree: true, attributes: true, characterData: true });
+      app.ports.trees.send({ step: from, patched: TeaideDisplay.patched(held, edits), fresh: held });
+      await window.painted();
+      observer.disconnect();
+      return records.filter((record) => !targets.some((target) => target.contains(record.target) || record.target === target.parentNode)).map((record) => `${record.type} ${record.target.nodeName}`);
+    },
+    { tree, edits, key: items[index].key, from: step },
+  );
+  step += 1;
+  if (outside.length > 0) console.log(outside.slice(0, 5).join(", "));
+  return outside.length === 0;
+});
+
+{
+  const big = ["Stack", "Column", [["Keyed", Array.from({ length: 150 }, (_, n) => item(`key-${n}`, ["Stack", "Row", [["Text", "Normal", `row ${n}`], ["Table", { columns: ["One", "Two"], rows: Array.from({ length: 5 }, (_, r) => [["Text", "Muted", `cell ${n}.${r}`], ["Status", "Done", "ok"]]) }]]]))]]];
+  const next = JSON.parse(JSON.stringify(big));
+  next[2][0][1][75].body[2][1][2][0][2] = "row 75 changed";
+  const [edits] = diffs([[big, next]]);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const scripted = async () => 1000 * (await cdp.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "ScriptDuration").value;
+  const timings = [];
+  for (let round = 0; round < 7; round++) {
+    await page.evaluate(async ({ big, from }) => {
+      window.held = JSON.parse(JSON.stringify(big));
+      app.ports.trees.send({ step: from, patched: window.held, fresh: null });
+      await window.painted();
+    }, { big, from: step });
+    const before = await scripted();
+    await page.evaluate(async (edits) => {
+      app.ports.trees.send({ step: -1, patched: TeaideDisplay.patched(window.held, edits), fresh: null });
+      await window.painted();
+    }, edits);
+    timings.push((await scripted()) - before);
+    step += 1;
+  }
+  const whole = [];
+  for (let round = 0; round < 3; round++) {
+    const before = await scripted();
+    await page.evaluate(async ({ big, from }) => {
+      app.ports.trees.send({ step: from, patched: JSON.parse(JSON.stringify(big)), fresh: null });
+      await window.painted();
+    }, { big, from: step });
+    whole.push((await scripted()) - before);
+    step += 1;
+  }
+  const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  console.log(`one leaf of a 150-item widget (~${JSON.stringify(big).length} bytes): script ${median(timings).toFixed(2)} ms median (${timings.map((t) => t.toFixed(1)).join(", ")}); the whole tree new: ${median(whole).toFixed(2)} ms`);
+  const ok = median(timings) <= 1;
+  if (!ok) failures += 1;
+  console.log(`${ok ? "ok  " : "FAIL"}  one leaf of one widget changes: render work <= 1 ms — ${median(timings).toFixed(2)} ms`);
+}
+
+console.log(errors.length === 0 ? "ok    no page errors" : `FAIL  page errors: ${errors.slice(0, 3).join(" | ")}`);
+await browser.close();
+process.exit(failures === 0 && errors.length === 0 ? 0 : 1);

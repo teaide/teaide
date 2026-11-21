@@ -163,7 +163,7 @@ Event kinds in the first version:
 | `budget.tick` | Token spending |
 | `widget.installed`, `widget.msg`, `widget.cmd` | Widgets |
 
-Additionally for widgets and data sources: `source.patch` (rows of a `Bus` source changed), `widget.failed` (the file failed the type or permission check). `widget.tree` and `widget.patch` (the core sent a widget tree or a diff of it) go over the display channel, not the log.
+Additionally for widgets and data sources: `source.patch` (rows of a `Bus` source changed), `widget.failed` (the file failed the type or permission check), `widget.live` (a build's first view drew: a screen with its title or a card, and whether it holds a terminal, finds in files or embeds other widgets). A widget's tree goes over the display channel as `display.frame {surface, version, base, edits}`, not the log.
 
 For the workspace (`docs/os.md` §10): `layout.committed`, `workspace.built`, `workspace.failed`, `workspace.fell_back`, `process.spawned`, `process.signalled`, `process.exited`, `usage.sampled`, `pack.installed`, `pack.removed`, `access.requested`, `access.granted`, `model.picked`, `decision.proposed`, `decision.applied`.
 

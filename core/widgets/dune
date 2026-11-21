@@ -4,6 +4,7 @@
  (libraries
   protocol
   log
+  display
   integration
   telemetry
   workspace

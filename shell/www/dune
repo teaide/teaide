@@ -17,6 +17,7 @@
   workbench.css
   mobile.css
   connect.js
+  display.js
   sw.js
   manifest.webmanifest
   (source_tree icons)

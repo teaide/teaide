@@ -175,7 +175,8 @@ let () =
       in
       let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
-      let host = Widgets.Host.create log ~hub ~project ~session ~packs:[] in
+      let display = Display.create () in
+      let host = Widgets.Host.create log ~hub ~project ~session ~packs:[] ~display in
       let agents = Agents.create log ~session ~project ~hub in
       Result.iter
         (fun converse ->
@@ -222,7 +223,7 @@ let () =
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
-              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host })
+              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
              Integration.Hub.serving hub ~origin:started.origin;

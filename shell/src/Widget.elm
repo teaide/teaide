@@ -1,11 +1,13 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, stateWord, statusTag, view)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Html.Keyed
+import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Board exposing (Hosted)
 import Dict exposing (Dict)
 import Markdown
 import Patch
@@ -216,15 +218,25 @@ type alias Item msg =
     { label : String, onPress : msg }
 
 
-{-| How a decoded tree reaches the core: its id scope, its events, the trees it embeds, how the person folded tree branches, and the compositor's part when the tree is drawn where the person can arrange it.
+{-| The drawing program's message constructors and embed drawer; a top-level constant, so lazy nodes can skip.
+-}
+type Hooks msg
+    = Hooks
+        { press : String -> List Encode.Value -> msg
+        , submit : String -> List Encode.Value -> String -> msg
+        , fold : String -> Fold -> msg
+        , embedded : Wiring msg -> String -> String -> Widget msg
+        }
+
+
+{-| How a tree reaches the core; every field is kept between views, so `Html.Lazy` skips unchanged `Wired` nodes.
 -}
 type alias Wiring msg =
-    { scope : String
-    , press : List Encode.Value -> msg
-    , submit : List Encode.Value -> String -> msg
-    , embed : String -> String -> Widget msg
+    { hooks : Hooks msg
+    , widget : String
+    , scope : String
     , folds : Dict String Fold
-    , fold : String -> Fold -> msg
+    , embeds : Dict String Hosted
     , compositor : Maybe (Compositor msg)
     }
 
@@ -379,6 +391,9 @@ type Widget msg
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
     | PaneBar (List (Widget msg))
+    | Keyed (List ( String, Widget msg ))
+    | KeyedTable { columns : List String, rows : List ( String, List (Widget msg) ) }
+    | Wired (Wiring msg) (List Encode.Value) Decode.Value
 
 
 view : Widget msg -> Html msg
@@ -397,7 +412,7 @@ view widget =
                                 ( direction
                                 , List.filterMap
                                     (\child ->
-                                        case child of
+                                        case peek child of
                                             Stack Column ((Label title) :: _) ->
                                                 Just title
 
@@ -491,7 +506,7 @@ view widget =
                 Fits
 
         fitting content =
-            case content of
+            case peek content of
                 Text _ value ->
                     worded value
 
@@ -572,7 +587,7 @@ view widget =
                 (List.range 0 (List.foldl (\row widest -> max widest (List.length row)) (List.length columns) body - 1))
 
         cell content =
-            case content of
+            case peek content of
                 Button _ ->
                     quiet "sm" "danger-ghost" "ghost" content
 
@@ -990,6 +1005,34 @@ view widget =
                     ]
                 )
 
+        KeyedTable table ->
+            let
+                classes =
+                    fits table.columns (List.map Tuple.second table.rows)
+
+                count =
+                    List.length table.rows
+            in
+            paged count
+                (Html.div [ class "w-table" ]
+                    [ Html.node "cds-table"
+                        [ attribute "size" "sm" ]
+                        [ Html.node "cds-table-head"
+                            []
+                            [ Html.node "cds-table-header-row" [] (List.map2 (\fit name -> Html.node "cds-table-header-cell" [ class fit ] [ Html.text name ]) classes table.columns) ]
+                        , Html.Keyed.node "cds-table-body"
+                            []
+                            (List.indexedMap
+                                (\index ( rowKey, row ) -> ( rowKey, Html.node "cds-table-row" (pagedItem count index) (List.map2 (\fit item -> Html.node "cds-table-cell" [ class fit ] [ cell item ]) classes row) ))
+                                table.rows
+                            )
+                        ]
+                    ]
+                )
+
+        Keyed items ->
+            Html.Keyed.node "div" [ class "cds--stack-vertical cds--stack-scale-3 w-keyed" ] (List.map (\( itemKey, body ) -> ( itemKey, view body )) items)
+
         Code code ->
             Html.node "cds-code-snippet"
                 [ attribute "type"
@@ -1039,7 +1082,7 @@ view widget =
                     [ class
                         (List.foldl
                             (\item row ->
-                                case item.body of
+                                case peek item.body of
                                     Tile _ ->
                                         row
 
@@ -1065,10 +1108,10 @@ view widget =
                                         ++ String.fromInt (clamp 1 16 item.span)
                                     )
                                 ]
-                                [ case item.body of
+                                [ case peek item.body of
                                     Embedded embedded ->
                                         view
-                                            (case embedded.body of
+                                            (case peek embedded.body of
                                                 Stack Column ((Label title) :: rest) ->
                                                     Card { title = title, body = Embedded { embedded | body = Stack Column rest }, footer = [] }
 
@@ -1434,7 +1477,7 @@ view widget =
                     (\node ->
                         ( node.id
                         , Html.div [ attribute "slot" ("node-" ++ node.id), class "w-board-node" ]
-                            [ case node.body of
+                            [ case peek node.body of
                                 Sticky _ ->
                                     view node.body
 
@@ -1513,7 +1556,10 @@ view widget =
                 ]
 
         Embedded embedded ->
-            Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ view embedded.body ]
+            Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ surface embedded.name, view embedded.body ]
+
+        Wired wiring path json ->
+            Html.Lazy.lazy8 wired wiring.hooks wiring.widget wiring.scope wiring.folds wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json
 
         Terminal terminal ->
             Html.node "x-terminal"
@@ -1835,7 +1881,7 @@ view widget =
                     (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text card.title ]
                         :: Html.div [ class "w-card-body w-card-scroll" ]
                             [ view
-                                (case card.body of
+                                (case peek card.body of
                                     Stack Column ((Label label) :: rest) ->
                                         if label == card.title then
                                             Stack Column rest
@@ -1844,7 +1890,7 @@ view widget =
                                             card.body
 
                                     Embedded embedded ->
-                                        case embedded.body of
+                                        case peek embedded.body of
                                             Stack Column ((Label label) :: rest) ->
                                                 if label == card.title then
                                                     Embedded { embedded | body = Stack Column rest }
@@ -1958,7 +2004,7 @@ view widget =
 
 quiet : String -> String -> String -> Widget msg -> Html msg
 quiet size danger plain content =
-    case content of
+    case peek content of
         Button button ->
             Html.node "cds-button"
                 [ attribute "kind"
@@ -1985,7 +2031,7 @@ present : List (Widget msg) -> List (Widget msg)
 present children =
     List.concatMap
         (\child ->
-            case child of
+            case peek child of
                 Stack direction items ->
                     case present items of
                         [] ->
@@ -2034,9 +2080,9 @@ page : Widget msg -> Html msg
 page widget =
     let
         ( title, inner ) =
-            case widget of
+            case peek widget of
                 Screen screen ->
-                    ( screen.title, screen.body )
+                    ( screen.title, peek screen.body )
 
                 other ->
                     ( "", other )
@@ -2053,7 +2099,7 @@ page widget =
             present
                 (List.concatMap
                     (\section ->
-                        case section of
+                        case peek section of
                             Stack Column items ->
                                 items
 
@@ -2062,10 +2108,13 @@ page widget =
                     )
                     sections
                 )
+
+        last =
+            List.map peek (List.take 1 (List.reverse flat))
     in
     Html.div [ class "w-page" ]
         [ pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
-        , case ( flat, List.reverse flat ) of
+        , case ( List.map peek flat, last ) of
             ( [ Canvas _ ], _ ) ->
                 Html.div [ class "w-page-canvas" ] (List.map view flat)
 
@@ -2088,7 +2137,52 @@ page widget =
 
 fromWire : Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
 fromWire wiring path =
+    decoded (Levels 2) wiring path
+
+
+whole : Wiring msg -> Decode.Decoder (Widget msg)
+whole wiring =
+    decoded Whole wiring []
+
+
+{-| How deep a decoder goes before it leaves nodes `Wired`.
+-}
+type Depth
+    = Levels Int
+    | Whole
+
+
+peek : Widget msg -> Widget msg
+peek widget =
+    case opened widget of
+        Stack direction (first :: rest) ->
+            Stack direction (opened first :: rest)
+
+        decodedNode ->
+            decodedNode
+
+
+opened : Widget msg -> Widget msg
+opened widget =
+    case widget of
+        Wired wiring path json ->
+            Result.withDefault (Code ("This part of the widget does not decode: " ++ Encode.encode 0 json)) (Decode.decodeValue (decoded (Levels 2) wiring path) json)
+
+        _ ->
+            widget
+
+
+wired : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
+wired hooks widget scope folds embeds compositor path json =
+    view (opened (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
+
+
+decoded : Depth -> Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
+decoded depth wiring path =
     let
+        (Hooks hooks) =
+            wiring.hooks
+
         at index decoder =
             Decode.index index decoder
 
@@ -2099,7 +2193,15 @@ fromWire wiring path =
             Encode.string
 
         child steps =
-            Decode.lazy (\_ -> fromWire wiring (path ++ steps))
+            case depth of
+                Levels 1 ->
+                    Decode.map (Wired wiring (path ++ steps)) Decode.value
+
+                Levels levels ->
+                    Decode.lazy (\_ -> decoded (Levels (levels - 1)) wiring (path ++ steps))
+
+                Whole ->
+                    Decode.lazy (\_ -> decoded Whole wiring (path ++ steps))
 
         text name =
             Decode.field name Decode.string
@@ -2114,10 +2216,10 @@ fromWire wiring path =
             Decode.field name (Decode.list Decode.string)
 
         pressed steps =
-            wiring.press (path ++ steps)
+            hooks.press wiring.widget (path ++ steps)
 
         sent steps =
-            wiring.submit (path ++ steps)
+            hooks.submit wiring.widget (path ++ steps)
 
         nullary decoders =
             Decode.string
@@ -2329,6 +2431,16 @@ fromWire wiring path =
                     "Code" ->
                         Decode.map Code (at 1 Decode.string)
 
+                    "Keyed" ->
+                        Decode.map Keyed (at 1 (indexed (\index -> Decode.map2 Tuple.pair (text "key") (Decode.field "body" (child [ int 1, int index, key "body" ])))))
+
+                    "KeyedTable" ->
+                        at 1
+                            (Decode.map2 (\names rows -> KeyedTable { columns = names, rows = rows })
+                                (strings "columns")
+                                (Decode.field "rows" (indexed (\row -> Decode.map2 Tuple.pair (text "key") (Decode.field "cells" (indexed (\at_ -> child [ int 1, key "rows", int row, key "cells", int at_ ]))))))
+                            )
+
                     "Tooltip" ->
                         at 1 (Decode.map2 (\term definition -> Tooltip { term = term, definition = definition }) (text "term") (text "definition"))
 
@@ -2370,7 +2482,7 @@ fromWire wiring path =
 
                     "Tree" ->
                         at 1
-                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.folds, onFold = wiring.fold })
+                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.folds, onFold = hooks.fold })
                                 (text "label")
                                 (Decode.field "branches" (Decode.list (branchOf ())))
                             )
@@ -2654,7 +2766,7 @@ fromWire wiring path =
                         at 1 (Decode.map2 (\tabs selected -> TabNav { tabs = tabs, selected = selected, onSelect = sent [ int 1, key "onSelect" ] }) (strings "tabs") (text "selected"))
 
                     "Embed" ->
-                        Decode.map (\name -> Embedded { name = name, body = wiring.embed scoped name }) (at 1 Decode.string)
+                        Decode.map (\name -> Embedded { name = name, body = hooks.embedded wiring scoped name }) (at 1 Decode.string)
 
                     "Split" ->
                         at 1
@@ -2848,6 +2960,9 @@ iconOf =
 actionOf : Wiring msg -> List Encode.Value -> Decode.Decoder (Maybe msg)
 actionOf wiring path =
     let
+        (Hooks hooks) =
+            wiring.hooks
+
         local act =
             Decode.succeed (Maybe.map (\compositor -> compositor.act act) wiring.compositor)
 
@@ -2859,7 +2974,7 @@ actionOf wiring path =
             (\tag ->
                 case tag of
                     "Tell" ->
-                        Decode.succeed (Just (wiring.press (path ++ [ Encode.int 1 ])))
+                        Decode.succeed (Just (hooks.press wiring.widget (path ++ [ Encode.int 1 ])))
 
                     "Show" ->
                         named ShowView
@@ -2902,6 +3017,11 @@ actionOf wiring path =
             )
 
 
+surface : String -> Html msg
+surface name =
+    Html.node "x-surface" [ attribute "surface" name ] []
+
+
 icon : String -> List (Html.Attribute msg) -> Html msg
 icon name attributes =
     Html.node "x-icon" (property "glyph" (Encode.string name) :: attributes) []
@@ -2914,15 +3034,15 @@ glyph name =
 
 compact : Widget msg -> Widget msg
 compact widget =
-    case widget of
+    case peek widget of
         Screen screen ->
             compact screen.body
 
         Stack direction ((PageHeader header) :: rest) ->
             Stack direction (Stack Row (Label header.title :: header.actions) :: rest)
 
-        _ ->
-            widget
+        decoded ->
+            decoded
 
 
 iconName : Icon -> String

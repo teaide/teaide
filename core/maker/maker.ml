@@ -63,7 +63,7 @@ let ask log ~project ~reply wish =
               (fun (event : Protocol.event) ->
                 match event.body with
                 | Widget_failed { widget = Widget_id widget; failure } when widget = name -> Some (Breaks failure)
-                | Widget_tree { widget = Widget_id widget; _ } when widget = name -> Some Runs
+                | Widget_live { widget = Widget_id widget; _ } when widget = name -> Some Runs
                 | _ -> None)
               events
           in

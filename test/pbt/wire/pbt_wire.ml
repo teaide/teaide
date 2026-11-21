@@ -77,8 +77,8 @@ let () =
         Gen.(oneof [ float; oneof_list [ Float.nan; Float.infinity; Float.neg_infinity; 1e15; -0. ] ])
         (fun number ->
           let tree = Wire.json (V_record [ ("ratio", V_number number) ]) in
-          let event = Protocol.{ seq = 1; ts = 0.; session = Session_id "s"; body = Widget_tree { widget = Widget_id "w"; tree } } in
-          match Yojson.Safe.to_string ~std:true (Protocol.event_to_json event) with
+          let frame = Protocol.Display_frame { surface = Widget_id "w"; version = 1; base = 0; edits = `List [ `Assoc [ ("path", `List []); ("set", tree) ] ] } in
+          match Yojson.Safe.to_string ~std:true (Protocol.inbound_to_json (Replied frame)) with
           | _ -> true
           | exception Yojson.Json_error report -> Test.fail_reportf "%s" report);
     ]

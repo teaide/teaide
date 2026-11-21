@@ -9,11 +9,13 @@ module Board exposing
     , Goal
     , Pending(..)
     , Phase(..)
+    , Frame
     , Hosted
     , Resolution(..)
     , Shown(..)
     , agentsOf
     , apply
+    , displayed
     , empty
     , pendingFor
     , queue
@@ -22,7 +24,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, RuleApplied, Side, StopCause, WidgetFailure, WidgetId, agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
+import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, RuleApplied, Side, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
 
 
 type Phase
@@ -83,14 +85,24 @@ type Pending
     | Clash Conflict
 
 
+{-| What became of a widget the last time it was built.
+-}
 type Shown
     = Building
-    | Drawn Decode.Value
+    | Live
     | Broken WidgetFailure
 
 
+{-| A widget as the log tells it, with the latest tree the display channel delivered.
+-}
 type alias Hosted =
-    { id : WidgetId, title : String, source : String, shown : Shown }
+    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart }
+
+
+{-| A surface's tree as the display channel delivered it.
+-}
+type alias Frame =
+    { surface : WidgetId, tree : Decode.Value }
 
 
 type alias Board =
@@ -360,16 +372,24 @@ settle body board =
                 key =
                     widgetIdToString installed.widget
 
-                kept =
-                    case Maybe.map .shown (Dict.get key board.hosted) of
-                        Just (Drawn tree) ->
-                            Drawn tree
-
-                        _ ->
-                            Building
+                previous =
+                    Maybe.withDefault (unknown installed.widget) (Dict.get key board.hosted)
             in
             { board
-                | hosted = Dict.insert key { id = installed.widget, title = installed.title, source = installed.source, shown = kept } board.hosted
+                | hosted =
+                    Dict.insert key
+                        { previous
+                            | title = installed.title
+                            , source = installed.source
+                            , shown =
+                                case previous.shown of
+                                    Live ->
+                                        Live
+
+                                    _ ->
+                                        Building
+                        }
+                        board.hosted
                 , hostedOrder =
                     if Dict.member key board.hosted then
                         board.hostedOrder
@@ -384,7 +404,7 @@ settle body board =
                     widgetIdToString failed.widget
 
                 previous =
-                    Maybe.withDefault { id = failed.widget, title = key, source = "", shown = Building } (Dict.get key board.hosted)
+                    Maybe.withDefault (unknown failed.widget) (Dict.get key board.hosted)
             in
             { board
                 | hosted = Dict.insert key { previous | shown = Broken failed.failure } board.hosted
@@ -396,11 +416,23 @@ settle body board =
                         board.hostedOrder ++ [ failed.widget ]
             }
 
-        WidgetTree drawn ->
-            { board | hosted = Dict.update (widgetIdToString drawn.widget) (Maybe.map (\w -> { w | shown = Drawn drawn.tree })) board.hosted }
+        WidgetLive live ->
+            let
+                key =
+                    widgetIdToString live.widget
 
-        WidgetPatch _ ->
-            board
+                previous =
+                    Maybe.withDefault (unknown live.widget) (Dict.get key board.hosted)
+            in
+            { board
+                | hosted = Dict.insert key { previous | shown = Live, shape = live.shape, parts = live.parts } board.hosted
+                , hostedOrder =
+                    if Dict.member key board.hosted then
+                        board.hostedOrder
+
+                    else
+                        board.hostedOrder ++ [ live.widget ]
+            }
 
         PersonInvited _ ->
             board
@@ -461,6 +493,36 @@ settle body board =
 
         Unknown _ ->
             board
+
+
+unknown : WidgetId -> Hosted
+unknown id =
+    { id = id, title = widgetIdToString id, source = "", shown = Building, tree = Nothing, shape = CardShape, parts = [] }
+
+
+displayed : List Frame -> Board -> Board
+displayed frames board =
+    List.foldl
+        (\frame known ->
+            let
+                key =
+                    widgetIdToString frame.surface
+
+                previous =
+                    Maybe.withDefault (unknown frame.surface) (Dict.get key known.hosted)
+            in
+            { known
+                | hosted = Dict.insert key { previous | tree = Just frame.tree } known.hosted
+                , hostedOrder =
+                    if Dict.member key known.hosted then
+                        known.hostedOrder
+
+                    else
+                        known.hostedOrder ++ [ frame.surface ]
+            }
+        )
+        board
+        frames
 
 
 widgets : Board -> List Hosted

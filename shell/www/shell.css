@@ -80,6 +80,8 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 /* A card far from the viewport holds a skeleton of its last height (or 32 rem) until it comes near (x-lazy);
    offscreen skeletons are not rendered, so they do not animate */
 x-lazy { display: block; }
+/* A surface's marker for the display channel; it draws nothing (display.js). */
+x-surface { display: contents; }
 .w-unseen { block-size: var(--w-lazy-size, 32rem); max-block-size: 40rem; content-visibility: auto; }
 
 /* Agents board */

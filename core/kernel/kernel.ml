@@ -77,7 +77,7 @@ let handle t elsewhere ~reply (command : Protocol.command) =
     | Workspace.Too_large size -> problem (File_too_large { path = Workspace.Path.relative path; size })
   in
   match command with
-  | Log_since _ | Source_watch _ -> Lwt.return_unit
+  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ -> Lwt.return_unit
   | Widget_event { widget; path; text } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit

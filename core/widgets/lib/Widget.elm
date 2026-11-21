@@ -83,6 +83,8 @@ module Widget exposing
     , kanban
     , keyValue
     , keyValueWith
+    , keyed
+    , keyedTable
     , label
     , line
     , link
@@ -593,6 +595,10 @@ type Widget msg
     | Act { label : String, run : Action msg }
       -- The actions of the pane a widget fills; the shell puts them in the pane's header.
     | PaneBar (List (Widget msg))
+      -- A column whose items carry keys: a reordered item keeps its place on screen instead of being drawn again.
+    | Keyed (List { key : String, body : Widget msg })
+      -- A table whose rows carry keys, as Keyed does for a column.
+    | KeyedTable { columns : List String, rows : List { key : String, cells : List (Widget msg) } }
 
 
 panel : String -> List (Widget msg) -> Widget msg
@@ -813,6 +819,20 @@ skeleton lines =
 table : List String -> List (List (Widget msg)) -> Widget msg
 table names rows =
     Table { columns = names, rows = rows }
+
+
+{-| A column whose items carry keys (an issue's number, a file's path): when items move, are added or go away, the others keep their place on screen. Use it for any list whose order changes.
+-}
+keyed : List ( String, Widget msg ) -> Widget msg
+keyed items =
+    Keyed (List.map (\( key, body ) -> { key = key, body = body }) items)
+
+
+{-| A table whose rows carry keys, so a row that moves keeps its place on screen.
+-}
+keyedTable : List String -> List ( String, List (Widget msg) ) -> Widget msg
+keyedTable names rows =
+    KeyedTable { columns = names, rows = List.map (\( key, cells ) -> { key = key, cells = cells }) rows }
 
 
 structuredList : List String -> List (List (Widget msg)) -> Widget msg

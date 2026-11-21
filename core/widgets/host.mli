@@ -1,8 +1,9 @@
-(** The project's widgets: each a long-lived program the core runs on teagent and draws. *)
+(** The project's widgets: long-lived programs drawn on the display channel only while some compositor shows them. *)
 
 type t
 
-val create : Log.t -> hub:Integration.Hub.t -> project:string -> session:Protocol.session_id -> packs:string list -> t
+val create :
+  Log.t -> hub:Integration.Hub.t -> project:string -> session:Protocol.session_id -> packs:string list -> display:Display.t -> t
 val run : t -> unit Lwt.t
 val make : t -> Blueprint.order -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 

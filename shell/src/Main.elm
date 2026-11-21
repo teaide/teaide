@@ -124,6 +124,7 @@ type Socket
     = Opened
     | Dropped
     | Received Inbound
+    | Displayed (List Board.Frame)
     | Garbled String
 
 
@@ -208,7 +209,6 @@ type alias Model =
     , toasts : List Toast
     , told : Int
     , revealed : List WidgetId
-    , embedding : List WidgetId
     , pins : Pin.Pins
     , code : Code.Model
     , folds : Dict String Widget.Fold
@@ -406,7 +406,6 @@ main =
                   , toasts = []
                   , told = 0
                   , revealed = []
-                  , embedding = []
                   , pins = Pin.empty
                   , code = Code.empty
                   , folds = Dict.empty
@@ -624,17 +623,6 @@ update msg model =
 
                     else
                         model.questions
-                , embedding =
-                    case event.body of
-                        Protocol.WidgetTree drawn ->
-                            if String.contains "[\"Embed\"," (Encode.encode 0 drawn.tree) then
-                                drawn.widget :: List.filter (\widget -> widget /= drawn.widget) model.embedding
-
-                            else
-                                List.filter (\widget -> widget /= drawn.widget) model.embedding
-
-                        _ ->
-                            model.embedding
               }
             , case event.body of
                 Protocol.ConsentAsked asked ->
@@ -931,6 +919,12 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        FromSocket (Displayed frames) ->
+            ( { model | board = Board.displayed frames model.board }, Cmd.none )
+
+        FromSocket (Received (Replied (DisplayFrame _))) ->
+            ( model, Cmd.none )
 
         FromSocket (Garbled reason) ->
             ( notice Fault ("Could not read a frame from the core: " ++ reason) model, Cmd.none )
@@ -1908,16 +1902,15 @@ desktopOf : String -> Model -> Maybe (Chrome.Desktop Msg)
 desktopOf name model =
     Maybe.andThen
         (\hosted ->
-            case hosted.shown of
-                Drawn tree ->
+            Maybe.andThen
+                (\tree ->
                     Result.toMaybe
                         (Decode.decodeValue
-                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model) } [] ("w-" ++ widgetIdToString hosted.id) hosted))
+                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model) } ("w-" ++ widgetIdToString hosted.id) hosted))
                             tree
                         )
-
-                _ ->
-                    Nothing
+                )
+                hosted.tree
         )
         (Dict.get (packId name) model.board.hosted)
 
@@ -2093,13 +2086,37 @@ packView model name =
                 ]
             ]
     in
-    case Maybe.map .shown (Dict.get id_ model.board.hosted) of
-        Just (Drawn tree) ->
+    Widget.surface id_
+        :: (case Maybe.map (\hosted -> ( hosted.shown, hosted.tree )) (Dict.get id_ model.board.hosted) of
+        Just ( Broken failure, _ ) ->
+            [ Html.div [ class "wb-waiting" ]
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                    [ Widget.view
+                        (case failure of
+                            Protocol.CompileFailed compiled ->
+                                Stack Column [ Notification { kind = Widget.Error, title = "The workspace pack did not build", subtitle = "Fix " ++ id_ ++ ".elm and save it; the compiler report is below." }, Code compiled.report ]
+
+                            _ ->
+                                Notification { kind = Widget.Error, title = "The workspace pack stopped", subtitle = failureText failure }
+                        )
+                    , backToBuiltin
+                    ]
+                ]
+            ]
+
+        Just ( _, Just tree ) ->
             let
                 drawing =
                     { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model) }
+
+                drawingFor hosted =
+                    if Dict.member (widgetIdToString hosted.id) model.board.packs then
+                        drawing
+
+                    else
+                        { drawing | compositor = Nothing }
             in
-            case Maybe.map (\hosted -> Decode.decodeValue (Chrome.decoder (wiring drawing [] ("w-" ++ id_) hosted)) tree) (Dict.get id_ model.board.hosted) of
+            case Maybe.map (\hosted -> Decode.decodeValue (Chrome.decoder (wiring drawing ("w-" ++ id_) hosted)) tree) (Dict.get id_ model.board.hosted) of
                 Just (Ok desktop) ->
                     case Chrome.current (layoutName model) desktop of
                         Just layout ->
@@ -2123,7 +2140,7 @@ packView model name =
                                                             ( key
                                                             , { title = hosted.title
                                                               , icon = "dashboard"
-                                                              , body = Html.div [ class "wb-document-page" ] [ Widget.page (drawn drawing [] ("w-" ++ widgetIdToString hosted.id) hosted) ]
+                                                              , body = Html.div [ class "wb-document-page" ] [ Widget.surface (widgetIdToString hosted.id), Widget.page (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ]
                                                               }
                                                             )
                                                         )
@@ -2159,7 +2176,7 @@ packView model name =
                                 { editors = Code.workbench FromCode documents model.code
                                 , evidence = Review.evidence model.board active
                                 , board = Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
-                                , widget = \widget -> Maybe.map (\hosted -> drawn drawing [] ("w-" ++ widgetIdToString hosted.id) hosted) (Dict.get widget model.board.hosted)
+                                , widget = \widget -> Maybe.map (\hosted -> drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) (Dict.get widget model.board.hosted)
                                 , waiting = List.length (Board.queue model.board)
                                 , unread = List.length (List.filter (\known -> known.seq > model.settings.seen && not (List.member known.kind model.settings.muted)) (Notices.settled model.notices))
                                 , notices =
@@ -2220,24 +2237,9 @@ packView model name =
                 Nothing ->
                     waiting ("Starting " ++ name) "The core is building the workspace pack."
 
-        Just (Broken failure) ->
-            [ Html.div [ class "wb-waiting" ]
-                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-                    [ Widget.view
-                        (case failure of
-                            Protocol.CompileFailed compiled ->
-                                Stack Column [ Notification { kind = Widget.Error, title = "The workspace pack did not build", subtitle = "Fix " ++ id_ ++ ".elm and save it; the compiler report is below." }, Code compiled.report ]
-
-                            _ ->
-                                Notification { kind = Widget.Error, title = "The workspace pack stopped", subtitle = failureText failure }
-                        )
-                    , backToBuiltin
-                    ]
-                ]
-            ]
-
         _ ->
             waiting ("Starting " ++ name) ("The core is building the workspace pack " ++ id_ ++ " from packs/" ++ name ++ ".")
+           )
 
 
 searching : Model -> Maybe Palette.Model
@@ -2505,7 +2507,7 @@ performed action model =
                 terminals =
                     List.filterMap
                         (\screen ->
-                            if String.contains "[\"Terminal\"," (Encode.encode 0 screen.tree) then
+                            if List.member Protocol.HoldsTerminal screen.parts then
                                 Just screen.id
 
                             else
@@ -2538,7 +2540,7 @@ performed action model =
             summoned prefix model
 
         InFiles field ->
-            case List.filter (\screen -> String.contains "[\"FindInFiles\"," (Encode.encode 0 screen.tree)) (screens model.board) of
+            case List.filter (\screen -> List.member Protocol.FindsInFiles screen.parts) (screens model.board) of
                 first :: _ ->
                     ( { model
                         | place = OnScreen first.id
@@ -2572,18 +2574,13 @@ performed action model =
 
 {-| The widgets whose root is a screen, with their titles and trees.
 -}
-screens : Board -> List { id : WidgetId, title : String, tree : Encode.Value }
+screens : Board -> List { id : WidgetId, title : String, parts : List Protocol.WidgetPart }
 screens board =
     List.filterMap
         (\hosted ->
-            case hosted.shown of
-                Drawn tree ->
-                    case Decode.decodeValue (Decode.map2 Tuple.pair (Decode.index 0 Decode.string) (Decode.index 1 (Decode.field "title" Decode.string))) tree of
-                        Ok ( "Screen", title ) ->
-                            Just { id = hosted.id, title = title, tree = tree }
-
-                        _ ->
-                            Nothing
+            case ( hosted.shown, hosted.shape ) of
+                ( Board.Live, Protocol.ScreenShape screen ) ->
+                    Just { id = hosted.id, title = screen.title, parts = hosted.parts }
 
                 _ ->
                     Nothing
@@ -3306,6 +3303,12 @@ frame =
                     "frame" ->
                         Decode.map Received (Decode.field "frame" Protocol.inboundDecoder)
 
+                    "frames" ->
+                        Decode.map Displayed
+                            (Decode.field "frames"
+                                (Decode.list (Decode.map2 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.field "tree" Decode.value)))
+                            )
+
                     _ ->
                         Decode.fail ("unknown tag " ++ tag)
             )
@@ -3423,7 +3426,7 @@ view model =
             List.foldl
                 (\hosted ( live, failed ) ->
                     case hosted.shown of
-                        Drawn _ ->
+                        Board.Live ->
                             ( live + 1, failed )
 
                         Broken _ ->
@@ -3704,7 +3707,7 @@ view model =
                                                 (\hosted ->
                                                     Html.Lazy.lazy4 card
                                                         model.folds
-                                                        (if List.member hosted.id model.embedding then
+                                                        (if List.member Protocol.Embeds hosted.parts then
                                                             model.board.hosted
 
                                                          else
@@ -3725,7 +3728,7 @@ view model =
 
                         Mobile.Page widget ->
                             Maybe.withDefault (Html.text "")
-                                (Maybe.map (\page -> Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id)
+                                (Maybe.map (\page -> Html.node "x-surface" [ attribute "surface" (widgetIdToString page.id) ] [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ])
                                     (List.head (List.filter (\page -> widgetIdToString page.id == widget) pages))
                                 )
 
@@ -4054,7 +4057,7 @@ view model =
                                                             (\hosted ->
                                                                 Html.Lazy.lazy4 card
                                                                     model.folds
-                                                                    (if List.member hosted.id model.embedding then
+                                                                    (if List.member Protocol.Embeds hosted.parts then
                                                                         model.board.hosted
 
                                                                      else
@@ -4076,7 +4079,7 @@ view model =
                                     ]
 
                                 ( _, Just page ) ->
-                                    [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ]
+                                    [ Widget.surface (widgetIdToString page.id), Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ]
 
                                 _ ->
                                     []
@@ -4095,12 +4098,24 @@ card folds all sight hosted =
         key =
             property "key" (Encode.string (Protocol.widgetIdToString hosted.id))
 
+        waiting =
+            ( hosted.title
+            , Html.node "x-lazy" [ key, property "sight" (Encode.string "seen") ] [ Widget.surface (Protocol.widgetIdToString hosted.id), Html.div [ class "cds--skeleton__placeholder w-unseen" ] [] ]
+            , []
+            )
+
         ( title, content, comments ) =
-            case sight of
-                Seen ->
+            case ( sight, hosted.tree, hosted.shown ) of
+                ( Seen, Nothing, Building ) ->
+                    waiting
+
+                ( Seen, Nothing, Board.Live ) ->
+                    waiting
+
+                ( Seen, _, _ ) ->
                     let
                         ( named, widget ) =
-                            case drawn { folds = folds, all = all, compositor = Nothing } [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
+                            case drawn { folds = folds, all = all, compositor = Nothing } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
                                 Stack Column ((Label label) :: rest) ->
                                     ( label, Stack Column rest )
 
@@ -4108,11 +4123,11 @@ card folds all sight hosted =
                                     ( hosted.title, whole )
                     in
                     ( named
-                    , Html.node "x-lazy" [ key, property "sight" (Encode.string "seen") ] [ Widget.view widget ]
+                    , Html.node "x-lazy" [ key, property "sight" (Encode.string "seen") ] [ Widget.surface (Protocol.widgetIdToString hosted.id), Widget.view widget ]
                     , [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
                     )
 
-                Unseen ->
+                ( Unseen, _, _ ) ->
                     ( hosted.title
                     , Html.node "x-lazy"
                         [ key, property "sight" (Encode.string "unseen"), Html.Events.on "lazy-visible" (Decode.succeed (Revealed hosted.id)) ]
@@ -4138,10 +4153,20 @@ card folds all sight hosted =
         ]
 
 
+wired : Drawing -> String -> Hosted -> Decode.Value -> Widget Msg
+wired drawing scope hosted tree =
+    case Decode.decodeValue (Widget.fromWire (wiring drawing scope hosted) []) tree of
+        Ok widget ->
+            widget
+
+        Err error ->
+            Code (Decode.errorToString error)
+
+
 screenBody : Dict String Widget.Fold -> Dict String Hosted -> WidgetId -> Html Msg
 screenBody folds all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page (drawn { folds = folds, all = all, compositor = Nothing } [] ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page (drawn { folds = folds, all = all, compositor = Nothing } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
@@ -4152,45 +4177,78 @@ type alias Drawing =
     { folds : Dict String Widget.Fold, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg) }
 
 
-wiring : Drawing -> List WidgetId -> String -> Hosted -> Widget.Wiring Msg
-wiring drawing visited scope hosted =
-    { scope = scope
-    , press = \path -> Interacted hosted.id path Nothing
-    , submit = \path text -> Interacted hosted.id path (Just text)
+wiring : Drawing -> String -> Hosted -> Widget.Wiring Msg
+wiring drawing scope hosted =
+    { hooks = hooks
+    , widget = widgetIdToString hosted.id
+    , scope = scope
     , folds = drawing.folds
-    , fold = Folded
-    , compositor = drawing.compositor
-    , embed =
-        \site name ->
-            Maybe.withDefault (Status Widget.Failed ("No widget named " ++ name))
-                (Maybe.map
-                    (\embedded ->
-                        if List.member embedded.id (hosted.id :: visited) then
-                            Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
+    , embeds =
+        if List.member Protocol.Embeds hosted.parts then
+            drawing.all
 
-                        else
-                            Widget.compact (drawn drawing (hosted.id :: visited) (site ++ "~" ++ name) embedded)
-                    )
-                    (Dict.get name drawing.all)
-                )
+        else
+            Dict.empty
+    , compositor = drawing.compositor
     }
 
 
-drawn : Drawing -> List WidgetId -> String -> Hosted -> Widget Msg
-drawn drawing visited scope hosted =
-    case hosted.shown of
-        Building ->
+hooks : Widget.Hooks Msg
+hooks =
+    Widget.Hooks
+        { press = \widget path -> Interacted (Protocol.WidgetId widget) path Nothing
+        , submit = \widget path text -> Interacted (Protocol.WidgetId widget) path (Just text)
+        , fold = Folded
+        , embedded =
+            \via site name ->
+                let
+                    chain =
+                        List.indexedMap
+                            (\at segment ->
+                                Maybe.withDefault ""
+                                    (List.head
+                                        (String.split "-"
+                                            (if at == 0 then
+                                                String.dropLeft 2 segment
+
+                                             else
+                                                segment
+                                            )
+                                        )
+                                    )
+                            )
+                            (String.split "~" site)
+                in
+                Maybe.withDefault (Status Widget.Failed ("No widget named " ++ name))
+                    (Maybe.map
+                        (\embedded ->
+                            if List.member name chain then
+                                Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
+
+                            else
+                                Widget.compact (drawn { folds = via.folds, all = via.embeds, compositor = via.compositor } (site ++ "~" ++ name) embedded)
+                        )
+                        (Dict.get name via.embeds)
+                    )
+        }
+
+
+drawn : Drawing -> String -> Hosted -> Widget Msg
+drawn drawing scope hosted =
+    case ( hosted.shown, hosted.tree ) of
+        ( Building, Nothing ) ->
             Skeleton 4
 
-        Drawn tree ->
-            case Decode.decodeValue (Widget.fromWire (wiring drawing visited scope hosted) []) tree of
-                Ok widget ->
-                    widget
+        ( Board.Live, Nothing ) ->
+            Skeleton 4
 
-                Err error ->
-                    Code (Decode.errorToString error)
+        ( Building, Just tree ) ->
+            wired drawing scope hosted tree
 
-        Broken failure ->
+        ( Board.Live, Just tree ) ->
+            wired drawing scope hosted tree
+
+        ( Broken failure, _ ) ->
             case failure of
                 Protocol.CompileFailed compiled ->
                     Stack Column

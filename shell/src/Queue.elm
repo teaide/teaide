@@ -122,14 +122,13 @@ view actions at drawn board =
                                             case
                                                 Decode.decodeValue
                                                     (Widget.fromWire
-                                                        { scope = "consent"
-                                                        , press = \_ -> actions.ignored
-                                                        , submit = \_ _ -> actions.ignored
-                                                        , embed = \_ _ -> Text Muted ""
+                                                        { hooks = Widget.Hooks { press = \_ _ -> actions.ignored, submit = \_ _ _ -> actions.ignored, fold = \_ _ -> actions.ignored, embedded = \_ _ _ -> Text Muted "" }
+                                                        , widget = "consent"
+                                                        , scope = "consent"
                                                         , folds = Dict.empty
-                                                        , fold = \_ _ -> actions.ignored
+                                                        , embeds = Dict.empty
                                                         , compositor = Nothing
-                                                        }
+                                                      }
                                                         []
                                                     )
                                                     tree

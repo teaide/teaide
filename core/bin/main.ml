@@ -44,7 +44,8 @@ let () =
           in
           let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs ] in
+          let display = Display.create () in
+          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs ] ~display in
           let agents = Agents.create log ~session ~project:root_dir ~hub in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
@@ -208,7 +209,7 @@ let () =
                  in
                  Lwt.bind
                    (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier
-                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host })
+                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display })
                    (fun started ->
                      Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
                      Integration.Hub.serving hub ~origin:started.origin;

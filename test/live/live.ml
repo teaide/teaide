@@ -29,7 +29,7 @@ let () =
   | Ok log ->
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~root ~log { handle = (fun ~reply:_ _ -> Lwt.return_unit); watch = (fun ~sources:_ ~reply:_ -> Lwt.return_unit) })
+           (Server.start ~root ~log { handle = (fun ~reply:_ _ -> Lwt.return_unit); watch = (fun ~sources:_ ~reply:_ -> Lwt.return_unit); display = Display.create () })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
              Lwt.bind (Lwt_unix.sleep (Float.max 1.0 (pace *. 4.))) (fun () ->

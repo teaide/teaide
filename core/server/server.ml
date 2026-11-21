@@ -1,6 +1,7 @@
 type commands = {
   handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  display : Display.t;
 }
 type notifier = {
   key : unit -> string option;
@@ -421,6 +422,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                   feed (seq + List.length events)))
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
+        let compositor = Display.attach commands.display ~send:say in
         let rec listen () =
           Lwt.bind (Frame.read input) (function
             | Frame.Close -> Lwt.return_unit
@@ -441,6 +443,9 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                           Lwt.cancel !watching;
                           watching := commands.watch ~sources ~reply:say;
                           Lwt.return_unit
+                      | Ok (Protocol.Display_attach { surfaces }) -> Lwt.return (Display.held compositor surfaces)
+                      | Ok (Protocol.Display_acks { acks }) -> Lwt.return (Display.acked compositor acks)
+                      | Ok (Protocol.Surface_visibility { surface; visibility }) -> Lwt.return (Display.seen compositor surface visibility)
                       | Ok command ->
                           let kind = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "kind" json)) in
                           Telemetry.Span.lwt
@@ -466,6 +471,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                   (fun () ->
                     Lwt.cancel !feeding;
                     Lwt.cancel !watching;
+                    Display.detach compositor;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in
       let connection side fd =
