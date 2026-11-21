@@ -361,6 +361,25 @@ await switchTo("Review");
 await switchTo("Code");
 check("switching layouts and back keeps the editor's element", await settled((selector) => document.querySelector(selector) === window.keptEditor, editorOf("components/ui/button.tsx"), 5000));
 
+// the palette's layout commands
+const command = async (query) => {
+  await page.locator("#command-centre").click();
+  await page.waitForSelector("#finder", { timeout: 5000 });
+  await page.locator("#file-search input").fill(`>${query}`);
+  await settled((query) => [...document.querySelectorAll("#finder [role=option]")].some((option) => option.innerText.includes(query)), query, 5000);
+  await page.locator("#finder [role=option]", { hasText: query }).first().click();
+  await settled(() => !document.querySelector("#finder"), null, 5000);
+};
+await command("Toggle the maximized editor area");
+check("the palette maximizes the editor area", await settled(() => document.querySelector(".wb")?.dataset.maximized === "editors" && (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 1) === 0, null, 5000));
+await command("Toggle the maximized editor area");
+check("and restores it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "", null, 5000));
+await command("Move Output to the right dock");
+check("the palette moves a view to another dock", await settled(() => !!document.querySelector('.wb-stack[data-view-drop="right"] [data-view-drag="output"]'), null, 5000));
+await page.locator('.wb-stack[data-view-drop="right"] [data-view-menu="output"]').click();
+await page.locator('.wb-stack[data-view-drop="right"] [data-view-menu="output"] cds-menu-item[label="Reset location"]').click();
+check("Reset location puts the view back where the pack placed it", await settled(() => !!document.querySelector('.wb-stack-tabbed cds-tab[data-view="output"]'), null, 5000));
+
 // a view moved to another dock keeps its element; the terminal its session
 const ptyBefore = ptySockets.length;
 await page.evaluate(() => {

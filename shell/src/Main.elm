@@ -164,6 +164,10 @@ type Action
     | Reopen
     | Workspaces Workspace
     | ShowThreads
+    | Zoom Protocol.FramePane
+    | ResetLayout
+    | SaveLayoutCode
+    | MoveView String String
 
 
 {-| Which field of the find-in-files screen a command focuses.
@@ -2508,6 +2512,18 @@ perform action model =
         ( Packed _, InFiles _ ) ->
             acted (Widget.ShowView "search") model
 
+        ( Packed _, Zoom pane ) ->
+            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (Chrome.zooming pane current model.arranged) model) (sceneOf model))
+
+        ( Packed _, ResetLayout ) ->
+            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name [ Arrange.Reset ] model) (sceneOf model))
+
+        ( Packed _, SaveLayoutCode ) ->
+            update SaveLayout model
+
+        ( Packed _, MoveView viewId dock ) ->
+            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (Chrome.moving viewId dock current) model) (sceneOf model))
+
         ( _, _ ) ->
             performed action model
 
@@ -2516,6 +2532,18 @@ performed : Action -> Model -> ( Model, Cmd Msg )
 performed action model =
     case action of
         Workspaces _ ->
+            ( model, Cmd.none )
+
+        Zoom _ ->
+            ( model, Cmd.none )
+
+        ResetLayout ->
+            ( model, Cmd.none )
+
+        SaveLayoutCode ->
+            ( model, Cmd.none )
+
+        MoveView _ _ ->
             ( model, Cmd.none )
 
         Navigate place ->
@@ -2657,6 +2685,26 @@ paletteContext model =
         command id name keys action =
             { id = id, name = name, keys = keys, action = action }
 
+        layoutCommands current =
+            [ command "layout-maximize-editors" "Toggle the maximized editor area" "" (Zoom Protocol.EditorsPane)
+            , command "layout-maximize-panel" "Toggle the maximized panel" "" (Zoom Protocol.BottomPane)
+            , command "layout-reset" ("Reset the layout " ++ current.layout.name) "" ResetLayout
+            , command "layout-save" ("Save the layout " ++ current.layout.name ++ " as code") "" SaveLayoutCode
+            ]
+                ++ List.concatMap
+                    (\placed ->
+                        List.filterMap
+                            (\( dock, words ) ->
+                                if dock == placed.dock then
+                                    Nothing
+
+                                else
+                                    Just (command ("move:" ++ placed.id ++ ":" ++ dock) ("Move " ++ placed.title ++ " to " ++ words) "" (MoveView placed.id dock))
+                            )
+                            [ ( "left", "the left dock" ), ( "right", "the right dock" ), ( "bottom", "the bottom panel" ) ]
+                    )
+                    (Chrome.placedViews current)
+
         stepping =
             [ command "debug-continue" "Debug: Continue" "F5" (Debug Debugging.Continue)
             , command "debug-step-over" "Debug: Step over" "F10" (Debug Debugging.StepOver)
@@ -2716,6 +2764,7 @@ paletteContext model =
         , command "code" "Show Code" "" (Navigate OnCode)
         ]
             ++ List.map (\screen -> command ("screen:" ++ widgetIdToString screen.id) ("Show " ++ screen.title) "" (Navigate (OnScreen screen.id))) (screens model.board)
+            ++ Maybe.withDefault [] (Maybe.map (\current -> layoutCommands current) (sceneOf model))
             ++ stepping
     , tools = model.tools
     , outline = Code.outline model.code

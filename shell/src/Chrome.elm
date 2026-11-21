@@ -1,4 +1,4 @@
-module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Scene, Shows(..), View, decoder, floating, hiding, layered, moving, saved, scene, showing, toggling, view, zooming)
+module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Scene, Shows(..), View, decoder, floating, hiding, layered, moving, placedViews, saved, scene, showing, toggling, view, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 -}
@@ -352,7 +352,7 @@ gridDecoder =
 {-| A named layout of the desktop with the person's arrangement on top: where every view stands now.
 -}
 type alias Scene =
-    { layout : Layout, declared : List String, placed : Placement.Placed }
+    { layout : Layout, declared : List ( String, String ), placed : Placement.Placed }
 
 
 scene : String -> Arrangement -> Desktop msg -> Maybe Scene
@@ -360,7 +360,7 @@ scene name arrangement desktop =
     Maybe.map
         (\layout ->
             { layout = layout
-            , declared = List.map .id desktop.views
+            , declared = List.map (\each -> ( each.id, each.title )) desktop.views
             , placed =
                 Placement.effective (List.map .id desktop.views)
                     (Arrange.placements layout.name arrangement)
@@ -421,6 +421,15 @@ placeOf viewId current =
                     List.head (List.filterMap (\( _, part ) -> found dockName part) split.parts)
     in
     List.head (List.filterMap (\( name, tree ) -> Maybe.andThen (found name) tree) (docksOf current.placed))
+
+
+{-| Every view the scene shows in a dock, with its title and its dock's name.
+-}
+placedViews : Scene -> List { id : String, title : String, dock : String }
+placedViews current =
+    List.filterMap
+        (\( id, title ) -> Maybe.map (\place -> { id = id, title = title, dock = place.dock }) (placeOf id current))
+        current.declared
 
 
 showing : String -> Scene -> List Change
@@ -524,7 +533,7 @@ saved current arrangement center =
             current.layout.frame
 
         placed =
-            Placement.effective current.declared
+            Placement.effective (List.map Tuple.first current.declared)
                 (List.filter
                     (\( _, place ) ->
                         case place of
