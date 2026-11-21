@@ -2,8 +2,9 @@
 // scrolls to another place every few seconds, so cards mount and unmount while the integrations refresh their data
 // every 3 s; the core's memory (its physical footprint on macOS, which counts compressed pages, else its resident set) is
 // sampled all along and must not keep growing after the warm-up.
-// Usage: node soak.mjs [build dir]. SOAK_MINUTES (default 10), SOAK_WARMUP_MINUTES (default 2) and SOAK_BOUND_MB
-// (default 64: the most the core may grow from the end of the warm-up to the end) tune it; the curve is printed.
+// Usage: node soak.mjs [build dir]. SOAK_MINUTES (default 10), SOAK_WARMUP_MINUTES (default 2) and SOAK_SLOPE (default
+// 2: the most MB per minute the core may grow after the warm-up, the least-squares slope of the samples, so a single
+// garbage collection does not decide it) tune it; the curve is printed.
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -18,7 +19,7 @@ const root = resolve(here, "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
 const minutes = Number(process.env.SOAK_MINUTES ?? 10);
 const warmup = Number(process.env.SOAK_WARMUP_MINUTES ?? 2);
-const bound = Number(process.env.SOAK_BOUND_MB ?? 64);
+const bound = Number(process.env.SOAK_SLOPE ?? 2);
 
 const source = join(root, "demo/projects/taxonomy");
 if (!existsSync(join(source, "package.json"))) {
@@ -97,7 +98,14 @@ const settled = samples.find((sample) => sample.minute >= warmup) ?? samples[0];
 const last = samples[samples.length - 1];
 const peak = Math.max(...samples.map((sample) => sample.footprint));
 console.log(`after the warm-up (${settled.minute.toFixed(1)} min) ${settled.footprint.toFixed(1)} MB, at the end ${last.footprint.toFixed(1)} MB, peak ${peak.toFixed(1)} MB (physical footprint, compressed pages included); the log grew ${last.log - settled.log} bytes meanwhile`);
-const ok = last.footprint - settled.footprint <= bound;
-console.log(`${ok ? "ok  " : "FAIL"}  the core's memory grows at most ${bound} MB over ${minutes - warmup} minutes after the warm-up — ${(last.footprint - settled.footprint).toFixed(1)} MB`);
+const after = samples.filter((sample) => sample.minute >= warmup);
+const mean = (values) => values.reduce((total, value) => total + value, 0) / values.length;
+const meanMinute = mean(after.map((sample) => sample.minute));
+const meanSize = mean(after.map((sample) => sample.footprint));
+const slope =
+  after.reduce((total, sample) => total + (sample.minute - meanMinute) * (sample.footprint - meanSize), 0) /
+  after.reduce((total, sample) => total + (sample.minute - meanMinute) ** 2, 0);
+const ok = after.length >= 3 && slope <= bound;
+console.log(`${ok ? "ok  " : "FAIL"}  the core's memory grows at most ${bound} MB a minute after the warm-up — ${slope.toFixed(2)} MB a minute over ${after.length} samples`);
 child.kill();
 process.exit(ok ? 0 : 1);

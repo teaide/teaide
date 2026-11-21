@@ -106,7 +106,7 @@ PBT_COUNT=50 dune test --force && (cd test/e2e && PBT_COUNT=20 node pbt.mjs)
 
 The widget renderer under random trees and patch sequences (the shell's `Widget` module compiled on its own from `test/e2e/render/Render.elm`, so it needs `$DARTEA`): `node test/e2e/render.mjs`. It checks that a tree patched frame by frame draws the same DOM as the tree decoded whole, that keyed items keep their elements, and that one changed leaf costs at most 1 ms.
 
-The display channel's long run: `node test/e2e/soak.mjs` runs the Step 1 demo (taxonomy, every demo widget) with a browser scrolling the Widgets page and samples the core's memory (its physical footprint on macOS) every 15 s; `SOAK_MINUTES` (10), `SOAK_WARMUP_MINUTES` (2) and `SOAK_BOUND_MB` (64) tune it, and it prints the curve. Widget frames travel on the display channel, never in `events.jsonl`: `shell/www/display.js` holds each surface's last tree, and an `<x-surface surface="Name">` marker next to a drawn widget is what makes the core compute and send its views.
+The display channel's long run: `node test/e2e/soak.mjs` runs the Step 1 demo (taxonomy, every demo widget) with a browser scrolling the Widgets page and samples the core's memory (its physical footprint on macOS) every 15 s; `SOAK_MINUTES` (10), `SOAK_WARMUP_MINUTES` (2) and `SOAK_SLOPE` (2 MB a minute, the least-squares slope after the warm-up) tune it, and it prints the curve. Widget frames travel on the display channel, never in `events.jsonl`: `shell/www/display.js` holds each surface's last tree, and an `<x-surface surface="Name">` marker next to a drawn widget is what makes the core compute and send its views.
 
 A sandbox to play with screens without teagent:
 
