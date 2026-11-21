@@ -15,7 +15,7 @@ type running = { program : Interp.t; live : Live.t; fed : (string * string) list
 (** What became of a widget file the last time it was built. *)
 type built = Running of running | Broken
 
-(** A widget file as last built, with the digest of everything it compiled from. *)
+(** A widget file as last built, with the digest of its source and of the integrations it imports. *)
 type entry = { stamp : float; generation : int; key : Digest.t; built : built }
 
 (** Whether the sources moved a widget's model on. *)
@@ -44,7 +44,6 @@ type t = {
   display : Display.t;
   rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
-  calls : (int * Digest.t) ref;  (** The digest of the integrations' modules, by generation. *)
 }
 
 (** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
@@ -109,7 +108,6 @@ let create log ~hub ~project ~session ~packs ~display =
     display;
     rows = ref (-1, []);
     digests = Hashtbl.create 64;
-    calls = ref (-1, Digest.string "");
     viewer =
       lazy
         (Result.map
@@ -452,6 +450,30 @@ let run (t : t) =
            (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
            t.packs)
     in
+    let integrations =
+      lazy
+        ( List.filter_map
+            (fun device ->
+              Option.map
+                (fun module_name -> (module_name, Device.source device))
+                (match device with Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None))
+            (devices t),
+          match List.assoc_opt "integrations" (Integration.Hub.read t.hub [ "integrations" ]) with
+          | Some (`List entries) ->
+              List.filter_map
+                (fun entry ->
+                  Yojson.Safe.Util.(
+                    Option.map
+                      (fun module_name -> (module_name, Yojson.Safe.to_string (member "mode" entry) ^ Yojson.Safe.to_string (member "link" entry)))
+                      (to_string_option (member "module" entry))))
+                entries
+          | Some _ | None -> [] )
+    in
+    let imports text =
+      List.filter_map
+        (fun line -> match String.split_on_char ' ' (String.trim line) with "import" :: module_name :: _ -> Some module_name | _ -> None)
+        (String.split_on_char '\n' text)
+    in
     Lwt_list.iter_s
       (fun (name, path, origin) ->
         match (Unix.stat path).st_mtime with
@@ -468,9 +490,25 @@ let run (t : t) =
                 match In_channel.with_open_bin path In_channel.input_all with
                 | exception Sys_error _ -> Lwt.return_unit
                 | source -> (
-                    if fst !(t.calls) <> generation then
-                      t.calls := (generation, Digest.string (String.concat "\000" (List.map Device.source (devices t))));
-                    let key = Digest.string (Digest.to_hex (snd !(t.calls)) ^ source) in
+                    let sources, links = Lazy.force integrations in
+                    let modules =
+                      List.sort_uniq compare
+                        (List.concat_map
+                           (fun module_name ->
+                             module_name
+                             :: Option.fold ~none:[] ~some:imports (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop) ]))
+                           (imports source))
+                    in
+                    let key =
+                      Digest.string
+                        (String.concat "\000"
+                           (source
+                           :: String.concat "," (List.filter (String.equal name) (taken t))
+                           :: List.concat_map
+                                (fun module_name ->
+                                  [ module_name; Option.value ~default:"" (List.assoc_opt module_name sources); Option.value ~default:"" (List.assoc_opt module_name links) ])
+                                modules))
+                    in
                     match known with
                     | Some ({ built = Running _; _ } as entry) when Digest.equal entry.key key ->
                         Hashtbl.replace t.entries name { entry with stamp; generation };
