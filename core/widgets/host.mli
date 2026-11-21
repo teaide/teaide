@@ -2,7 +2,7 @@
 
 type t
 
-val create : Log.t -> hub:Integration.Hub.t -> project:string -> session:Protocol.session_id -> t
+val create : Log.t -> hub:Integration.Hub.t -> project:string -> session:Protocol.session_id -> packs:string list -> t
 val run : t -> unit Lwt.t
 val make : t -> Blueprint.order -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 

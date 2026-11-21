@@ -105,12 +105,13 @@ type alias Board =
     , order : List Pending
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
+    , packs : Dict String String
     }
 
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [] }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
 
 
 apply : Event -> Board -> Board
@@ -439,13 +440,27 @@ settle body board =
         ViewerSet _ ->
             board
 
+        LayoutCommitted _ ->
+            board
+
+        PackInstalled installed ->
+            { board | packs = Dict.insert (widgetIdToString installed.widget) installed.pack board.packs }
+
         Unknown _ ->
             board
 
 
 widgets : Board -> List Hosted
 widgets board =
-    List.filterMap (\id -> Dict.get (widgetIdToString id) board.hosted) board.hostedOrder
+    List.filterMap
+        (\id ->
+            if Dict.member (widgetIdToString id) board.packs then
+                Nothing
+
+            else
+                Dict.get (widgetIdToString id) board.hosted
+        )
+        board.hostedOrder
 
 
 agentsOf : Goal -> Board -> List Agent

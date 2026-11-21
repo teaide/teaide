@@ -2693,6 +2693,7 @@ drawn folds all visited scope hosted =
                         , submit = \path text -> Interacted hosted.id path (Just text)
                         , folds = folds
                         , fold = Folded
+                        , compositor = Nothing
                         , embed =
                             \site name ->
                                 Maybe.withDefault (Status Widget.Failed ("No widget named " ++ name))

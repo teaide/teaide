@@ -201,6 +201,7 @@ view pins =
                                             , embed = \_ _ -> Widget.Text Widget.Muted ""
                                             , folds = Dict.empty
                                             , fold = \_ _ -> Ignored
+                                            , compositor = Nothing
                                             }
                                             []
                                         )

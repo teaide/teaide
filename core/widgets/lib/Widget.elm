@@ -1,5 +1,6 @@
 module Widget exposing
-    ( Branch
+    ( Axis(..)
+    , Branch
     , Change(..)
     , Chart(..)
     , Check
@@ -8,6 +9,7 @@ module Widget exposing
     , Edge
     , Empty(..)
     , Entry
+    , Extent(..)
     , FileTree
     , Fold(..)
     , Icon(..)
@@ -18,7 +20,10 @@ module Widget exposing
     , Node
     , Notice
     , Page
+    , Pane
+    , Pick(..)
     , Point
+    , Ruling(..)
     , Step(..)
     , Support(..)
     , Switch(..)
@@ -26,12 +31,14 @@ module Widget exposing
     , Widget
     , accordion
     , accordionOn
+    , act
     , accordionWith
     , avatar
     , branch
     , breadcrumb
     , bullets
     , button
+    , callout
     , canvas
     , card
     , chart
@@ -43,6 +50,7 @@ module Widget exposing
     , column
     , columns
     , comboBox
+    , composer
     , changed
     , controlledToggle
     , copy
@@ -71,6 +79,7 @@ module Widget exposing
     , heading
     , icon
     , iconBranch
+    , iconButton
     , kanban
     , keyValue
     , keyValueWith
@@ -93,18 +102,23 @@ module Widget exposing
     , numbered
     , page
     , pagination
+    , paneBar
     , panel
     , preview
     , progress
     , radio
     , replaceInFiles
     , replacedExcerpt
+    , row
+    , ruling
     , screen
     , search
     , searchable
     , select
     , skeleton
     , slider
+    , split
+    , splitOn
     , stat
     , status
     , statusList
@@ -146,6 +160,7 @@ module Widget exposing
 {-| Carbon catalog: compose from patterns (page, dashboard, card, form, feed, kanban…) first, components only when none fits.
 -}
 
+import Action exposing (Action)
 import Bus exposing (State(..))
 import Live
 
@@ -252,6 +267,41 @@ type Icon
     | RunningIcon
     | SkippedIcon
     | NotRunIcon
+    | AttentionIcon
+    | BranchIcon
+    | BotIcon
+    | DebugIcon
+    | TestIcon
+    | DashboardIcon
+    | PlugIcon
+    | TerminalIcon
+    | RefreshIcon
+    | MaximizeIcon
+    | CloseIcon
+    | SplitIcon
+    | MoreIcon
+    | UpIcon
+    | DownIcon
+    | RevertIcon
+    | CommentIcon
+    | PlayIcon
+    | HistoryIcon
+    | FilterIcon
+    | SyncIcon
+    | MeterIcon
+    | ConnectIcon
+    | BellIcon
+    | ListIcon
+    | CompareIcon
+    | RuleIcon
+    | ViewIcon
+    | PanelIcon
+    | CollapseIcon
+    | NewFileIcon
+    | NewFolderIcon
+    | ScriptIcon
+    | DataIcon
+    | TableIcon
 
 
 {-| What an empty state says is missing.
@@ -400,6 +450,43 @@ type Attach
     | Session String
 
 
+{-| Which way a split lays its panes: side by side, or one above the other.
+-}
+type Axis
+    = Across
+    | Down
+
+
+{-| How much a pane of a split takes before the person drags it: pixels, or a share of what the other panes leave.
+-}
+type Extent
+    = Pixels Int
+    | Share Int
+
+
+{-| A pane of a split: its key (the person's size for it is kept by this key, wherever the pane moves), its first size, the least and the most pixels it may take, and what it holds.
+-}
+type alias Pane msg =
+    { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }
+
+
+{-| Whether a row is the one picked in its list.
+-}
+type Pick
+    = Picked
+    | Unpicked
+
+
+{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent.
+-}
+type Ruling
+    = Accept String
+    | Return String
+    | Answer String String
+    | Allow String
+    | Deny String
+
+
 type Widget msg
     = Stack Direction (List (Widget msg))
     | Text Tone String
@@ -490,6 +577,22 @@ type Widget msg
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
       -- Carbon tabs used as navigation: the widget owns the selected tab and draws its page below.
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
+      -- Panes the person resizes by dragging the hairline between them; the shell keeps their sizes and sends the program only the sizes the person let go at.
+    | Split { key : String, axis : Axis, panes : List (Pane msg), onResize : Maybe (String -> msg) }
+      -- A dense row of a list: icon, title, a second line, a fact at the right, and what pressing it does.
+    | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) }
+      -- A block with a coloured edge that asks for attention: a label over its content.
+    | Callout { kind : Support, label : String, body : List (Widget msg) }
+      -- A decision only the person makes, drawn by the shell.
+    | Ruling Ruling
+      -- The shell's goal composer: context, mentions, Goal or Ask, send.
+    | Composer String
+      -- A ghost icon-only button with a tooltip.
+    | IconButton { icon : Icon, label : String, run : Action msg }
+      -- A ghost text button that runs an action.
+    | Act { label : String, run : Action msg }
+      -- The actions of the pane a widget fills; the shell puts them in the pane's header.
+    | PaneBar (List (Widget msg))
 
 
 panel : String -> List (Widget msg) -> Widget msg
@@ -1314,3 +1417,72 @@ labelTag name hex =
                 Magenta
     in
     Tag { color = color, label = name }
+
+
+
+-- Workbench: panes the person resizes, rows, actions the shell runs at once, and decisions only the person makes.
+
+
+split : String -> Axis -> List (Pane msg) -> Widget msg
+split key axis panes =
+    Split { key = key, axis = axis, panes = panes, onResize = Nothing }
+
+
+splitOn : String -> Axis -> List (Pane msg) -> (List ( String, Int ) -> msg) -> Widget msg
+splitOn key axis panes toMsg =
+    Split
+        { key = key
+        , axis = axis
+        , panes = panes
+        , onResize =
+            Just
+                (\value ->
+                    toMsg
+                        (List.filterMap
+                            (\pair ->
+                                case String.split "=" pair of
+                                    [ pane, size ] ->
+                                        Maybe.map (\pixels -> ( pane, pixels )) (String.toInt size)
+
+                                    _ ->
+                                        Nothing
+                            )
+                            (String.split "," value)
+                        )
+                )
+        }
+
+
+row : { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) } -> Widget msg
+row spec =
+    ListRow spec
+
+
+callout : Support -> String -> List (Widget msg) -> Widget msg
+callout kind name body =
+    Callout { kind = kind, label = name, body = body }
+
+
+ruling : Ruling -> Widget msg
+ruling decision =
+    Ruling decision
+
+
+composer : String -> Widget msg
+composer placeholder =
+    Composer placeholder
+
+
+iconButton : Icon -> String -> Action msg -> Widget msg
+iconButton glyph name run =
+    IconButton { icon = glyph, label = name, run = run }
+
+
+act : Action msg -> String -> Widget msg
+act run name =
+    Act { label = name, run = run }
+
+
+paneBar : List (Widget msg) -> Widget msg
+paneBar actions =
+    PaneBar actions

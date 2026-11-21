@@ -16,11 +16,16 @@ type built = Running of running | Broken
 (** A widget file as last built: its modification time, and the integrations it was built against. *)
 type entry = { stamp : float; generation : int; built : built }
 
+(** Where a widget file comes from: the project's [widgets/], or a workspace pack, by the pack's name. *)
+type origin = Project | Pack of string
+
 type t = {
   log : Log.t;
   hub : Integration.Hub.t;
   project : string;
   folder : string;
+  packs : string list;  (** Folders of workspace packs, one folder per pack; an earlier folder's pack wins over a later one's. *)
+  packed : (string, string) Hashtbl.t;  (** The widgets of packs already announced, with their pack. *)
   teaide : Device.t list;
   brief : string;
   session : Protocol.session_id;
@@ -39,12 +44,14 @@ type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id }
 
-let create log ~hub ~project ~session =
+let create log ~hub ~project ~session ~packs =
   {
     log;
     hub;
     project;
     folder = Filename.concat project "widgets";
+    packs = Filename.concat project "packs" :: packs;
+    packed = Hashtbl.create 4;
     teaide =
       Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
         (Device.hosted ~name:"Teaide"
@@ -98,6 +105,7 @@ let create log ~hub ~project ~session =
               (fun report -> Protocol.Compile_failed { report })
               (Lang.compile_modules (Lang.Calls.plugging [] Lang.Calls.pure)
                  [
+                   ("Action", Library.action);
                    ("Bus", Library.bus);
                    ("Widget", Library.widget);
                    ("Feed", Library.feed);
@@ -359,12 +367,14 @@ let build (t : t) name file =
           if List.exists (fun line -> String.trim line = "import " ^ library || String.starts_with ~prefix:("import " ^ library ^ " ") (String.trim line)) (String.split_on_char '\n' source)
           then Some (library, text)
           else None)
-        [ ("GitHubKit", Library.github_kit) ]
+        [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop) ]
     in
     match
       Lang.compile_modules
         (Lang.Calls.plugging (devices t) Lang.Calls.pure)
-        ([ ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ] @ imported @ [ (name, source) ])
+        ([ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ]
+        @ imported
+        @ [ (name, source) ])
         ~entries:[ main ]
     with
     | Error report -> Lwt.return (broken t name (Compile_failed { report }))
@@ -391,22 +401,40 @@ let build (t : t) name file =
                   moved t name { running with live }))
 
 let run (t : t) =
+  let listed folder = match Sys.readdir folder with exception Sys_error _ -> [] | names -> List.sort compare (Array.to_list names) in
+  let files folder origin =
+    List.filter_map
+      (fun file ->
+        let name = Filename.remove_extension file in
+        if Filename.extension file = ".elm" && String.length name > 0 && Char.uppercase_ascii name.[0] = name.[0] then
+          Some (name, Filename.concat folder file, origin)
+        else None)
+      (listed folder)
+  in
   let scan () =
-    match Sys.readdir t.folder with
-    | exception Sys_error _ -> Lwt.return_unit
-    | names ->
-        Array.to_list names
-        |> Lwt_list.iter_s (fun file ->
-               let name = Filename.remove_extension file and path = Filename.concat t.folder file in
-               match (Filename.extension file, (Unix.stat path).st_mtime) with
-               | ".elm", stamp when String.length name > 0 && Char.uppercase_ascii name.[0] = name.[0] -> (
-                   let generation = Integration.Hub.generation t.hub in
-                   match Hashtbl.find_opt t.entries name with
-                   | Some entry when entry.stamp = stamp && entry.generation = generation -> Lwt.return_unit
-                   | Some _ | None ->
-                       Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; built }) (build t name path))
-               | _ -> Lwt.return_unit
-               | exception Unix.Unix_error _ -> Lwt.return_unit)
+    let found =
+      List.fold_left
+        (fun found (name, path, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, path, origin) ])
+        (files t.folder Project)
+        (List.concat_map
+           (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
+           t.packs)
+    in
+    Lwt_list.iter_s
+      (fun (name, path, origin) ->
+        match (Unix.stat path).st_mtime with
+        | stamp -> (
+            (match origin with
+            | Pack pack when Hashtbl.find_opt t.packed name <> Some pack ->
+                Hashtbl.replace t.packed name pack;
+                append t (Pack_installed { widget = Widget_id name; pack })
+            | Pack _ | Project -> ());
+            let generation = Integration.Hub.generation t.hub in
+            match Hashtbl.find_opt t.entries name with
+            | Some entry when entry.stamp = stamp && entry.generation = generation -> Lwt.return_unit
+            | Some _ | None -> Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; built }) (build t name path))
+        | exception Unix.Unix_error _ -> Lwt.return_unit)
+      found
   in
   let draw () =
     Hashtbl.fold (fun name entry acc -> (name, entry) :: acc) t.entries []

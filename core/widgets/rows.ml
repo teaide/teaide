@@ -32,6 +32,15 @@ type trail = {
   answers : (string * string) list;  (** Newest first: the question and the choice. *)
 }
 
+(** What became of a staged diff. *)
+type verdict = Pending | Accepted | Returned of string | Merged | Conflicted
+
+(** A diff staged for review: who wrote it, what it claims, its hunks and what became of it. *)
+type staged = { diff : string; author : string; claim : string; hunks : Protocol.hunk list; verdict : verdict }
+
+(** A widget as the log tells it: whether it builds, and whether its root is a screen. *)
+type hosted = { name : string; built : [ `Live | `Building | `Failed ]; shape : [ `Screen | `Card ] }
+
 (** A question an agent asked, by decision, so its answer lands in the agent's trail. *)
 type asked = { decision : string; asker : string; question : string }
 
@@ -42,6 +51,9 @@ type folded = {
   waiting : waiting list;
   trails : trail list;
   asked : asked list;
+  staged : staged list;
+  hosted : hosted list;
+  packed : string list;  (** Widgets that belong to a workspace pack. *)
 }
 
 let fold events =
@@ -55,6 +67,12 @@ let fold events =
       |> List.map (fun (t : trail) -> if t.agent = id then change t else t)
     in
     let settled key = { folded with waiting = List.filter (fun (w : waiting) -> w.key <> key) folded.waiting } in
+    let judged key verdict = List.map (fun (d : staged) -> if d.diff = key then { d with verdict } else d) folded.staged in
+    let hosting name change =
+      (if List.exists (fun (h : hosted) -> h.name = name) folded.hosted then folded.hosted
+       else folded.hosted @ [ { name; built = `Building; shape = `Card } ])
+      |> List.map (fun (h : hosted) -> if h.name = name then change h else h)
+    in
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
         { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = "" } ] }
@@ -86,7 +104,7 @@ let fold events =
         { folded with trails = traced key (fun t -> { t with changed = List.sort_uniq compare (t.changed @ changed) }) folded.trails }
     | Agent_ruled { agent = Agent_id key; rules } ->
         { folded with trails = traced key (fun t -> { t with rules = List.map (fun (rule : Protocol.rule_applied) -> rule.path) rules }) folded.trails }
-    | Diff_merged _ -> folded
+    | Diff_merged { diff = Diff_id key; _ } -> { folded with staged = judged key Merged }
     | Consent_asked { consent = Consent_id key; asker = For_agent (Agent_id agent); call } ->
         let title =
           match call with
@@ -98,14 +116,20 @@ let fold events =
     | Consent_answered { consent = Consent_id key; _ } -> settled key
     | Merge_conflicted { diff = Diff_id key; files; _ } ->
         let agent = Option.value ~default:"" (List.assoc_opt key folded.authors) in
-        { folded with waiting = folded.waiting @ [ { key; agent; title = String.concat ", " files; kind = `Conflict } ] }
+        { folded with waiting = folded.waiting @ [ { key; agent; title = String.concat ", " files; kind = `Conflict } ]; staged = judged key Conflicted }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
     | Budget_tick { agent = id; input_tokens; output_tokens } ->
         agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens })
-    | Diff_staged { diff = Diff_id key; author; claim; _ } ->
+    | Diff_staged { diff = Diff_id key; author; claim; hunks } ->
         let agent = match author with By_agent (Agent_id id) -> id | By_person -> "" in
-        { folded with waiting = folded.waiting @ [ { key; agent; title = claim; kind = `Review } ]; authors = (key, agent) :: folded.authors }
-    | Diff_accepted { diff = Diff_id key } | Diff_returned { diff = Diff_id key; _ } -> settled key
+        {
+          folded with
+          waiting = folded.waiting @ [ { key; agent; title = claim; kind = `Review } ];
+          authors = (key, agent) :: folded.authors;
+          staged = folded.staged @ [ { diff = key; author = agent; claim; hunks; verdict = Pending } ];
+        }
+    | Diff_accepted { diff = Diff_id key } -> { (settled key) with staged = judged key Accepted }
+    | Diff_returned { diff = Diff_id key; note } -> { (settled key) with staged = judged key (Returned note) }
     | Decision_asked { decision = Decision_id key; agent = Agent_id agent; question; options } ->
         {
           folded with
@@ -118,13 +142,24 @@ let fold events =
           ~some:(fun (asked : asked) ->
             { answered with trails = traced asked.asker (fun t -> { t with answers = (asked.question, choice) :: t.answers }) answered.trails })
           (List.find_opt (fun (asked : asked) -> asked.decision = key) folded.asked)
-    | Widget_installed _ | Widget_failed _ | Widget_tree _ | Widget_patch _ | Person_invited _ | Comment_added _
-    | Thread_resolved _ | Schedule_created _ | Schedule_paused _ | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _
-    | Goal_contexted _ | Question_asked _ | Question_step _ | Question_answered _ | Question_failed _ | Viewer_set _
-    | Layout_committed _ | Pack_installed _ ->
+    | Widget_installed { widget = Widget_id name; _ } ->
+        { folded with hosted = hosting name (fun h -> { h with built = (match h.built with `Live -> `Live | `Building | `Failed -> `Building) }) }
+    | Widget_failed { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = `Failed }) }
+    | Widget_tree { widget = Widget_id name; tree } ->
+        {
+          folded with
+          hosted =
+            hosting name (fun h -> { h with built = `Live; shape = (match tree with `List (`String "Screen" :: _) -> `Screen | _ -> `Card) });
+        }
+    | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
+    | Widget_patch _ | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
+    | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_asked _ | Question_step _
+    | Question_answered _ | Question_failed _ | Viewer_set _ | Layout_committed _ ->
         folded
   in
-  List.fold_left settle { goals = []; authors = []; agents = []; waiting = []; trails = []; asked = [] } events
+  List.fold_left settle
+    { goals = []; authors = []; agents = []; waiting = []; trails = []; asked = []; staged = []; hosted = []; packed = [] }
+    events
 
 let sources events =
   let folded = fold events in
@@ -204,6 +239,62 @@ let sources events =
           ("running", `Int (List.length (List.filter (fun a -> state a = "running") folded.agents)));
           ("waiting", `Int (List.length folded.waiting));
         ] );
+    ( "staged",
+      `List
+        (List.map
+           (fun (d : staged) ->
+             let counted (hunk : Protocol.hunk) =
+               let before = String.split_on_char '\n' hunk.before and after = String.split_on_char '\n' hunk.after in
+               let rec common left right = match (left, right) with x :: xs, y :: ys when x = y -> 1 + common xs ys | _ -> 0 in
+               let head = common before after in
+               let tail = min (common (List.rev before) (List.rev after)) (min (List.length before) (List.length after) - head) in
+               ( (if hunk.after = "" then 0 else List.length after - head - tail),
+                 if hunk.before = "" then 0 else List.length before - head - tail )
+             in
+             let files =
+               List.fold_left
+                 (fun files (hunk : Protocol.hunk) ->
+                   let added, removed = counted hunk in
+                   match List.assoc_opt hunk.file files with
+                   | Some (more, fewer) -> List.map (fun (file, counts) -> if file = hunk.file then (file, (more + added, fewer + removed)) else (file, counts)) files
+                   | None -> files @ [ (hunk.file, (added, removed)) ])
+                 [] d.hunks
+             in
+             `Assoc
+               [
+                 ("id", `String d.diff);
+                 ("agent", `String d.author);
+                 ("claim", `String d.claim);
+                 ( "files",
+                   `List
+                     (List.map
+                        (fun (path, (added, removed)) -> `Assoc [ ("path", `String path); ("added", `Int added); ("removed", `Int removed) ])
+                        files) );
+                 ( "verdict",
+                   `String
+                     (match d.verdict with
+                     | Pending -> "pending"
+                     | Accepted -> "accepted"
+                     | Returned _ -> "returned"
+                     | Merged -> "merged"
+                     | Conflicted -> "conflicted") );
+                 ("note", `String (match d.verdict with Returned note -> note | Pending | Accepted | Merged | Conflicted -> ""));
+               ])
+           folded.staged) );
+    ( "widgets",
+      `List
+        (List.filter_map
+           (fun (h : hosted) ->
+             if List.mem h.name folded.packed then None
+             else
+               Some
+                 (`Assoc
+                   [
+                     ("name", `String h.name);
+                     ("built", `String (match h.built with `Live -> "live" | `Building -> "building" | `Failed -> "failed"));
+                     ("shape", `String (match h.shape with `Screen -> "screen" | `Card -> "card"));
+                   ]))
+           folded.hosted) );
     ( "trails",
       `List
         (List.map

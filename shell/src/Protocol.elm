@@ -126,6 +126,26 @@ citationDecoder =
         (Decode.field "path" Decode.string)
         (Decode.field "line" (Decode.nullable Decode.int))
 
+type alias PaneSize =
+    { pane : String, size : Int }
+
+paneSizeDecoder : Decode.Decoder PaneSize
+paneSizeDecoder =
+    Decode.map2
+        (\pane size ->  { pane = pane, size = size })
+        (Decode.field "pane" Decode.string)
+        (Decode.field "size" Decode.int)
+
+type alias TabGroup =
+    { tabs : List String, active : String }
+
+tabGroupDecoder : Decode.Decoder TabGroup
+tabGroupDecoder =
+    Decode.map2
+        (\tabs active ->  { tabs = tabs, active = active })
+        (Decode.field "tabs" (Decode.list Decode.string))
+        (Decode.field "active" Decode.string)
+
 type Author
     = ByAgent AgentId
     | ByPerson
@@ -1399,6 +1419,94 @@ viewerSettingDecoder =
                         Decode.fail ("unknown viewer_setting " ++ tag)
             )
 
+type LayoutFold
+    = PaneOpen
+    | PaneShut
+
+layoutFoldDecoder : Decode.Decoder LayoutFold
+layoutFoldDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "open" ->
+                        Decode.succeed PaneOpen
+
+                    "shut" ->
+                        Decode.succeed PaneShut
+
+                    _ ->
+                        Decode.fail ("unknown layout_fold " ++ tag)
+            )
+
+type ViewedMark
+    = FileViewed
+    | FileUnviewed
+
+viewedMarkDecoder : Decode.Decoder ViewedMark
+viewedMarkDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "viewed" ->
+                        Decode.succeed FileViewed
+
+                    "unviewed" ->
+                        Decode.succeed FileUnviewed
+
+                    _ ->
+                        Decode.fail ("unknown viewed_mark " ++ tag)
+            )
+
+type LayoutChange
+    = LayoutResized { split : String, sizes : List PaneSize }
+    | LayoutFolded { pane : String, fold : LayoutFold }
+    | LayoutPicked { host : String, item : String }
+    | LayoutArranged { groups : List TabGroup, focused : Int }
+    | LayoutMarked { review : String, file : String, mark : ViewedMark }
+
+layoutChangeDecoder : Decode.Decoder LayoutChange
+layoutChangeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "resized" ->
+                        Decode.map2
+                            (\split sizes -> LayoutResized { split = split, sizes = sizes })
+                            (Decode.field "split" Decode.string)
+                            (Decode.field "sizes" (Decode.list paneSizeDecoder))
+
+                    "folded" ->
+                        Decode.map2
+                            (\pane fold -> LayoutFolded { pane = pane, fold = fold })
+                            (Decode.field "pane" Decode.string)
+                            (Decode.field "fold" layoutFoldDecoder)
+
+                    "picked" ->
+                        Decode.map2
+                            (\host item -> LayoutPicked { host = host, item = item })
+                            (Decode.field "host" Decode.string)
+                            (Decode.field "item" Decode.string)
+
+                    "arranged" ->
+                        Decode.map2
+                            (\groups focused -> LayoutArranged { groups = groups, focused = focused })
+                            (Decode.field "groups" (Decode.list tabGroupDecoder))
+                            (Decode.field "focused" Decode.int)
+
+                    "marked" ->
+                        Decode.map3
+                            (\review file mark -> LayoutMarked { review = review, file = file, mark = mark })
+                            (Decode.field "review" Decode.string)
+                            (Decode.field "file" Decode.string)
+                            (Decode.field "mark" viewedMarkDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown layout_change " ++ tag)
+            )
+
 type Firing
     = Started { goal : GoalId }
     | Refused { problem : Problem }
@@ -1467,6 +1575,8 @@ type Body
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
     | ViewerSet { viewer : String, setting : ViewerSetting }
+    | LayoutCommitted { viewer : String, layout : String, change : LayoutChange }
+    | PackInstalled { widget : WidgetId, pack : String }
     | Unknown String
 
 type Command
@@ -1755,6 +1865,17 @@ bodyDecoder kind =
                 (\viewer setting -> ViewerSet { viewer = viewer, setting = setting })
                 (Decode.field "viewer" Decode.string)
                 (Decode.field "setting" viewerSettingDecoder)
+        "layout.committed" ->
+            Decode.map3
+                (\viewer layout change -> LayoutCommitted { viewer = viewer, layout = layout, change = change })
+                (Decode.field "viewer" Decode.string)
+                (Decode.field "layout" Decode.string)
+                (Decode.field "change" layoutChangeDecoder)
+        "pack.installed" ->
+            Decode.map2
+                (\widget pack -> PackInstalled { widget = widget, pack = pack })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "pack" Decode.string)
         _ ->
             Decode.succeed (Unknown kind)
 

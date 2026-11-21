@@ -128,6 +128,7 @@ view actions at drawn board =
                                                         , embed = \_ _ -> Text Muted ""
                                                         , folds = Dict.empty
                                                         , fold = \_ _ -> actions.ignored
+                                                        , compositor = Nothing
                                                         }
                                                         []
                                                     )

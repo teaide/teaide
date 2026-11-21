@@ -22,7 +22,7 @@
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm)
  (action
   (with-stdout-to
    library.ml
@@ -37,6 +37,10 @@
     (cat lib/Auto.elm)
     (echo "|elm}\n\nlet github_kit = {elm|")
     (cat lib/GitHubKit.elm)
+    (echo "|elm}\n\nlet action = {elm|")
+    (cat lib/Action.elm)
+    (echo "|elm}\n\nlet desktop = {elm|")
+    (cat lib/Desktop.elm)
     (echo "|elm}\n")))))
 
 (data_only_dirs lib)

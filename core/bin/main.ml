@@ -1,17 +1,21 @@
 let () =
-  let project, shell =
+  let project, options =
     match Array.to_list Sys.argv with
-    | [ _ ] -> (Sys.getcwd (), None)
-    | [ _; project ] -> (project, None)
-    | [ _; project; "--shell"; shell ] -> (project, Some shell)
-    | _ -> failwith "usage: teaide [PROJECT] [--shell DIR]"
+    | [ _ ] -> (Sys.getcwd (), [])
+    | _ :: project :: options when not (String.starts_with ~prefix:"--" project) -> (project, options)
+    | _ :: options -> (Sys.getcwd (), options)
+    | [] -> (Sys.getcwd (), [])
   in
-  let root =
-    Option.value shell
-      ~default:
-        (List.fold_left Filename.concat (Filename.dirname Sys.executable_name)
-           [ Filename.parent_dir_name; Filename.parent_dir_name; "shell"; "www" ])
+  let rec option name = function
+    | flag :: value :: _ when flag = name -> Some value
+    | _ :: rest -> option name rest
+    | [] -> None
   in
+  if List.length options mod 2 = 1 || List.exists (fun flag -> String.starts_with ~prefix:"--" flag && flag <> "--shell" && flag <> "--packs") options
+  then failwith "usage: teaide [PROJECT] [--shell DIR] [--packs DIR]";
+  let built = List.fold_left Filename.concat (Filename.dirname Sys.executable_name) [ Filename.parent_dir_name; Filename.parent_dir_name ] in
+  let root = Option.value (option "--shell" options) ~default:(List.fold_left Filename.concat built [ "shell"; "www" ]) in
+  let packs = Option.value (option "--packs" options) ~default:(Filename.concat built "packs") in
   (match Telemetry.start ~project ~service:Telemetry.Core with
   | Ok () | Error (`Telemetry Telemetry.Started) -> ()
   | Error (`Telemetry (Telemetry.Unwritable { path; problem })) ->
@@ -64,12 +68,16 @@ let () =
           }
       in
       let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
-      let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
+      let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs ] in
       let agents = Agents.create log ~session ~project:root_dir ~hub in
       Result.iter_error
         (fun (`Hub problem) ->
           prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
         (Roster.host log ~session ~project:root_dir agents hub);
+      Result.iter_error
+        (fun (`Hub problem) ->
+          prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+        (Layout.Arrangement.host log ~session hub);
       let elsewhere =
         {
           Kernel.widget_event = Widgets.Host.event host;

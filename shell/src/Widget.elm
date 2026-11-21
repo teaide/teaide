@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Direction(..), Fold(..), State(..), Support(..), Tone(..), Widget(..), Wiring, compact, fromWire, glyph, icon, page, pageHeader, stateWord, statusTag, view)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Direction(..), Extent(..), Fold(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, stateWord, statusTag, view)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -101,6 +101,41 @@ type Icon
     | RunningIcon
     | SkippedIcon
     | NotRunIcon
+    | AttentionIcon
+    | BranchIcon
+    | BotIcon
+    | DebugIcon
+    | TestIcon
+    | DashboardIcon
+    | PlugIcon
+    | TerminalIcon
+    | RefreshIcon
+    | MaximizeIcon
+    | CloseIcon
+    | SplitIcon
+    | MoreIcon
+    | UpIcon
+    | DownIcon
+    | RevertIcon
+    | CommentIcon
+    | PlayIcon
+    | HistoryIcon
+    | FilterIcon
+    | SyncIcon
+    | MeterIcon
+    | ConnectIcon
+    | BellIcon
+    | ListIcon
+    | CompareIcon
+    | RuleIcon
+    | ViewIcon
+    | PanelIcon
+    | CollapseIcon
+    | NewFileIcon
+    | NewFolderIcon
+    | ScriptIcon
+    | DataIcon
+    | TableIcon
 
 
 type Empty
@@ -181,7 +216,7 @@ type alias Item msg =
     { label : String, onPress : msg }
 
 
-{-| How a decoded tree reaches the core: its id scope, its events, the trees it embeds, and how the person folded tree branches.
+{-| How a decoded tree reaches the core: its id scope, its events, the trees it embeds, how the person folded tree branches, and the compositor's part when the tree is drawn where the person can arrange it.
 -}
 type alias Wiring msg =
     { scope : String
@@ -190,7 +225,70 @@ type alias Wiring msg =
     , embed : String -> String -> Widget msg
     , folds : Dict String Fold
     , fold : String -> Fold -> msg
+    , compositor : Maybe (Compositor msg)
     }
+
+
+{-| What the compositor gives a tree: the sizes the person kept for a split (by the split's scoped key), one message when the person lets go of a sash (to keep the sizes and tell the program), the local actions, and the parts only the shell draws: a person's decision and the goal composer.
+-}
+type alias Compositor msg =
+    { kept : String -> Encode.Value
+    , resized : String -> Maybe (String -> msg) -> String -> msg
+    , act : Act -> msg
+    , ruled : Ruling -> Html msg
+    , composer : String -> Html msg
+    }
+
+
+{-| What the shell does at once when the person presses something: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout.
+-}
+type Act
+    = ShowView String
+    | HideView String
+    | ToggleView String
+    | OpenRef Ref
+    | OpenPalette String
+    | SwitchLayout String
+
+
+{-| Something the shell can open as a document.
+-}
+type Ref
+    = FileRef String
+    | LineRef String Int
+    | ReviewRef String
+    | HostedRef String
+
+
+{-| A decision only the person makes; the shell draws its words from the decision itself.
+-}
+type Ruling
+    = Accept String
+    | Return String
+    | Answer String String
+    | Allow String
+    | Deny String
+
+
+{-| Which way a split lays its panes.
+-}
+type Axis
+    = Across
+    | Down
+
+
+{-| A pane's first size.
+-}
+type Extent
+    = Pixels Int
+    | Share Int
+
+
+{-| Whether a row is the picked one of its list.
+-}
+type Pick
+    = Picked
+    | Unpicked
 
 
 type Widget msg
@@ -274,6 +372,13 @@ type Widget msg
     | Markdown String
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
+    | Split { key : String, axis : Axis, panes : List { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }, kept : Encode.Value, resized : Maybe (String -> msg) }
+    | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe msg }
+    | Callout { kind : Support, label : String, body : List (Widget msg) }
+    | Native (Html msg)
+    | IconButton { icon : Icon, label : String, run : Maybe msg }
+    | ActButton { label : String, run : Maybe msg }
+    | PaneBar (List (Widget msg))
 
 
 view : Widget msg -> Html msg
@@ -1611,6 +1716,102 @@ view widget =
                 , onLine = review.onLine
                 }
 
+        Split split ->
+            Html.Keyed.node "x-split"
+                (class "w-split"
+                    :: property "layout"
+                        (Encode.object
+                            [ ( "key", Encode.string split.key )
+                            , ( "axis"
+                              , Encode.string
+                                    (case split.axis of
+                                        Across ->
+                                            "across"
+
+                                        Down ->
+                                            "down"
+                                    )
+                              )
+                            , ( "panes"
+                              , Encode.list
+                                    (\pane ->
+                                        Encode.object
+                                            [ ( "key", Encode.string pane.key )
+                                            , ( "least", Encode.int pane.least )
+                                            , ( "most", Maybe.withDefault Encode.null (Maybe.map Encode.int pane.most) )
+                                            , case pane.extent of
+                                                Pixels pixels ->
+                                                    ( "pixels", Encode.int pixels )
+
+                                                Share weight ->
+                                                    ( "share", Encode.int weight )
+                                            ]
+                                    )
+                                    split.panes
+                              )
+                            , ( "kept", split.kept )
+                            ]
+                        )
+                    :: Maybe.withDefault [] (Maybe.map (\resized -> [ Html.Events.on "split-resized" (Decode.map resized (Decode.at [ "detail", "sizes" ] Decode.string)) ]) split.resized)
+                )
+                (List.map (\pane -> ( pane.key, Html.div [ class "w-split-pane", attribute "slot" ("pane-" ++ pane.key) ] [ view pane.body ] )) split.panes)
+
+        ListRow row ->
+            Html.div
+                ([ class
+                    (case row.pick of
+                        Picked ->
+                            "w-row w-row-picked"
+
+                        Unpicked ->
+                            "w-row"
+                    )
+                 ]
+                    ++ Maybe.withDefault [] (Maybe.map (\message -> [ attribute "role" "button", attribute "tabindex" "0", pressing message ]) row.run)
+                )
+                (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ]) row.icon)
+                    ++ [ Html.div [ class "w-row-text" ]
+                            (Html.span [ class "w-row-title cds--type-body-compact-01" ] [ Html.text row.title ]
+                                :: (if String.isEmpty row.detail then
+                                        []
+
+                                    else
+                                        [ Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text row.detail ] ]
+                                   )
+                            )
+                       ]
+                    ++ (if String.isEmpty row.meta then
+                            []
+
+                        else
+                            [ Html.span [ class "w-row-meta cds--type-code-01" ] [ Html.text row.meta ] ]
+                       )
+                )
+
+        Callout callout ->
+            Html.div [ class ("w-callout w-callout-" ++ supportName callout.kind) ]
+                (Html.p [ class "cds--type-label-01 w-callout-label" ] [ Html.text callout.label ] :: List.map view callout.body)
+
+        Native html ->
+            html
+
+        IconButton button ->
+            Html.node "cds-icon-button"
+                ([ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", class "w-icon-button" ]
+                    ++ Maybe.withDefault [ attribute "disabled" "" ] (Maybe.map (\message -> [ Html.Events.onClick message ]) button.run)
+                )
+                [ icon (iconName button.icon) [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text button.label ] ]
+
+        ActButton button ->
+            Html.node "cds-button"
+                ([ attribute "kind" "ghost", attribute "size" "sm", class "w-act" ]
+                    ++ Maybe.withDefault [ attribute "disabled" "" ] (Maybe.map (\message -> [ Html.Events.onClick message ]) button.run)
+                )
+                [ Html.text button.label ]
+
+        PaneBar actions ->
+            Html.div [ class "w-pane-bar" ] (List.map view actions)
+
         TabNav nav ->
             Html.div [ class "w-tab-nav" ]
                 [ Html.node "cds-tabs"
@@ -1990,30 +2191,6 @@ fromWire wiring path =
 
         selection =
             Decode.field "onSelect" (Decode.oneOf [ Decode.map (\_ -> Just (sent [ int 1, key "onSelect", int 1 ])) (Decode.list Decode.value), Decode.succeed Nothing ])
-
-        iconOf =
-            nullary
-                [ ( "FolderIcon", FolderIcon )
-                , ( "DocumentIcon", DocumentIcon )
-                , ( "CodeIcon", CodeIcon )
-                , ( "ChartIcon", ChartIcon )
-                , ( "UserIcon", UserIcon )
-                , ( "SettingsIcon", SettingsIcon )
-                , ( "WarningIcon", WarningIcon )
-                , ( "CheckIcon", CheckIcon )
-                , ( "InfoIcon", InfoIcon )
-                , ( "LaunchIcon", LaunchIcon )
-                , ( "AddIcon", AddIcon )
-                , ( "EditIcon", EditIcon )
-                , ( "DeleteIcon", DeleteIcon )
-                , ( "SearchIcon", SearchIcon )
-                , ( "TimeIcon", TimeIcon )
-                , ( "SuccessIcon", SuccessIcon )
-                , ( "FailureIcon", FailureIcon )
-                , ( "RunningIcon", RunningIcon )
-                , ( "SkippedIcon", SkippedIcon )
-                , ( "NotRunIcon", NotRunIcon )
-                ]
 
         items steps =
             indexed (\index -> Decode.map (\label -> { label = label, onPress = pressed (steps ++ [ int index, key "onPress" ]) }) (text "label"))
@@ -2479,8 +2656,249 @@ fromWire wiring path =
                     "Embed" ->
                         Decode.map (\name -> Embedded { name = name, body = wiring.embed scoped name }) (at 1 Decode.string)
 
+                    "Split" ->
+                        at 1
+                            (Decode.map4
+                                (\splitKey axis panes told ->
+                                    Split
+                                        { key = splitKey
+                                        , axis = axis
+                                        , panes = panes
+                                        , kept = Maybe.withDefault Encode.null (Maybe.map (\compositor -> compositor.kept (wiring.scope ++ "/" ++ splitKey)) wiring.compositor)
+                                        , resized =
+                                            case wiring.compositor of
+                                                Just compositor ->
+                                                    Just (compositor.resized (wiring.scope ++ "/" ++ splitKey) told)
+
+                                                Nothing ->
+                                                    told
+                                        }
+                                )
+                                (text "key")
+                                (Decode.field "axis" (nullary [ ( "Across", Across ), ( "Down", Down ) ]))
+                                (Decode.field "panes"
+                                    (indexed
+                                        (\index ->
+                                            Decode.map5 (\paneKey extent least most body -> { key = paneKey, extent = extent, least = least, most = most, body = body })
+                                                (text "key")
+                                                (Decode.field "extent"
+                                                    (at 0 Decode.string
+                                                        |> Decode.andThen
+                                                            (\shape ->
+                                                                case shape of
+                                                                    "Pixels" ->
+                                                                        Decode.map Pixels (at 1 Decode.int)
+
+                                                                    _ ->
+                                                                        Decode.map Share (at 1 Decode.int)
+                                                            )
+                                                    )
+                                                )
+                                                (whole "least")
+                                                (Decode.field "most" (Decode.oneOf [ Decode.map Just (at 1 Decode.int), Decode.succeed Nothing ]))
+                                                (Decode.field "body" (child [ int 1, key "panes", int index, key "body" ]))
+                                        )
+                                    )
+                                )
+                                (Decode.field "onResize" (Decode.oneOf [ Decode.map (\_ -> Just (sent [ int 1, key "onResize", int 1 ])) (Decode.list Decode.value), Decode.succeed Nothing ]))
+                            )
+
+                    "ListRow" ->
+                        at 1
+                            (Decode.map6 (\shape title detail meta pick run -> ListRow { icon = shape, title = title, detail = detail, meta = meta, pick = pick, run = run })
+                                (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
+                                (text "title")
+                                (text "detail")
+                                (text "meta")
+                                (Decode.field "pick" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
+                                (Decode.field "run" (Decode.oneOf [ at 1 (actionOf wiring (path ++ [ int 1, key "run", int 1 ])), Decode.succeed Nothing ]))
+                            )
+
+                    "Callout" ->
+                        at 1
+                            (Decode.map3 (\kind label body -> Callout { kind = kind, label = label, body = body })
+                                (Decode.field "kind" supportOf)
+                                (text "label")
+                                (Decode.field "body" (children [ int 1, key "body" ]))
+                            )
+
+                    "Ruling" ->
+                        at 1
+                            (at 0 Decode.string
+                                |> Decode.andThen
+                                    (\kind ->
+                                        case kind of
+                                            "Accept" ->
+                                                Decode.map Accept (at 1 Decode.string)
+
+                                            "Return" ->
+                                                Decode.map Return (at 1 Decode.string)
+
+                                            "Answer" ->
+                                                Decode.map2 Answer (at 1 Decode.string) (at 2 Decode.string)
+
+                                            "Allow" ->
+                                                Decode.map Allow (at 1 Decode.string)
+
+                                            _ ->
+                                                Decode.map Deny (at 1 Decode.string)
+                                    )
+                            )
+                            |> Decode.map (\decision -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.ruled decision) wiring.compositor)))
+
+                    "Composer" ->
+                        Decode.map (\placeholder -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.composer placeholder) wiring.compositor))) (at 1 Decode.string)
+
+                    "IconButton" ->
+                        at 1
+                            (Decode.map3 (\shape label run -> IconButton { icon = shape, label = label, run = run })
+                                (Decode.field "icon" iconOf)
+                                (text "label")
+                                (Decode.field "run" (actionOf wiring (path ++ [ int 1, key "run" ])))
+                            )
+
+                    "Act" ->
+                        at 1
+                            (Decode.map2 (\label run -> ActButton { label = label, run = run })
+                                (text "label")
+                                (Decode.field "run" (actionOf wiring (path ++ [ int 1, key "run" ])))
+                            )
+
+                    "PaneBar" ->
+                        Decode.map PaneBar (at 1 (children [ int 1 ]))
+
                     _ ->
                         Decode.fail ("unknown widget " ++ tag)
+            )
+
+
+iconOf : Decode.Decoder Icon
+iconOf =
+    let
+        names =
+            [ ( "FolderIcon", FolderIcon )
+            , ( "DocumentIcon", DocumentIcon )
+            , ( "CodeIcon", CodeIcon )
+            , ( "ChartIcon", ChartIcon )
+            , ( "UserIcon", UserIcon )
+            , ( "SettingsIcon", SettingsIcon )
+            , ( "WarningIcon", WarningIcon )
+            , ( "CheckIcon", CheckIcon )
+            , ( "InfoIcon", InfoIcon )
+            , ( "LaunchIcon", LaunchIcon )
+            , ( "AddIcon", AddIcon )
+            , ( "EditIcon", EditIcon )
+            , ( "DeleteIcon", DeleteIcon )
+            , ( "SearchIcon", SearchIcon )
+            , ( "TimeIcon", TimeIcon )
+            , ( "SuccessIcon", SuccessIcon )
+            , ( "FailureIcon", FailureIcon )
+            , ( "RunningIcon", RunningIcon )
+            , ( "SkippedIcon", SkippedIcon )
+            , ( "NotRunIcon", NotRunIcon )
+            , ( "AttentionIcon", AttentionIcon )
+            , ( "BranchIcon", BranchIcon )
+            , ( "BotIcon", BotIcon )
+            , ( "DebugIcon", DebugIcon )
+            , ( "TestIcon", TestIcon )
+            , ( "DashboardIcon", DashboardIcon )
+            , ( "PlugIcon", PlugIcon )
+            , ( "TerminalIcon", TerminalIcon )
+            , ( "RefreshIcon", RefreshIcon )
+            , ( "MaximizeIcon", MaximizeIcon )
+            , ( "CloseIcon", CloseIcon )
+            , ( "SplitIcon", SplitIcon )
+            , ( "MoreIcon", MoreIcon )
+            , ( "UpIcon", UpIcon )
+            , ( "DownIcon", DownIcon )
+            , ( "RevertIcon", RevertIcon )
+            , ( "CommentIcon", CommentIcon )
+            , ( "PlayIcon", PlayIcon )
+            , ( "HistoryIcon", HistoryIcon )
+            , ( "FilterIcon", FilterIcon )
+            , ( "SyncIcon", SyncIcon )
+            , ( "MeterIcon", MeterIcon )
+            , ( "ConnectIcon", ConnectIcon )
+            , ( "BellIcon", BellIcon )
+            , ( "ListIcon", ListIcon )
+            , ( "CompareIcon", CompareIcon )
+            , ( "RuleIcon", RuleIcon )
+            , ( "ViewIcon", ViewIcon )
+            , ( "PanelIcon", PanelIcon )
+            , ( "CollapseIcon", CollapseIcon )
+            , ( "NewFileIcon", NewFileIcon )
+            , ( "NewFolderIcon", NewFolderIcon )
+            , ( "ScriptIcon", ScriptIcon )
+            , ( "DataIcon", DataIcon )
+            , ( "TableIcon", TableIcon )
+            ]
+    in
+    Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case List.filter (\( name, _ ) -> name == tag) names of
+                    ( _, found ) :: _ ->
+                        Decode.succeed found
+
+                    [] ->
+                        Decode.fail ("unknown icon " ++ tag)
+            )
+
+
+actionOf : Wiring msg -> List Encode.Value -> Decode.Decoder (Maybe msg)
+actionOf wiring path =
+    let
+        local act =
+            Decode.succeed (Maybe.map (\compositor -> compositor.act act) wiring.compositor)
+
+        named make =
+            Decode.index 1 Decode.string |> Decode.andThen (\name -> local (make name))
+    in
+    Decode.index 0 Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "Tell" ->
+                        Decode.succeed (Just (wiring.press (path ++ [ Encode.int 1 ])))
+
+                    "Show" ->
+                        named ShowView
+
+                    "Hide" ->
+                        named HideView
+
+                    "Toggle" ->
+                        named ToggleView
+
+                    "Palette" ->
+                        named OpenPalette
+
+                    "Switch" ->
+                        named SwitchLayout
+
+                    "Open" ->
+                        Decode.index 1
+                            (Decode.index 0 Decode.string
+                                |> Decode.andThen
+                                    (\kind ->
+                                        case kind of
+                                            "File" ->
+                                                Decode.map FileRef (Decode.index 1 Decode.string)
+
+                                            "Line" ->
+                                                Decode.map2 LineRef (Decode.index 1 Decode.string) (Decode.index 2 Decode.int)
+
+                                            "Review" ->
+                                                Decode.map ReviewRef (Decode.index 1 Decode.string)
+
+                                            _ ->
+                                                Decode.map HostedRef (Decode.index 1 Decode.string)
+                                    )
+                            )
+                            |> Decode.andThen (\ref -> local (OpenRef ref))
+
+                    _ ->
+                        Decode.fail ("unknown action " ++ tag)
             )
 
 
@@ -2570,6 +2988,111 @@ iconName shape =
         NotRunIcon ->
             "circle-dash"
 
+        AttentionIcon ->
+            "warning--alt--filled"
+
+        BranchIcon ->
+            "branch"
+
+        BotIcon ->
+            "bot"
+
+        DebugIcon ->
+            "debug"
+
+        TestIcon ->
+            "chemistry"
+
+        DashboardIcon ->
+            "dashboard"
+
+        PlugIcon ->
+            "plug"
+
+        TerminalIcon ->
+            "terminal"
+
+        RefreshIcon ->
+            "renew"
+
+        MaximizeIcon ->
+            "maximize"
+
+        CloseIcon ->
+            "close"
+
+        SplitIcon ->
+            "column"
+
+        MoreIcon ->
+            "overflow-menu--horizontal"
+
+        UpIcon ->
+            "arrow--up"
+
+        DownIcon ->
+            "arrow--down"
+
+        RevertIcon ->
+            "undo"
+
+        CommentIcon ->
+            "add-comment"
+
+        PlayIcon ->
+            "play--outline"
+
+        HistoryIcon ->
+            "recently-viewed"
+
+        FilterIcon ->
+            "filter"
+
+        SyncIcon ->
+            "renew"
+
+        MeterIcon ->
+            "meter"
+
+        ConnectIcon ->
+            "connect"
+
+        BellIcon ->
+            "notification"
+
+        ListIcon ->
+            "list"
+
+        CompareIcon ->
+            "compare"
+
+        RuleIcon ->
+            "rule"
+
+        ViewIcon ->
+            "view"
+
+        PanelIcon ->
+            "open-panel--right"
+
+        CollapseIcon ->
+            "collapse-all"
+
+        NewFileIcon ->
+            "document--add"
+
+        NewFolderIcon ->
+            "folder--add"
+
+        ScriptIcon ->
+            "script"
+
+        DataIcon ->
+            "data--base"
+
+        TableIcon ->
+            "table"
+
 
 iconTone : Icon -> List (Html.Attribute msg)
 iconTone shape =
@@ -2588,6 +3111,9 @@ iconTone shape =
 
         NotRunIcon ->
             [ class "tone-muted" ]
+
+        AttentionIcon ->
+            [ class "tone-caution" ]
 
         _ ->
             []
