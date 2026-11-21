@@ -1,3 +1,3 @@
 (executable
  (name live)
- (libraries protocol log display layout server lwt lwt.unix))
+ (libraries protocol log display layout server widgets integration lwt lwt.unix))

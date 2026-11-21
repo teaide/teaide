@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,9 +11,10 @@ const www = join(build, "shell/www");
 const project = mkdtempSync(join(tmpdir(), "teaide-e2e-"));
 const results = [];
 const check = (name, ok, detail = "") => results.push({ name, ok, detail });
+console.log(`workspace: ${chrome.mode}`);
 
-const launch = (exe, args) => {
-  const child = start(exe, args, { stdio: ["ignore", "pipe", "inherit"] });
+const launch = (exe, args, env = {}) => {
+  const child = start(exe, args, { stdio: [chrome.packed ? "pipe" : "ignore", "pipe", "inherit"], env: { ...process.env, ...env } });
   const lines = createInterface({ input: child.stdout });
   const url = new Promise((r) => lines.once("line", r));
   const done = new Promise((r) => lines.on("line", (line) => line === "script done" && r()));
@@ -35,11 +37,17 @@ const foreign = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
-const live = launch(join(build, "test/live/live.exe"), [project, www]);
+const live = launch(join(build, "test/live/live.exe"), [project, www], chrome.packed ? { TEAIDE_LIVE_PACKS: join(build, "packs") } : {});
 const liveUrl = await live.url;
 const origin = new URL(liveUrl).origin;
 page.on("request", (r) => !r.url().startsWith(origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await page.goto(liveUrl);
+await page.goto(chrome.address(liveUrl));
+await chrome.drawn(page);
+if (chrome.packed) {
+  await chrome.go(page, "Agents");
+  await page.waitForSelector(".wb-board", { timeout: 30000 });
+  live.child.stdin.write("go\n");
+}
 await page.waitForSelector(".node.goal", { timeout: 10000 });
 check("goal node appears as soon as goal.created is logged", true);
 await page.waitForFunction(() => document.querySelectorAll(".node.agent").length >= 1, null, { timeout: 5000 });
@@ -57,7 +65,7 @@ check(
 );
 check("status is never colour alone: icon and word present", finished.slice(1).every((t) => /(Done|Failed|Running|Queued|Needs you)/.test(t)), JSON.stringify(finished));
 check("every status tag carries a Carbon icon", await page.evaluate(() => [...document.querySelectorAll(".node.agent .cds--tag")].every((tag) => !!tag.querySelector(".cds--tag__custom-icon x-icon svg"))));
-const tokens = await page.getAttribute("#tokens", "aria-label");
+const tokens = await chrome.tokens(page);
 check("budget indicator sums budget.tick", tokens.includes("4220"), tokens);
 
 await page.reload();
@@ -66,24 +74,30 @@ await page.waitForTimeout(300);
 check("reload restores the same canvas from the log", JSON.stringify(await snapshot(page)) === JSON.stringify(finished));
 
 stop(live.child);
-await page.waitForSelector('#connection[aria-label="Connection to the core lost"]', { timeout: 5000 });
-check("lost core is shown with sign and word", (await page.evaluate(() => document.querySelector("#connection x-icon")?.glyph)) === "warning--alt/20");
+await page.waitForSelector(`${chrome.connection}[${chrome.connectionWords}="Connection to the core lost"]`, { timeout: 5000 });
+check(
+  "lost core is shown with sign and word",
+  /^warning--alt(\/20|--filled)$/.test(await page.evaluate((selector) => document.querySelector(`${selector} x-icon`)?.glyph, chrome.connection)),
+);
 
 const core = launch(join(build, "core/bin/main.exe"), [project, "--shell", www]);
 const coreUrl = await core.url;
 const page2 = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page2.on("pageerror", (e) => errors.push(String(e)));
-await page2.goto(coreUrl.replace(/^TeaIDE: /, ""));
+await page2.goto(chrome.address(coreUrl.replace(/^TeaIDE: /, "")));
+await chrome.drawn(page2);
+await chrome.go(page2, "Agents");
 await page2.waitForSelector(".node.goal");
 await page2.waitForTimeout(300);
 check("restarted core restores the canvas from .teaide/log", JSON.stringify(await snapshot(page2)) === JSON.stringify(finished));
 
-await page2.fill("#command-line input", "add a JSON export");
-await page2.press("#command-line input", "Enter");
-await page2.waitForSelector(".notice", { timeout: 3000 });
-const notice = await page2.getAttribute(".notice", "subtitle");
+const line = await chrome.composer(page2);
+await line.fill("add a JSON export");
+await line.press("Enter");
+await page2.waitForFunction((packed) => !!document.querySelector(packed ? ".wb-status .wb-status-message" : ".notice"), chrome.packed, { timeout: 3000 });
+const notice = await chrome.said(page2);
 check("input.submit reaches the core and gets an honest answer: a goal needs a model", notice.includes(".teaide/model.json"), notice);
-check("command line clears after submit", (await page2.inputValue("#command-line input")) === "");
+check("command line clears after submit", (await line.inputValue()) === "");
 
 const bad = await page2.evaluate(async (port) => {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=wrong`);

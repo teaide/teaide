@@ -1343,6 +1343,7 @@ view handlers parts arrangement current desktop =
     in
     Html.div
         [ class "wb cds--layout--size-sm cds--layout--density-condensed"
+        , id "code"
         , attribute "data-layout" layout.name
         , attribute "data-maximized"
             (case zoomed of

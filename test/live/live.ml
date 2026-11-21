@@ -27,15 +27,34 @@ let () =
   match Log.open_ ~dir:project with
   | Error _ -> failwith "cannot open the log"
   | Ok log ->
+      let display = Display.create () in
+      let host =
+        Option.map
+          (fun folder ->
+            Widgets.Host.create log
+              ~hub:(Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name))
+              ~project ~session ~packs:[ folder ] ~display)
+          (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
+      in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~root ~log { handle = (fun ~reply:_ _ -> Lwt.return_unit); watch = (fun ~sources:_ ~reply:_ -> Lwt.return_unit); display = Display.create ();
-              layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;
-              layers = Filename.concat project ".teaide-layers";
-            })
+           (Server.start ~root ~log
+              {
+                handle = (fun ~reply:_ _ -> Lwt.return_unit);
+                watch = Option.fold ~none:(fun ~sources:_ ~reply:_ -> Lwt.return_unit) ~some:Widgets.Host.watch host;
+                display;
+                layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;
+                layers = Filename.concat project ".teaide-layers";
+              })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
-             Lwt.bind (Lwt_unix.sleep (Float.max 1.0 (pace *. 4.))) (fun () ->
+             Option.iter (fun host -> Lwt.async (fun () -> Widgets.Host.run host)) host;
+             Lwt.bind
+               (Option.fold
+                  ~none:(Lwt_unix.sleep (Float.max 1.0 (pace *. 4.)))
+                  ~some:(fun _ -> Lwt.map ignore (Lwt_io.read_line_opt Lwt_io.stdin))
+                  host)
+               (fun () ->
                  Lwt.bind
                    (Lwt_list.iter_s
                       (fun body ->

@@ -263,7 +263,7 @@ desktop model =
         , { id = "encoding", side = Trailing, rank = 1, shows = Indicator FileEncoding }
         , { id = "language", side = Trailing, rank = 2, shows = Indicator FileLanguage }
         , fact "widgets" Trailing 3 (Just Widget.DashboardIcon) (String.fromInt built ++ " widgets live") "Widgets that build and draw" (Just (Show "widgets"))
-        , fact "tokens" Trailing 4 (Just Widget.MeterIcon) (compact model.budget.tokens ++ " tokens") "Tokens the agents spent" Nothing
+        , fact "tokens" Trailing 4 (Just Widget.MeterIcon) (compact model.budget.tokens ++ " tokens") (String.fromInt model.budget.tokens ++ " tokens the agents spent") Nothing
         , { id = "core", side = Trailing, rank = 5, shows = Indicator CoreConnection }
         , { id = "bell", side = Trailing, rank = 6, shows = Indicator NoticeBell }
         ]

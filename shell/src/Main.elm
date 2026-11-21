@@ -1913,7 +1913,7 @@ compositor model =
                 [ Composer.view (Code.diagnoses model.code) Composed model.composer
                 , Html.div [ class "wb-composer-box" ]
                     [ Html.node "cds-textarea"
-                        [ id "pack-composer"
+                        [ attribute "id" "pack-composer"
                         , class "wb-composer-field"
                         , attribute "placeholder" placeholder
                         , attribute "rows" "2"
@@ -1930,7 +1930,7 @@ compositor model =
                             [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
                         , Html.span [ class "wb-spacer" ] []
                         , Html.node "cds-icon-button"
-                            [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", id "pack-send", Html.Events.onClick Submitted ]
+                            [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", attribute "id" "pack-send", Html.Events.onClick Submitted ]
                             [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
                         ]
                     ]
@@ -2262,7 +2262,17 @@ packView model name =
                                                             ( key
                                                             , { title = hosted.title
                                                               , icon = "dashboard"
-                                                              , body = Html.div [ class "wb-document-page" ] [ Widget.surface (widgetIdToString hosted.id), Widget.page (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ]
+                                                              , body =
+                                                                    Html.div
+                                                                        (class "wb-document-page"
+                                                                            :: (if Code.activeDocument model.code == Just key then
+                                                                                    [ id "screen" ]
+
+                                                                                else
+                                                                                    []
+                                                                               )
+                                                                        )
+                                                                        [ Widget.surface (widgetIdToString hosted.id), Widget.page (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ]
                                                               }
                                                             )
                                                         )
