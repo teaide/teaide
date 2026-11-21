@@ -885,3 +885,50 @@ let connected t =
     else Lwt.return_unit
   in
   Lwt.pick [ wait (); Lwt_unix.sleep 10. ]
+
+let secrets t =
+  let named name =
+    let upper = String.uppercase_ascii name in
+    List.exists
+      (fun word ->
+        let size = String.length word in
+        List.exists (fun at -> String.sub upper at size = word) (List.init (max 0 (String.length upper - size + 1)) Fun.id))
+      [ "TOKEN"; "KEY"; "SECRET"; "PASSWORD"; "PAT"; "CREDENTIAL" ]
+  in
+  let given (config : Config.t) =
+    match config.use with
+    | Demo (Ok transport) | Live (Ok transport) -> (
+        match transport with
+        | Stdio { env; _ } -> List.filter_map (fun (name, value) -> if named name then Some (`Value value) else None) env
+        | Http { credential = Bearer token; _ } | Sse { credential = Bearer token; _ } -> [ `Value token ]
+        | Http { credential = Oauth _; url } | Sse { credential = Oauth _; url } -> [ `Account ("oauth:" ^ url) ]
+        | Http { credential = Anonymous | Unset _; _ } | Sse { credential = Anonymous | Unset _; _ } -> []
+        | Openapi { token = Some { value; _ }; _ } -> [ `Value value ]
+        | Openapi { token = None; _ } -> [])
+    | Demo (Error _) | Live (Error _) | Off -> []
+  in
+  Lwt.bind (configured t) (fun configs ->
+      Lwt_list.fold_left_s
+        (fun found -> function
+          | `Account account ->
+            Lwt.map
+              (function
+                | Ok (Some text) -> (
+                    match Yojson.Safe.from_string text with
+                    | exception Yojson.Json_error _ -> found
+                    | grant ->
+                        found
+                        @ List.filter_map
+                            (fun key -> Yojson.Safe.Util.(to_string_option (member key grant)))
+                            [ "access_token"; "refresh_token"; "client_secret" ])
+                | Ok None | Error (`Keychain _) -> found)
+              (Keychain.find account)
+          | `Value value -> Lwt.return (found @ [ value ]))
+        []
+        (List.concat_map given configs
+        @ List.filter_map
+            (fun binding ->
+              match String.index_opt binding '=' with
+              | Some at when named (String.sub binding 0 at) -> Some (`Value (String.sub binding (at + 1) (String.length binding - at - 1)))
+              | Some _ | None -> None)
+            (Array.to_list (Unix.environment ()))))

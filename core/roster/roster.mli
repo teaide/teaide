@@ -3,4 +3,13 @@
     through the [Agents] module, and agents call them like any integration, a changing call
     through the consent card. *)
 
-val host : Log.t -> session:Protocol.session_id -> project:string -> Agents.t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]) result
+(** The conversation tools write as [owner], the person who runs the core. *)
+val host :
+  Log.t ->
+  session:Protocol.session_id ->
+  project:string ->
+  Agents.t ->
+  Converse.t ->
+  owner:Chat.Author.t ->
+  Integration.Hub.t ->
+  (unit, [> `Hub of Integration.Hub.problem ]) result

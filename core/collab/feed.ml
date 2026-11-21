@@ -3,6 +3,7 @@ type command =
   | Reply of { thread : Protocol.comment_id; text : Threads.Text.t }
   | Resolve of Protocol.comment_id
   | Invite of Person.Name.t
+  | Converse of Protocol.command
 
 let parse project frame =
   let text body =
@@ -43,6 +44,7 @@ let parse project frame =
           | `Name Person.Name.Too_long -> Protocol.Name_too_long { name }
           | `Name Person.Name.Not_text -> Protocol.Name_not_text { name })
         (Result.map (fun name -> Invite name) (Person.Name.of_string name))
+  | Ok ((Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _) as command) -> Ok (Converse command)
   | Ok other ->
       Error
         (Protocol.Wrong_channel

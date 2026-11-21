@@ -29,8 +29,19 @@ app.ports.browser.subscribe(async (order) => {
       app.ports.inbound.send({ tag: "notified", target: order.target });
       shown.close?.();
     };
+  } else if (order.action === "feed") {
+    window.dispatchEvent(new CustomEvent("teaide-feed-send", { detail: order.command }));
+  } else if (order.action === "download") {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([order.text], { type: "text/markdown;charset=utf-8" }));
+    link.download = order.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "thread.md";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 });
+window.addEventListener("teaide-feed-reply", (event) => app.ports.inbound.send({ tag: "frame", frame: { reply: event.detail } }));
 const trees = new Map();
 let socket = null;
 

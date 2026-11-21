@@ -41,8 +41,23 @@ let () =
             inherited
       in
       let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
+      let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
+      let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
+      let agents = Agents.create log ~session ~project:root_dir ~hub in
+      let converse =
+        match Converse.create log ~project:root_dir ~agents ~hub with
+        | Ok converse -> converse
+        | Error (`Store (Chat.Store.Unreadable { path; report } | Unwritable { path; report }) | `Home (Chat.Home.Unreadable { path; report } | Unwritable { path; report })) ->
+            Printf.eprintf "teaide: cannot open the conversations, %s: %s\n" path report;
+            exit 1
+      in
+      let author (person : Collab.Person.t) =
+        Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
+      in
       let collab =
         Collab.Relay.create ~log ~session ~dir:root_dir
+          ~conversations:
+            { command = (fun person command -> Converse.command converse ~author:(author person) command); recorded = Converse.recorded converse }
           {
             owner =
               Option.value
@@ -63,13 +78,14 @@ let () =
                 (Sys.getenv_opt "TEAIDE_ORIGIN");
           }
       in
-      let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
-      let host = Widgets.Host.create log ~hub ~project:root_dir ~session in
-      let agents = Agents.create log ~session ~project:root_dir ~hub in
+      let owner = author (Collab.Relay.owner collab) in
+      Result.iter_error
+        (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
+        (Converse.migrate converse ~asker:owner);
       Result.iter_error
         (fun (`Hub problem) ->
           prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-        (Roster.host log ~session ~project:root_dir agents hub);
+        (Roster.host log ~session ~project:root_dir agents converse ~owner hub);
       let elsewhere =
         {
           Kernel.widget_event = Widgets.Host.event host;
@@ -115,4 +131,5 @@ let () =
              Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
              Integration.Hub.serving hub ~origin:started.origin;
              Lwt.async (fun () -> Widgets.Host.run host);
+             Lwt.async (fun () -> Converse.watch converse);
              started.stopped))

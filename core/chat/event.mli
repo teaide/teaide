@@ -1,0 +1,40 @@
+(** One immutable event of a conversation, with an id no other machine mints. A conversation is the set of its
+    events: turns only ever grow, and each piece of metadata is a register the latest writer holds. *)
+
+(** What one turn of the conversation says. *)
+type turn =
+  | Said of { text : string; context : Protocol.context_item list }  (** A person asks or follows up. *)
+  | Answered of { reply_to : Ulid.t; text : string; sources : Protocol.citation list; tokens : int }
+  | Unanswered of { reply_to : Ulid.t; fault : Protocol.question_fault }
+
+type pin = Pinned | Unpinned
+type shelf = Active | Archived
+type visibility = Private | Shared
+
+type change =
+  | Turn of { turn : turn; quoted : Ulid.t option }  (** [quoted]: the turn of another conversation this one copies. *)
+  | Forked of { source : Ulid.t; through : Ulid.t }  (** The conversation copies [source]'s turns up to [through]. *)
+  | Titled of string
+  | Pin of pin  (** This checkout's own; never published. *)
+  | Shelf of shelf  (** This checkout's own; never published. *)
+  | Visibility of visibility
+  | Deleted  (** A tombstone; it counts only when the conversation's starter wrote it. *)
+  | Hidden  (** Hidden on this checkout; never published. *)
+
+type t = { id : Ulid.t; conversation : Ulid.t; stamp : Stamp.t; author : Author.t; change : change }
+
+(** Whether an event leaves the checkout when its conversation is shared. *)
+type reach = Published | Local
+
+type refusal =
+  | Not_object
+  | Missing of string  (** A field that is absent or of another type. *)
+  | Bad_id of { field : string; refusal : Ulid.refusal }
+  | Bad_author of Author.refusal
+  | Bad_part of { field : string; fault : Protocol.fault }
+  | Unknown_change of string
+
+val compare : t -> t -> int
+val reach : t -> reach
+val to_json : t -> Yojson.Safe.t
+val of_json : Yojson.Safe.t -> (t, [> `Event of refusal ]) result

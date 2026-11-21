@@ -13,6 +13,9 @@ type merged =
   | Merged of string  (** The commit on the goal branch. *)
   | Conflicted of string list  (** The files both sides changed; the merge was aborted. *)
 
+(** Keeps [.teaide/] out of git except [.teaide/threads/], the shared conversations, in the repository's [info/exclude]. *)
+val excluded : project:string -> unit Lwt.t
+
 val opened : project:string -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
 val branched : t -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
 val directory : t -> string

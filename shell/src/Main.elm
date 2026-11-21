@@ -8,6 +8,7 @@ import Browser.Dom
 import Browser.Events
 import Code
 import Composer
+import Conversation
 import Debugging
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -21,9 +22,10 @@ import Notices
 import Palette
 import Pin
 import Portal exposing (Edits(..), File(..), Portal)
-import Protocol exposing (Command(..), CommandMode(..), ConsentId, DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), Reply(..), Side(..), WidgetId, widgetIdToString)
+import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
 import Task
+import Threads
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
 
 
@@ -50,8 +52,10 @@ type Overlay
     | Reviewing Int
     | Searching Palette.Model
     | Viewing Portal
-    | Answering String
+    | Conversing Conversation.Talk
     | Prompting { items : List Composer.Item, text : String }
+    | Renaming { id : String, title : String }
+    | Deleting Threads.Row
 
 
 {-| Whether the header's notification panel is open, and how far the viewer had read when it opened.
@@ -59,6 +63,7 @@ type Overlay
 type Panel
     = PanelShut
     | PanelOpen Int
+    | ThreadsShown
 
 
 {-| What fills the screen under the header: the agents board, the widgets, the code editor or a screen widget.
@@ -125,6 +130,7 @@ type Action
     | Prefix String
     | InFiles Field
     | Reopen
+    | ShowThreads
 
 
 {-| Which field of the find-in-files screen a command focuses.
@@ -183,6 +189,8 @@ type alias Model =
     , viewer : String
     , composer : Composer.Composer
     , questions : Dict String Ask.Question
+    , thread : Maybe Conversation.Thread
+    , threads : Threads.Panel
     , notices : Notices.Notices
     , settings : Notices.Settings
     , permission : Notices.Permission
@@ -239,14 +247,28 @@ type Msg
     | PromptedAsk
     | PromptedGoal
     | Cited Protocol.Citation
-    | Pursued Ask.Question
+    | Pursued Conversation.Thread
+    | FollowUpDrafted String
+    | FollowedUp
+    | ForkedAt String
+    | FromThreads Threads.Event
+    | RenameDrafted String
+    | Renamed
+    | DeleteConfirmed Threads.Row
 
 
 main : Program Decode.Value Model Msg
 main =
     let
-        observed before ( after, command ) =
+        observed before ( watched, issued ) =
             let
+                ( after, command ) =
+                    if sources before == sources watched then
+                        ( watched, issued )
+
+                    else
+                        ( watched, Cmd.batch [ issued, send (SourceWatch { sources = sources watched }) ] )
+
                 open =
                     Code.openPaths after.code
 
@@ -298,6 +320,8 @@ main =
                   , viewer = flag "viewer" "viewer"
                   , composer = Composer.empty
                   , questions = Ask.empty
+                  , thread = Nothing
+                  , threads = Threads.empty
                   , notices = Notices.empty
                   , settings = { mode = GoalMode, muted = [], seen = 0 }
                   , permission = Notices.permission (flag "permission" "unsupported")
@@ -320,7 +344,7 @@ update msg model =
             ( { model | connection = Live }
             , Cmd.batch
                 [ send (LogSince { seq = model.board.last })
-                , send (SourceWatch { sources = [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ] })
+                , send (SourceWatch { sources = sources model })
                 , send (EditorFocused { path = Code.activePath model.code })
                 ]
             )
@@ -382,6 +406,21 @@ update msg model =
                                 announced
                             )
                         )
+
+                    Err _ ->
+                        ( model, Cmd.none )
+
+            else if Just changed.source == Maybe.map Conversation.source (talking model) then
+                ( { model | thread = Result.toMaybe (Decode.decodeValue Conversation.decode changed.value) }, Cmd.none )
+
+            else if changed.source == Threads.source model.threads then
+                case Decode.decodeValue Threads.decode changed.value of
+                    Ok ( rows, total ) ->
+                        let
+                            panel =
+                                model.threads
+                        in
+                        ( { model | threads = { panel | rows = rows, total = total } }, Cmd.none )
 
                     Err _ ->
                         ( model, Cmd.none )
@@ -508,6 +547,17 @@ update msg model =
                 _ ->
                     ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
 
+        FromSocket (Received (Replied (ConversationStarted started))) ->
+            case model.overlay of
+                Conversing _ ->
+                    ( { model | overlay = Conversing (Conversation.Talking { id = conversationIdToString started.conversation, draft = "" }), thread = Nothing }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        FromSocket (Received (Replied (ConversationRecorded _))) ->
+            ( model, Cmd.none )
+
         FromSocket (Received (Replied (Info reply))) ->
             ( notice News (infoText reply.info) model, Cmd.none )
 
@@ -526,6 +576,21 @@ update msg model =
 
             else if String.startsWith "assist:" answered.call then
                 ( model, Cmd.none )
+
+            else if String.startsWith "threads:export:" answered.call then
+                ( model
+                , Result.withDefault Cmd.none
+                    (Decode.decodeValue
+                        (Decode.map2
+                            (\title markdown ->
+                                browser (Encode.object [ ( "action", Encode.string "download" ), ( "name", Encode.string (title ++ ".md") ), ( "text", Encode.string markdown ) ])
+                            )
+                            (Decode.field "title" Decode.string)
+                            (Decode.field "markdown" Decode.string)
+                        )
+                        answered.result
+                    )
+                )
 
             else
             case Code.answered answered.call answered.result model.code of
@@ -704,7 +769,9 @@ update msg model =
                     ( { model | draft = "", pins = pins }, send command )
 
                 ( False, Nothing, ( AskMode, items ) ) ->
-                    ( { cleared | overlay = Answering text }, send (assisting "ask" cleared.calls [ ( "question", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]) )
+                    ( { cleared | overlay = Conversing (Conversation.Starting text), thread = Nothing }
+                    , feed (ConversationAsk { question = text, context = Encode.list Composer.encode items })
+                    )
 
                 ( False, Nothing, ( GoalMode, [] ) ) ->
                     ( cleared, send (InputSubmit { text = text }) )
@@ -754,18 +821,14 @@ update msg model =
             )
 
         Toggled ->
-            case model.panel of
-                PanelOpen _ ->
-                    ( { model | panel = PanelShut }, Cmd.none )
+            let
+                newest =
+                    List.foldl (\known top -> max top known.seq) 0 (Notices.settled model.notices)
 
-                PanelShut ->
-                    let
-                        newest =
-                            List.foldl (\known top -> max top known.seq) 0 (Notices.settled model.notices)
+                settings =
+                    model.settings
 
-                        settings =
-                            model.settings
-                    in
+                opened =
                     ( { model | panel = PanelOpen settings.seen, settings = { settings | seen = max settings.seen newest }, calls = model.calls + 1 }
                     , if newest > settings.seen then
                         send (assisting "mark_read" model.calls [ ( "viewer", Encode.string model.viewer ), ( "seq", Encode.int newest ) ])
@@ -773,6 +836,16 @@ update msg model =
                       else
                         Cmd.none
                     )
+            in
+            case model.panel of
+                PanelOpen _ ->
+                    ( { model | panel = PanelShut }, Cmd.none )
+
+                PanelShut ->
+                    opened
+
+                ThreadsShown ->
+                    opened
 
         NoticeOpened opened ->
             reached opened.target model
@@ -852,8 +925,8 @@ update msg model =
                         ( notice Caution "Write what to ask about the selection first." model, Cmd.none )
 
                     else
-                        ( { model | overlay = Answering (String.trim prompting.text), calls = model.calls + 1 }
-                        , send (assisting "ask" model.calls [ ( "question", Encode.string (String.trim prompting.text) ), ( "context", Encode.list Composer.encode prompting.items ) ])
+                        ( { model | overlay = Conversing (Conversation.Starting (String.trim prompting.text)), thread = Nothing }
+                        , feed (ConversationAsk { question = String.trim prompting.text, context = Encode.list Composer.encode prompting.items })
                         )
 
                 _ ->
@@ -883,22 +956,132 @@ update msg model =
         Cited citation ->
             update (OpenFile citation.path citation.line Nothing) { model | overlay = Bare }
 
-        Pursued question ->
+        Pursued thread ->
             let
-                items =
-                    case question.answer of
-                        Ask.Answered answered ->
-                            List.map
-                                (\citation ->
-                                    Maybe.withDefault (Composer.File citation.path)
-                                        (Maybe.map (\line -> Composer.Lines { path = citation.path, first = line, last = line }) citation.line)
-                                )
-                                answered.sources
+                asked =
+                    List.head
+                        (List.filterMap
+                            (\turn ->
+                                case turn.body of
+                                    Conversation.Said said ->
+                                        Just said.text
 
-                        _ ->
-                            []
+                                    _ ->
+                                        Nothing
+                            )
+                            thread.turns
+                        )
             in
-            ( { model | overlay = Bare, draft = question.text, composer = List.foldl Composer.withItem (Composer.setMode GoalMode model.composer) items }, Cmd.none )
+            ( { model
+                | overlay = Bare
+                , draft = Maybe.withDefault thread.title asked
+                , composer = Composer.withItem (Composer.Thread { id = thread.id, title = thread.title }) (Composer.setMode GoalMode model.composer)
+              }
+            , Cmd.none
+            )
+
+        FollowUpDrafted text ->
+            case model.overlay of
+                Conversing (Conversation.Talking talking) ->
+                    ( { model | overlay = Conversing (Conversation.Talking { talking | draft = text }) }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        FollowedUp ->
+            case model.overlay of
+                Conversing (Conversation.Talking talking) ->
+                    if String.isEmpty (String.trim talking.draft) then
+                        ( notice Caution "Write the follow-up first." model, Cmd.none )
+
+                    else
+                        ( { model | overlay = Conversing (Conversation.Talking { talking | draft = "" }) }
+                        , feed (ConversationReply { conversation = ConversationId talking.id, text = String.trim talking.draft, context = Encode.list identity [] })
+                        )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ForkedAt turn ->
+            case model.overlay of
+                Conversing (Conversation.Talking talking) ->
+                    ( { model | overlay = Conversing (Conversation.Starting "Forking the thread"), thread = Nothing }
+                    , feed (ConversationFork { conversation = ConversationId talking.id, turn = turn })
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        FromThreads (Threads.Opened id) ->
+            ( { model | panel = PanelShut, overlay = Conversing (Conversation.Talking { id = id, draft = "" }), thread = Nothing }, Cmd.none )
+
+        FromThreads (Threads.Searched query) ->
+            let
+                panel =
+                    model.threads
+            in
+            ( { model | threads = { panel | query = query } }, Cmd.none )
+
+        FromThreads (Threads.Listed listing) ->
+            let
+                panel =
+                    model.threads
+            in
+            ( { model | threads = { panel | listing = listing } }, Cmd.none )
+
+        FromThreads (Threads.Acted row action) ->
+            let
+                set setting =
+                    ( model, feed (ConversationSet { conversation = ConversationId row.id, setting = setting }) )
+            in
+            case action of
+                Threads.Rename ->
+                    ( { model | overlay = Renaming { id = row.id, title = row.title }, focusing = Just { id = "thread-title", frames = 6 } }, Cmd.none )
+
+                Threads.Delete ->
+                    ( { model | overlay = Deleting row }, Cmd.none )
+
+                Threads.Export ->
+                    ( { model | calls = model.calls + 1 }
+                    , send (ToolCall { call = "threads:export:" ++ String.fromInt model.calls, integration = "agents", tool = "export", arguments = Encode.object [ ( "thread", Encode.string row.id ) ] })
+                    )
+
+                Threads.Pin ->
+                    set SetPinned
+
+                Threads.Unpin ->
+                    set SetUnpinned
+
+                Threads.Archive ->
+                    set SetArchived
+
+                Threads.Restore ->
+                    set SetRestored
+
+                Threads.Share ->
+                    set SetShared
+
+                Threads.Unshare ->
+                    set SetPrivate
+
+        RenameDrafted text ->
+            case model.overlay of
+                Renaming renaming ->
+                    ( { model | overlay = Renaming { renaming | title = text } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Renamed ->
+            case model.overlay of
+                Renaming renaming ->
+                    ( { model | overlay = Bare }, feed (ConversationSet { conversation = ConversationId renaming.id, setting = SetTitle { title = renaming.title } }) )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DeleteConfirmed row ->
+            ( { model | overlay = Bare }, feed (ConversationSet { conversation = ConversationId row.id, setting = SetDeleted }) )
 
         Pinned pinning ->
             let
@@ -988,6 +1171,9 @@ update msg model =
 
                         _ ->
                             ( { model | overlay = Bare }, Cmd.none )
+
+                Bare ->
+                    ( { model | panel = PanelShut }, Cmd.none )
 
                 _ ->
                     ( { model | overlay = Bare }, Cmd.none )
@@ -1142,6 +1328,9 @@ update msg model =
         FromBoard (Agents.StoppedGoal goal) ->
             ( model, send (GoalStop { goal = goal }) )
 
+        FromBoard Agents.ShowedThreads ->
+            perform ShowThreads model
+
         FromBoard (Agents.StoppedAgent agent) ->
             ( model, send (AgentStop { agent = agent }) )
 
@@ -1209,6 +1398,37 @@ searching model =
             Nothing
 
 
+sources : Model -> List String
+sources model =
+    [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
+        ++ List.map Conversation.source (Maybe.withDefault [] (Maybe.map List.singleton (talking model)))
+        ++ (case model.panel of
+                ThreadsShown ->
+                    [ Threads.source model.threads ]
+
+                PanelOpen _ ->
+                    []
+
+                PanelShut ->
+                    []
+           )
+
+
+talking : Model -> Maybe String
+talking model =
+    case model.overlay of
+        Conversing (Conversation.Talking talked) ->
+            Just talked.id
+
+        _ ->
+            Nothing
+
+
+feed : Command -> Cmd Msg
+feed command =
+    browser (Encode.object [ ( "action", Encode.string "feed" ), ( "command", Protocol.encodeCommand command ) ])
+
+
 noticesSource : String -> String
 noticesSource viewer =
     "mcp:agents/notifications?" ++ Encode.encode 0 (Encode.object [ ( "viewer", Encode.string viewer ) ])
@@ -1267,7 +1487,7 @@ reached target model =
             ( { closed | place = OnBoard, overlay = Bare }, Cmd.none )
 
         Notices.OnQuestion key ->
-            ( { closed | overlay = Answering (Maybe.withDefault key (Maybe.map .text (Dict.get key model.questions))) }, Cmd.none )
+            ( Maybe.withDefault closed (Maybe.map (\id -> { closed | overlay = Conversing (Conversation.Talking { id = id, draft = "" }), thread = Nothing }) (Ask.thread key model.questions)), Cmd.none )
 
 
 pendingKey : Pending -> String
@@ -1333,6 +1553,23 @@ perform action model =
     case action of
         Navigate place ->
             ( { model | place = place }, Cmd.none )
+
+        ShowThreads ->
+            ( { model
+                | panel =
+                    case model.panel of
+                        ThreadsShown ->
+                            PanelShut
+
+                        PanelOpen _ ->
+                            ThreadsShown
+
+                        PanelShut ->
+                            ThreadsShown
+                , overlay = Bare
+              }
+            , Cmd.none
+            )
 
         Order order ->
             ( { model | code = Code.ordered order model.code, place = OnCode }, Cmd.none )
@@ -1491,6 +1728,7 @@ paletteContext model =
         , command "cursor-below" "Add a cursor below" "⌥⌘↓" (Order Code.CursorBelow)
         , command "matching-bracket" "Go to the matching bracket" "⇧⌘\\" (Order Code.MatchingBracket)
         , command "ask-selection" "Ask agents about the selection" "⌘K" (Order Code.AskSelection)
+        , command "threads" "Show the Ask threads" "" ShowThreads
         , command "fold-all" "Fold all" "⌘K ⌘0" (Order Code.FoldAll)
         , command "unfold-all" "Unfold all" "⌘K ⌘J" (Order Code.UnfoldAll)
         , command "type-definition" "Go to type definition" "" (Order Code.TypeDefinition)
@@ -1532,6 +1770,9 @@ here model current =
                         (Maybe.map (\pending -> Encode.string (pendingKey pending))
                             (List.head (List.drop (clamp 0 (max 0 (List.length (Board.queue model.board) - 1)) position) (Board.queue model.board)))
                         )
+
+                Conversing (Conversation.Talking talked) ->
+                    Encode.string ("conversation:" ++ talked.id)
 
                 _ ->
                     Encode.null
@@ -1778,6 +2019,36 @@ problemText problem =
 
         Protocol.AgentNotRunning _ ->
             "This agent is not running."
+
+        Protocol.ConversationNotFound _ ->
+            "There is no such Ask thread."
+
+        Protocol.ConversationGone _ ->
+            "This thread was deleted or hidden."
+
+        Protocol.TurnNotFound _ ->
+            "That turn is not in the thread."
+
+        Protocol.TurnEmpty ->
+            "Write something first."
+
+        Protocol.TurnTooLong p ->
+            "That is too long for one turn (" ++ String.fromInt p.length ++ " bytes)."
+
+        Protocol.TitleEmpty ->
+            "A thread needs a title."
+
+        Protocol.TitleTooLong p ->
+            "The title is too long (" ++ String.fromInt p.length ++ " bytes)."
+
+        Protocol.ContextRefused _ ->
+            "The context could not be read."
+
+        Protocol.SecretLeft p ->
+            "The thread was not shared: it still holds something shaped like a secret (" ++ String.replace "_" " " p.shape ++ "). Remove it, or keep the thread private."
+
+        Protocol.ThreadsUnwritable p ->
+            "Threads could not be written to " ++ p.path ++ ": " ++ p.report
 
 
 infoText : Protocol.Info -> String
@@ -2332,6 +2603,25 @@ view model =
                     )
                     [ id "connection" ]
                     []
+                , globalAction "Ask threads"
+                    "recently-viewed/20"
+                    [ id "threads-header-action"
+                    , Html.Events.onClick (Pressing (Invoke ShowThreads))
+                    , property "active"
+                        (Encode.bool
+                            (case model.panel of
+                                ThreadsShown ->
+                                    True
+
+                                PanelOpen _ ->
+                                    False
+
+                                PanelShut ->
+                                    False
+                            )
+                        )
+                    ]
+                    []
                 , globalAction ("Notifications: " ++ String.fromInt unread ++ " unread")
                     "notification/20"
                     [ id "notifications-action"
@@ -2344,6 +2634,9 @@ view model =
 
                                 PanelShut ->
                                     False
+
+                                ThreadsShown ->
+                                    False
                             )
                         )
                     ]
@@ -2353,6 +2646,9 @@ view model =
             , case model.panel of
                 PanelOpen seen ->
                     Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices
+
+                ThreadsShown ->
+                    Threads.view FromThreads model.threads
 
                 PanelShut ->
                     Html.text ""
@@ -2536,8 +2832,77 @@ view model =
                             portal
                         ]
 
-                    Answering text ->
-                        [ Ask.view { close = Pressing Leave, open = Cited, goal = Pursued } (Ask.find text model.questions) text ]
+                    Conversing talk ->
+                        [ Conversation.view { close = Pressing Leave, open = Cited, goal = Pursued, draft = FollowUpDrafted, send = FollowedUp, fork = ForkedAt } talk model.thread ]
+
+                    Renaming renaming ->
+                        [ Html.node "cds-modal"
+                            [ id "thread-rename", class "modal", attribute "open" "", attribute "size" "sm", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
+                            [ Html.node "cds-modal-header"
+                                []
+                                [ Html.node "cds-modal-close-button" [] []
+                                , Html.node "cds-modal-label" [] [ Html.text "Thread" ]
+                                , Html.node "cds-modal-heading" [] [ Html.text "Rename the thread" ]
+                                ]
+                            , Html.node "cds-modal-body"
+                                []
+                                [ Html.node "cds-text-input"
+                                    [ id "thread-title"
+                                    , attribute "label" "Title"
+                                    , attribute "size" "md"
+                                    , property "value" (Encode.string renaming.title)
+                                    , Html.Events.on "input" (Decode.map RenameDrafted (Decode.at [ "target", "value" ] Decode.string))
+                                    , Html.Events.on "keydown"
+                                        (Decode.field "key" Decode.string
+                                            |> Decode.andThen
+                                                (\key ->
+                                                    if key == "Enter" then
+                                                        Decode.succeed Renamed
+
+                                                    else
+                                                        Decode.fail key
+                                                )
+                                        )
+                                    ]
+                                    []
+                                ]
+                            , Html.node "cds-modal-footer"
+                                []
+                                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (Pressing Leave) ] [ Html.text "Cancel" ]
+                                , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", id "thread-rename-save", Html.Events.onClick Renamed ] [ Html.text "Rename" ]
+                                ]
+                            ]
+                        ]
+
+                    Deleting row ->
+                        [ Html.node "cds-modal"
+                            [ id "thread-delete", class "modal", attribute "open" "", attribute "size" "sm", attribute "danger" "", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
+                            [ Html.node "cds-modal-header"
+                                []
+                                [ Html.node "cds-modal-close-button" [] []
+                                , Html.node "cds-modal-label" [] [ Html.text "Thread" ]
+                                , Html.node "cds-modal-heading" [] [ Html.text ("Delete “" ++ row.title ++ "”?") ]
+                                ]
+                            , Html.node "cds-modal-body"
+                                []
+                                [ Html.p [ class "cds--type-body-01" ]
+                                    [ Html.text
+                                        (case row.visibility of
+                                            Conversation.Shared ->
+                                                "The thread is shared. If you started it, it is deleted everywhere it is shared once the change is pushed; otherwise it is only hidden on this checkout."
+
+                                            Conversation.Private ->
+                                                "The thread is private: it disappears from this checkout. It cannot be undone here."
+                                        )
+                                    ]
+                                ]
+                            , Html.node "cds-modal-footer"
+                                []
+                                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (Pressing Leave) ] [ Html.text "Cancel" ]
+                                , Html.node "cds-modal-footer-button" [ attribute "kind" "danger", id "thread-delete-confirm", Html.Events.onClick (DeleteConfirmed row) ] [ Html.text "Delete" ]
+                                ]
+                            ]
+                        ]
 
                     Prompting prompting ->
                         [ Html.node "cds-modal"

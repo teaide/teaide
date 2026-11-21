@@ -7,12 +7,17 @@ type t
 
 val create : Log.t -> session:Protocol.session_id -> project:string -> hub:Integration.Hub.t -> t
 
-(** What a question found: the answer in Markdown, and the files it rests on. *)
-type answered = { answer : string; sources : Protocol.citation list }
+(** The thread a question belongs to, and the turn that asks it. *)
+type thread = { conversation : Protocol.conversation_id; turn : string }
+
+(** What a question found: the answer in Markdown, the files it rests on, the tokens it took and the model that wrote it. *)
+type answered = { answer : string; sources : Protocol.citation list; tokens : int; model : string }
 
 val start : t -> context:Assist.Context.resolved list -> string -> (Protocol.goal_id, Protocol.problem) result
 val ask :
   t ->
+  thread:thread option ->
+  recalled:string ->
   context:Assist.Context.resolved list ->
   string ->
   (Protocol.question_id * (answered, Protocol.question_fault) result Lwt.t, Protocol.problem) result

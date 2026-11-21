@@ -1,0 +1,3 @@
+(test
+ (name pbt_chat)
+ (libraries pbt chat protocol yojson unix qcheck-core))

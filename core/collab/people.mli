@@ -7,3 +7,4 @@ val own : t -> string -> unit
 val holder : t -> string -> Person.t option
 val invite : t -> Person.Name.t -> Person.t * string
 val enlist : t -> Person.t -> unit
+val owner : t -> Person.t
