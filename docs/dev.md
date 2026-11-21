@@ -98,11 +98,15 @@ Ask threads (`core/chat`, `core/converse`): every question starts a thread; foll
 
 Agents are also the `agents` integration, answered by the core itself (`core/roster`, `Hub.host`): `call agents.goals`, `call agents.timeline id=g1`, `call agents.schedule_goal text="Triage Sentry" every_minutes=1440` in the command line, the same tools in the palette (`>agents`), and the `Agents` module in widgets and agent programs. A new core-side capability goes the same way: a list of `Hub.served` tools given to `Hub.host`. Its test: `cd test/e2e && node orchestra.mjs` (replay, no tokens).
 
-Property tests run with `dune test` (qcheck-core): `test/pbt/` (protocol, log, consent, restarts, widget patches, feeds, parsers, worktree merges), `test/scm/` (LSP text, find in files, hunks) and `test/ocaml/` (opam env, compiler messages, dune promote, Dream routes, opam depends). `PBT_COUNT=n` multiplies every count, `PBT_SEED=n` repeats a run (each test prints its seed). The JavaScript side (fast-check) checks `connect.js`, the editor's positions and line breaks, and rooms against the core through `test/pbt/oracle`: `cd test/e2e && npm install && node pbt.mjs` after `dune build` and `npm install` in `shell`. A long soak:
+Property tests run with `dune test` (qcheck-core): `test/pbt/` (protocol, log, consent, restarts, widget patches, the display channel's flow control, feeds, parsers, worktree merges), `test/scm/` (LSP text, find in files, hunks) and `test/ocaml/` (opam env, compiler messages, dune promote, Dream routes, opam depends). `PBT_COUNT=n` multiplies every count, `PBT_SEED=n` repeats a run (each test prints its seed). The JavaScript side (fast-check) checks `display.js` (frames patched along their paths, one delivery per animation frame, acks, visibility), the editor's positions and line breaks, and rooms against the core through `test/pbt/oracle`: `cd test/e2e && npm install && node pbt.mjs` after `dune build` and `npm install` in `shell`. A long soak:
 
 ```
 PBT_COUNT=50 dune test --force && (cd test/e2e && PBT_COUNT=20 node pbt.mjs)
 ```
+
+The widget renderer under random trees and patch sequences (the shell's `Widget` module compiled on its own from `test/e2e/render/Render.elm`, so it needs `$DARTEA`): `node test/e2e/render.mjs`. It checks that a tree patched frame by frame draws the same DOM as the tree decoded whole, that keyed items keep their elements, and that one changed leaf costs at most 1 ms.
+
+The display channel's long run: `node test/e2e/soak.mjs` runs the Step 1 demo (taxonomy, every demo widget) with a browser scrolling the Widgets page and samples the core's memory (its physical footprint on macOS) every 15 s; `SOAK_MINUTES` (10), `SOAK_WARMUP_MINUTES` (2) and `SOAK_BOUND_MB` (64) tune it, and it prints the curve. Widget frames travel on the display channel, never in `events.jsonl`: `shell/www/display.js` holds each surface's last tree, and an `<x-surface surface="Name">` marker next to a drawn widget is what makes the core compute and send its views.
 
 A sandbox to play with screens without teagent:
 
