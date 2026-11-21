@@ -476,7 +476,9 @@ let run (t : t) =
                     | Some ({ built = Running _; _ } as entry) when Digest.equal entry.key key ->
                         Hashtbl.replace t.entries name { entry with stamp; generation };
                         Lwt.return_unit
-                    | Some _ | None -> Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; key; built }) (build t name source))))
+                    | Some _ | None ->
+                        Lwt.bind (Lwt.pause ()) (fun () ->
+                            Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; key; built }) (build t name source)))))
         | exception Unix.Unix_error _ -> Lwt.return_unit)
       found
   in
