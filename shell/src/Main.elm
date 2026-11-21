@@ -164,6 +164,7 @@ type Action
     | Reopen
     | Workspaces Workspace
     | ShowThreads
+    | PairPhones
 
 
 {-| Which field of the find-in-files screen a command focuses.
@@ -1509,6 +1510,12 @@ update msg model =
                 Widget.Deny consent ->
                     update (Consent (Protocol.ConsentId consent) Deny) model
 
+                Widget.KeepBranch diff ->
+                    update (Resolve (Protocol.DiffId diff) Protocol.Ours) model
+
+                Widget.TakeChange diff ->
+                    update (Resolve (Protocol.DiffId diff) Protocol.Theirs) model
+
         Return diff ->
             if String.isEmpty (String.trim model.note) then
                 ( notice Caution "To return a diff, write the agent a note first." model, focusNote )
@@ -1906,7 +1913,7 @@ desktopOf name model =
                 (\tree ->
                     Result.toMaybe
                         (Decode.decodeValue
-                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model) } ("w-" ++ widgetIdToString hosted.id) hosted))
+                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model), hooks = denseHooks } ("w-" ++ widgetIdToString hosted.id) hosted))
                             tree
                         )
                 )
@@ -1954,7 +1961,19 @@ acted act model =
     in
     case act of
         Widget.ShowView viewId ->
-            arranging (Chrome.showing viewId)
+            Maybe.withDefault (arranging (Chrome.showing viewId))
+                (Maybe.map (\ref -> acted (Widget.OpenRef ref) model)
+                    (Maybe.andThen
+                        (\name -> Maybe.andThen (Chrome.opening viewId) (desktopOf name model))
+                        (case model.workspace of
+                            Packed name ->
+                                Just name
+
+                            Builtin ->
+                                Nothing
+                        )
+                    )
+                )
 
         Widget.HideView viewId ->
             arranging (Chrome.hiding viewId)
@@ -1975,6 +1994,19 @@ acted act model =
 
                 Widget.HostedRef name ->
                     ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
+
+                Widget.BoardRef ->
+                    ( { model | code = Code.openDocument "board" model.code }, Cmd.none )
+
+                Widget.GalleryRef ->
+                    ( { model | code = Code.openDocument "gallery" model.code }, Cmd.none )
+
+                Widget.ProjectsRef ->
+                    let
+                        ( hosts, commands ) =
+                            Hosts.opened model.hosts
+                    in
+                    ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
 
         Widget.OpenPalette prefix ->
             summoned prefix model
@@ -2025,6 +2057,14 @@ ruling board decision =
 
                 _ ->
                     Html.text ""
+
+        waitingConflict diff kind label =
+            case Maybe.map .resolution (Dict.get diff board.conflicts) of
+                Just Board.Open ->
+                    pressed kind label
+
+                _ ->
+                    Html.text ""
     in
     case decision of
         Widget.Accept diff ->
@@ -2065,6 +2105,12 @@ ruling board decision =
         Widget.Deny consent ->
             waitingConsent consent "danger--tertiary" "Deny"
 
+        Widget.KeepBranch diff ->
+            waitingConflict diff "secondary" "Keep the goal branch"
+
+        Widget.TakeChange diff ->
+            waitingConflict diff "primary" "Take the agent's change"
+
 
 packView : Model -> String -> List (Html Msg)
 packView model name =
@@ -2074,6 +2120,9 @@ packView model name =
 
         backToBuiltin =
             Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", Html.Events.onClick (Pressing (Invoke (Workspaces Builtin))) ] [ Html.text "Use the built-in screens" ]
+
+        boardCanvas =
+            Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
 
         waiting title text =
             [ Html.div [ class "wb-waiting" ]
@@ -2107,7 +2156,7 @@ packView model name =
         Just ( _, Just tree ) ->
             let
                 drawing =
-                    { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model) }
+                    { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model), hooks = denseHooks }
 
                 drawingFor hosted =
                     if Dict.member (widgetIdToString hosted.id) model.board.packs then
@@ -2147,10 +2196,16 @@ packView model name =
                                                         (Dict.get (String.dropLeft 7 key) model.board.hosted)
 
                                                 else
-                                                    Nothing
+                                                    List.head (List.filter (\( place, _ ) -> place == key) places)
                                             )
                                             (Code.documentKeys model.code)
                                         )
+
+                                places =
+                                    [ ( "board", { title = "Agents board", icon = "bot", body = Html.div [ class "wb-board" ] [ boardCanvas ] } )
+                                    , ( "gallery", { title = "Widgets", icon = "dashboard", body = Html.div [ class "wb-gallery" ] [ gallery model (cardsOf model) ] } )
+                                    , ( "projects", { title = "Projects", icon = "folder", body = Html.div [ class "wb-projects" ] [ Html.map FromHosts (Hosts.view model.hosts) ] } )
+                                    ]
 
                                 active =
                                     Maybe.andThen
@@ -2172,10 +2227,28 @@ packView model name =
                                 , palette = Pressing (Summon "")
                                 , queue = OpenQueue 0
                                 , notices = Toggled
+                                , quieted = Dismissed
                                 }
                                 { editors = Code.workbench FromCode documents model.code
                                 , evidence = Review.evidence model.board active
-                                , board = Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
+                                , board = boardCanvas
+                                , threads = Threads.pane FromThreads model.threads
+                                , said =
+                                    List.head
+                                        (List.filterMap
+                                            (\toast ->
+                                                case toast.severity of
+                                                    News ->
+                                                        Just (Chrome.Told toast.number toast.text)
+
+                                                    Caution ->
+                                                        Just (Chrome.Warned toast.number toast.text)
+
+                                                    Fault ->
+                                                        Nothing
+                                            )
+                                            model.toasts
+                                        )
                                 , widget = \widget -> Maybe.map (\hosted -> drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) (Dict.get widget model.board.hosted)
                                 , waiting = List.length (Board.queue model.board)
                                 , unread = List.length (List.filter (\known -> known.seq > model.settings.seen && not (List.member known.kind model.settings.muted)) (Notices.settled model.notices))
@@ -2271,7 +2344,7 @@ sources model =
                     []
 
                 Packed _ ->
-                    [ Arrange.source model.viewer ]
+                    [ Arrange.source model.viewer, Threads.source model.threads ]
            )
 
 
@@ -2375,7 +2448,7 @@ summoned prefix model =
         ( palette, commands ) =
             Palette.start prefix
     in
-    ( { model | overlay = Searching palette, tools = Palette.catalog model.catalog }, Cmd.batch (focus "file-search" :: List.map send commands) )
+    ( { model | overlay = Searching palette, tools = Palette.catalog model.catalog, focusing = Just { id = "file-search", frames = 6 } }, Cmd.batch (focus "file-search" :: List.map send commands) )
 
 
 paletted : Palette.Outcome Action -> Model -> ( Model, Cmd Msg )
@@ -2445,6 +2518,18 @@ perform action model =
         ( Packed _, InFiles _ ) ->
             acted (Widget.ShowView "search") model
 
+        ( Packed _, Navigate OnBoard ) ->
+            acted (Widget.OpenRef Widget.BoardRef) model
+
+        ( Packed _, Navigate OnWidgets ) ->
+            acted (Widget.OpenRef Widget.GalleryRef) model
+
+        ( Packed _, Navigate OnHosts ) ->
+            acted (Widget.OpenRef Widget.ProjectsRef) model
+
+        ( Packed _, ShowThreads ) ->
+            acted (Widget.ShowView "threads") model
+
         ( _, _ ) ->
             performed action model
 
@@ -2456,7 +2541,10 @@ performed action model =
             ( model, Cmd.none )
 
         Navigate place ->
-            ( { model | place = place }, Cmd.none )
+            update (Go place) model
+
+        PairPhones ->
+            update OpenPhones model
 
         ShowThreads ->
             ( { model
@@ -2651,6 +2739,8 @@ paletteContext model =
         , command "agents" "Show Agents" "" (Navigate OnBoard)
         , command "widgets" "Show Widgets" "" (Navigate OnWidgets)
         , command "code" "Show Code" "" (Navigate OnCode)
+        , command "projects" "Show Projects" "" (Navigate OnHosts)
+        , command "phones" "Pair a phone or a tablet" "" PairPhones
         ]
             ++ List.map (\screen -> command ("screen:" ++ widgetIdToString screen.id) ("Show " ++ screen.title) "" (Navigate (OnScreen screen.id))) (screens model.board)
             ++ stepping
@@ -3346,16 +3436,7 @@ view model =
                 hostings
 
         cards =
-            List.filterMap
-                (\hosting ->
-                    case hosting of
-                        Card hosted ->
-                            Just hosted
-
-                        Page _ ->
-                            Nothing
-                )
-                hostings
+            cardsOf model
 
         shown =
             case model.place of
@@ -3487,7 +3568,13 @@ view model =
                         []
                     )
                 )
-                model.toasts
+                (case model.workspace of
+                    Builtin ->
+                        model.toasts
+
+                    Packed _ ->
+                        List.filter (\toast -> toast.severity == Fault) model.toasts
+                )
             )
 
         overlays =
@@ -3510,7 +3597,19 @@ view model =
                         ]
 
                     Searching palette ->
-                        [ Palette.view (paletteContext model) { close = Pressing Leave, wrap = Paletted } palette ]
+                        [ Palette.view (paletteContext model)
+                            { close = Pressing Leave
+                            , wrap = Paletted
+                            , placement =
+                                case model.workspace of
+                                    Builtin ->
+                                        Palette.Centred
+
+                                    Packed _ ->
+                                        Palette.Dropped
+                            }
+                            palette
+                        ]
 
                     Viewing portal ->
                         [ Portal.view
@@ -4038,43 +4137,7 @@ view model =
                                                     [ ( Widget.Done, built, "live" ), ( Widget.Running, List.length cards - built - broken, "building" ), ( Widget.Failed, broken, "failed" ) ]
                                             , actions = []
                                             }
-                                        , if List.isEmpty cards then
-                                            Html.div [ class "board-empty" ]
-                                                [ Html.node "clabs-empty-state"
-                                                    [ attribute "title" "No widgets yet"
-                                                    , attribute "subtitle" "Put an .elm file into widgets/ or type “widget: …” in the command bar, and the model writes one. Screens appear in the side navigation."
-                                                    , attribute "kind" "noData"
-                                                    , attribute "size" "lg"
-                                                    ]
-                                                    []
-                                                ]
-
-                                          else
-                                            Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
-                                                [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
-                                                    [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
-                                                        (List.map
-                                                            (\hosted ->
-                                                                Html.Lazy.lazy4 card
-                                                                    model.folds
-                                                                    (if List.member Protocol.Embeds hosted.parts then
-                                                                        model.board.hosted
-
-                                                                     else
-                                                                        Dict.empty
-                                                                    )
-                                                                    (if List.member hosted.id model.revealed then
-                                                                        Seen
-
-                                                                     else
-                                                                        Unseen
-                                                                    )
-                                                                    hosted
-                                                            )
-                                                            cards
-                                                        )
-                                                    ]
-                                                ]
+                                        , gallery model cards
                                         ]
                                     ]
 
@@ -4090,6 +4153,56 @@ view model =
                     ++ overlays
                     ++ List.map (Html.map Pinned) (Pin.view model.pins)
                 )
+
+
+cardsOf : Model -> List Hosted
+cardsOf model =
+    let
+        screened =
+            screens model.board
+    in
+    List.filter (\hosted -> not (List.any (\screen -> screen.id == hosted.id) screened)) (Board.widgets model.board)
+
+
+gallery : Model -> List Hosted -> Html Msg
+gallery model cards =
+    if List.isEmpty cards then
+        Html.div [ class "board-empty" ]
+            [ Html.node "clabs-empty-state"
+                [ attribute "title" "No widgets yet"
+                , attribute "subtitle" "Put an .elm file into widgets/ or type “widget: …” in the command bar, and the model writes one. Screens appear in the side navigation."
+                , attribute "kind" "noData"
+                , attribute "size" "lg"
+                ]
+                []
+            ]
+
+    else
+        Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
+            [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
+                [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
+                    (List.map
+                        (\hosted ->
+                            Html.Lazy.lazy4 card
+                                model.folds
+                                (if List.member Protocol.Embeds hosted.parts then
+                                    model.board.hosted
+
+                                 else
+                                    Dict.empty
+                                )
+                                (if List.member hosted.id model.revealed then
+                                    Seen
+
+                                 else
+                                    Unseen
+                                )
+                                hosted
+                        )
+                        cards
+                    )
+                ]
+            ]
 
 
 card : Dict String Widget.Fold -> Dict String Hosted -> Sight -> Hosted -> Html Msg
@@ -4115,7 +4228,7 @@ card folds all sight hosted =
                 ( Seen, _, _ ) ->
                     let
                         ( named, widget ) =
-                            case drawn { folds = folds, all = all, compositor = Nothing } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
+                            case drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
                                 Stack Column ((Label label) :: rest) ->
                                     ( label, Stack Column rest )
 
@@ -4166,20 +4279,20 @@ wired drawing scope hosted tree =
 screenBody : Dict String Widget.Fold -> Dict String Hosted -> WidgetId -> Html Msg
 screenBody folds all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page (drawn { folds = folds, all = all, compositor = Nothing } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page (drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
 
-{-| What every widget tree is drawn with: the person's folds, every hosted widget (for embeds), and the compositor when the tree is drawn where the person arranges it.
+{-| What every widget tree is drawn with: the person's folds, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, and the hooks of its density.
 -}
 type alias Drawing =
-    { folds : Dict String Widget.Fold, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg) }
+    { folds : Dict String Widget.Fold, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg }
 
 
 wiring : Drawing -> String -> Hosted -> Widget.Wiring Msg
 wiring drawing scope hosted =
-    { hooks = hooks
+    { hooks = drawing.hooks
     , widget = widgetIdToString hosted.id
     , scope = scope
     , folds = drawing.folds
@@ -4193,8 +4306,18 @@ wiring drawing scope hosted =
     }
 
 
-hooks : Widget.Hooks Msg
-hooks =
+roomyHooks : Widget.Hooks Msg
+roomyHooks =
+    hooks Widget.Roomy
+
+
+denseHooks : Widget.Hooks Msg
+denseHooks =
+    hooks Widget.Dense
+
+
+hooks : Widget.Density -> Widget.Hooks Msg
+hooks density =
     Widget.Hooks
         { press = \widget path -> Interacted (Protocol.WidgetId widget) path Nothing
         , submit = \widget path text -> Interacted (Protocol.WidgetId widget) path (Just text)
@@ -4226,10 +4349,11 @@ hooks =
                                 Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
 
                             else
-                                Widget.compact (drawn { folds = via.folds, all = via.embeds, compositor = via.compositor } (site ++ "~" ++ name) embedded)
+                                Widget.compact (drawn { folds = via.folds, all = via.embeds, compositor = via.compositor, hooks = via.hooks } (site ++ "~" ++ name) embedded)
                         )
                         (Dict.get name via.embeds)
                     )
+        , density = density
         }
 
 

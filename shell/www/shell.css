@@ -115,6 +115,15 @@ cds-table-header-cell.w-fit, .cds--structured-list-th.w-fit { white-space: norma
 .w-wrap { overflow-wrap: break-word; }
 .w-break { overflow-wrap: anywhere; }
 .w-clip { inline-size: auto; max-inline-size: min(12rem, 20cqi); vertical-align: bottom; }
+/* A table in a narrow container (a dock, a narrow card, os.md 4.2) keeps its columns but gives up their width: tighter
+   cells, and the first column wraps anywhere, so the columns after it stay inside the edge */
+@container (max-width: 30rem) {
+  .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); }
+  .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); white-space: normal; overflow-wrap: anywhere; inline-size: auto; }
+  .w-table .w-clip { max-inline-size: 40cqi; }
+  .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
+  .w-table .cds--structured-list-td, .w-table .cds--structured-list-th { padding-inline: var(--cds-spacing-03); overflow-wrap: anywhere; }
+}
 cds-code-snippet[type="inline"] { white-space: nowrap; }
 .w-wrap cds-code-snippet[type="inline"] { white-space: normal; }
 x-paged { display: block; }

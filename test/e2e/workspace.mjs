@@ -161,11 +161,11 @@ check(
   await settled(() => document.querySelectorAll("#screen .w-removed").length === 5 && [...document.querySelectorAll("#screen .w-inserted")].every((ins) => ins.textContent === "omega"), null, 10000),
 );
 await shot("replace");
-const dismissFirst = async () => page.locator("#screen .cds--structured-list-row", { has: page.locator(".w-excerpt") }).first().locator("cds-button", { hasText: "Dismiss" }).click();
+const dismissFirst = async () => page.locator("#screen .cds--structured-list-row", { has: page.locator(".w-excerpt") }).first().locator("cds-icon-button", { hasText: "Dismiss" }).click();
 await dismissFirst();
 check("dismissing a match drops it from the results", await settled(() => /4 results in 2 files/.test(document.querySelector("#screen .cds--page-header")?.innerText ?? ""), null, 5000), await summary());
 const bRow = page.locator("#screen .cds--structured-list-row", { has: page.locator(".w-excerpt", { hasText: "two" }) }).first();
-await bRow.locator("cds-button", { hasText: "Replace" }).click();
+await bRow.locator("cds-icon-button", { hasText: "Replace" }).click();
 check("replacing one match changes only that match", await waitFile("notes/b.txt", "one zorb\ntwo omega\n"), JSON.stringify(content("notes/b.txt")));
 await settled(() => /4 results in 2 files/.test(document.querySelector("#screen .cds--page-header")?.innerText ?? ""), null, 10000);
 await dismissFirst();

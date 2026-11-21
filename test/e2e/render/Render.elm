@@ -36,6 +36,7 @@ hooks =
         , submit = \_ _ _ -> Pressed
         , fold = \_ _ -> Pressed
         , embedded = \_ _ _ -> Widget.Text Widget.Muted ""
+        , density = Widget.Roomy
         }
 
 

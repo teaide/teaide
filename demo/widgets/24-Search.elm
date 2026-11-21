@@ -1,5 +1,6 @@
 module Search exposing (main)
 
+import Action
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -466,8 +467,8 @@ view model =
             [ Widget.link (String.fromInt match.line) (Open hits.path match.line match.column)
             , Maybe.withDefault (Widget.excerpt match.before match.text match.after) (Maybe.map (\_ -> Widget.replacedExcerpt match.before match.text match.replacement match.after) replacing)
             , Widget.line
-                (Maybe.withDefault [] (Maybe.map (\_ -> [ Widget.tonedButton Widget.Muted "Replace" (Replace (OneMatch hits.path match.index)) ]) replacing)
-                    ++ [ Widget.tonedButton Widget.Muted "Dismiss" (Dismiss (OneMatch hits.path match.index)) ]
+                (Maybe.withDefault [] (Maybe.map (\_ -> [ Widget.iconButton Widget.EditIcon "Replace" (Action.Tell (Replace (OneMatch hits.path match.index))) ]) replacing)
+                    ++ [ Widget.iconButton Widget.CloseIcon "Dismiss" (Action.Tell (Dismiss (OneMatch hits.path match.index))) ]
                 )
             ]
 

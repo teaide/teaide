@@ -59,19 +59,21 @@ type Mark
     | Counted Int
 
 
-{-| What a view shows: a tree this program draws, another widget (a process of its own) by name, or a view the shell draws itself.
+{-| What a view shows: a tree this program draws, another widget (a process of its own) by name, a view the shell draws itself, or a document: its rail item opens it in the editor area instead of a dock.
 -}
 type Shows msg
     = Drawn (Widget msg)
     | WidgetNamed String
     | System System
+    | Opens Ref
 
 
-{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), and the agents board.
+{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, and the Ask threads.
 -}
 type System
     = Evidence
     | Board
+    | Threads
 
 
 {-| A named arrangement of the views.

@@ -1,4 +1,4 @@
-module Threads exposing (Action(..), Event(..), Listing(..), Panel, Row, decode, empty, source, view)
+module Threads exposing (Action(..), Event(..), Listing(..), Panel, Row, decode, empty, pane, source, view)
 
 {-| The history of Ask threads, as Zed's history panel lists them: a search, which threads (recent, pinned, shared, archived), and a row per thread with its title, time, who started it, the avatars of everyone who wrote in it, a Shared tag and an overflow menu.
 -}
@@ -136,6 +136,18 @@ decode =
 
 view : (Event -> msg) -> Panel -> Html msg
 view wrap panel =
+    Html.node "cds-header-panel"
+        [ id "threads-panel", attribute "expanded" "", attribute "aria-label" "Threads", class "notices-panel" ]
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 notices-body" ] (Html.h2 [ class "cds--type-heading-compact-02" ] [ Html.text "Threads" ] :: browsing wrap panel) ]
+
+
+pane : (Event -> msg) -> Panel -> Html msg
+pane wrap panel =
+    Html.div [ class "cds--stack-vertical cds--stack-scale-4 threads-pane" ] (browsing wrap panel)
+
+
+browsing : (Event -> msg) -> Panel -> List (Html msg)
+browsing wrap panel =
     let
         name who =
             case who of
@@ -255,11 +267,7 @@ view wrap panel =
                 )
                 [ Html.text label ]
     in
-    Html.node "cds-header-panel"
-        [ id "threads-panel", attribute "expanded" "", attribute "aria-label" "Threads", class "notices-panel" ]
-        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 notices-body" ]
-            [ Html.h2 [ class "cds--type-heading-compact-02" ] [ Html.text "Threads" ]
-            , Html.node "cds-search"
+    [ Html.node "cds-search"
                 [ id "threads-search"
                 , attribute "size" "sm"
                 , attribute "label-text" "Search threads"
@@ -357,4 +365,3 @@ view wrap panel =
                         [ attribute "label" (String.fromInt panel.total ++ " threads"), attribute "kind" "on-page", attribute "size" "sm", id "threads-list" ]
                         (List.map item rows)
             ]
-        ]
