@@ -21,7 +21,7 @@ const exactly = (text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g,
 // The chrome a page drew, once it drew one: the pack's rail or the built-in side navigation. A suite that asked for
 // one and got the other stops here instead of failing every later check.
 export const drawn = async (page, timeout = 120000) => {
-  await page.waitForSelector(".wb-rail, cds-side-nav#screens", { state: "attached", timeout });
+  await page.waitForSelector(".wb-rail, cds-side-nav", { state: "attached", timeout });
   const got = await page.evaluate(() => (document.querySelector(".wb-rail") ? "pack" : "builtin"));
   if ((got === "pack") !== packed) throw new Error(`asked for the ${mode} workspace, the shell drew the ${got} chrome`);
 };
@@ -95,6 +95,16 @@ export const said = (page) =>
         : ([...document.querySelectorAll("#notices cds-toast-notification")].at(-1)?.getAttribute("subtitle") ?? ""),
     packed,
   );
+
+// Resolves once a condition the suite reads through the page holds, rejects after the timeout (like waitForFunction).
+export const until = async (page, condition, timeout = 5000) => {
+  const ends = Date.now() + timeout;
+  while (Date.now() < ends) {
+    if (await condition()) return true;
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`not within ${timeout} ms`);
+};
 
 // The tokens spent, the core connection and what waits, in the header (built-in) or the status bar (pack).
 export const tokens = (page) => page.getAttribute(packed ? '[data-status="tokens"]' : "#tokens", packed ? "title" : "aria-label");

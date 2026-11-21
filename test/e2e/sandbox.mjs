@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -101,11 +102,14 @@ const errors = [];
 const foreign = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await page.goto(url);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
+console.log(`workspace: ${chrome.mode}`);
+if (chrome.packed) await chrome.go(page, "Agents");
 
 const waiting = () => page.evaluate(() => Number((document.querySelector("#queue-action")?.getAttribute("aria-label").match(/Waiting for you: (\d+)/) ?? ["", "0"])[1]));
 const openQueue = () => page.click("#queue-action");
-const showWidgets = () => page.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+const showWidgets = () => chrome.go(page, "Widgets");
 await page.waitForFunction(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0") > 0, null, { timeout: 40000 });
 check("“waiting for you” appears when an agent stages a diff or asks", (await waiting()) > 0);
 await page.waitForTimeout(6000);
@@ -168,8 +172,8 @@ await page.keyboard.press("Escape");
 await page.waitForTimeout(200);
 check("Esc closes the queue", (await page.locator("#queue").count()) === 0);
 
-await page.locator("#command-line input").fill("Add a dark theme");
-await page.locator("#command-line input").press("Enter");
+await (await chrome.composer(page)).fill("Add a dark theme");
+await (await chrome.composer(page)).press("Enter");
 await page.waitForFunction(() => [...document.querySelectorAll(".node.goal")].some((n) => /dark theme/.test(n.innerText)), null, { timeout: 8000 }).then(
   () => check("the command line grows a new goal in the sandbox", true),
   () => check("the command line grows a new goal in the sandbox", false),
@@ -234,7 +238,7 @@ check("E switches the portal to editing", (await page.getAttribute("#portal .cm-
 await page.keyboard.press("Meta+ArrowDown");
 await page.keyboard.type("(* fixed by hand *)\n");
 await page.keyboard.press("Meta+s");
-await page.waitForFunction(() => [...document.querySelectorAll("#notices .notice")].some((n) => /decision queue/.test(n.getAttribute("subtitle") ?? "")), null, { timeout: 5000 }).then(
+await chrome.until(page, async () => /decision queue/.test(await chrome.said(page)), 5000).then(
   () => check("⌘S in the portal stages the edit as a diff", true),
   () => check("⌘S in the portal stages the edit as a diff", false),
 );
@@ -277,8 +281,8 @@ await page.waitForFunction(() => /check the export/.test(document.querySelector(
 );
 check("a widget that does not compile shows the compiler report", /TYPE MISMATCH/.test(await page.evaluate(() => document.querySelector("#w-Broken")?.innerText ?? "")));
 const rowsBefore = await page.evaluate(() => document.querySelectorAll("#w-AgentBoard cds-table-row").length);
-await page.locator("#command-line input").fill("One more goal for the widget");
-await page.locator("#command-line input").press("Enter");
+await (await chrome.composer(page)).fill("One more goal for the widget");
+await (await chrome.composer(page)).press("Enter");
 await page.waitForFunction((n) => document.querySelectorAll("#w-AgentBoard cds-table-row").length > n, rowsBefore, { timeout: 15000 }).then(
   () => check("the widget redraws when the log changes", true),
   () => check("the widget redraws when the log changes", false),

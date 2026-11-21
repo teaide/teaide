@@ -343,7 +343,12 @@ main =
                             watched
 
                         _ ->
-                            { watched | revealed = [] }
+                            case ( watched.workspace, List.member "gallery" (Code.documentKeys watched.code) ) of
+                                ( Packed _, True ) ->
+                                    watched
+
+                                _ ->
+                                    { watched | revealed = [] }
 
                 ( after, command ) =
                     if sources before == sources changed then

@@ -176,7 +176,7 @@ let () =
       let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let display = Display.create () in
-      let host = Widgets.Host.create log ~hub ~project ~session ~packs:[] ~display in
+      let host = Widgets.Host.create log ~hub ~project ~session ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ] ~display in
       let agents = Agents.create log ~session ~project ~hub in
       Result.iter
         (fun converse ->
