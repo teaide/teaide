@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -58,6 +59,14 @@ const opened = async () => {
 
 const people = (page) => page.evaluate(() => [...(document.querySelector("#people")?.shadowRoot?.querySelectorAll(".person") ?? [])].map((tag) => tag.getAttribute("title")));
 const editor = "#code .code-editor:not([hidden])";
+const board = async (page) => {
+  await chrome.drawn(page);
+  await chrome.go(page, "Agents");
+  await page.waitForSelector(".node.goal", { timeout: 10000 });
+};
+const onBoard = (page) =>
+  page.waitForFunction((packed) => (packed ? !!document.querySelector(".wb-board x-canvas#canvas") && !document.querySelector(".wb-board").closest("[hidden]") : document.querySelector("#code").hidden), chrome.packed, { timeout: 3000 });
+console.log(`workspace: ${chrome.mode}`);
 const editorText = (page) => page.evaluate((editor) => document.querySelector(`${editor} .cm-content`)?.innerText ?? null, editor);
 const openFile = async (page, query) => {
   await page.evaluate(() => document.activeElement?.blur());
@@ -76,8 +85,8 @@ const a = await opened();
 const foreign = [];
 const origins = new Set([origin]);
 a.on("request", (r) => !origins.has(new URL(r.url()).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await a.goto(ownerUrl);
-await a.waitForSelector(".node.goal", { timeout: 10000 });
+await a.goto(chrome.address(ownerUrl));
+await board(a);
 await attempt("the owner shows up in presence", a.waitForFunction(() => document.querySelector("#people")?.shadowRoot?.querySelectorAll(".person").length === 1, null, { timeout: 5000 }));
 
 await a.locator("#people .invite").click();
@@ -91,8 +100,8 @@ await a.locator(".invite-modal cds-modal-close-button").click();
 await a.waitForSelector(".invite-modal", { state: "detached", timeout: 3000 });
 
 const b = await opened();
-await b.goto(link);
-await b.waitForSelector(".node.goal", { timeout: 10000 });
+await b.goto(chrome.address(link));
+await board(b);
 await attempt(
   "both people appear in presence, for both of them",
   Promise.all([a, b].map((page) => page.waitForFunction(() => document.querySelector("#people")?.shadowRoot?.querySelectorAll(".person").length === 2, null, { timeout: 5000 }))),
@@ -148,9 +157,9 @@ await attempt(
 );
 
 await b.locator("#people .unfollow").click();
-await b.locator("cds-side-nav-link", { hasText: "Agents" }).click();
-await a.locator("cds-side-nav-link", { hasText: "Agents" }).click();
-await a.waitForFunction(() => document.querySelector("#code").hidden, null, { timeout: 3000 });
+await chrome.go(b, "Agents");
+await chrome.go(a, "Agents");
+await onBoard(a);
 
 const box = await a.locator("x-canvas#canvas").boundingBox();
 for (let step = 0; step < 6; step += 1) await a.mouse.move(box.x + 200 + step * 20, box.y + 300 + step * 10);
@@ -206,7 +215,7 @@ await a.keyboard.press("Escape");
 await b.keyboard.press("Escape");
 
 await b.reload();
-await b.waitForSelector(".node.goal", { timeout: 10000 });
+await board(b);
 await openFile(b, "greet");
 await attempt(
   "a reconnect replays the doc: B reloads and sees A's unsaved edit",
@@ -219,8 +228,8 @@ await a.waitForSelector('#connection[aria-label="нет связи с ядром
 core = launch();
 const restarted = await core.url;
 origins.add(new URL(restarted).origin);
-await a.goto(restarted);
-await a.waitForSelector(".node.goal", { timeout: 10000 });
+await a.goto(chrome.address(restarted));
+await board(a);
 await openFile(a, "greet");
 await attempt(
   "after a core restart the doc replays from .teaide/collab",

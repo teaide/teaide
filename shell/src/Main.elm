@@ -1810,54 +1810,91 @@ update msg model =
             ( { model | toasts = List.filter (\toast -> toast.severity == Fault || toast.number > number) model.toasts }, Cmd.none )
 
         Followed followed ->
-            let
-                moved =
-                    { model
-                        | place =
-                            if followed.screen == "widgets" then
-                                OnWidgets
-
-                            else if followed.screen == "code" then
-                                OnCode
-
-                            else if String.startsWith "widget:" followed.screen then
-                                OnScreen (Protocol.WidgetId (String.dropLeft 7 followed.screen))
+            case model.workspace of
+                Packed _ ->
+                    case ( followed.file, followed.screen ) of
+                        ( Just path, "code" ) ->
+                            if Code.activePath model.code == Just path then
+                                ( model, Cmd.none )
 
                             else
-                                OnBoard
-                    }
-            in
-            case ( followed.file, model.overlay, moved.place ) of
-                ( Just path, _, OnCode ) ->
-                    if Code.activePath model.code == Just path then
-                        ( moved, Cmd.none )
+                                update (OpenFile path Nothing Nothing) model
 
-                    else
-                        let
-                            ( code, commands ) =
-                                Code.open path Nothing moved.code
-                        in
-                        ( { moved | code = code }, Cmd.batch (List.map send commands) )
+                        ( Just path, _ ) ->
+                            update (Peek path) model
 
-                ( Just path, Viewing portal, _ ) ->
-                    if portal.path == path then
-                        ( moved, Cmd.none )
+                        ( Nothing, "board" ) ->
+                            acted (Widget.OpenRef Widget.BoardRef) model
 
-                    else
-                        update (Peek path) moved
+                        ( Nothing, "widgets" ) ->
+                            acted (Widget.OpenRef Widget.GalleryRef) model
 
-                ( Just path, _, _ ) ->
-                    update (Peek path) moved
+                        ( Nothing, "hosts" ) ->
+                            acted (Widget.OpenRef Widget.ProjectsRef) model
 
-                ( Nothing, Viewing portal, _ ) ->
-                    if portal.edits == Clean then
-                        ( { moved | overlay = Bare }, Cmd.none )
+                        ( Nothing, screen ) ->
+                            if String.startsWith "widget:" screen then
+                                acted (Widget.OpenRef (Widget.HostedRef (String.dropLeft 7 screen))) model
 
-                    else
-                        ( moved, Cmd.none )
+                            else
+                                ( model, Cmd.none )
 
-                ( Nothing, _, _ ) ->
-                    ( moved, Cmd.none )
+                Builtin ->
+                    let
+                        moved =
+                            { model
+                                | place =
+                                    if followed.screen == "widgets" then
+                                        OnWidgets
+
+                                    else if followed.screen == "code" then
+                                        OnCode
+
+                                    else if String.startsWith "widget:" followed.screen then
+                                        OnScreen (Protocol.WidgetId (String.dropLeft 7 followed.screen))
+
+                                    else
+                                        OnBoard
+                            }
+                    in
+                    case ( followed.file, model.overlay, moved.place ) of
+                        ( Just path, _, OnCode ) ->
+                            if Code.activePath model.code == Just path then
+                                ( moved, Cmd.none )
+
+                            else
+                                let
+                                    ( code, commands ) =
+                                        Code.open path Nothing moved.code
+                                in
+                                ( { moved | code = code }, Cmd.batch (List.map send commands) )
+
+                        ( Just path, Viewing portal, _ ) ->
+                            if portal.path == path then
+                                ( moved, Cmd.none )
+
+                            else
+                                update (Peek path) moved
+
+                        ( Just path, _, _ ) ->
+                            update (Peek path) moved
+
+                        ( Nothing, Viewing portal, _ ) ->
+                            if portal.edits == Clean then
+                                ( { moved | overlay = Bare }, Cmd.none )
+
+                            else
+                                ( moved, Cmd.none )
+
+                        ( Nothing, _, _ ) ->
+                            ( moved, Cmd.none )
+
+
+following : Decode.Decoder Msg
+following =
+    Decode.map2 (\screen file -> Followed { screen = screen, file = file })
+        (Decode.at [ "detail", "screen" ] Decode.string)
+        (Decode.at [ "detail", "file" ] (Decode.nullable Decode.string))
 
 
 composerKeys : Model -> Decode.Decoder ( Msg, Bool )
@@ -2355,7 +2392,35 @@ packView model name =
 
                                         PanelShut ->
                                             Arrange.Hidden
-                                , people = Html.node "x-people" [ id "people", property "here" (here model OnCode) ] []
+                                , people =
+                                    Html.node "x-people"
+                                        [ id "people"
+                                        , property "here"
+                                            (here model
+                                                (case Code.activeDocument model.code of
+                                                    Just "board" ->
+                                                        OnBoard
+
+                                                    Just "gallery" ->
+                                                        OnWidgets
+
+                                                    Just "projects" ->
+                                                        OnHosts
+
+                                                    Just key ->
+                                                        if String.startsWith "widget:" key then
+                                                            OnScreen (Protocol.WidgetId (String.dropLeft 7 key))
+
+                                                        else
+                                                            OnCode
+
+                                                    Nothing ->
+                                                        OnCode
+                                                )
+                                            )
+                                        , Html.Events.on "people-follow" following
+                                        ]
+                                        []
                                 , connected =
                                     case model.connection of
                                         Lost ->
@@ -4119,11 +4184,7 @@ view model =
                                 [ Html.node "x-people"
                                     [ id "people"
                                     , property "here" (here model current)
-                                    , Html.Events.on "people-follow"
-                                        (Decode.map2 (\screen file -> Followed { screen = screen, file = file })
-                                            (Decode.at [ "detail", "screen" ] Decode.string)
-                                            (Decode.at [ "detail", "file" ] (Decode.nullable Decode.string))
-                                        )
+                                    , Html.Events.on "people-follow" following
                                     ]
                                     []
                                 , globalAction "Find a file or a command (Space, ⌘⇧P)" "search/20" [ id "find-action", Html.Events.onClick (Pressing (Summon "")) ] []
