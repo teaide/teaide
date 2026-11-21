@@ -1,6 +1,8 @@
 module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Scene, Shows(..), View, decoder, floating, hiding, layered, moving, placedViews, saved, scene, showing, toggling, view, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
+
+The person's saved layouts (programs of the person's layer whose desktops hold only layouts) replace the pack's of the same name and add the new ones (`layered`). A view moves to the end of a stack, or of a dock's first stack (a new one when the dock is empty), and shows there with its dock (`moving`). `saved` writes the scene as the frame a pack ships (`Desktop.Frame` on the wire): each stack showing what the person picked, splits weighted by the sizes the person left, docks at their sizes; a frame has no floating views, so a floating view goes back to where it stood before it floated.
 -}
 
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
@@ -376,8 +378,6 @@ scene name arrangement desktop =
         )
 
 
-{-| The pack's desktop with the person's saved layouts (programs of the person's layer whose desktops hold only layouts): one of the same name replaces the pack's, a new one comes after the pack's.
--}
 layered : List (Desktop msg) -> Desktop msg -> Desktop msg
 layered layers desktop =
     let
@@ -423,8 +423,6 @@ placeOf viewId current =
     List.head (List.filterMap (\( name, tree ) -> Maybe.andThen (found name) tree) (docksOf current.placed))
 
 
-{-| Every view the scene shows in a dock, with its title and its dock's name.
--}
 placedViews : Scene -> List { id : String, title : String, dock : String }
 placedViews current =
     List.filterMap
@@ -488,8 +486,6 @@ toggling key current arrangement =
             )
 
 
-{-| Moves a view to the end of a stack (by its key) or of a dock (by its name: its first stack, or a new one when the dock is empty), shows it there and the dock with it.
--}
 moving : String -> String -> Scene -> List Change
 moving viewId target current =
     let
@@ -521,8 +517,6 @@ zooming pane current arrangement =
         [ Maximized pane ]
 
 
-{-| The scene as the frame a pack writes (the wire shape of `Desktop.Frame`): each stack showing what the person picked, each split weighted by the sizes the person left, each dock at its size and shown or not, the centre opening the given documents. A frame has no floating views, so a floating view goes back to where it stood before it floated.
--}
 saved : Scene -> Arrangement -> List Widget.Ref -> Encode.Value
 saved current arrangement center =
     let

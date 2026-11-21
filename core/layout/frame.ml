@@ -7,51 +7,57 @@ type t = { rail : string list; foot : string list; left : dock; right : dock; bo
 type error = Misshaped of { part : string; found : string }
 
 let of_wire json =
-  let ( let* ) = Result.bind in
   let misshaped part found = Error (`Frame (Misshaped { part; found = Yojson.Safe.to_string found })) in
   let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
   let text part = function `String value -> Ok value | other -> misshaped part other in
   let number part = function `Int value -> Ok value | `Float value when Float.is_integer value -> Ok (Float.to_int value) | other -> misshaped part other in
   let listed part read = function
-    | `List items -> List.fold_right (fun item rest -> let* rest = rest in Result.map (fun value -> value :: rest) (read item)) items (Ok [])
+    | `List items -> List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun value -> value :: rest) (read item))) items (Ok [])
     | other -> misshaped part other
   in
   let rec grid = function
     | `List [ `String "Stack"; before; `String shown; after ] ->
-        let* before = listed "a stack" (text "a view") before in
-        let* after = listed "a stack" (text "a view") after in
-        Ok (Stack (before, shown, after))
+        Result.bind (listed "a stack" (text "a view") before) (fun before ->
+            Result.map (fun after -> Stack (before, shown, after)) (listed "a stack" (text "a view") after))
     | `List [ `String "Split"; axis; first; second; rest ] ->
-        let* axis = match axis with `String "Across" -> Ok Across | `String "Down" -> Ok Down | other -> misshaped "an axis" other in
-        let part = function `List [ weight; inner ] -> let* weight = number "a weight" weight in Result.map (fun inner -> (weight, inner)) (grid inner) | other -> misshaped "a part" other in
-        let* first = part first in
-        let* second = part second in
-        let* rest = listed "a split" part rest in
-        Ok (Split (axis, first, second, rest))
+        let part = function
+          | `List [ weight; inner ] -> Result.bind (number "a weight" weight) (fun weight -> Result.map (fun inner -> (weight, inner)) (grid inner))
+          | other -> misshaped "a part" other
+        in
+        Result.bind (match axis with `String "Across" -> Ok Across | `String "Down" -> Ok Down | other -> misshaped "an axis" other) (fun axis ->
+            Result.bind (part first) (fun first ->
+                Result.bind (part second) (fun second -> Result.map (fun rest -> Split (axis, first, second, rest)) (listed "a split" part rest))))
     | other -> misshaped "a grid" other
   in
   let dock json =
-    let* grid = match member "grid" json with `String "Nothing" -> Ok None | `List [ `String "Just"; inner ] -> Result.map Option.some (grid inner) | other -> misshaped "a dock's grid" other in
-    let* size = number "a dock's size" (member "size" json) in
-    let* shown = match member "shown" json with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other in
-    Ok { grid; size; shown }
+    Result.bind
+      (match member "grid" json with
+      | `String "Nothing" -> Ok None
+      | `List [ `String "Just"; inner ] -> Result.map Option.some (grid inner)
+      | other -> misshaped "a dock's grid" other)
+      (fun grid ->
+        Result.bind (number "a dock's size" (member "size" json)) (fun size ->
+            Result.map
+              (fun shown -> { grid; size; shown })
+              (match member "shown" json with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other)))
   in
   let reference = function
     | `List [ `String "File"; path ] -> Result.map (fun path -> File path) (text "a file" path)
-    | `List [ `String "Line"; path; line ] ->
-        let* path = text "a file" path in
-        Result.map (fun line -> Line (path, line)) (number "a line" line)
+    | `List [ `String "Line"; path; line ] -> Result.bind (text "a file" path) (fun path -> Result.map (fun line -> Line (path, line)) (number "a line" line))
     | `List [ `String "Review"; diff ] -> Result.map (fun diff -> Review diff) (text "a review" diff)
     | `List [ `String "Hosted"; name ] -> Result.map (fun name -> Hosted name) (text "a widget" name)
     | other -> misshaped "a document" other
   in
-  let* rail = listed "the rail" (text "a view") (member "rail" json) in
-  let* foot = listed "the rail's foot" (text "a view") (member "foot" json) in
-  let* left = dock (member "left" json) in
-  let* right = dock (member "right" json) in
-  let* bottom = dock (member "bottom" json) in
-  let* center = match member "center" json with `List [ `String "Documents"; refs ] -> listed "the documents" reference refs | other -> misshaped "the centre" other in
-  Ok { rail; foot; left; right; bottom; center }
+  Result.bind (listed "the rail" (text "a view") (member "rail" json)) (fun rail ->
+      Result.bind (listed "the rail's foot" (text "a view") (member "foot" json)) (fun foot ->
+          Result.bind (dock (member "left" json)) (fun left ->
+              Result.bind (dock (member "right" json)) (fun right ->
+                  Result.bind (dock (member "bottom" json)) (fun bottom ->
+                      Result.map
+                        (fun center -> { rail; foot; left; right; bottom; center })
+                        (match member "center" json with
+                        | `List [ `String "Documents"; refs ] -> listed "the documents" reference refs
+                        | other -> misshaped "the centre" other))))))
 
 let to_wire t =
   let strings items = `List (List.map (fun item -> `String item) items) in

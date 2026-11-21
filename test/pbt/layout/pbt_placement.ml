@@ -52,21 +52,6 @@ let place_value = function
       constructor "Floating"
         [ V_record [ ("height", V_number (float_of_int height)); ("width", V_number (float_of_int width)); ("x", V_number (float_of_int x)); ("y", V_number (float_of_int y)) ] ]
 
-let numbered shapes =
-  let counter = ref 0 in
-  let next () =
-    incr counter;
-    Printf.sprintf "v%d" !counter
-  in
-  let rec number = function
-    | Stack size ->
-        let views = List.init (max 1 size) (fun _ -> next ()) in
-        `Stack ([], List.hd views, List.tl views)
-    | Split (axis, parts) -> `Split (axis, List.map (fun (weight, part) -> (weight, number part)) parts)
-  in
-  let docks = List.map (fun (name, shape) -> (name, number shape)) shapes in
-  (docks, !counter)
-
 let shape =
   Gen.(
     sized_size (int_range 0 3)
@@ -79,15 +64,32 @@ let shape =
                  map2 (fun axis parts -> Split (axis, parts)) (oneof_list [ `Across; `Down ]) (list_size (int_range 2 3) (pair (int_range 1 5) (shape (depth - 1))));
                ]))
 
-let rec keys prefix = function Stack _ -> [ prefix ] | Split (_, parts) -> List.concat (List.mapi (fun index (_, part) -> keys (prefix ^ "/" ^ string_of_int index) part) parts)
+let rec stack_keys prefix = function
+  | `Stack _ -> [ prefix ]
+  | `Split (_, parts) -> List.concat (List.mapi (fun index (_, part) -> stack_keys (prefix ^ "/" ^ string_of_int index) part) parts)
 
 (** The docks the program declares (some empty), how many views they number, the views it declares, and the person's placements. *)
 let case =
   Gen.(
     list_size (int_range 0 3) (pair (oneof_list [ "left"; "right"; "bottom" ]) shape) >>= fun docks ->
     let docks = List.sort_uniq (fun (a, _) (b, _) -> compare a b) docks in
+    let numbered shapes =
+      let counter = ref 0 in
+      let next () =
+        incr counter;
+        Printf.sprintf "v%d" !counter
+      in
+      let rec number = function
+        | Stack size ->
+            let views = List.init (max 1 size) (fun _ -> next ()) in
+            `Stack ([], List.hd views, List.tl views)
+        | Split (axis, parts) -> `Split (axis, List.map (fun (weight, part) -> (weight, number part)) parts)
+      in
+      let docks = List.map (fun (name, shape) -> (name, number shape)) shapes in
+      (docks, !counter)
+    in
     let numbered_docks, count = numbered docks in
-    let stacks = List.concat_map (fun (name, shape) -> keys name shape) docks @ [ "left"; "right"; "bottom"; "gone/3" ] in
+    let stacks = List.concat_map (fun (name, grid) -> stack_keys name grid) numbered_docks @ [ "left"; "right"; "bottom"; "gone/3" ] in
     let views = List.init (count + 2) (fun index -> Printf.sprintf "v%d" (index + 1)) in
     let place = oneof [ map2 (fun key index -> In_stack (key, index)) (oneof_list stacks) (int_range 0 4); map4 (fun x y w h -> Floating (x, y, w, h)) (int_range 0 800) (int_range 0 600) (int_range 100 600) (int_range 100 400) ] in
     map2
@@ -107,12 +109,11 @@ let print (docks, declared, placements) =
 
 let placed (docks, declared, placements) =
   let program, closure = run in
-  let ( let* ) = Result.bind in
   let applied value = function Value.V_closure closure -> Interp.apply program closure value | _ -> Error (`Interp (Interp.Stuck "not a function")) in
-  let* partial = Interp.apply program closure (V_list (List.map (fun view -> Value.V_string view) declared)) in
-  let* partial = applied (V_list (List.map (fun (view, place) -> Value.V_tuple [ V_string view; place_value place ]) placements)) partial in
-  let* result = applied (V_list (List.map (fun (name, grid) -> Value.V_tuple [ V_string name; grid_value grid ]) docks)) partial in
-  Ok (Wire.json result)
+  Result.map Wire.json
+    (Result.bind (Interp.apply program closure (V_list (List.map (fun view -> Value.V_string view) declared))) (fun partial ->
+         Result.bind (applied (V_list (List.map (fun (view, place) -> Value.V_tuple [ V_string view; place_value place ]) placements)) partial) (fun partial ->
+             applied (V_list (List.map (fun (name, grid) -> Value.V_tuple [ V_string name; grid_value grid ]) docks)) partial)))
 
 (** A tree as the module answers it: each node under its key. *)
 type tree = Parted of string * string * (int * tree) list | Stacked of string * string list * string
@@ -154,7 +155,7 @@ let resolves (docks, declared, _) view place =
   &&
   match place with
   | Floating _ -> true
-  | In_stack (key, _) -> List.mem key [ "left"; "right"; "bottom" ] || List.exists (fun (name, grid) -> List.mem key (let rec ks prefix = function `Stack _ -> [ prefix ] | `Split (_, parts) -> List.concat (List.mapi (fun i (_, p) -> ks (prefix ^ "/" ^ string_of_int i) p) parts) in ks name grid)) docks
+  | In_stack (key, _) -> List.mem key [ "left"; "right"; "bottom" ] || List.exists (fun (name, grid) -> List.mem key (stack_keys name grid)) docks
 
 let checked name check = Test.make ~name ~count:(Pbt.count 300) ~print case (fun case -> match placed case with Ok json -> check case json | Error _ -> Test.fail_report "the module stopped")
 

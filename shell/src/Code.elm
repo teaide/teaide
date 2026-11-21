@@ -1773,8 +1773,6 @@ view model =
         ]
 
 
-{-| The editor groups of a workspace pack's centre: the tabs and breadcrumbs, with an empty slot where each tab's editor goes, and the editors themselves as surfaces keyed by their tab (the first group that shows a tab owns its plain key), which the compositor's flat layer positions over their slots, so a tab moved to another group keeps its editor.
--}
 workbench : (Msg -> msg) -> Dict String (Document msg) -> Model -> { area : Html msg, surfaces : List ( String, Html msg ) }
 workbench wrap documents model =
     let
@@ -1820,7 +1818,7 @@ workbench wrap documents model =
     }
 
 
-{-| Whether a group draws its editors in place (the Code screen) or leaves slots for the compositor's surface layer (a workspace pack).
+{-| Whether a group draws its editors in place (the Code screen) or leaves slots for the compositor's surface layer (a workspace pack), where each tab's editor is a surface keyed by its tab (the first group that shows a tab owns its plain key), so a tab moved to another group keeps its editor.
 -}
 type Editing
     = InPlace

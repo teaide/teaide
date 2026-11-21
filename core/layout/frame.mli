@@ -1,6 +1,9 @@
 (** A layout's frame as a workspace pack writes it (the [Desktop.Frame] of [core/widgets/lib/Desktop.elm]): the rail,
     the three docks with their grids, and the documents the centre opens first. It reads from the JSON a program's
-    view becomes on the wire, and writes back as Elm a pack can ship (docs/os.md §3.6, Save layout as code). *)
+    view becomes on the wire, and writes back as Elm a pack can ship (docs/os.md §3.6, Save layout as code): a
+    program whose desktop holds that one layout, which the pack's compositor merges over the pack's layout of the same
+    name, in a module named after the pack, [Layout], and the name's letters and digits in CamelCase ([classic-ide],
+    ["My focus"] → [ClassicIdeLayoutMyFocus]). *)
 
 type axis = Across | Down
 
@@ -21,9 +24,6 @@ type error = Misshaped of { part : string; found : string }
 val of_wire : Yojson.Safe.t -> (t, [> `Frame of error ]) result
 val to_wire : t -> Yojson.Safe.t
 
-(** The module a saved layout lives in: the pack's module name, [Layout], and the name's letters and digits in
-    CamelCase ([classic-ide], ["My focus"] → [ClassicIdeLayoutMyFocus]). *)
 val module_name : pack:string -> name:string -> string
 
-(** A program the pack's compositor merges into the pack's desktop: one layout of that name, as readable Elm. *)
 val to_elm : pack:string -> name:string -> t -> string
