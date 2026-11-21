@@ -93,7 +93,7 @@ type Shown
     | Broken WidgetFailure
 
 
-{-| A widget as the log tells it, with the latest tree the display channel delivered (only once some view showed it) and what its tree looks like.
+{-| A widget as the log tells it, with the latest tree the display channel delivered.
 -}
 type alias Hosted =
     { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart }
@@ -500,8 +500,6 @@ unknown id =
     { id = id, title = widgetIdToString id, source = "", shown = Building, tree = Nothing, shape = CardShape, parts = [] }
 
 
-{-| The display channel delivered these surfaces' trees; a surface the log has not named yet waits as building.
--}
 displayed : List Frame -> Board -> Board
 displayed frames board =
     List.foldl

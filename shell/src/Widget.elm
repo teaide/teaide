@@ -218,7 +218,7 @@ type alias Item msg =
     { label : String, onPress : msg }
 
 
-{-| The message constructors of the program that draws trees, and how it draws a widget another one embeds (with the embedder's wiring, the embedding site's scope and the embedded widget's name). Give a top-level constant: a node drawn lazily is skipped only while its hooks stay the same value.
+{-| The drawing program's message constructors and embed drawer; a top-level constant, so lazy nodes can skip.
 -}
 type Hooks msg
     = Hooks
@@ -229,7 +229,7 @@ type Hooks msg
         }
 
 
-{-| How a decoded tree reaches the core: the program's hooks, the widget whose events these are, its id scope, how the person folded tree branches, the widgets it may embed, and the compositor's part when the tree is drawn where the person can arrange it. Each field is data or a value kept from one view to the next, so `Html.Lazy` skips a node whose JSON and path did not change (`Wired`).
+{-| How a tree reaches the core; every field is kept between views, so `Html.Lazy` skips unchanged `Wired` nodes.
 -}
 type alias Wiring msg =
     { hooks : Hooks msg
@@ -2135,15 +2135,11 @@ page widget =
         ]
 
 
-{-| Decodes a tree two levels deep; deeper nodes stay `Wired`, decoded when drawn, each behind `Html.Lazy` with its JSON and its path.
--}
 fromWire : Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
 fromWire wiring path =
     decoded (Levels 2) wiring path
 
 
-{-| Decodes the whole tree at once, nothing left `Wired`: what the renderer drew from before it drew node by node, kept so the two can be compared.
--}
 whole : Wiring msg -> Decode.Decoder (Widget msg)
 whole wiring =
     decoded Whole wiring []
@@ -2156,8 +2152,6 @@ type Depth
     | Whole
 
 
-{-| A node as deep as the patterns that read a node's children and its first child's children look (a stack's labelled column, a page's header, a card's title): a `Wired` node decoded, and the first child of a stack decoded too.
--}
 peek : Widget msg -> Widget msg
 peek widget =
     case opened widget of
@@ -3023,8 +3017,6 @@ actionOf wiring path =
             )
 
 
-{-| Where a widget is drawn: the display channel shows a surface exactly while one of its markers is in the document (shell/www/display.js).
--}
 surface : String -> Html msg
 surface name =
     Html.node "x-surface" [ attribute "surface" name ] []

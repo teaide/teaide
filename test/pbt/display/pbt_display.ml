@@ -103,8 +103,7 @@ let print (plan, seed) =
             | `Reconnect -> "reconnect")
           plan))
 
-(** The kernel's display and the compositor the test plays on one socket: what it holds and shows of each surface, the
-    frames on the socket, the versions the kernel sent that the compositor has not acknowledged, and what went wrong. *)
+(** The kernel's display and the compositor the test plays on one socket. *)
 type world = {
   display : Display.t;
   latest : Yojson.Safe.t option array;

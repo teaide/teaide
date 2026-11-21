@@ -31,7 +31,7 @@ module Lane = struct
     | (Shown | Hidden), (Landed | Flying _), (Some _ | None) -> (lane, None)
 end
 
-(** A frame the kernel keeps: its version, its tree, and the length of the tree's text. *)
+(** A frame the kernel keeps, with the length of its tree's text. *)
 type kept = { version : int; tree : Yojson.Safe.t; length : int Lazy.t }
 
 (** Whether a session's socket is still open. *)
@@ -40,7 +40,7 @@ type standing = Attached | Detached
 type t = {
   surfaces : (string, kept list) Hashtbl.t;  (** Each surface's latest frames, newest first, at most four. *)
   sessions : (int, session) Hashtbl.t;
-  clock : int ref;  (** The last version given; seeded with the start time in microseconds, so a restarted core never gives a version an earlier core gave. *)
+  clock : int ref;  (** The last version given, seeded with the start time in microseconds. *)
   counter : int ref;
   sighting : unit Lwt_condition.t;
 }
@@ -99,13 +99,6 @@ let publish t (Protocol.Widget_id key) tree =
 
 let shown t (Protocol.Widget_id key) =
   if Hashtbl.fold (fun _ session found -> found || Lane.sight (lane session key) = Shown) t.sessions false then Protocol.Shown else Hidden
-
-let showing t =
-  Hashtbl.fold
-    (fun _ session found ->
-      Hashtbl.fold (fun key lane found -> if Lane.sight lane = Shown && not (List.mem key found) then key :: found else found) session.lanes found)
-    t.sessions []
-  |> List.map (fun key -> Protocol.Widget_id key)
 
 let sighted t = Lwt_condition.wait t.sighting
 

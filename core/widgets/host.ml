@@ -1,7 +1,7 @@
-(** What the log says of a widget's tree: its shape, and the parts the shell routes commands to. *)
+(** What the log says of a widget's tree. *)
 type looks = { shape : Protocol.widget_shape; parts : Protocol.widget_part list }
 
-(** A view a widget drew: the value its events are read against, and how its tree looks. *)
+(** A view a widget drew, which its events are read against. *)
 type drawn = { value : Value.t; looks : looks }
 
 (** How a widget's last view stands against its model. *)
@@ -9,14 +9,13 @@ type view =
   | Current of drawn  (** Drawn from the model as it is. *)
   | Behind of drawn  (** The model moved on since; drawn again once a compositor shows the widget. *)
 
-(** A widget whose file compiled: its program, its model, a digest of what each source last fed it, and its last view. *)
+(** A widget whose file compiled, with a digest of what each source last fed it. *)
 type running = { program : Interp.t; live : Live.t; fed : (string * string) list; view : view }
 
 (** What became of a widget file the last time it was built. *)
 type built = Running of running | Broken
 
-(** A widget file as last built: its modification time and the integrations' generation it was checked at, the digest of
-    everything it compiled from, and what became of it. *)
+(** A widget file as last built, with the digest of everything it compiled from. *)
 type entry = { stamp : float; generation : int; key : Digest.t; built : built }
 
 (** Whether the sources moved a widget's model on. *)
@@ -43,9 +42,9 @@ type t = {
   active : Yojson.Safe.t ref;  (** The Code screen's active file as a shell last reported it, as [{path}]. *)
   focused : unit Lwt_condition.t;  (** Signalled when [active] changes. *)
   display : Display.t;
-  rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, and how long the log was when they were folded. *)
-  digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested, and its digest. *)
-  calls : (int * Digest.t) ref;  (** The integrations' generation, and the digest of their modules' sources. *)
+  rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
+  digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
+  calls : (int * Digest.t) ref;  (** The digest of the integrations' modules, by generation. *)
 }
 
 (** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
