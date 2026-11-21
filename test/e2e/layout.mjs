@@ -23,6 +23,9 @@ const viewports = [
   { width: 1280, height: 800 },
   { width: 1024, height: 768 },
 ];
+// TEAIDE_LAYOUT_MOBILE=1 walks the Mobile arrangement (layout-mobile.mjs) at phone and tablet sizes, with touch.
+const mobile = process.env.TEAIDE_LAYOUT_MOBILE === "1";
+if (mobile) viewports.splice(0, viewports.length, { width: 390, height: 844 }, { width: 360, height: 800 }, { width: 768, height: 1024 });
 const step = process.env.TEAIDE_LAYOUT_STEP === "2" ? 2 : 1;
 const demo =
   step === 2
@@ -50,11 +53,11 @@ process.on("uncaughtException", (error) => {
 });
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-const page = await browser.newPage({ viewport: viewports[0] });
+const page = await browser.newPage({ viewport: viewports[0], ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
 const workspace = process.env.TEAIDE_LAYOUT_WORKSPACE;
-await page.goto(workspace ? `${url}&workspace=${workspace}` : url);
+await page.goto(`${url}${mobile ? "&arrangement=mobile" : ""}${workspace ? `&workspace=${workspace}` : ""}`);
 await page.waitForSelector(workspace ? ".wb-rail" : "cds-side-nav-link", { state: "attached", timeout: 120000 });
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
@@ -130,7 +133,7 @@ const probe = () =>
       .filter((element) => element === page || shown(element))
       .filter((element) => element.scrollWidth > element.clientWidth + 1)
       .map((element) => `${describe(element)} is ${element.scrollWidth - element.clientWidth}px too wide`);
-    const ours = [...document.styleSheets].filter((sheet) => /shell\.css|workbench\.css/.test(sheet.href ?? ""));
+    const ours = [...document.styleSheets].filter((sheet) => /shell\.css|workbench\.css|mobile\.css/.test(sheet.href ?? ""));
     const rulesOf = (sheets) => sheets.flatMap((sheet) => [...sheet.cssRules].flatMap((rule) => (rule.cssRules && !rule.selectorText ? [...rule.cssRules] : [rule])));
     const ourRules = rulesOf(ours).filter((rule) => rule.selectorText);
     const setByUs = (element, property) => {
@@ -254,7 +257,7 @@ const probe = () =>
     const ragged = [];
     for (const { element: table } of tables) {
       const rows = cellsOf(table).filter((row) => row.length > 0);
-      const grid = Math.max(0, ...rows.map((row) => row.length)) >= 6;
+      const grid = Math.max(0, ...rows.map((row) => row.length)) >= 6 || (document.documentElement.dataset.arrangement === "mobile" && innerWidth < 672);
       for (const row of grid ? [] : rows)
         for (const cell of row) {
           const own = cell.getBoundingClientRect();
@@ -297,9 +300,20 @@ const probe = () =>
         }
       }
     }
+    const touch = document.documentElement.dataset.arrangement === "mobile";
+    const targets = visible
+      .filter(({ element, inShadow }) => touch && !inShadow)
+      .filter(({ element }) => element.matches("cds-button, cds-header-global-action, cds-header-menu-button, cds-side-nav-link, cds-contained-list-item[clickable], cds-content-switcher-item, cds-dismissible-tag, cds-search, cds-overflow-menu, cds-modal-footer-button, button, a[href], input, select"))
+      .filter(({ element }) => !element.closest(".w-patch, .cm-editor, cds-code-snippet") && !(element.matches("a") && element.closest("p, li")))
+      .filter(({ element }) => {
+        const box = element.getBoundingClientRect();
+        return box.width > 1 && box.height > 1 && box.right > 0 && box.left < innerWidth && Math.min(box.width, box.height) < 43.5;
+      })
+      .map(({ element }) => `${describe(element)} is ${Math.round(element.getBoundingClientRect().width)}×${Math.round(element.getBoundingClientRect().height)}px`);
     const blank = everything.filter(({ element }) => element.localName === "x-icon" && !element.querySelector("svg") && rendered(element)).map(({ element }) => describe(element));
     return {
       blank,
+      targets: [...new Set(targets)],
       nested: [...new Set(nested)],
       overflow,
       spacing: [...new Set(spacing)],
@@ -349,6 +363,7 @@ const examine = async (name) => {
     check(`${label}: a screen is at most 4 screens tall`, found.pages.length === 0, found.pages.join("; "));
     check(`${label}: no table cell is cut at its card's edge`, found.cut.length === 0, found.cut.slice(0, 8).join("; "));
     check(`${label}: table columns line up and prose gets the room`, found.ragged.length === 0, found.ragged.slice(0, 8).join("; "));
+    if (mobile) check(`${label}: touch targets are at least 44 px`, found.targets.length === 0, found.targets.slice(0, 8).join("; "));
     if (shots) await page.screenshot({ path: join(shots, `${name}-${viewport.width}x${viewport.height}.png`) });
     const dead = await wheel();
     check(`${label}: the wheel moves every scroll owner`, dead.length === 0, dead.join("; "));
@@ -424,6 +439,10 @@ if (workspace) {
   await settled(() => document.querySelectorAll(".wb-document:not([hidden]) .cds--skeleton__text").length === 0, null, 15000);
   await examine("pack-screens");
   await switchTo("Code");
+}
+// The Mobile arrangement's own walk; a pack or the Mobile arrangement ends here.
+if (workspace || mobile) {
+  if (mobile) await (await import("./layout-mobile.mjs")).walk({ page, examine, settled, frames, demo });
   console.log(`states: ${states.length} (${states.join(", ")})`);
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   const failed = results.filter((result) => !result.ok);

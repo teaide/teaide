@@ -1,0 +1,17 @@
+(library
+ (name push)
+ (public_name teaide.push)
+ (private_modules base64url)
+ (libraries
+  mirage-crypto
+  mirage-crypto-ec
+  mirage-crypto-rng
+  mirage-crypto-rng.unix
+  digestif.c
+  base64
+  yojson
+  lwt
+  lwt.unix
+  unix
+  integration
+  teagent.api))

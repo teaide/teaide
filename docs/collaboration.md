@@ -86,6 +86,8 @@ Moving or renaming the project folder loses nothing: threads live in `.teaide/` 
 
 ## Remote access
 
+To work on your own other machine, use `teaide remote user@host[:path]` (`docs/dev.md`): your ssh carries a loopback port here to that machine's daemon and its projects, so this section's tunnels are for letting other people in.
+
 The core listens on `127.0.0.1` only, on a random port, and nothing here opens another listener. To let someone on another machine in, carry their traffic to that loopback port through something that authenticates them first. The token is still required on every socket, and the `Origin` check still applies.
 
 ### SSH tunnel
@@ -111,6 +113,48 @@ tailscale serve --bg http://127.0.0.1:<port>
 `TEAIDE_ORIGIN` is opt-in. It adds exactly that `https://` origin to the `Origin` check, and invite links are minted with it. Plain `http://` and origins with a path are refused at start. The browser then speaks `wss://` to Tailscale, which forwards to the loopback port.
 
 Never use `tailscale funnel`, an `ngrok`-style public tunnel or a forward bound to `0.0.0.0`: a token in a URL is all that would stand between the internet and a shell. Turn the tunnel off when the session ends (`tailscale serve reset`).
+
+## Phones and tablets
+
+The owner pairs a phone (or a tablet) so it can approve, answer and steer while they are away from the computer. A paired device is a principal of its own that acts for the owner; it never sees the launch token.
+
+### How a phone connects
+
+1. On the computer, **Phones and tablets** (the phone in the header) → **Pair a phone**. The core mints an offer and the modal shows its QR code, the code (`XXXX-XXXX`, Crockford base32) and the link `<origin>/#pair=XXXX-XXXX`. The origin is `TEAIDE_ORIGIN` when set (Tailscale Serve, HTTPS), else `TEAIDE_LAN`'s address, else this computer's loopback address, and the modal says which.
+2. The phone scans the code (or opens TeaIDE and types it). The page reads the code from the fragment, removes it from the address bar, and asks for a name ("iPhone"). **Pair** posts `{code, name}` to `/pair` with the page's `Origin`.
+3. The core answers with the device's credential as a cookie `teaide_device` (`HttpOnly; SameSite=Strict; Max-Age=31536000`, plus `Secure` over HTTPS) and logs `device.paired {device, name, pairing}`. The computer's modal shows **Paired: iPhone**.
+4. From then on the phone opens `/` with no token: `GET /device` tells it which device it is (and the VAPID key for push), and `/ws`, `/collab/*` and terminals admit it by the cookie.
+
+```
+Tailscale Serve (HTTPS) ──► 127.0.0.1:<port>   phone ── cookie ──► /device, /ws, /collab/feed, /pair, /unpair
+TEAIDE_LAN=192.168.1.20:7777 ──► second listener: pairing and paired devices only, plain HTTP
+```
+
+| Endpoint | What |
+| --- | --- |
+| `GET /device` | `200 {device, name, push, reach}` for a paired device; `401 {problem}`: `device_unpaired` or `credential_revoked {device}` |
+| `POST /pair` | `{code, name}` → `200 {device, name}` and the cookie; `400` `pairing_code_unknown`, `pairing_code_used`, `pairing_code_expired`, `name_*`; `429 pairing_locked`; `500 pairing_unsaved {report}`; `403` without an allowed `Origin` |
+| `POST /unpair` | the device revokes itself and the cookie is cleared |
+| `device.pair {replaces}` | owner only (the launch token) → `pairing.minted {pairing, code, link, qr, lifetime, reach}` |
+| `device.revoke {device}` | the owner, or the device itself → `device.revoked {device, by}`; the device's sockets close |
+| `push.subscribe {subscription}`, `push.unsubscribe {endpoint}`, `push.test {device}` | Web Push for a paired device (`docs/decisions.md`, 2026-11-21) |
+
+### Threat model
+
+| Threat | What stops it |
+| --- | --- |
+| The launch token leaks through a phone (history, screenshots, sync, a shared link) | The phone never receives it. Its credential is its own, minted so that it is never equal to the launch token and never contains it, and it lives in an `HttpOnly` cookie, never in a URL |
+| The pairing code is intercepted (a shoulder, a link preview, server logs) | It is in the URL fragment, which no request carries; it works once, for 5 minutes; Pair needs a tap; a new code can replace it; the computer shows which device paired and can revoke it |
+| Guessing codes | 40 bits per code; five wrong codes in a row withdraw every live code (`pairing_locked`) |
+| Another site drives the phone's session (CSRF, cross-site WebSocket) | `SameSite=Strict`, and the `Origin` check on `/pair`, `/unpair` and every socket |
+| A stolen `.teaide/devices.json` | It holds SHA-256 fingerprints only (mode 0600); the log holds no secret |
+| A lost phone | **Revoke** on the computer: the credential stops working at once and its open sockets close; its push subscription is dropped |
+| Sniffing on the LAN | Only when the owner opts into `TEAIDE_LAN`: plain HTTP lets anyone on that network read the cookie and the code. The listener admits only pairing and paired devices, never the launch token or invitations, refuses non-private addresses, and the modal warns. Prefer `TEAIDE_ORIGIN` |
+| A phone told to make the core post anywhere (SSRF through push) | Push subscriptions are accepted only for the known push services, and delivery follows no redirect |
+
+A paired device has the owner's rights, as a guest does today (it can allow a consent card). It cannot pair other devices or revoke anyone but itself. Credentials persist across core restarts, unlike invitations, so an installed phone keeps working; revoke a device you no longer trust.
+
+**Align with `docs/network.md`.** There a device is a principal enrolled from an existing device by a code or QR (§9.1), with a key of its own that signs its events, and revoked from any other device. Pairing here is that enrolment with a bearer credential in place of the key: when device keys land, `/pair` registers the device's public key instead of setting a cookie, and `device.paired` / `device.revoked` become the identity log's enrolment and revocation entries. When one daemon serves every project of a machine (network.md §3.0, the daemon is the node), pairing belongs to the daemon, not to a project: `.teaide/devices.json` and the VAPID key move to the daemon's store, and a paired phone reaches every project its person opens there.
 
 ## Saving
 
@@ -148,7 +192,7 @@ All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), 
 ## Not done yet
 
 - Update logs grow without compaction; a long-lived document replays every keystroke.
-- Guests have the owner's command rights.
+- Guests and paired devices have the owner's command rights.
 - Follow mode follows the screen, the Code screen's file and the portal, not the canvas camera.
 - Comments on widgets are reachable from the widget grid; widgets drawn on the agents canvas get node comments instead.
 - Private Ask threads are visible to guests of a live session (see "Ask threads").
@@ -157,4 +201,5 @@ All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), 
 
 - `dune test`: `core/collab/test` checks the update reader and the state vector against updates written by Yjs itself (`yjs.json`), the seed byte for byte, awareness, documents, the store, people, threads and the feed's parsing.
 - `cd test/e2e && node threads.mjs`: Ask threads, two people in one thread with presence and a live turn, a sheet from another machine, the folder moved.
+- `cd test/e2e && node mobile.mjs`: pairing a phone by the QR link and by a typed code, the refusals, the device cookie and the fingerprint file, push to the phone, the review loop on the phone, revocation closing its socket. `dune test`: `test/pbt/devices` (pairing) and `test/pbt/push` (Web Push).
 - `cd test/e2e && node collab.mjs`: two browser contexts on a real core. Presence for both, an invite link, follow mode, typing seen in the other editor within 500 ms, a remote caret, per-person undo, file, node and thread comments, who-is-looking in the queue, first answer wins, replay after a reload and after a core restart, a wrong token refused.

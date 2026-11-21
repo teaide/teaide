@@ -89,6 +89,13 @@ conversationIdToString : ConversationId -> String
 conversationIdToString (ConversationId value) =
     value
 
+type DeviceId
+    = DeviceId String
+
+deviceIdToString : DeviceId -> String
+deviceIdToString (DeviceId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -191,6 +198,110 @@ roleDecoder =
 
                     _ ->
                         Decode.fail ("unknown role " ++ tag)
+            )
+
+type Reach
+    = Remote
+    | Lan
+    | Local
+
+reachDecoder : Decode.Decoder Reach
+reachDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "remote" ->
+                        Decode.succeed Remote
+
+                    "lan" ->
+                        Decode.succeed Lan
+
+                    "local" ->
+                        Decode.succeed Local
+
+                    _ ->
+                        Decode.fail ("unknown reach " ++ tag)
+            )
+
+type Revoker
+    = ByOwner
+    | ByDevice
+
+revokerDecoder : Decode.Decoder Revoker
+revokerDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "by_owner" ->
+                        Decode.succeed ByOwner
+
+                    "by_device" ->
+                        Decode.succeed ByDevice
+
+                    _ ->
+                        Decode.fail ("unknown revoker " ++ tag)
+            )
+
+type PushEnding
+    = TurnedOff
+    | Expired
+    | Revoked
+
+pushEndingDecoder : Decode.Decoder PushEnding
+pushEndingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "turned_off" ->
+                        Decode.succeed TurnedOff
+
+                    "expired" ->
+                        Decode.succeed Expired
+
+                    "revoked" ->
+                        Decode.succeed Revoked
+
+                    _ ->
+                        Decode.fail ("unknown push_ending " ++ tag)
+            )
+
+type SubscriptionRefusal
+    = NotJson
+    | NotHttps { endpoint : String }
+    | UnknownService { host : String }
+    | BadKey
+    | BadSecret
+
+subscriptionRefusalDecoder : Decode.Decoder SubscriptionRefusal
+subscriptionRefusalDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "not_json" ->
+                        Decode.succeed NotJson
+
+                    "not_https" ->
+                        Decode.map
+                            (\endpoint -> NotHttps { endpoint = endpoint })
+                            (Decode.field "endpoint" Decode.string)
+
+                    "unknown_service" ->
+                        Decode.map
+                            (\host -> UnknownService { host = host })
+                            (Decode.field "host" Decode.string)
+
+                    "bad_key" ->
+                        Decode.succeed BadKey
+
+                    "bad_secret" ->
+                        Decode.succeed BadSecret
+
+                    _ ->
+                        Decode.fail ("unknown subscription_refusal " ++ tag)
             )
 
 type FileAccess
@@ -738,6 +849,18 @@ type Problem
     | NameTooLong { name : String }
     | NameNotText { name : String }
     | OwnerOnly
+    | PairingCodeUnknown
+    | PairingCodeUsed
+    | PairingCodeExpired
+    | PairingLocked
+    | PairingUnsaved { report : String }
+    | DeviceUnpaired
+    | CredentialRevoked { device : DeviceId }
+    | DeviceUnknown { device : DeviceId }
+    | DeviceOnly
+    | PushSubscriptionRefused { refusal : SubscriptionRefusal }
+    | PushUnavailable { report : String }
+    | PushFailed { device : DeviceId, report : String }
     | VersionConflict { path : String, version : String }
     | ViewFailed { call : String, failure : WidgetFailure }
     | ConsentNotFound { consent : ConsentId }
@@ -986,6 +1109,55 @@ problemDecoder =
                     "owner_only" ->
                         Decode.succeed OwnerOnly
 
+                    "pairing_code_unknown" ->
+                        Decode.succeed PairingCodeUnknown
+
+                    "pairing_code_used" ->
+                        Decode.succeed PairingCodeUsed
+
+                    "pairing_code_expired" ->
+                        Decode.succeed PairingCodeExpired
+
+                    "pairing_locked" ->
+                        Decode.succeed PairingLocked
+
+                    "pairing_unsaved" ->
+                        Decode.map
+                            (\report -> PairingUnsaved { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "device_unpaired" ->
+                        Decode.succeed DeviceUnpaired
+
+                    "credential_revoked" ->
+                        Decode.map
+                            (\device -> CredentialRevoked { device = device })
+                            (Decode.field "device" (Decode.map DeviceId Decode.string))
+
+                    "device_unknown" ->
+                        Decode.map
+                            (\device -> DeviceUnknown { device = device })
+                            (Decode.field "device" (Decode.map DeviceId Decode.string))
+
+                    "device_only" ->
+                        Decode.succeed DeviceOnly
+
+                    "push_subscription_refused" ->
+                        Decode.map
+                            (\refusal -> PushSubscriptionRefused { refusal = refusal })
+                            (Decode.field "refusal" subscriptionRefusalDecoder)
+
+                    "push_unavailable" ->
+                        Decode.map
+                            (\report -> PushUnavailable { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "push_failed" ->
+                        Decode.map2
+                            (\device report -> PushFailed { device = device, report = report })
+                            (Decode.field "device" (Decode.map DeviceId Decode.string))
+                            (Decode.field "report" Decode.string)
+
                     "version_conflict" ->
                         Decode.map2
                             (\path version -> VersionConflict { path = path, version = version })
@@ -1089,6 +1261,7 @@ type Info
     | WidgetReady { widget : WidgetId, attempt : Int }
     | GoalStarted { goal : GoalId }
     | WidgetCreated { widget : WidgetId }
+    | PushSent { device : DeviceId }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -1133,6 +1306,11 @@ infoDecoder =
                         Decode.map
                             (\widget -> WidgetCreated { widget = widget })
                             (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    "push_sent" ->
+                        Decode.map
+                            (\device -> PushSent { device = device })
+                            (Decode.field "device" (Decode.map DeviceId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown info " ++ tag)
@@ -1697,6 +1875,10 @@ type Body
     | WidgetTree { widget : WidgetId, tree : Decode.Value }
     | WidgetPatch { widget : WidgetId, version : Int, edits : Decode.Value }
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
+    | DevicePaired { device : DeviceId, name : String, pairing : String }
+    | DeviceRevoked { device : DeviceId, by : Revoker }
+    | PushSubscribed { device : DeviceId }
+    | PushUnsubscribed { device : DeviceId, ending : PushEnding }
     | CommentAdded { comment : CommentId, thread : Maybe CommentId, target : Target, author : PersonId, text : String }
     | ThreadResolved { thread : CommentId, by : PersonId }
     | GoalLaunched { goal : GoalId, budget : Int, branch : String, model : String }
@@ -1745,6 +1927,11 @@ type Command
     | CommentReply { thread : CommentId, text : String }
     | ThreadResolve { thread : CommentId }
     | PersonInvite { name : String }
+    | DevicePair { replaces : Maybe String }
+    | DeviceRevoke { device : DeviceId }
+    | PushSubscribe { subscription : Decode.Value }
+    | PushUnsubscribe { endpoint : String }
+    | PushTest { device : DeviceId }
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
     | GoalStop { goal : GoalId }
@@ -1767,6 +1954,7 @@ type Reply
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
     | EditorOpen { path : String, line : Maybe Int, column : Maybe Int, changes : Maybe Baseline }
     | InviteMinted { person : PersonId, name : String, link : String }
+    | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
     | ConversationStarted { conversation : ConversationId, turn : String }
@@ -1885,6 +2073,26 @@ bodyDecoder kind =
                 (Decode.field "name" Decode.string)
                 (Decode.field "colour" Decode.string)
                 (Decode.field "role" roleDecoder)
+        "device.paired" ->
+            Decode.map3
+                (\device name pairing -> DevicePaired { device = device, name = name, pairing = pairing })
+                (Decode.field "device" (Decode.map DeviceId Decode.string))
+                (Decode.field "name" Decode.string)
+                (Decode.field "pairing" Decode.string)
+        "device.revoked" ->
+            Decode.map2
+                (\device by -> DeviceRevoked { device = device, by = by })
+                (Decode.field "device" (Decode.map DeviceId Decode.string))
+                (Decode.field "by" revokerDecoder)
+        "push.subscribed" ->
+            Decode.map
+                (\device -> PushSubscribed { device = device })
+                (Decode.field "device" (Decode.map DeviceId Decode.string))
+        "push.unsubscribed" ->
+            Decode.map2
+                (\device ending -> PushUnsubscribed { device = device, ending = ending })
+                (Decode.field "device" (Decode.map DeviceId Decode.string))
+                (Decode.field "ending" pushEndingDecoder)
         "comment.added" ->
             Decode.map5
                 (\comment thread target author text -> CommentAdded { comment = comment, thread = thread, target = target, author = author, text = text })
@@ -2086,6 +2294,15 @@ replyDecoder kind =
                 (Decode.field "person" (Decode.map PersonId Decode.string))
                 (Decode.field "name" Decode.string)
                 (Decode.field "link" Decode.string)
+        "pairing.minted" ->
+            Decode.map6
+                (\pairing code link qr lifetime reach -> PairingMinted { pairing = pairing, code = code, link = link, qr = qr, lifetime = lifetime, reach = reach })
+                (Decode.field "pairing" Decode.string)
+                (Decode.field "code" Decode.string)
+                (Decode.field "link" Decode.string)
+                (Decode.field "qr" Decode.string)
+                (Decode.field "lifetime" Decode.int)
+                (Decode.field "reach" reachDecoder)
         "source.changed" ->
             Decode.map2
                 (\source value -> SourceChanged { source = source, value = value })
@@ -2206,6 +2423,31 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "person.invite" )
                 , ( "payload", Encode.object [ ( "name", Encode.string payload.name ) ] )
+                ]
+        DevicePair payload ->
+            Encode.object
+                [ ( "kind", Encode.string "device.pair" )
+                , ( "payload", Encode.object [ ( "replaces", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.replaces)) ) ] )
+                ]
+        DeviceRevoke payload ->
+            Encode.object
+                [ ( "kind", Encode.string "device.revoke" )
+                , ( "payload", Encode.object [ ( "device", Encode.string (deviceIdToString payload.device) ) ] )
+                ]
+        PushSubscribe payload ->
+            Encode.object
+                [ ( "kind", Encode.string "push.subscribe" )
+                , ( "payload", Encode.object [ ( "subscription", payload.subscription ) ] )
+                ]
+        PushUnsubscribe payload ->
+            Encode.object
+                [ ( "kind", Encode.string "push.unsubscribe" )
+                , ( "payload", Encode.object [ ( "endpoint", Encode.string payload.endpoint ) ] )
+                ]
+        PushTest payload ->
+            Encode.object
+                [ ( "kind", Encode.string "push.test" )
+                , ( "payload", Encode.object [ ( "device", Encode.string (deviceIdToString payload.device) ) ] )
                 ]
         SourceWatch payload ->
             Encode.object

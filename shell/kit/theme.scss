@@ -30,8 +30,8 @@
   @include layout.emit-layout-tokens;
 }
 
-// The light theme, for comparing a workspace pack's look in g10 (`?theme=g10`); g100 stays TeaIDE's theme
-:root.teaide-g10 {
+// Carbon's g10 for the Mobile arrangement when the system is light, or anywhere with ?theme=g10 (shell/www/connect.js sets data-theme)
+:root[data-theme="g10"] {
   @include theme.theme(themes.$g10);
 }
 

@@ -1,4 +1,5 @@
-(** The core's only listener: shell files over HTTP and the event log over WebSocket, on 127.0.0.1. *)
+(** The core's only listener: shell files over HTTP and the event log over WebSocket, on 127.0.0.1 (and on one private
+    LAN address when the owner opts in). *)
 
 (** What the core does with a command other than [log.since]; [reply] reaches only the sender. *)
 type commands = {
@@ -7,16 +8,30 @@ type commands = {
       (** Runs until the sender's next [source.watch] or until its socket closes. *)
 }
 
+(** What the core does for a paired device's push notifications. *)
+type notifier = {
+  key : unit -> string option;  (** The VAPID public key a browser subscribes with, when push works. *)
+  subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
+  unsubscribe : device:Protocol.device_id -> endpoint:string -> unit;
+  test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
+}
+
 (** [origin] is where the core listens, such as [http://127.0.0.1:52817]. *)
 type started = { url : string; origin : string; stopped : unit Lwt.t }
 
 (** With [collab], [/collab/*] goes to the relay, and invited people and its remote origin may open [/ws]. With [pty], a
-    WebSocket whose path it routes gets the same origin and token checks as [/ws], then goes to it. *)
+    WebSocket whose path it routes gets the same origin and token checks as [/ws], then goes to it. With [pairing],
+    [/pair], [/device] and [/unpair] pair phones, a paired device's cookie opens every socket a token opens, and its
+    sockets close when it is revoked. With [lan], a second listener on that address admits only paired devices and
+    pairing. *)
 val start :
   ?callback:((string * string) list -> string Lwt.t) ->
   root:string ->
   log:Log.t ->
   ?collab:Collab.Relay.t ->
   ?pty:(path:string -> query:(string * string) list -> (Collab.Socket.t -> unit Lwt.t) option) ->
+  ?pairing:Devices.Pairing.t ->
+  ?lan:Devices.Lan.t ->
+  ?notifier:notifier ->
   commands ->
   started Lwt.t

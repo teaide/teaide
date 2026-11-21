@@ -21,4 +21,8 @@
   digestif
   base64
   eqaf
+  mirage-crypto
+  mirage-crypto-ec
+  mirage-crypto-rng
+  qrc
   melange))

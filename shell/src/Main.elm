@@ -12,16 +12,20 @@ import Code
 import Composer
 import Conversation
 import Debugging
+import Devices
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Html.Keyed
+import Hosts
 import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Mobile
 import Notices
 import Palette
+import Phone
 import Pin
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
@@ -74,6 +78,14 @@ type Overlay
     | Prompting { items : List Composer.Item, text : String }
     | Renaming { id : String, title : String }
     | Deleting Threads.Row
+    | Phones Devices.Offer
+
+
+{-| How the shell lays itself out: the workbench of a computer, or the Mobile arrangement of a phone or a tablet (a touch screen, or a window narrower than Carbon's md breakpoint).
+-}
+type Arrangement
+    = Workbench
+    | Pocket
 
 
 {-| Whether the header's notification panel is open, and how far the viewer had read when it opened.
@@ -90,6 +102,7 @@ type Place
     = OnBoard
     | OnWidgets
     | OnCode
+    | OnHosts
     | OnScreen WidgetId
 
 
@@ -217,9 +230,14 @@ type alias Model =
     , panel : Panel
     , calls : Int
     , workspace : Workspace
-    , arrangement : Arrange.Arrangement
+    , arranged : Arrange.Arrangement
     , restoring : Restoring
     , committing : Int
+    , arrangement : Arrangement
+    , mobile : Mobile.Model
+    , session : Phone.Session
+    , devices : List Devices.Device
+    , hosts : Hosts.Model
     }
 
 
@@ -282,6 +300,23 @@ type Msg
     | RenameDrafted String
     | Renamed
     | DeleteConfirmed Threads.Row
+    | Heard Phone.Heard
+    | FromPhone Phone.Msg
+    | FromMobile Mobile.Msg
+    | Then Mobile.Screen Msg
+    | ReturnWith DiffId String
+    | OpenPhones
+    | Pair (Maybe String)
+    | Revoke Protocol.DeviceId
+    | TestPush Protocol.DeviceId
+    | PushOn
+    | PushOff
+    | TestHere
+    | Unpair
+    | Sought String
+    | Contexted Composer.Item
+    | Sent
+    | FromHosts Hosts.Msg
 
 
 main : Program Decode.Value Model Msg
@@ -290,11 +325,14 @@ main =
         observed before ( watched, issued ) =
             let
                 changed =
-                    case ( watched.place, watched.revealed ) of
-                        ( OnWidgets, _ ) ->
+                    case ( watched.place, watched.revealed, ( watched.arrangement, watched.mobile.screen ) ) of
+                        ( OnWidgets, _, _ ) ->
                             watched
 
-                        ( _, [] ) ->
+                        ( _, _, ( Pocket, Mobile.Widgets ) ) ->
+                            watched
+
+                        ( _, [], _ ) ->
                             watched
 
                         _ ->
@@ -396,9 +434,24 @@ main =
 
                             name ->
                                 Packed name
-                  , arrangement = Arrange.empty
+                  , arranged = Arrange.empty
                   , restoring = Awaiting
                   , committing = 0
+                  , arrangement =
+                        if flag "arrangement" "workbench" == "mobile" then
+                            Pocket
+
+                        else
+                            Workbench
+                  , mobile = Mobile.init (flag "screen" "")
+                  , session =
+                        if flag "session" "linked" == "device" then
+                            Phone.Checking
+
+                        else
+                            Phone.Linked
+                  , devices = Devices.empty
+                  , hosts = Hosts.empty
                   }
                 , Cmd.none
                 )
@@ -453,8 +506,8 @@ update msg model =
                                 Notices.arrived feed model.notices
 
                             announced =
-                                case ( model.permission, model.attention ) of
-                                    ( Notices.Granted, Notices.Away ) ->
+                                case ( model.permission, model.attention, model.arrangement ) of
+                                    ( Notices.Granted, Notices.Away, Workbench ) ->
                                         List.take 3 (List.filter (\notice -> not (List.member notice.kind model.settings.muted)) fresh)
 
                                     _ ->
@@ -483,9 +536,9 @@ update msg model =
 
             else if changed.source == Arrange.source model.viewer then
                 case ( Decode.decodeValue Arrange.decoder changed.value, model.committing ) of
-                    ( Ok arrangement, 0 ) ->
+                    ( Ok arranged, 0 ) ->
                         ( { model
-                            | arrangement = arrangement
+                            | arranged = arranged
                             , restoring =
                                 case model.restoring of
                                     Awaiting ->
@@ -552,6 +605,19 @@ update msg model =
         FromSocket (Received (Logged event)) ->
             ( { model
                 | board = Board.apply event model.board
+                , devices =
+                    if event.seq > model.board.last then
+                        Devices.apply event model.devices
+
+                    else
+                        model.devices
+                , overlay =
+                    case model.overlay of
+                        Phones offer ->
+                            Phones (Devices.offered event offer)
+
+                        _ ->
+                            model.overlay
                 , questions =
                     if event.seq > model.board.last then
                         Ask.apply event model.questions
@@ -665,7 +731,10 @@ update msg model =
             ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
-            if String.startsWith "mention:" answered.call then
+            if String.startsWith "hosts:" answered.call then
+                hostsDid (Hosts.answered answered.call (Ok answered.result) model.hosts) model
+
+            else if String.startsWith "mention:" answered.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered answered.call answered.result model.composer) }, Cmd.none )
 
             else if String.startsWith "compose:" answered.call then
@@ -755,9 +824,20 @@ update msg model =
         FromSocket (Received (Replied (InviteMinted _))) ->
             ( model, Cmd.none )
 
+        FromSocket (Received (Replied (PairingMinted minted))) ->
+            case model.overlay of
+                Phones _ ->
+                    ( { model | overlay = Phones (Devices.Showing minted) }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
         FromSocket (Received (Replied (ToolRefused refused))) ->
             if String.startsWith "layout:" refused.call then
                 ( { model | committing = max 0 (model.committing - 1) }, Cmd.none )
+
+            else if String.startsWith "hosts:" refused.call then
+                hostsDid (Hosts.answered refused.call (Err (problemText refused.problem)) model.hosts) model
 
             else if String.startsWith "mention:" refused.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
@@ -960,7 +1040,159 @@ update msg model =
             reached opened.target model
 
         Clicked target ->
-            reached target model
+            case ( model.arrangement, target ) of
+                ( Pocket, Notices.OnQuestion _ ) ->
+                    reached target model
+
+                ( Pocket, _ ) ->
+                    update
+                        (FromMobile
+                            (Mobile.Went
+                                (case target of
+                                    Notices.OnDecision key ->
+                                        Mobile.Item ("decision:" ++ key)
+
+                                    Notices.OnConsent key ->
+                                        Mobile.Item ("consent:" ++ key)
+
+                                    Notices.OnDiff key ->
+                                        Mobile.Item ("diff:" ++ key)
+
+                                    Notices.OnConflict key ->
+                                        Mobile.Item ("conflict:" ++ key)
+
+                                    _ ->
+                                        Mobile.Goals
+                                )
+                            )
+                        )
+                        { model | panel = PanelShut }
+
+                ( Workbench, _ ) ->
+                    reached target model
+
+        Heard (Phone.Standing session) ->
+            let
+                viewer =
+                    Phone.viewer session model.viewer
+            in
+            ( { model | session = session, viewer = viewer }, Cmd.none )
+
+        Heard (Phone.PairRefused problem) ->
+            case model.session of
+                Phone.Unpaired form ->
+                    ( { model | session = Phone.Unpaired { form | step = Phone.Refused problem } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Heard (Phone.Pushed pushing subscription) ->
+            case model.session of
+                Phone.Paired paired ->
+                    ( { model | session = Phone.Paired { paired | pushing = pushing } }
+                    , Maybe.withDefault Cmd.none (Maybe.map (\value -> send (PushSubscribe { subscription = value })) subscription)
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Heard (Phone.Arranged word) ->
+            ( { model
+                | arrangement =
+                    if word == "mobile" then
+                        Pocket
+
+                    else
+                        Workbench
+              }
+            , Cmd.none
+            )
+
+        Heard (Phone.Navigated at) ->
+            ( { model | mobile = Mobile.show (Mobile.route at) model.mobile }, Cmd.none )
+
+        FromPhone message ->
+            case model.session of
+                Phone.Unpaired form ->
+                    let
+                        ( next, order ) =
+                            Phone.update message form
+                    in
+                    ( { model | session = Phone.Unpaired next }, Maybe.withDefault Cmd.none (Maybe.map browser order) )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        FromMobile message ->
+            let
+                ( mobile, went ) =
+                    Mobile.update message model.mobile
+            in
+            ( { model | mobile = mobile }
+            , Maybe.withDefault Cmd.none (Maybe.map (\screen -> browser (Encode.object [ ( "action", Encode.string "screen" ), ( "path", Encode.string (Mobile.path screen) ), ( "mode", Encode.string "push" ) ])) went)
+            )
+
+        Then screen first ->
+            let
+                ( done, command ) =
+                    update first model
+            in
+            ( { done | mobile = Mobile.show screen done.mobile }
+            , Cmd.batch [ command, browser (Encode.object [ ( "action", Encode.string "screen" ), ( "path", Encode.string (Mobile.path screen) ), ( "mode", Encode.string "replace" ) ]) ]
+            )
+
+        ReturnWith diff note ->
+            if String.isEmpty (String.trim note) then
+                ( notice Caution "To ask for changes, write the agent a note or a comment first." model, Cmd.none )
+
+            else
+                ( model, send (DiffReturn { diff = diff, note = String.trim note }) )
+
+        OpenPhones ->
+            ( { model | overlay = Phones Devices.Listing }, Cmd.none )
+
+        Pair replaces ->
+            ( { model | overlay = Phones Devices.Asking }, send (DevicePair { replaces = replaces }) )
+
+        Revoke device ->
+            ( model, send (DeviceRevoke { device = device }) )
+
+        TestPush device ->
+            ( model, send (PushTest { device = device }) )
+
+        PushOn ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "push-on" ) ]) )
+
+        PushOff ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "push-off" ) ]) )
+
+        TestHere ->
+            case model.session of
+                Phone.Paired paired ->
+                    ( model, send (PushTest { device = Protocol.DeviceId paired.device }) )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Unpair ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "unpair" ) ]) )
+
+        Sought query ->
+            let
+                ( composer, commands ) =
+                    Composer.drafted ("@" ++ query) model.composer
+            in
+            ( { model | composer = composer }, Cmd.batch (List.map send commands) )
+
+        Sent ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "command" ), ( "selector", Encode.string "#portal x-editor" ), ( "name", Encode.string "save" ) ]) )
+
+        Contexted entry ->
+            let
+                ( quiet, _ ) =
+                    Composer.update (Code.diagnoses model.code) Composer.Dismissed model.draft model.composer
+            in
+            ( { model | composer = Composer.withItem entry quiet }, Cmd.none )
 
         Allowing ->
             ( model, browser (Encode.object [ ( "action", Encode.string "permission" ) ]) )
@@ -1475,8 +1707,18 @@ update msg model =
         Interacted widget path text ->
             ( model, send (Protocol.WidgetEvent { widget = widget, path = Encode.list identity path, text = text }) )
 
+        Go OnHosts ->
+            let
+                ( hosts, commands ) =
+                    Hosts.opened model.hosts
+            in
+            ( { model | place = OnHosts, hosts = hosts }, Cmd.batch (List.map send commands) )
+
         Go place ->
             ( { model | place = place }, Cmd.none )
+
+        FromHosts sub ->
+            hostsDid (Hosts.update sub model.hosts) model
 
         Revealed widget ->
             ( { model | revealed = widget :: List.filter (\seen -> seen /= widget) model.revealed }, Cmd.none )
@@ -1605,13 +1847,13 @@ packId name =
 
 layoutName : Model -> String
 layoutName model =
-    Maybe.withDefault "" (Arrange.picked "" "layout" model.arrangement)
+    Maybe.withDefault "" (Arrange.picked "" "layout" model.arranged)
 
 
 rearranged : String -> List Arrange.Change -> Model -> ( Model, Cmd Msg )
 rearranged layout changes model =
     ( { model
-        | arrangement = List.foldl (Arrange.apply layout) model.arrangement changes
+        | arranged = List.foldl (Arrange.apply layout) model.arranged changes
         , committing = model.committing + List.length changes
         , calls = model.calls + List.length changes
       }
@@ -1654,7 +1896,7 @@ compositor model =
                     ]
                 ]
     in
-    { kept = \key -> Arrange.kept "" key model.arrangement
+    { kept = \key -> Arrange.kept "" key model.arranged
     , resized = \key told text -> Resplit key text (Maybe.map (\program -> program text) told)
     , act = Acted
     , ruled = ruling model.board
@@ -1682,7 +1924,7 @@ desktopOf name model =
 
 reopened : Chrome.Desktop Msg -> Model -> ( Model, Cmd Msg )
 reopened desktop model =
-    case model.arrangement.documents of
+    case model.arranged.documents of
         Just documents ->
             let
                 ( code, commands ) =
@@ -1725,7 +1967,7 @@ acted act model =
             arranging (Chrome.hiding viewId)
 
         Widget.ToggleView key ->
-            arranging (\layout -> Chrome.toggling key layout model.arrangement)
+            arranging (\layout -> Chrome.toggling key layout model.arranged)
 
         Widget.OpenRef ref ->
             case ref of
@@ -1871,7 +2113,7 @@ packView model name =
                                                         ( key
                                                         , { title = Review.title model.board (String.dropLeft 7 key)
                                                           , icon = "compare"
-                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling model.board } layout.name model.arrangement model.board (String.dropLeft 7 key)
+                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling model.board } layout.name model.arranged model.board (String.dropLeft 7 key)
                                                           }
                                                         )
 
@@ -1957,7 +2199,7 @@ packView model name =
                                         )
                                         (Code.activePath model.code)
                                 }
-                                model.arrangement
+                                model.arranged
                                 layout
                                 desktop
                             ]
@@ -2012,14 +2254,14 @@ sources : Model -> List String
 sources model =
     [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
         ++ List.map Conversation.source (Maybe.withDefault [] (Maybe.map List.singleton (talking model)))
-        ++ (case model.panel of
-                ThreadsShown ->
+        ++ (case ( model.panel, model.arrangement, model.mobile.screen ) of
+                ( ThreadsShown, _, _ ) ->
                     [ Threads.source model.threads ]
 
-                PanelOpen _ ->
-                    []
+                ( _, Pocket, Mobile.Threads ) ->
+                    [ Threads.source model.threads ]
 
-                PanelShut ->
+                _ ->
                     []
            )
         ++ (case model.workspace of
@@ -2422,6 +2664,26 @@ paletteContext model =
     }
 
 
+hostsDid : ( Hosts.Model, List Protocol.Command, Maybe Hosts.Order ) -> Model -> ( Model, Cmd Msg )
+hostsDid ( hosts, commands, order ) model =
+    let
+        sent =
+            List.map send commands
+    in
+    case order of
+        Just (Hosts.Navigate url) ->
+            ( { model | hosts = hosts }, Cmd.batch (browser (Encode.object [ ( "action", Encode.string "open" ), ( "url", Encode.string url ) ]) :: sent) )
+
+        Just (Hosts.OpenInCode path) ->
+            Tuple.mapSecond (\command -> Cmd.batch (command :: sent)) (update (OpenFile path Nothing Nothing) { model | hosts = hosts })
+
+        Just (Hosts.OpenThread thread) ->
+            Tuple.mapSecond (\command -> Cmd.batch (command :: sent)) (update (FromThreads (Threads.Opened thread)) { model | hosts = hosts })
+
+        Nothing ->
+            ( { model | hosts = hosts }, Cmd.batch sent )
+
+
 here : Model -> Place -> Encode.Value
 here model current =
     let
@@ -2451,6 +2713,9 @@ here model current =
 
                     OnCode ->
                         "code"
+
+                    OnHosts ->
+                        "hosts"
 
                     OnScreen widget ->
                         "widget:" ++ widgetIdToString widget
@@ -2682,6 +2947,58 @@ problemText problem =
         Protocol.AgentNotRunning _ ->
             "This agent is not running."
 
+        Protocol.PairingCodeUnknown ->
+            Phone.problemText problem
+
+        Protocol.PairingCodeUsed ->
+            Phone.problemText problem
+
+        Protocol.PairingCodeExpired ->
+            Phone.problemText problem
+
+        Protocol.PairingLocked ->
+            Phone.problemText problem
+
+        Protocol.PairingUnsaved _ ->
+            Phone.problemText problem
+
+        Protocol.DeviceUnpaired ->
+            Phone.problemText problem
+
+        Protocol.CredentialRevoked _ ->
+            Phone.problemText problem
+
+        Protocol.DeviceUnknown p ->
+            "There is no paired device " ++ Protocol.deviceIdToString p.device ++ "."
+
+        Protocol.DeviceOnly ->
+            "Only a paired phone or tablet can do this."
+
+        Protocol.PushSubscriptionRefused p ->
+            "The core refused this push subscription: "
+                ++ (case p.refusal of
+                        Protocol.NotJson ->
+                            "it is not a subscription."
+
+                        Protocol.NotHttps refused ->
+                            refused.endpoint ++ " is not HTTPS."
+
+                        Protocol.UnknownService refused ->
+                            refused.host ++ " is not a known push service."
+
+                        Protocol.BadKey ->
+                            "its key is not a P-256 key."
+
+                        Protocol.BadSecret ->
+                            "its secret is not 16 bytes."
+                   )
+
+        Protocol.PushUnavailable p ->
+            "Push notifications are off in the core: " ++ p.report
+
+        Protocol.PushFailed p ->
+            "The notification did not reach the device: " ++ p.report
+
         Protocol.ConversationNotFound _ ->
             "There is no such Ask thread."
 
@@ -2736,6 +3053,9 @@ infoText info =
 
         Protocol.WidgetCreated p ->
             "The widget " ++ widgetIdToString p.widget ++ " was created."
+
+        Protocol.PushSent _ ->
+            "The test notification is on its way."
 
 
 failureText : Protocol.WidgetFailure -> String
@@ -2848,7 +3168,7 @@ subscriptions model =
                     )
 
         socket value =
-            case Decode.decodeValue heard value of
+            case Decode.decodeValue (Decode.oneOf [ heard, Decode.map Heard Phone.heard ]) value of
                 Ok msg ->
                     msg
 
@@ -3045,6 +3365,9 @@ view model =
                 OnCode ->
                     Nothing
 
+                OnHosts ->
+                    Nothing
+
                 OnScreen widget ->
                     List.head (List.filter (\page -> page.id == widget) pages)
 
@@ -3055,6 +3378,9 @@ view model =
 
                 ( OnCode, _ ) ->
                     OnCode
+
+                ( OnHosts, _ ) ->
+                    OnHosts
 
                 ( _, Just page ) ->
                     OnScreen page.id
@@ -3108,300 +3434,9 @@ view model =
                 )
                 ( 0, 0 )
                 cards
-    in
-    Html.div
-        [ class "app"
-        , Html.Events.on "teaide-ask"
-            (Decode.at [ "detail", "kind" ] Decode.string
-                |> Decode.andThen
-                    (\kind ->
-                        case kind of
-                            "selection" ->
-                                Decode.map4 (\path first last text -> Selected (Composer.Selection { path = path, first = first, last = last, text = text }))
-                                    (Decode.at [ "detail", "path" ] Decode.string)
-                                    (Decode.at [ "detail", "first" ] Decode.int)
-                                    (Decode.at [ "detail", "last" ] Decode.int)
-                                    (Decode.at [ "detail", "text" ] Decode.string)
 
-                            "output" ->
-                                Decode.map2 (\terminal text -> Selected (Composer.Output { terminal = terminal, text = text }))
-                                    (Decode.at [ "detail", "terminal" ] Decode.string)
-                                    (Decode.at [ "detail", "text" ] Decode.string)
-
-                            other ->
-                                Decode.fail other
-                    )
-            )
-        , Html.Events.on "teaide-open-file"
-            (Decode.map3 OpenFile
-                (Decode.at [ "detail", "path" ] Decode.string)
-                (Decode.oneOf [ Decode.at [ "detail", "line" ] (Decode.nullable Decode.int), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.at [ "detail", "column" ] (Decode.nullable Decode.int), Decode.succeed Nothing ])
-            )
-        ]
-        ((case model.workspace of
-            Packed pack ->
-                packView model pack
-                    ++ (case model.panel of
-                            PanelOpen seen ->
-                                [ Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices ]
-
-                            ThreadsShown ->
-                                [ Threads.view FromThreads model.threads ]
-
-                            PanelShut ->
-                                []
-                       )
-
-            Builtin ->
-              [ Html.node "cds-header"
-            [ attribute "aria-label" "TeaIDE" ]
-            [ Html.node "cds-header-menu-button" [ attribute "button-label-active" "Close navigation", attribute "button-label-inactive" "Open navigation" ] []
-            , Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ]
-            , Html.div [ class "header-command" ]
-                (Html.node "cds-search"
-                    [ id "command-line"
-                    , attribute "size" "lg"
-                    , attribute "label-text"
-                        (case model.composer.mode of
-                            GoalMode ->
-                                "Goal for the agents"
-
-                            AskMode ->
-                                "Question about the code"
-                        )
-                    , attribute "placeholder"
-                        (case model.composer.mode of
-                            GoalMode ->
-                                "Give the agents a goal and press Enter"
-
-                            AskMode ->
-                                "Ask about the code and press Enter"
-                        )
-                    , attribute "close-button-label-text" "Clear"
-                    , property "value" (Encode.string model.draft)
-                    , Html.Events.on "cds-search-input" (Decode.map Drafted (Decode.at [ "detail", "value" ] Decode.string))
-                    , Html.Events.preventDefaultOn "keydown" (composerKeys model)
-                    ]
-                    []
-                    :: (case ( String.isEmpty model.draft, model.composer.items, Composer.mentioning model.composer ) of
-                            ( True, [], Nothing ) ->
-                                []
-
-                            _ ->
-                                [ Composer.view (Code.diagnoses model.code) Composed model.composer ]
-                       )
-                )
-            , Html.div [ class "header-actions" ]
-                [ Html.node "x-people"
-                    [ id "people"
-                    , property "here" (here model current)
-                    , Html.Events.on "people-follow"
-                        (Decode.map2 (\screen file -> Followed { screen = screen, file = file })
-                            (Decode.at [ "detail", "screen" ] Decode.string)
-                            (Decode.at [ "detail", "file" ] (Decode.nullable Decode.string))
-                        )
-                    ]
-                    []
-                , globalAction "Find a file or a command (Space, ⌘⇧P)" "search/20" [ id "find-action", Html.Events.onClick (Pressing (Summon "")) ] []
-                , let
-                    counts =
-                        Code.tally model.code
-                  in
-                  globalAction
-                    ("Problems in open files: "
-                        ++ String.fromInt counts.errors
-                        ++ " errors · "
-                        ++ String.fromInt counts.warnings
-                        ++ " warnings"
-                    )
-                    "error--outline/20"
-                    [ id "problems-action", Html.Events.onClick ShowProblems ]
-                    (badge (counts.errors + counts.warnings))
-                , globalAction
-                    ("Agents: "
-                        ++ String.fromInt tally.running
-                        ++ " running · "
-                        ++ String.fromInt tally.done
-                        ++ " done · "
-                        ++ String.fromInt tally.failed
-                        ++ " failed"
-                    )
-                    "bot/20"
-                    [ id "agents", Html.Events.onClick (Go OnBoard) ]
-                    (badge tally.running)
-                , globalAction ("Tokens spent: " ++ String.fromInt model.board.tokens) "meter/20" [ id "tokens" ] []
-                , globalAction
-                    (case model.connection of
-                        Connecting ->
-                            "Connecting to the core"
-
-                        Live ->
-                            "Connected to the core"
-
-                        Lost ->
-                            "Connection to the core lost"
-                    )
-                    (case model.connection of
-                        Lost ->
-                            "warning--alt/20"
-
-                        Connecting ->
-                            "connect/20"
-
-                        Live ->
-                            "connect/20"
-                    )
-                    [ id "connection" ]
-                    []
-                , globalAction "Ask threads"
-                    "recently-viewed/20"
-                    [ id "threads-header-action"
-                    , Html.Events.onClick (Pressing (Invoke ShowThreads))
-                    , property "active"
-                        (Encode.bool
-                            (case model.panel of
-                                ThreadsShown ->
-                                    True
-
-                                PanelOpen _ ->
-                                    False
-
-                                PanelShut ->
-                                    False
-                            )
-                        )
-                    ]
-                    []
-                , globalAction ("Notifications: " ++ String.fromInt unread ++ " unread")
-                    "notification/20"
-                    [ id "notifications-action"
-                    , Html.Events.onClick Toggled
-                    , property "active"
-                        (Encode.bool
-                            (case model.panel of
-                                PanelOpen _ ->
-                                    True
-
-                                PanelShut ->
-                                    False
-
-                                ThreadsShown ->
-                                    False
-                            )
-                        )
-                    ]
-                    (badge unread)
-                , globalAction ("Waiting for you: " ++ String.fromInt waiting) "task/20" [ id "queue-action", Html.Events.onClick (OpenQueue 0) ] (badge waiting)
-                ]
-            , case model.panel of
-                PanelOpen seen ->
-                    Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices
-
-                ThreadsShown ->
-                    Threads.view FromThreads model.threads
-
-                PanelShut ->
-                    Html.text ""
-            , Html.node "cds-side-nav"
-                [ attribute "aria-label" "Screens", id "screens" ]
-                [ Html.node "cds-side-nav-items"
-                    []
-                    (navLink "Agents" OnBoard
-                        :: navLink "Widgets" OnWidgets
-                        :: navLink "Code" OnCode
-                        :: (if List.isEmpty pages then
-                                []
-
-                            else
-                                Html.node "cds-side-nav-divider" [] [] :: List.map (\page -> navLink page.title (OnScreen page.id)) pages
-                           )
-                    )
-                ]
-            ]
-         , Html.div [ class "place", id "board" ]
-            [ Html.map FromBoard (Agents.header model.board)
-            , Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
-            ]
-         , Html.div
-            (class "place code"
-                :: id "code"
-                :: (if current == OnCode then
-                        []
-
-                    else
-                        [ attribute "hidden" "" ]
-                   )
-            )
-            [ Html.map FromCode (Html.Lazy.lazy Code.view model.code) ]
-         , Html.div [ class "place screen", id "screen" ]
-            (case ( current, shown ) of
-                ( OnWidgets, _ ) ->
-                    [ Html.div [ class "w-page" ]
-                        [ Widget.pageHeader
-                            { title = "Widgets"
-                            , description = "Live widgets from widgets/*.elm. Saving a file rebuilds its widget."
-                            , aside =
-                                List.filterMap
-                                    (\( state, count, word ) ->
-                                        if count == 0 then
-                                            Nothing
-
-                                        else
-                                            Just (Widget.statusTag state (String.fromInt count ++ " " ++ word))
-                                    )
-                                    [ ( Widget.Done, built, "live" ), ( Widget.Running, List.length cards - built - broken, "building" ), ( Widget.Failed, broken, "failed" ) ]
-                            , actions = []
-                            }
-                        , if List.isEmpty cards then
-                            Html.div [ class "board-empty" ]
-                                [ Html.node "clabs-empty-state"
-                                    [ attribute "title" "No widgets yet"
-                                    , attribute "subtitle" "Put an .elm file into widgets/ or type “widget: …” in the command bar, and the model writes one. Screens appear in the side navigation."
-                                    , attribute "kind" "noData"
-                                    , attribute "size" "lg"
-                                    ]
-                                    []
-                                ]
-
-                          else
-                            Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
-                                [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
-                                    [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
-                                        (List.map
-                                            (\hosted ->
-                                                Html.Lazy.lazy4 card
-                                                    model.folds
-                                                    (if List.member hosted.id model.embedding then
-                                                        model.board.hosted
-
-                                                     else
-                                                        Dict.empty
-                                                    )
-                                                    (if List.member hosted.id model.revealed then
-                                                        Seen
-
-                                                     else
-                                                        Unseen
-                                                    )
-                                                    hosted
-                                            )
-                                            cards
-                                        )
-                                    ]
-                                ]
-                        ]
-                    ]
-
-                ( _, Just page ) ->
-                    [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ]
-
-                _ ->
-                    []
-            )
-              ]
-         )
-            ++ [ Html.Keyed.node "div"
+        toasting =
+            Html.Keyed.node "div"
             [ id "notices" ]
             (List.map
                 (\toast ->
@@ -3451,8 +3486,9 @@ view model =
                 )
                 model.toasts
             )
-         ]
-            ++ (case model.overlay of
+
+        overlays =
+            (case model.overlay of
                     Reviewing position ->
                         [ Queue.view
                             { close = CloseQueue
@@ -3478,6 +3514,7 @@ view model =
                             { close = Pressing Leave
                             , edit = Pressing StartEditing
                             , save = Saved
+                            , send = Sent
                             , changed = Changed
                             , external = External
                             , staged = ShowStaged
@@ -3621,11 +3658,435 @@ view model =
                             ]
                         ]
 
+                    Phones offer ->
+                        [ Devices.view { close = Pressing Leave, pair = Pair, revoke = Revoke, test = TestPush, back = OpenPhones } offer model.devices ]
+
                     Bare ->
                         []
                )
-            ++ List.map (Html.map Pinned) (Pin.view model.pins)
-        )
+
+        pocket =
+            Mobile.view
+                { board = model.board
+                , threads = model.threads.rows
+                , notices = Notices.settled model.notices
+                , seen = model.settings.seen
+                , muted = model.settings.muted
+                , composer = model.composer
+                , draft = model.draft
+                , diagnoses = Code.diagnoses model.code
+                , arguments = model.arguments
+                , device =
+                    case model.session of
+                        Phone.Paired paired ->
+                            Just { name = paired.name, pushing = paired.pushing }
+
+                        _ ->
+                            Nothing
+                , pages = List.map (\page -> { id = widgetIdToString page.id, title = page.title }) pages
+                , drawn =
+                    case model.mobile.screen of
+                        Mobile.Widgets ->
+                            if List.isEmpty cards then
+                                Html.node "clabs-empty-state"
+                                    [ attribute "title" "No widgets yet"
+                                    , attribute "subtitle" "Put an .elm file into widgets/ or ask the model for one from your computer."
+                                    , attribute "kind" "noData"
+                                    , attribute "size" "lg"
+                                    ]
+                                    []
+
+                            else
+                                Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
+                                    [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
+                                        [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid mobile-widgets" ]
+                                            (List.map
+                                                (\hosted ->
+                                                    Html.Lazy.lazy4 card
+                                                        model.folds
+                                                        (if List.member hosted.id model.embedding then
+                                                            model.board.hosted
+
+                                                         else
+                                                            Dict.empty
+                                                        )
+                                                        (if List.member hosted.id model.revealed then
+                                                            Seen
+
+                                                         else
+                                                            Unseen
+                                                        )
+                                                        hosted
+                                                )
+                                                cards
+                                            )
+                                        ]
+                                    ]
+
+                        Mobile.Page widget ->
+                            Maybe.withDefault (Html.text "")
+                                (Maybe.map (\page -> Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id)
+                                    (List.head (List.filter (\page -> widgetIdToString page.id == widget) pages))
+                                )
+
+                        _ ->
+                            Html.text ""
+                , actions =
+                    { wrap = FromMobile
+                    , accept = \diff -> Then Mobile.Inbox (Accept diff)
+                    , returnWith = \diff note -> Then Mobile.Inbox (ReturnWith diff note)
+                    , answer = \decision choice -> Then Mobile.Inbox (Answer decision choice)
+                    , consent = \consent grant -> Then Mobile.Inbox (Consent consent grant)
+                    , resolve = \diff side -> Then Mobile.Inbox (Resolve diff side)
+                    , drafted = Drafted
+                    , submitted =
+                        case model.composer.mode of
+                            GoalMode ->
+                                Then Mobile.Goals Submitted
+
+                            AskMode ->
+                                Then Mobile.Threads Submitted
+                    , composed = Composed
+                    , sought = Sought
+                    , picked = Contexted
+                    , ask = \id -> FromThreads (Threads.Opened id)
+                    , searched = \query -> FromThreads (Threads.Searched query)
+                    , read = Peek
+                    , opened = NoticeOpened
+                    , prefer = Preferred
+                    , stop = \goal -> FromBoard (Agents.StoppedGoal goal)
+                    , pushOn = PushOn
+                    , pushOff = PushOff
+                    , pushTest = TestHere
+                    , unpair = Unpair
+                    , ignored = Focused
+                    }
+                }
+                model.mobile
+    in
+    case ( model.session, model.arrangement ) of
+        ( Phone.Unpaired form, _ ) ->
+            Html.div [ class "app" ]
+                [ Html.node "cds-header" [ attribute "aria-label" "TeaIDE" ] [ Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ] ]
+                , Html.div [ class "place pairing-place" ] [ Phone.view FromPhone form ]
+                ]
+
+        ( Phone.Checking, _ ) ->
+            Html.div [ class "app" ]
+                [ Html.node "cds-header" [ attribute "aria-label" "TeaIDE" ] [ Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ] ]
+                , Html.div [ class "place pairing-place" ] [ Html.div [ class "pairing-page" ] [ Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text "Connecting to TeaIDE" ] ] ]
+                ]
+
+        ( _, Pocket ) ->
+            Html.div [ class "app" ]
+                (pocket
+                    :: toasting
+                    :: overlays
+                )
+
+        ( _, Workbench ) ->
+            Html.div
+                [ class "app"
+                , Html.Events.on "teaide-ask"
+                    (Decode.at [ "detail", "kind" ] Decode.string
+                        |> Decode.andThen
+                            (\kind ->
+                                case kind of
+                                    "selection" ->
+                                        Decode.map4 (\path first last text -> Selected (Composer.Selection { path = path, first = first, last = last, text = text }))
+                                            (Decode.at [ "detail", "path" ] Decode.string)
+                                            (Decode.at [ "detail", "first" ] Decode.int)
+                                            (Decode.at [ "detail", "last" ] Decode.int)
+                                            (Decode.at [ "detail", "text" ] Decode.string)
+
+                                    "output" ->
+                                        Decode.map2 (\terminal text -> Selected (Composer.Output { terminal = terminal, text = text }))
+                                            (Decode.at [ "detail", "terminal" ] Decode.string)
+                                            (Decode.at [ "detail", "text" ] Decode.string)
+
+                                    other ->
+                                        Decode.fail other
+                            )
+                    )
+                , Html.Events.on "teaide-open-file"
+                    (Decode.map3 OpenFile
+                        (Decode.at [ "detail", "path" ] Decode.string)
+                        (Decode.oneOf [ Decode.at [ "detail", "line" ] (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                        (Decode.oneOf [ Decode.at [ "detail", "column" ] (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                    )
+                ]
+                ((case model.workspace of
+                    Packed pack ->
+                        packView model pack
+                            ++ (case model.panel of
+                                    PanelOpen seen ->
+                                        [ Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices ]
+
+                                    ThreadsShown ->
+                                        [ Threads.view FromThreads model.threads ]
+
+                                    PanelShut ->
+                                        []
+                               )
+                            ++ [ toasting ]
+
+                    Builtin ->
+                        [ Html.node "cds-header"
+                            [ attribute "aria-label" "TeaIDE" ]
+                            [ Html.node "cds-header-menu-button" [ attribute "button-label-active" "Close navigation", attribute "button-label-inactive" "Open navigation" ] []
+                            , Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ]
+                            , Html.div [ class "header-command" ]
+                                (Html.node "cds-search"
+                                    [ id "command-line"
+                                    , attribute "size" "lg"
+                                    , attribute "label-text"
+                                        (case model.composer.mode of
+                                            GoalMode ->
+                                                "Goal for the agents"
+
+                                            AskMode ->
+                                                "Question about the code"
+                                        )
+                                    , attribute "placeholder"
+                                        (case model.composer.mode of
+                                            GoalMode ->
+                                                "Give the agents a goal and press Enter"
+
+                                            AskMode ->
+                                                "Ask about the code and press Enter"
+                                        )
+                                    , attribute "close-button-label-text" "Clear"
+                                    , property "value" (Encode.string model.draft)
+                                    , Html.Events.on "cds-search-input" (Decode.map Drafted (Decode.at [ "detail", "value" ] Decode.string))
+                                    , Html.Events.preventDefaultOn "keydown" (composerKeys model)
+                                    ]
+                                    []
+                                    :: (case ( String.isEmpty model.draft, model.composer.items, Composer.mentioning model.composer ) of
+                                            ( True, [], Nothing ) ->
+                                                []
+
+                                            _ ->
+                                                [ Composer.view (Code.diagnoses model.code) Composed model.composer ]
+                                       )
+                                )
+                            , Html.div [ class "header-actions" ]
+                                [ Html.node "x-people"
+                                    [ id "people"
+                                    , property "here" (here model current)
+                                    , Html.Events.on "people-follow"
+                                        (Decode.map2 (\screen file -> Followed { screen = screen, file = file })
+                                            (Decode.at [ "detail", "screen" ] Decode.string)
+                                            (Decode.at [ "detail", "file" ] (Decode.nullable Decode.string))
+                                        )
+                                    ]
+                                    []
+                                , globalAction "Find a file or a command (Space, ⌘⇧P)" "search/20" [ id "find-action", Html.Events.onClick (Pressing (Summon "")) ] []
+                                , let
+                                    counts =
+                                        Code.tally model.code
+                                  in
+                                  globalAction
+                                    ("Problems in open files: "
+                                        ++ String.fromInt counts.errors
+                                        ++ " errors · "
+                                        ++ String.fromInt counts.warnings
+                                        ++ " warnings"
+                                    )
+                                    "error--outline/20"
+                                    [ id "problems-action", Html.Events.onClick ShowProblems ]
+                                    (badge (counts.errors + counts.warnings))
+                                , globalAction
+                                    ("Agents: "
+                                        ++ String.fromInt tally.running
+                                        ++ " running · "
+                                        ++ String.fromInt tally.done
+                                        ++ " done · "
+                                        ++ String.fromInt tally.failed
+                                        ++ " failed"
+                                    )
+                                    "bot/20"
+                                    [ id "agents", Html.Events.onClick (Go OnBoard) ]
+                                    (badge tally.running)
+                                , globalAction ("Tokens spent: " ++ String.fromInt model.board.tokens) "meter/20" [ id "tokens" ] []
+                                , globalAction
+                                    (case model.connection of
+                                        Connecting ->
+                                            "Connecting to the core"
+
+                                        Live ->
+                                            "Connected to the core"
+
+                                        Lost ->
+                                            "Connection to the core lost"
+                                    )
+                                    (case model.connection of
+                                        Lost ->
+                                            "warning--alt/20"
+
+                                        Connecting ->
+                                            "connect/20"
+
+                                        Live ->
+                                            "connect/20"
+                                    )
+                                    [ id "connection" ]
+                                    []
+                                , globalAction "Ask threads"
+                                    "recently-viewed/20"
+                                    [ id "threads-header-action"
+                                    , Html.Events.onClick (Pressing (Invoke ShowThreads))
+                                    , property "active"
+                                        (Encode.bool
+                                            (case model.panel of
+                                                ThreadsShown ->
+                                                    True
+
+                                                PanelOpen _ ->
+                                                    False
+
+                                                PanelShut ->
+                                                    False
+                                            )
+                                        )
+                                    ]
+                                    []
+                                , globalAction "Phones and tablets" "mobile/20" [ id "phones-action", Html.Events.onClick OpenPhones ] []
+                                , globalAction ("Notifications: " ++ String.fromInt unread ++ " unread")
+                                    "notification/20"
+                                    [ id "notifications-action"
+                                    , Html.Events.onClick Toggled
+                                    , property "active"
+                                        (Encode.bool
+                                            (case model.panel of
+                                                PanelOpen _ ->
+                                                    True
+
+                                                PanelShut ->
+                                                    False
+
+                                                ThreadsShown ->
+                                                    False
+                                            )
+                                        )
+                                    ]
+                                    (badge unread)
+                                , globalAction ("Waiting for you: " ++ String.fromInt waiting) "task/20" [ id "queue-action", Html.Events.onClick (OpenQueue 0) ] (badge waiting)
+                                ]
+                            , case model.panel of
+                                PanelOpen seen ->
+                                    Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices
+
+                                ThreadsShown ->
+                                    Threads.view FromThreads model.threads
+
+                                PanelShut ->
+                                    Html.text ""
+                            , Html.node "cds-side-nav"
+                                [ attribute "aria-label" "Screens", id "screens" ]
+                                [ Html.node "cds-side-nav-items"
+                                    []
+                                    (navLink "Agents" OnBoard
+                                        :: navLink "Widgets" OnWidgets
+                                        :: navLink "Code" OnCode
+                                        :: navLink "Projects" OnHosts
+                                        :: (if List.isEmpty pages then
+                                                []
+
+                                            else
+                                                Html.node "cds-side-nav-divider" [] [] :: List.map (\page -> navLink page.title (OnScreen page.id)) pages
+                                           )
+                                    )
+                                ]
+                            ]
+                         , Html.div [ class "place", id "board" ]
+                            [ Html.map FromBoard (Agents.header model.board)
+                            , Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
+                            ]
+                         , Html.div
+                            (class "place code"
+                                :: id "code"
+                                :: (if current == OnCode then
+                                        []
+
+                                    else
+                                        [ attribute "hidden" "" ]
+                                   )
+                            )
+                            [ Html.map FromCode (Html.Lazy.lazy Code.view model.code) ]
+                         , Html.div [ class "place screen", id "screen" ]
+                            (case ( current, shown ) of
+                                ( OnHosts, _ ) ->
+                                    [ Html.map FromHosts (Hosts.view model.hosts) ]
+
+                                ( OnWidgets, _ ) ->
+                                    [ Html.div [ class "w-page" ]
+                                        [ Widget.pageHeader
+                                            { title = "Widgets"
+                                            , description = "Live widgets from widgets/*.elm. Saving a file rebuilds its widget."
+                                            , aside =
+                                                List.filterMap
+                                                    (\( state, count, word ) ->
+                                                        if count == 0 then
+                                                            Nothing
+
+                                                        else
+                                                            Just (Widget.statusTag state (String.fromInt count ++ " " ++ word))
+                                                    )
+                                                    [ ( Widget.Done, built, "live" ), ( Widget.Running, List.length cards - built - broken, "building" ), ( Widget.Failed, broken, "failed" ) ]
+                                            , actions = []
+                                            }
+                                        , if List.isEmpty cards then
+                                            Html.div [ class "board-empty" ]
+                                                [ Html.node "clabs-empty-state"
+                                                    [ attribute "title" "No widgets yet"
+                                                    , attribute "subtitle" "Put an .elm file into widgets/ or type “widget: …” in the command bar, and the model writes one. Screens appear in the side navigation."
+                                                    , attribute "kind" "noData"
+                                                    , attribute "size" "lg"
+                                                    ]
+                                                    []
+                                                ]
+
+                                          else
+                                            Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
+                                                [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
+                                                    [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
+                                                        (List.map
+                                                            (\hosted ->
+                                                                Html.Lazy.lazy4 card
+                                                                    model.folds
+                                                                    (if List.member hosted.id model.embedding then
+                                                                        model.board.hosted
+
+                                                                     else
+                                                                        Dict.empty
+                                                                    )
+                                                                    (if List.member hosted.id model.revealed then
+                                                                        Seen
+
+                                                                     else
+                                                                        Unseen
+                                                                    )
+                                                                    hosted
+                                                            )
+                                                            cards
+                                                        )
+                                                    ]
+                                                ]
+                                        ]
+                                    ]
+
+                                ( _, Just page ) ->
+                                    [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ]
+
+                                _ ->
+                                    []
+                            )
+                         , toasting
+                         ]
+                 )
+                    ++ overlays
+                    ++ List.map (Html.map Pinned) (Pin.view model.pins)
+                )
 
 
 card : Dict String Widget.Fold -> Dict String Hosted -> Sight -> Hosted -> Html Msg

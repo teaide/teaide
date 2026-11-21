@@ -1,0 +1,4 @@
+(library
+ (name node)
+ (public_name teaide.node)
+ (libraries protocol integration yojson lwt lwt.unix unix re digestif.c base64))

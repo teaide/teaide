@@ -200,3 +200,4 @@ export const leave = (room) => {
 };
 
 if (token !== "") connect(250, "unheard");
+else window.addEventListener("teaide-device-paired", () => connect(250, "unheard"), { once: true });
