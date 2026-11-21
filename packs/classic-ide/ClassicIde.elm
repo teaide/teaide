@@ -163,6 +163,7 @@ desktop model =
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
             , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "Tests" "Add a test widget, such as TestExplorer or TestRunner."))
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] (hinted "No output" "The dev server's or the build's output shows here."))
+            , view "timeline" "Timeline" Widget.HistoryIcon (widgetOr [ "Timeline" ] (hinted "Timeline" "Add demo/widgets/23-Timeline.elm for the active file's commits."))
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
             , view "evidence" "Agent" Widget.BotIcon (System Evidence)
             , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
@@ -182,7 +183,7 @@ desktop model =
             { grid = Just (Stack [] shown (List.filter (\id -> id /= shown && not (List.member id documents)) (rail ++ foot))), size = 272, shown = Shown }
 
         bottom =
-            { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output", "threads" ]), size = 216, shown = Shown }
+            { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output", "timeline", "threads" ]), size = 216, shown = Shown }
 
         branchName =
             case model.branch of

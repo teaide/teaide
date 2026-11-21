@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, cpSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -14,6 +15,7 @@ const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });
   console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? " — " + detail : ""}`);
 };
+console.log(`workspace: ${chrome.mode}`);
 
 const project = mkdtempSync(join(tmpdir(), "teaide-perf-"));
 cpSync(join(root, "demo/project"), project, { recursive: true });
@@ -55,13 +57,11 @@ const measured = async (action) => {
   return Math.round((await busy()) - before);
 };
 
+// The shell's chrome drawn: the side navigation's links, or the pack's rail and status bar.
+const chromeDrawn = chrome.packed ? () => !!document.querySelector(".wb-rail-item") && !!document.querySelector(".wb-status-item") : () => document.querySelectorAll("cds-side-nav-link").length >= 2;
 const load = await measured(async () => {
-  await page.goto(url);
-  await page.waitForFunction(
-    (n) => document.querySelectorAll("cds-side-nav-link").length >= 2 && window.performance.now() > 0 && n > 0,
-    expected,
-    { timeout: 30000 },
-  );
+  await page.goto(chrome.address(url));
+  await page.waitForFunction(chromeDrawn, null, { timeout: 30000 });
   await page.waitForTimeout(1500);
 });
 check(`initial load with ${expected} widgets < 1000 ms of main-thread work`, load < 1000, `${load} ms`);
@@ -71,8 +71,20 @@ console.log(`idle main-thread work over 1 s: ${idle} ms`);
 await cdp.send("Profiler.enable");
 await cdp.send("Profiler.setSamplingInterval", { interval: 100 });
 await cdp.send("Profiler.start");
+// Opening the Widgets page: its side navigation link, or the pick of the pack palette's "Show Widgets" (the palette
+// opened and the command typed before the measure), which opens the gallery of cards as a document.
+const showWidgets = chrome.packed
+  ? async () => {
+      await page.locator("#command-centre").click();
+      await page.locator("#file-search input").fill(">Show Widgets");
+      const option = page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: /^\s*Show Widgets\s*$/ }) }).first();
+      await option.waitFor({ timeout: 10000 });
+      return () => option.click();
+    }
+  : async () => () => page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
+const pick = await showWidgets();
 const switching = await measured(async () => {
-  await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
+  await pick();
   await page.waitForTimeout(600);
 });
 await page.locator("#w-Counter").scrollIntoViewIfNeeded();
@@ -124,7 +136,7 @@ const logged = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "ut
 {
   let live = "";
   for (let quiet = 0, tries = 0; quiet < 6 && tries < 120; tries++) {
-    const now = await page.evaluate(() => [...document.querySelectorAll(".w-page-tags")].map((tags) => tags.innerText).join(" "));
+    const now = await page.evaluate((counts) => [...document.querySelectorAll(counts)].map((tags) => tags.innerText).join(" "), chrome.packed ? '[data-status="widgets"]' : ".w-page-tags");
     quiet = now === live ? quiet + 1 : 0;
     live = now;
     await page.waitForTimeout(500);
@@ -132,29 +144,29 @@ const logged = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "ut
   console.log(`widgets before the reload: ${live.replace(/\s+/g, " ")}`);
   const started = Date.now();
   await page.reload({ waitUntil: "commit" });
-  await page.waitForFunction(() => [...document.querySelectorAll("cds-side-nav-link")].some((item) => /Widgets/.test(item.innerText)), null, { timeout: 30000 });
-  const chrome = Date.now() - started;
-  await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
+  await page.waitForFunction(chrome.packed ? chromeDrawn : () => [...document.querySelectorAll("cds-side-nav-link")].some((item) => /Widgets/.test(item.innerText)), null, { timeout: 30000 });
+  const chromeAt = Date.now() - started;
+  if (!chrome.packed) await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
   const drawn = await page
     .waitForFunction(() => {
       const first = document.querySelector(".hosted .w-card-scroll x-lazy");
       return first !== null && first.querySelector(".cds--skeleton__placeholder, .cds--skeleton__text") === null && [...first.children].some((child) => child.tagName !== "X-SURFACE");
     }, null, { timeout: 30000 })
     .then(() => Date.now() - started, () => null);
-  check("first render after a reload, the core settled: the shell's chrome < 1000 ms", chrome < 1000, `${chrome} ms`);
+  check("first render after a reload, the core settled: the shell's chrome < 1000 ms", chromeAt < 1000, `${chromeAt} ms`);
   check(`first render after a reload, the core settled: the first widget card's content < 1000 ms`, drawn !== null && drawn < 1000, drawn === null ? "not drawn" : `${drawn} ms`);
 }
 
 {
-  await page.locator("cds-side-nav-link", { hasText: "Code" }).click();
+  await chrome.go(page, "Code");
   await page.mouse.move(5, 5);
   await page.keyboard.press("Escape");
-  await page.keyboard.press(" ");
+  await page.keyboard.press(chrome.packed ? "Meta+p" : " ");
   await page.waitForSelector("#finder", { timeout: 5000 });
   await page.locator("#file-search input").fill("report.ml");
   await page.waitForFunction(() => /src\/report\.ml/.test(document.querySelector("#finder")?.innerText ?? ""), null, { timeout: 5000 });
   await page.locator("#file-search input").press("Enter");
-  const active = "#code .code-editor:not([hidden])";
+  const active = chrome.packed ? ".wb-layer .code-editor:not([hidden])" : "#code .code-editor:not([hidden])";
   await page.waitForFunction((selector) => !!document.querySelector(`${selector} .cm-content`)?.cmTile, active, { timeout: 15000 });
   await page.evaluate((selector) => {
     const view = document.querySelector(`${selector} .cm-content`).cmTile.root.view;
@@ -197,7 +209,7 @@ const logged = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "ut
 }
 
 {
-  await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
+  await chrome.go(page, "Widgets");
   await page.waitForTimeout(1500);
   const before = logged();
   const counted = frames.length;

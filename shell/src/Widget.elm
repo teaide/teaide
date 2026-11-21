@@ -219,6 +219,13 @@ type alias Item msg =
     { label : String, onPress : msg }
 
 
+{-| An entry of an overflow menu: a message to the program, or text put on the clipboard.
+-}
+type MenuItem msg
+    = Pressing (Item msg)
+    | Copying { label : String, text : String }
+
+
 {-| The drawing program's message constructors, embed drawer and density; a top-level constant, so lazy nodes can skip.
 -}
 type Hooks msg
@@ -367,7 +374,7 @@ type Widget msg
     | NumberInput (Range msg)
     | Slider (Range msg)
     | DatePicker { label : String, value : String, onDate : String -> msg }
-    | OverflowMenu (List (Item msg))
+    | OverflowMenu (List (MenuItem msg))
     | MenuButton { label : String, items : List (Item msg) }
     | Plot Decode.Value
     | Source { path : String, language : String, text : String }
@@ -678,9 +685,6 @@ view widget =
                             body
                         )
                    ]
-
-        menuItems items =
-            Html.node "cds-menu" [] (List.map (\item -> Html.node "cds-menu-item" [ attribute "label" item.label, Html.Events.onClick item.onPress ] []) items)
 
         branchViews tree branches =
             Tuple.second
@@ -1482,11 +1486,23 @@ view widget =
             Html.node "cds-overflow-menu"
                 [ attribute "enable-v12-overflowmenu" "", attribute "label" "Options", attribute "size" "md" ]
                 [ glyph "overflow-menu--vertical"
-                , menuItems items
+                , Html.node "cds-menu"
+                    []
+                    (List.map
+                        (\item ->
+                            case item of
+                                Pressing pressing ->
+                                    Html.node "cds-menu-item" [ attribute "label" pressing.label, Html.Events.onClick pressing.onPress ] []
+
+                                Copying copying ->
+                                    Html.node "cds-menu-item" [ attribute "label" copying.label, attribute "data-copy" copying.text ] []
+                        )
+                        items
+                    )
                 ]
 
         MenuButton button ->
-            Html.node "cds-menu-button" [ attribute "label" button.label, attribute "kind" "tertiary", attribute "size" "md" ] [ menuItems button.items ]
+            Html.node "cds-menu-button" [ attribute "label" button.label, attribute "kind" "tertiary", attribute "size" "md" ] [ Html.node "cds-menu" [] (List.map (\item -> Html.node "cds-menu-item" [ attribute "label" item.label, Html.Events.onClick item.onPress ] []) button.items) ]
 
         Plot plot ->
             Html.node "x-chart" [ class "w-chart", property "plot" plot ] []
@@ -2587,7 +2603,26 @@ decoded depth wiring path =
                         at 1 (Decode.map2 (\label value -> DatePicker { label = label, value = value, onDate = sent [ int 1, key "onDate" ] }) (text "label") (text "value"))
 
                     "OverflowMenu" ->
-                        Decode.map OverflowMenu (at 1 (items [ int 1 ]))
+                        Decode.map OverflowMenu
+                            (at 1
+                                (indexed
+                                    (\index ->
+                                        at 0 Decode.string
+                                            |> Decode.andThen
+                                                (\entry ->
+                                                    case entry of
+                                                        "Pressing" ->
+                                                            at 1 (Decode.map (\label -> Pressing { label = label, onPress = pressed [ int 1, int index, int 1, key "onPress" ] }) (text "label"))
+
+                                                        "Copying" ->
+                                                            at 1 (Decode.map2 (\label copied -> Copying { label = label, text = copied }) (text "label") (text "text"))
+
+                                                        other ->
+                                                            Decode.fail ("unknown menu item " ++ other)
+                                                )
+                                    )
+                                )
+                            )
 
                     "MenuButton" ->
                         at 1 (Decode.map2 (\label all -> MenuButton { label = label, items = all }) (text "label") (Decode.field "items" (items [ int 1, key "items" ])))

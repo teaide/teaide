@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 
 // Step 2 of the demo (demo/run.sh --step 2: aantron/dream in the teaide-dream switch) and how ocamllsp behaves on it:
 // every LSP tool against the editor's budgets, library sources of the switch opened read-only, .ml/.mli switching,
@@ -20,6 +21,7 @@ const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });
   console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? " — " + detail : ""}`);
 };
+console.log(`workspace: ${chrome.mode}`);
 const budget = (name, measured, limit) => check(`${name} < ${limit} ms`, measured !== null && measured < limit, measured === null ? "not measured" : `${measured.toFixed(1)} ms`);
 
 const project = join(mkdtempSync(join(tmpdir(), "teaide-dream-e2e-")), "dream");
@@ -42,7 +44,8 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
-await page.goto(url);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
 await page.evaluate(() => {
   const token = new URL(location.href).searchParams.get("token");
   const socket = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
@@ -207,7 +210,7 @@ const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { ti
 const activeEditor = "#code .code-editor:not([hidden])";
 const activeTab = () => page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value") ?? "");
 const open = async (path, line = 1, column = 1) => {
-  await page.locator("cds-side-nav-link", { hasText: /^\s*Code\s*$/ }).click();
+  await chrome.go(page, "Code");
   await page.evaluate((detail) => document.querySelector("#code").dispatchEvent(new CustomEvent("teaide-open-file", { detail, bubbles: true })), { path, line, column });
   await settled((path) => document.querySelector("#code-tabs")?.getAttribute("value") === path && !!document.querySelector(`#code .code-editor[data-path="${path}"]:not([hidden]) .cm-content`), path, 20000);
 };
@@ -233,7 +236,6 @@ const coordsOf = (line, column) =>
 const lastAnswer = (tool, at) =>
   page.evaluate(({ tool, at }) => performance.getEntriesByName(`teaide:answered:${tool}`).map((mark) => mark.startTime).filter((time) => at !== null && time <= at).at(-1) ?? null, { tool, at });
 
-await page.waitForSelector("cds-side-nav-link", { state: "attached" });
 await open(router);
 const htmlAt = await coordsOf(lineOf(router, "Dream.html"), columnOf(router, "Dream.html", 7));
 let tooltip = "";
@@ -281,10 +283,12 @@ await page.keyboard.press("Alt+o");
 check("⌥O switches src/dream.ml to src/dream.mli", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "src/dream.mli", null, 15000), await activeTab());
 
 // The step-2 widgets draw.
-await page.locator("cds-side-nav-link", { hasText: /^\s*Widgets\s*$/ }).click();
-await settled(() => document.querySelectorAll("#screen .hosted").length >= 8, null, 120000);
-const failed = await page.evaluate(() => [...document.querySelectorAll("#screen .hosted")].filter((card) => /did not build|stopped/.test(card.querySelector("cds-inline-notification")?.getAttribute("title") ?? "")).map((card) => card.id));
-const count = await page.evaluate(() => document.querySelectorAll("#screen .hosted").length);
+// Where the widget cards are: the Widgets page, or the pack's gallery document.
+const gallery = chrome.packed ? ".wb-gallery" : "#screen";
+await chrome.go(page, "Widgets");
+await settled((gallery) => document.querySelectorAll(`${gallery} .hosted`).length >= 8, gallery, 120000);
+const failed = await page.evaluate((gallery) => [...document.querySelectorAll(`${gallery} .hosted`)].filter((card) => /did not build|stopped/.test(card.querySelector("cds-inline-notification")?.getAttribute("title") ?? "")).map((card) => card.id), gallery);
+const count = await page.evaluate((gallery) => document.querySelectorAll(`${gallery} .hosted`).length, gallery);
 check("every step-2 widget builds and runs", failed.length === 0 && count >= 8, `${count} widgets; failed: ${failed.join(", ")}`);
 const integrations = JSON.parse(readFileSync(join(project, ".teaide/integrations.json"), "utf8")).integrations;
 for (const [screen, cards] of [
@@ -293,17 +297,17 @@ for (const [screen, cards] of [
   ["Quality", 5],
   ["Codebase", 4],
 ]) {
-  await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${screen}\\s*$`) }).click();
+  await chrome.go(page, screen);
   const drawn = await settled((cards) => document.querySelectorAll("#screen .w-card .w-embed").length >= cards, cards, 60000);
   const broken = await page.evaluate(() => [...document.querySelectorAll("#screen .w-embed")].filter((embed) => /No widget named|embeds itself|did not build/.test(embed.textContent)).map((embed) => embed.dataset.widget));
   check(`the ${screen} screen composes its ${cards} widgets as cards`, drawn && broken.length === 0, broken.join(", "));
   if (shots) await page.screenshot({ path: join(shots, `dream-${screen.toLowerCase()}.png`) });
 }
-await page.locator("cds-side-nav-link", { hasText: /^\s*Widgets\s*$/ }).click();
+await chrome.go(page, "Widgets");
 check("only the code integrations are on", integrations.filter((entry) => entry.use !== "off").map((entry) => entry.name).sort().join(",") === "debug,git,http,lsp,ocaml,terminal,tests,workspace");
 
 // The replay goal: planner, an agent that edits and runs its tests, an agent that runs dune test, a question, a diff.
-await page.locator("cds-side-nav-link", { hasText: /^\s*Agents\s*$/ }).click();
+await chrome.go(page, "Agents");
 const until = async (probe, timeout = 30000) => {
   const deadline = Date.now() + timeout;
   for (;;) {
@@ -321,8 +325,9 @@ const kind = () =>
     if (modal.querySelector("cds-modal-body cds-button")) return "question";
     return "empty";
   });
-await page.locator("#command-line input").fill("Add a /health route with a test");
-await page.locator("#command-line input").press("Enter");
+const line = await chrome.composer(page);
+await line.fill("Add a /health route with a test");
+await line.press("Enter");
 check("the planner splits the goal into two agents", !!(await until(async () => (await page.evaluate(() => [...document.querySelectorAll(".node.agent")].map((node) => node.innerText))).filter((text) => /GET \/health|dune test/.test(text) && !/Plan the goal/.test(text)).length === 2, 60000)));
 let answered = false;
 let returned = false;

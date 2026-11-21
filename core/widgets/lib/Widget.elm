@@ -16,6 +16,7 @@ module Widget exposing
     , Lane
     , Loading(..)
     , Mark(..)
+    , MenuItem
     , Moment
     , Node
     , Notice
@@ -95,6 +96,9 @@ module Widget exposing
     , masterDetail
     , menu
     , menuButton
+    , menuCopy
+    , menuItem
+    , menuOf
     , metric
     , multiSelect
     , muted
@@ -417,6 +421,13 @@ type alias Lane msg =
     { title : String, cards : List (Widget msg) }
 
 
+{-| An entry of an overflow menu: a message to the program, or text the shell puts on the clipboard.
+-}
+type MenuItem msg
+    = Pressing { label : String, onPress : msg }
+    | Copying { label : String, text : String }
+
+
 {-| One feed entry: what happened, details, and when or who.
 -}
 type alias Entry =
@@ -538,7 +549,7 @@ type Widget msg
     | NumberInput { label : String, value : Float, min : Float, max : Float, step : Float, onChange : String -> msg }
     | Slider { label : String, value : Float, min : Float, max : Float, step : Float, onChange : String -> msg }
     | DatePicker { label : String, value : String, onDate : String -> msg }
-    | OverflowMenu (List { label : String, onPress : msg })
+    | OverflowMenu (List (MenuItem msg))
     | MenuButton { label : String, items : List { label : String, onPress : msg } }
     | Plot { chart : Chart, title : String, rows : List Point, marks : List Mark }
     | Source { path : String, language : String, text : String }
@@ -1068,7 +1079,22 @@ date name value toMsg =
 
 menu : List ( String, msg ) -> Widget msg
 menu items =
-    OverflowMenu (List.map (\( name, message ) -> { label = name, onPress = message }) items)
+    OverflowMenu (List.map (\( name, message ) -> menuItem name message) items)
+
+
+menuOf : List (MenuItem msg) -> Widget msg
+menuOf items =
+    OverflowMenu items
+
+
+menuItem : String -> msg -> MenuItem msg
+menuItem name message =
+    Pressing { label = name, onPress = message }
+
+
+menuCopy : String -> String -> MenuItem msg
+menuCopy name value =
+    Copying { label = name, text = value }
 
 
 menuButton : String -> List ( String, msg ) -> Widget msg
