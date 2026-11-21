@@ -10,8 +10,8 @@
 [data-arrangement="mobile"] .cds--chart-holder .cds--cc--toolbar :is(.cds--overflow-menu, .cds--overflow-menu__trigger) { min-inline-size: 3rem; min-block-size: 3rem; }
 [data-arrangement="mobile"] .w-terminal-bar { flex-wrap: wrap; }
 /* A page header's actions wrap under its title on a narrow screen instead of pushing the page sideways */
-[data-arrangement="mobile"] .cds--page-header__content__title-wrapper { display: flex; flex-direction: column; }
-[data-arrangement="mobile"] .cds--page-header__content__page-actions { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); min-inline-size: 0; max-inline-size: 100%; }
+[data-arrangement="mobile"] .cds--page-header .cds--page-header__content .cds--page-header__content__title-wrapper { display: flex; flex-direction: column; }
+[data-arrangement="mobile"] .cds--page-header .cds--page-header__content .cds--page-header__content__page-actions { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); min-inline-size: 0; max-inline-size: 100%; }
 .mobile cds-content-switcher-item { min-block-size: 3rem; }
 .mobile-row { min-block-size: 3rem; cursor: pointer; }
 .mobile-row-title, .mobile-path { overflow-wrap: anywhere; }

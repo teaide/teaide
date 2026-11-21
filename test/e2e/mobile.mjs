@@ -293,6 +293,14 @@ check("a file opens as a unified diff", !!(await until(() => phone.evaluate(() =
 check("the diff wraps its lines: the page does not scroll sideways", await noSideways());
 check("the added line is there", await phone.evaluate(() => /posts_unavailable/.test(document.querySelector(".mobile-patch")?.innerText ?? "")));
 await shot("change");
+await tap("#mobile-open-file");
+check("the whole file opens read-only in the portal", !!(await until(() => phone.evaluate(() => document.querySelector("#portal x-editor .cm-content")?.textContent.includes("posts_unavailable") === false && document.querySelector("#portal x-editor .cm-content")?.textContent.length > 0))));
+await shot("file");
+await phone.locator("#portal cds-modal-footer-button", { hasText: /^\s*Edit\s*$/ }).first().tap();
+check("a simple edit mode sends edits for review by touch", !!(await until(() => phone.evaluate(() => [...document.querySelectorAll("#portal cds-modal-footer-button")].some((button) => button.textContent.trim() === "Send for review")))));
+await shot("file-edit");
+await phone.keyboard.press("Escape");
+await until(() => phone.evaluate(() => !document.querySelector("#portal")));
 await phone.locator(".mobile-patch .w-patch-added .w-patch-comment").first().tap();
 check("tapping a line number opens a comment", !!(await until(() => phone.locator('[data-name="mobile-comment-text"]').isVisible())));
 await phone.locator('[data-name="mobile-comment-text"] textarea').fill("Add a Retry-After header here");
@@ -322,10 +330,18 @@ await until(() => phone.evaluate(() => !document.querySelector("#ask")));
 check("the thread is listed", !!(await until(() => phone.evaluate(() => document.querySelectorAll("#mobile-threads .mobile-row").length === 1))));
 await shot("threads");
 
-// 7. Notifications, widgets, the file reader.
+// 7. Notifications and widgets.
 await tap("#mobile-alerts");
 check("notifications list what happened", !!(await until(() => phone.evaluate(() => document.querySelectorAll("#mobile-notices .mobile-row").length > 0))));
 await shot("notifications");
+await tap("cds-header-menu-button");
+await tapText("cds-side-nav-link", "Widgets");
+check("the widgets page opens from the side nav", !!(await until(async () => (await screen()) === "#/widgets")));
+await shot("widgets");
+await tap("cds-header-menu-button");
+await tapText("cds-side-nav-link", "Goals and agents");
+check("the goal shows as done with its merge", !!(await until(() => phone.evaluate(() => /merged/.test(document.querySelector("#mobile-goals")?.innerText ?? "")), 30000)));
+await shot("goals-done");
 
 // 8. Revocation cuts the phone off.
 await desk.click("#phones-action");
@@ -348,6 +364,27 @@ await pixel.locator("#pairing-code-input input").fill(second.replace("-", "").to
 await pixel.locator("#pairing-submit").tap();
 check("a typed code pairs a second device, case and dashes aside", !!(await until(() => pixel.evaluate(() => document.querySelector("#mobile-place")?.dataset.screen === "#/inbox"))));
 check("the Pixel's inbox does not scroll sideways at 360 px", await pixel.evaluate(() => [document.scrollingElement, ...document.querySelectorAll(".place")].every((element) => element.scrollWidth <= element.clientWidth + 1)));
+if (shots)
+  for (const theme of ["g100", "g10"]) {
+    await pixel.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+    await pixel.screenshot({ path: join(shots, `pixel-inbox-${theme}.png`) });
+  }
+const tablet = await (await browser.newContext({ ...devices["iPad Mini"], viewport: { width: 768, height: 1024 } })).newPage();
+tablet.on("pageerror", (e) => errors.push(`tablet: ${e}`));
+await tablet.goto(origin + "/");
+await desk.locator("#devices cds-modal-footer-button", { hasText: "Pair another phone" }).click();
+const third = await until(() => desk.evaluate(() => document.querySelector("#pairing-code")?.textContent.trim() || null));
+await tablet.locator("#pairing-code-input input").fill(third);
+await tablet.locator("#pairing-submit").tap();
+check("a tablet pairs and gets the Mobile arrangement at 768 px", !!(await until(() => tablet.evaluate(() => document.querySelector("#mobile-place")?.dataset.screen === "#/inbox"))));
+await tablet.evaluate(() => (location.hash = "#/goals"));
+await until(() => tablet.evaluate(() => document.querySelectorAll("#mobile-goals .mobile-goal").length > 0));
+check("the tablet does not scroll sideways", await tablet.evaluate(() => [document.scrollingElement, ...document.querySelectorAll(".place")].every((element) => element.scrollWidth <= element.clientWidth + 1)));
+if (shots)
+  for (const theme of ["g100", "g10"]) {
+    await tablet.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+    await tablet.screenshot({ path: join(shots, `tablet-goals-${theme}.png`) });
+  }
 
 check("no page errors", errors.length === 0, errors.slice(0, 4).join(" | "));
 const failed = results.filter((result) => !result.ok);

@@ -329,7 +329,12 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                 | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
                 | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
             | Request.Post body, "/pair", Some sent -> (
-                let field name = match Yojson.Safe.from_string body with exception Yojson.Json_error _ -> "" | json -> Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member name json)) in
+                let field name =
+                  match Yojson.Safe.from_string body with
+                  | `Assoc fields -> ( match List.assoc_opt name fields with Some (`String text) -> text | Some _ | None -> "")
+                  | _ -> ""
+                  | exception Yojson.Json_error _ -> ""
+                in
                 match Devices.Pairing.redeem pairing ~master:(Token.to_string token) ~code:(field "code") ~name:(field "name") with
                 | Ok (device, credential) ->
                     let (Protocol.Device_id id) = device.id in
