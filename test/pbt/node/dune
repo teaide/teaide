@@ -1,0 +1,3 @@
+(test
+ (name pbt_node)
+ (libraries pbt protocol node unix yojson qcheck-core))

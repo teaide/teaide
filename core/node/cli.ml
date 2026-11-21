@@ -1,0 +1,345 @@
+type output = Text | Json
+type scope = { host : string option; project : string option }
+type item = Goal of string | Agent of string
+type recipient = To_question of string | To_agent of string
+type cores = End_cores | Keep_cores
+type daemon = Start | Stop of cores | Status | Run | Attach of { session : string option }
+type person = Give_up | Keep_waiting
+type trust = Known_hosts | Accept_new
+
+type remote = {
+  target : Target.t;
+  config : string option;
+  home : string option;
+  trust : trust;
+  jump : Target.t list;
+  env : (string * string) list;
+}
+
+type t =
+  | Core of { project : string option; shell : string option }
+  | Daemon of daemon
+  | Open of { folder : string option; host : string option; output : output }
+  | Close of { project : string; host : string option }
+  | Ls of { scope : scope; output : output }
+  | Run of { goal : string; scope : scope; timeout : int option; person : person; output : output }
+  | Attach of { item : item; scope : scope; output : output }
+  | Send of { recipient : recipient; text : string; scope : scope }
+  | Logs of { item : item; scope : scope; output : output }
+  | Wait of { goal : string; scope : scope; timeout : int option; output : output }
+  | Stop of { item : item; scope : scope }
+  | Permit of { consent : string; grant : Protocol.grant; scope : scope }
+  | Threads of { worktree : string option; branch : string option; scope : scope; output : output }
+  | Thread of { thread : string; scope : scope; output : output }
+  | Usage of { scope : scope; output : output }
+  | Remote of { remote : remote; output : output }
+  | Hosts of output
+  | Disconnect of { host : string }
+  | Version of output
+  | Bundle of { out : string }
+  | Help
+
+type error =
+  | Unknown_verb of string
+  | Unknown_flag of { verb : string; flag : string }
+  | Missing_value of string
+  | Missing_argument of { verb : string; argument : string }
+  | Extra_argument of string
+  | Bad_value of { flag : string; value : string; expected : string }
+  | Bad_id of { expected : string; given : string }
+
+let verbs =
+  [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "help" ]
+
+let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person" ]
+let grants = [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny) ]
+
+let usage =
+  String.concat "\n"
+    [
+      "usage: teaide <verb> [arguments] [--json]";
+      "  teaide [core] [FOLDER] [--shell DIR]        one core in the foreground";
+      "  teaide daemon start|stop [--keep-cores]|status|run|attach [--session S]";
+      "  teaide open [FOLDER] [--host H]               open a project, print its address";
+      "  teaide close PROJECT [--host H]";
+      "  teaide ls [--host H] [--project P]            projects, worktrees, goals, agents";
+      "  teaide run GOAL [--project P] [--host H] [--timeout S] [--wait-person]   headless: the goal's timeline as JSON";
+      "  teaide attach|logs g3|a7 [--project P] [--host H]";
+      "  teaide send q12|a7 TEXT [--project P] [--host H]";
+      "  teaide wait g3 [--timeout S] [--project P] [--host H]";
+      "  teaide stop g3|a7 [--project P] [--host H]";
+      "  teaide permit c42 once|always|deny [--project P] [--host H]";
+      "  teaide threads [--worktree W] [--branch B] [--project P] [--host H]";
+      "  teaide thread ID [--project P] [--host H]";
+      "  teaide usage [--project P] [--host H]";
+      "  teaide remote [user@]host[:port][/path]|[user@]host:path [--ssh-config F] [--remote-home D] [--accept-new] [--jump HOST]... [--env NAME=VALUE]...";
+      "  teaide hosts | disconnect HOST | version | bundle FILE.tar";
+    ]
+
+let parse arguments =
+  let fail error = Error (`Cli error) in
+  let ( let* ) = Result.bind in
+  let rec split verb (values, on, positional) = function
+    | [] -> Ok (List.rev values, on, List.rev positional)
+    | "--" :: rest -> Ok (List.rev values, on, List.rev_append positional rest)
+    | word :: rest when String.length word > 2 && String.starts_with ~prefix:"--" word -> (
+        let flag = String.sub word 2 (String.length word - 2) in
+        match String.index_opt flag '=' with
+        | Some at -> split verb ((String.sub flag 0 at, String.sub flag (at + 1) (String.length flag - at - 1)) :: values, on, positional) rest
+        | None when List.mem flag switches -> split verb (values, flag :: on, positional) rest
+        | None -> (
+            match rest with
+            | value :: rest -> split verb ((flag, value) :: values, on, positional) rest
+            | [] -> fail (Missing_value flag)))
+    | word :: _ when String.length word > 1 && word.[0] = '-' -> fail (Unknown_flag { verb; flag = word })
+    | word :: rest -> split verb (values, on, word :: positional) rest
+  in
+  let verb, rest =
+    match arguments with
+    | first :: rest when List.mem first verbs -> (first, rest)
+    | ("-h" | "--help") :: rest -> ("help", rest)
+    | rest -> ("core", rest)
+  in
+  let* values, on, positional = split verb ([], [], []) rest in
+  let allowed known =
+    match
+      ( List.find_opt (fun (flag, _) -> not (List.mem flag known)) values,
+        List.find_opt (fun flag -> not (List.mem flag known)) on )
+    with
+    | Some (flag, _), _ | None, Some flag -> fail (Unknown_flag { verb; flag = "--" ^ flag })
+    | None, None -> Ok ()
+  in
+  let value flag = List.fold_left (fun found (name, given) -> if name = flag then Some given else found) None values in
+  let every flag = List.filter_map (fun (name, given) -> if name = flag then Some given else None) values in
+  let output = if List.mem "json" on then Json else Text in
+  let scope = { host = value "host"; project = value "project" } in
+  let scoped = [ "host"; "project"; "json" ] in
+  let exactly names k =
+    match (List.length positional - List.length names, positional) with
+    | 0, _ -> k positional
+    | more, _ when more > 0 -> fail (Extra_argument (List.nth positional (List.length names)))
+    | _ -> fail (Missing_argument { verb; argument = List.nth names (List.length positional) })
+  in
+  let at_most_one k =
+    match positional with [] -> k None | [ one ] -> k (Some one) | _ :: extra :: _ -> fail (Extra_argument extra)
+  in
+  let id expected prefixes given =
+    let numbered prefix =
+      String.length given > 1 && given.[0] = prefix && String.for_all (function '0' .. '9' -> true | _ -> false) (String.sub given 1 (String.length given - 1))
+    in
+    match List.find_opt (fun (prefix, _) -> numbered prefix) prefixes with
+    | Some (_, make) -> Ok (make given)
+    | None -> fail (Bad_id { expected; given })
+  in
+  let item = id "a goal (g3) or an agent (a7)" [ ('g', fun given -> Goal given); ('a', fun given -> Agent given) ] in
+  let seconds =
+    Option.fold ~none:(Ok None) ~some:(fun given ->
+        match int_of_string_opt given with
+        | Some number when number > 0 && String.for_all (function '0' .. '9' -> true | _ -> false) given -> Ok (Some number)
+        | _ -> fail (Bad_value { flag = "timeout"; value = given; expected = "a whole number of seconds above 0" }))
+  in
+  match verb with
+  | "help" -> Ok Help
+  | "core" ->
+      let* () = allowed [ "shell" ] in
+      at_most_one (fun project -> Ok (Core { project; shell = value "shell" }))
+  | "daemon" -> (
+      match positional with
+      | [ "start" ] ->
+          let* () = allowed [] in
+          Ok (Daemon Start)
+      | [ "stop" ] ->
+          let* () = allowed [ "keep-cores" ] in
+          Ok (Daemon (Stop (if List.mem "keep-cores" on then Keep_cores else End_cores)))
+      | [ "status" ] ->
+          let* () = allowed [] in
+          Ok (Daemon Status)
+      | [ "run" ] ->
+          let* () = allowed [] in
+          Ok (Daemon Run)
+      | [ "attach" ] ->
+          let* () = allowed [ "session" ] in
+          Ok (Daemon (Attach { session = value "session" }))
+      | [] -> fail (Missing_argument { verb; argument = "start, stop, status, run or attach" })
+      | given :: [] -> fail (Bad_value { flag = "daemon"; value = given; expected = "start, stop, status, run or attach" })
+      | _ :: extra :: _ -> fail (Extra_argument extra))
+  | "open" ->
+      let* () = allowed [ "host"; "json" ] in
+      at_most_one (fun folder -> Ok (Open { folder; host = value "host"; output }))
+  | "close" ->
+      let* () = allowed [ "host" ] in
+      exactly [ "project" ] (fun positional -> Ok (Close { project = List.hd positional; host = value "host" }))
+  | "ls" ->
+      let* () = allowed scoped in
+      exactly [] (fun _ -> Ok (Ls { scope; output }))
+  | "run" ->
+      let* () = allowed ("timeout" :: "wait-person" :: scoped) in
+      let* timeout = seconds (value "timeout") in
+      exactly [ "goal" ] (fun positional ->
+          Ok (Run { goal = List.hd positional; scope; timeout; person = (if List.mem "wait-person" on then Keep_waiting else Give_up); output }))
+  | "attach" | "logs" ->
+      let* () = allowed scoped in
+      exactly [ "goal or agent" ] (fun positional ->
+          let* item = item (List.hd positional) in
+          Ok (if verb = "attach" then Attach { item; scope; output } else Logs { item; scope; output }))
+  | "send" ->
+      let* () = allowed [ "host"; "project" ] in
+      exactly [ "question or agent"; "text" ] (fun positional ->
+          let* recipient =
+            id "a question (q12) or an agent (a7)" [ ('q', fun given -> To_question given); ('a', fun given -> To_agent given) ] (List.hd positional)
+          in
+          Ok (Send { recipient; text = List.nth positional 1; scope }))
+  | "wait" ->
+      let* () = allowed ("timeout" :: scoped) in
+      let* timeout = seconds (value "timeout") in
+      exactly [ "goal" ] (fun positional ->
+          let* goal = id "a goal (g3)" [ ('g', fun given -> given) ] (List.hd positional) in
+          Ok (Wait { goal; scope; timeout; output }))
+  | "stop" ->
+      let* () = allowed [ "host"; "project" ] in
+      exactly [ "goal or agent" ] (fun positional ->
+          let* item = item (List.hd positional) in
+          Ok (Stop { item; scope }))
+  | "permit" ->
+      let* () = allowed [ "host"; "project" ] in
+      exactly [ "consent"; "once, always or deny" ] (fun positional ->
+          let* consent = id "a consent (c42)" [ ('c', fun given -> given) ] (List.hd positional) in
+          let given = List.nth positional 1 in
+          Option.fold
+            ~none:(fail (Bad_value { flag = "grant"; value = given; expected = "once, always or deny" }))
+            ~some:(fun grant -> Ok (Permit { consent; grant; scope }))
+            (List.assoc_opt given grants))
+  | "threads" ->
+      let* () = allowed ("worktree" :: "branch" :: scoped) in
+      exactly [] (fun _ -> Ok (Threads { worktree = value "worktree"; branch = value "branch"; scope; output }))
+  | "thread" ->
+      let* () = allowed scoped in
+      exactly [ "thread" ] (fun positional -> Ok (Thread { thread = List.hd positional; scope; output }))
+  | "usage" ->
+      let* () = allowed scoped in
+      exactly [] (fun _ -> Ok (Usage { scope; output }))
+  | "remote" ->
+      let* () = allowed [ "ssh-config"; "remote-home"; "accept-new"; "jump"; "env"; "json" ] in
+      let* jump =
+        List.fold_right (fun given known -> Result.bind known (fun known -> Result.map (fun hop -> hop :: known) (Target.parse given))) (every "jump") (Ok [])
+      in
+      let* env =
+        List.fold_right
+          (fun given known ->
+            Result.bind known (fun known ->
+                match String.index_opt given '=' with
+                | Some at
+                  when at > 0
+                       && String.for_all
+                            (function 'A' .. 'Z' | 'a' .. 'z' | '_' | '0' .. '9' -> true | _ -> false)
+                            (String.sub given 0 at)
+                       && (match given.[0] with '0' .. '9' -> false | _ -> true)
+                       && String.for_all
+                            (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '.' | '_' | '/' | ':' | '@' | '%' | '+' | '=' | ',' | '-' -> true | _ -> false)
+                            (String.sub given (at + 1) (String.length given - at - 1)) ->
+                    Ok ((String.sub given 0 at, String.sub given (at + 1) (String.length given - at - 1)) :: known)
+                | _ -> fail (Bad_value { flag = "env"; value = given; expected = "NAME=VALUE, the value of letters, digits and . _ / : @ % + = , -" })))
+          (every "env") (Ok [])
+      in
+      let* home =
+        Option.fold ~none:(Ok None)
+          ~some:(fun given ->
+            if given <> "" && String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '.' | '_' | '/' | '-' -> true | _ -> false) given
+            then Ok (Some given)
+            else fail (Bad_value { flag = "remote-home"; value = given; expected = "a folder of letters, digits, . _ / and -" }))
+          (value "remote-home")
+      in
+      exactly [ "destination" ] (fun positional ->
+          let* target = Target.parse (List.hd positional) in
+          Ok
+            (Remote
+               {
+                 remote =
+                   {
+                     target;
+                     config = value "ssh-config";
+                     home;
+                     trust = (if List.mem "accept-new" on then Accept_new else Known_hosts);
+                     jump;
+                     env;
+                   };
+                 output;
+               }))
+  | "hosts" ->
+      let* () = allowed [ "json" ] in
+      exactly [] (fun _ -> Ok (Hosts output))
+  | "disconnect" ->
+      let* () = allowed [] in
+      exactly [ "host" ] (fun positional -> Ok (Disconnect { host = List.hd positional }))
+  | "version" ->
+      let* () = allowed [ "json" ] in
+      exactly [] (fun _ -> Ok (Version output))
+  | "bundle" ->
+      let* () = allowed [] in
+      exactly [ "file" ] (fun positional -> Ok (Bundle { out = List.hd positional }))
+  | other -> fail (Unknown_verb other)
+
+let arguments t =
+  let given flag = Option.fold ~none:[] ~some:(fun value -> [ "--" ^ flag; value ]) in
+  let json = function Json -> [ "--json" ] | Text -> [] in
+  let scope { host; project } = given "host" host @ given "project" project in
+  let item = function Goal id | Agent id -> id in
+  let line verb flags positional =
+    (verb :: flags) @ if List.exists (fun word -> String.starts_with ~prefix:"-" word) positional then "--" :: positional else positional
+  in
+  match t with
+  | Help -> [ "help" ]
+  | Core { project; shell } -> line "core" (given "shell" shell) (Option.to_list project)
+  | Daemon Start -> [ "daemon"; "start" ]
+  | Daemon (Stop End_cores) -> [ "daemon"; "stop" ]
+  | Daemon (Stop Keep_cores) -> [ "daemon"; "stop"; "--keep-cores" ]
+  | Daemon Status -> [ "daemon"; "status" ]
+  | Daemon Run -> [ "daemon"; "run" ]
+  | Daemon (Attach { session }) -> [ "daemon"; "attach" ] @ given "session" session
+  | Open { folder; host; output } -> line "open" (given "host" host @ json output) (Option.to_list folder)
+  | Close { project; host } -> line "close" (given "host" host) [ project ]
+  | Ls { scope = where; output } -> line "ls" (scope where @ json output) []
+  | Run { goal; scope = where; timeout; person; output } ->
+      line "run"
+        (scope where
+        @ given "timeout" (Option.map string_of_int timeout)
+        @ (match person with Keep_waiting -> [ "--wait-person" ] | Give_up -> [])
+        @ json output)
+        [ goal ]
+  | Attach { item = which; scope = where; output } -> line "attach" (scope where @ json output) [ item which ]
+  | Logs { item = which; scope = where; output } -> line "logs" (scope where @ json output) [ item which ]
+  | Send { recipient; text; scope = where } ->
+      line "send" (scope where) [ (match recipient with To_question id | To_agent id -> id); text ]
+  | Wait { goal; scope = where; timeout; output } ->
+      line "wait" (scope where @ given "timeout" (Option.map string_of_int timeout) @ json output) [ goal ]
+  | Stop { item = which; scope = where } -> line "stop" (scope where) [ item which ]
+  | Permit { consent; grant; scope = where } ->
+      line "permit" (scope where) [ consent; fst (List.find (fun (_, known) -> known = grant) grants) ]
+  | Threads { worktree; branch; scope = where; output } ->
+      line "threads" (given "worktree" worktree @ given "branch" branch @ scope where @ json output) []
+  | Thread { thread; scope = where; output } -> line "thread" (scope where @ json output) [ thread ]
+  | Usage { scope = where; output } -> line "usage" (scope where @ json output) []
+  | Remote { remote; output } ->
+      line "remote"
+        (given "ssh-config" remote.config
+        @ given "remote-home" remote.home
+        @ (match remote.trust with Accept_new -> [ "--accept-new" ] | Known_hosts -> [])
+        @ List.concat_map (fun hop -> [ "--jump"; Target.to_string hop ]) remote.jump
+        @ List.concat_map (fun (name, value) -> [ "--env"; name ^ "=" ^ value ]) remote.env
+        @ json output)
+        [ Target.to_string remote.target ]
+  | Hosts output -> "hosts" :: json output
+  | Disconnect { host } -> line "disconnect" [] [ host ]
+  | Version output -> "version" :: json output
+  | Bundle { out } -> line "bundle" [] [ out ]
+
+let json_of_error error =
+  let coded code fields = `Assoc (("code", `String code) :: fields) in
+  match error with
+  | Unknown_verb verb -> coded "unknown_verb" [ ("verb", `String verb) ]
+  | Unknown_flag { verb; flag } -> coded "unknown_flag" [ ("verb", `String verb); ("flag", `String flag) ]
+  | Missing_value flag -> coded "missing_value" [ ("flag", `String flag) ]
+  | Missing_argument { verb; argument } -> coded "missing_argument" [ ("verb", `String verb); ("argument", `String argument) ]
+  | Extra_argument given -> coded "extra_argument" [ ("argument", `String given) ]
+  | Bad_value { flag; value; expected } -> coded "bad_value" [ ("flag", `String flag); ("value", `String value); ("expected", `String expected) ]
+  | Bad_id { expected; given } -> coded "bad_id" [ ("expected", `String expected); ("given", `String given) ]

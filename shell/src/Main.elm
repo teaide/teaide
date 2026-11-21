@@ -14,6 +14,7 @@ import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Html.Keyed
+import Hosts
 import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -67,6 +68,7 @@ type Place
     = OnBoard
     | OnWidgets
     | OnCode
+    | OnHosts
     | OnScreen WidgetId
 
 
@@ -189,6 +191,7 @@ type alias Model =
     , attention : Notices.Attention
     , panel : Panel
     , calls : Int
+    , hosts : Hosts.Model
     }
 
 
@@ -240,6 +243,7 @@ type Msg
     | PromptedGoal
     | Cited Protocol.Citation
     | Pursued Ask.Question
+    | FromHosts Hosts.Msg
 
 
 main : Program Decode.Value Model Msg
@@ -304,6 +308,7 @@ main =
                   , attention = Notices.attention (flag "attention" "here")
                   , panel = PanelShut
                   , calls = 0
+                  , hosts = Hosts.empty
                   }
                 , Cmd.none
                 )
@@ -512,7 +517,10 @@ update msg model =
             ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
-            if String.startsWith "mention:" answered.call then
+            if String.startsWith "hosts:" answered.call then
+                hostsDid (Hosts.answered answered.call (Ok answered.result) model.hosts) model
+
+            else if String.startsWith "mention:" answered.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered answered.call answered.result model.composer) }, Cmd.none )
 
             else if String.startsWith "compose:" answered.call then
@@ -585,7 +593,10 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            if String.startsWith "mention:" refused.call then
+            if String.startsWith "hosts:" refused.call then
+                hostsDid (Hosts.answered refused.call (Err (problemText refused.problem)) model.hosts) model
+
+            else if String.startsWith "mention:" refused.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
 
             else if String.startsWith "compose:" refused.call || String.startsWith "assist:" refused.call then
@@ -1108,8 +1119,18 @@ update msg model =
         Interacted widget path text ->
             ( model, send (Protocol.WidgetEvent { widget = widget, path = Encode.list identity path, text = text }) )
 
+        Go OnHosts ->
+            let
+                ( hosts, commands ) =
+                    Hosts.opened model.hosts
+            in
+            ( { model | place = OnHosts, hosts = hosts }, Cmd.batch (List.map send commands) )
+
         Go place ->
             ( { model | place = place }, Cmd.none )
+
+        FromHosts sub ->
+            hostsDid (Hosts.update sub model.hosts) model
 
         Revealed widget ->
             ( { model | revealed = widget :: List.filter (\seen -> seen /= widget) model.revealed }, Cmd.none )
@@ -1522,6 +1543,23 @@ paletteContext model =
     }
 
 
+hostsDid : ( Hosts.Model, List Protocol.Command, Maybe Hosts.Order ) -> Model -> ( Model, Cmd Msg )
+hostsDid ( hosts, commands, order ) model =
+    let
+        sent =
+            List.map send commands
+    in
+    case order of
+        Just (Hosts.Navigate url) ->
+            ( { model | hosts = hosts }, Cmd.batch (browser (Encode.object [ ( "action", Encode.string "open" ), ( "url", Encode.string url ) ]) :: sent) )
+
+        Just (Hosts.OpenInCode path) ->
+            Tuple.mapSecond (\command -> Cmd.batch (command :: sent)) (update (OpenFile path Nothing Nothing) { model | hosts = hosts })
+
+        Nothing ->
+            ( { model | hosts = hosts }, Cmd.batch sent )
+
+
 here : Model -> Place -> Encode.Value
 here model current =
     let
@@ -1548,6 +1586,9 @@ here model current =
 
                     OnCode ->
                         "code"
+
+                    OnHosts ->
+                        "hosts"
 
                     OnScreen widget ->
                         "widget:" ++ widgetIdToString widget
@@ -2112,6 +2153,9 @@ view model =
                 OnCode ->
                     Nothing
 
+                OnHosts ->
+                    Nothing
+
                 OnScreen widget ->
                     List.head (List.filter (\page -> page.id == widget) pages)
 
@@ -2122,6 +2166,9 @@ view model =
 
                 ( OnCode, _ ) ->
                     OnCode
+
+                ( OnHosts, _ ) ->
+                    OnHosts
 
                 ( _, Just page ) ->
                     OnScreen page.id
@@ -2363,6 +2410,7 @@ view model =
                     (navLink "Agents" OnBoard
                         :: navLink "Widgets" OnWidgets
                         :: navLink "Code" OnCode
+                        :: navLink "Projects" OnHosts
                         :: (if List.isEmpty pages then
                                 []
 
@@ -2389,6 +2437,9 @@ view model =
             [ Html.map FromCode (Html.Lazy.lazy Code.view model.code) ]
          , Html.div [ class "place screen", id "screen" ]
             (case ( current, shown ) of
+                ( OnHosts, _ ) ->
+                    [ Html.map FromHosts (Hosts.view model.hosts) ]
+
                 ( OnWidgets, _ ) ->
                     [ Html.div [ class "w-page" ]
                         [ Widget.pageHeader

@@ -22,6 +22,8 @@ app.ports.browser.subscribe(async (order) => {
   if (order.action === "permission" && "Notification" in window) {
     const state = await Notification.requestPermission();
     app.ports.inbound.send({ tag: "permission", state });
+  } else if (order.action === "open" && /^https?:\/\//.test(order.url)) {
+    window.open(order.url, "_blank", "noopener");
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {
