@@ -419,17 +419,29 @@ A **feed** is a fold over the spaces a person is in, filtered by what they follo
 
 ### 6.1 The replication unit
 
-The unit is a **signed event with a global id**, appended to its space's log. Threads are being built this way now, as grow-only events with globally unique ids and last-writer-wins metadata, synced over `/collab/feed`. The network generalises that to every event kind.
+The unit is a **signed event with a global id**, appended to its space's log. Ask threads already work this way (`core/chat`, decision journal 2026-11-21):
+- ids are ULIDs (`Chat.Ulid`), and a hybrid logical clock (`Chat.Stamp`) orders them;
+- a conversation is a grow-only set of events, and its settings are last-writer-wins registers;
+- shared threads are JSONL sheets in git with a `union` merge, and live events travel over `/collab/feed`.
+
+The network takes the same shape for every event kind, and adds what a second machine needs: an author chain to sync by, and a signature.
 
 ```ocaml
 module Event_id : sig
-  (** An event's global identity: its author and its place in that author's chain. *)
+  (** An event's global identity: a ULID, as Ask threads mint them. *)
+  type t
+
+  val minted : Hlc.t -> Random.State.t -> t
+  val to_string : t -> string
+  val of_string : string -> (t, [> `Event_id of string ]) result
+end
+
+module Position : sig
+  (** Where an event sits in its author's chain: what state vectors count. *)
   type t = private { author : Replica_id.t; counter : int }
 
   val first : Replica_id.t -> t
   val next : t -> t
-  val to_string : t -> string
-  val of_string : string -> (t, [> `Event_id of string ]) result
 end
 
 module Ordering : sig
@@ -447,9 +459,10 @@ module Entry : sig
 
   type t = private {
     id : Event_id.t;
+    chain : Position.t;
     space : Space_id.t;
     deps : Event_id.t list;  (** The heads its author had seen. *)
-    clock : Hlc.t;
+    clock : Hlc.t;  (** [Chat.Stamp]'s clock, shared by every kind. *)
     body : Protocol.body;
     signature : Signature.t;
     placement : placement;
@@ -458,7 +471,7 @@ module Entry : sig
   type refusal =
     | Bad_signature
     | Not_a_member of Replica_id.t
-    | Gap of Event_id.t  (** Its author's previous event is missing. *)
+    | Gap of Position.t  (** Its author's previous event is missing. *)
     | Malformed of Protocol.fault
 
   val authored : Chain.t -> Space_id.t -> deps:Event_id.t list -> Protocol.body -> Chain.t * t
@@ -466,7 +479,8 @@ module Entry : sig
 end
 ```
 
-- **Ids** are an author replica (a device or node key) and a counter in that author's chain. A replica never reuses a counter, so ids are globally unique with no coordination. If the threads work lands another unique id format first, the network adds `(author, counter)` as the sync position in one field. It does not become a second identity.
+- **Identity and position are different things.** The id is a ULID, minted with no coordination, exactly as `Chat.Ulid` is. The position in the author's chain is what makes sync cheap: a state vector says "I have author A up to 41", and a missing event shows up as a gap. Neither replaces the other. `Chat.Ulid` and `Chat.Stamp` move into a shared library when the network is built, so there is one id and one clock.
+- **Replicas are daemons with keys.** Ask threads name a replica by the checkout's id (`checkout` in `.teaide/project.json`) and a person by their local `p1`. On the network the replica is the daemon's device key (section 9.1), and the person is their self-certifying id, which a checkout id then maps to.
 - **Today's `seq`** stays as the local position in a node's own file, so `log.since` and the shell's fold do not change.
 - **Signatures** are by the authoring device's key (Ed25519), so an authority cannot forge a member's event. It can only order or withhold events, and a withheld event shows up as a gap in the author's chain.
 
@@ -476,7 +490,7 @@ Each event kind in `protocol/schema` declares its ordering. Generators already r
 
 | Commutative: folds anywhere, merges offline | Sequenced: takes effect at its position |
 | --- | --- |
-| `comment.added`, thread replies, reactions | `diff.accepted`, `diff.returned`, `merge.resolve` |
+| `comment.added`, thread replies, reactions; Ask threads' `conversation.*` events (`core/chat`) | `diff.accepted`, `diff.returned`, `merge.resolve` |
 | Thread metadata (title, labels, resolved) as last-writer-wins fields | `consent.answered`, `decision.answered`: first answer wins |
 | `person.invited` profile fields | `member.joined`, `member.left`, seat and role changes |
 | `layout.committed` (os.md §3.5: last-writer-wins placements per view id) and layer file versions (one writer: the person) | `cap.granted`, `cap.revoked`, `policy.changed`, `access.granted` |
@@ -512,7 +526,7 @@ This is the y-protocols sync handshake (step 1 with a state vector, step 2 with 
 
 | Object | Semantics |
 | --- | --- |
-| Threads and comments | Grow-only set of comments; last-writer-wins metadata by hybrid clock |
+| Threads, comments and Ask threads | As `core/chat` already does: a grow-only ledger of turns; settings as last-writer-wins registers by (stamp, author, id); a delete counts only from the starter. Shared threads are git sheets with the `union` merge, and live events travel over `/collab/feed`. On the network the feed becomes the space's `Sync` stream, and the author key becomes the person's id |
 | Review decisions, consent answers, merges | Sequenced; first placed wins; later ones fold as too late |
 | File contents | Git, as today: agents' diffs merge into the goal branch under a mutex, and conflicts become `merge.conflicted` in the queue. Live co-editing is Yjs |
 | Process ownership | A lease per process (section 8.4): exactly one node performs its effects per term |
@@ -842,7 +856,7 @@ end
 
 - **One parser, two forms.** `of_uri` resolves os.md's relative form against the current space and workspace, and reads the absolute form as is. `relative` gives back the short form when the address is in the current space. Both round-trip, as os.md asks of `Ref.of_uri`/`to_uri`.
 - **Ids are self-certifying:** `p.` is a person's genesis hash, `n.` a node key's hash, `s.` a space's genesis event hash, `c.` a code bundle's hash. Anyone can check that a record about a space was signed by that space's key, with no registry. AT URIs (`at://<did>/<collection>/<rkey>`) work the same way.
-- **Locally minted ids become event ids.** Ids a daemon mints today (`a7`, `g12`, `c9`) are unique only in one log. Once a space is replicated, an object is named by the global id of the event that created it (section 6.1). os.md's kinds do not change, only the id inside them, which the threads work is already moving to.
+- **Locally minted ids become event ids.** Ids a daemon mints today (`a7`, `g12`, `c9`) are unique only in one log. Once a space is replicated, an object is named by the global id of the event that created it (section 6.1). os.md's kinds do not change, only the id inside them. Ask threads' conversations already have ULID ids.
 - **Ranges shared across machines carry a commit.** Inside one workspace, os.md's lines are enough. A range in a thread or a review that others open later is stored with its version and recomputed through change sets (spec section 2, item 4), so it carries `?at=`.
 - **Foreign objects keep the integration's own path,** as os.md's `Foreign` kind does. The space only says where the threads and capabilities about them live.
 
@@ -1122,7 +1136,7 @@ Two foundations come first, and neither is network work:
 
 | Phase | Needs | What we build | Done when |
 | --- | --- | --- | --- |
-| **N0. Groundwork on one daemon** | The daemon; OS-2; OS-5 | On os.md's process table: `Residence` entries, payers, the budgets of section 4.6, slices and supervision for every movable process. Event envelopes with `(author, counter)` ids, hybrid clocks and an ordering per kind in the schema. The personal space in the daemon's data directory, holding the person's layer file versions and arrangement commits. Code hashes for widgets, layers and packs. teagent requests R-T30–R-T36 (preemption, metering, deterministic kernels, snapshots, digest, tree workspaces, a host-answered shell) | 10,000 idle `Resident` widgets run on a laptop's daemon; one runaway process is killed while its neighbours' outputs stay identical to a run without it; after `kill -9` of the daemon, every resident process comes back from its snapshot and journal to the same model |
+| **N0. Groundwork on one daemon** | The daemon; OS-2; OS-5 | On os.md's process table: `Residence` entries, payers, the budgets of section 4.6, slices and supervision for every movable process. Event envelopes with ULID ids and the shared hybrid clock (from `core/chat`), author chains for sync, and an ordering per kind in the schema. The personal space in the daemon's data directory, holding the person's layer file versions and arrangement commits. Code hashes for widgets, layers and packs. teagent requests R-T30–R-T36 (preemption, metering, deterministic kernels, snapshots, digest, tree workspaces, a host-answered shell) | 10,000 idle `Resident` widgets run on a laptop's daemon; one runaway process is killed while its neighbours' outputs stay identical to a run without it; after `kill -9` of the daemon, every resident process comes back from its snapshot and journal to the same model |
 | **N1a. Self-hosted home node** | N0; OS-9's headless mode | The daemon on the person's own Linux server, headless, reached with `teaide remote`. The laptop's daemon and the server's sync the personal space over `/net/space` inside that SSH connection, so `~/.config/teaide/` and arrangements follow the person. Journals stream; leases; handoff on sleep and takeover on expiry. A compositor attaches to the server's daemon from any device. Toolchain actions go to the laptop, the server itself or CI | Demo 1 runs on a self-hosted node; editing `Person.elm` on the laptop changes the desktop a browser shows from the server within os.md's 500 ms hot-reload budget, plus the sync |
 | **N1b. Hosted fabric** | N1a; OS-9's `Os.Meter` | The same daemon, multi-tenant, on our servers behind a TLS listener and passkeys: tenants by payer, quotas, admission control, hibernation, metering into `Sink`; secrets sealed to the node with consent; no toolchains, no stdio integration servers | Demo 1 runs on the hosted fabric next to 1,000 other tenants' synthetic processes, with metering that adds up |
 | **N2. Team space** | N1b; OS-6 (org workspace, role packs); OS-9 (`Os.Org`, seats and roles) | The org relay as authority of team and org spaces, with a clone of the org workspace repository. Members with identities, seats and roles replacing guest tokens; the authority checking `Os.Org.allows` before it places a sequenced event. The shared review queue, threads, presence, feeds and "while you were away". Native work object events live on the relay between git commits. Invites as capabilities; SSO and SCIM | Two people on two laptops with their home nodes share a review queue: first answer wins across nodes, a Guest's Accept is refused by the authority, an offline comment merges on reconnect, an issue edited by both lands in git through the union merge, presence shows who reviews what |
