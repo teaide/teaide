@@ -1285,7 +1285,14 @@ view handlers parts arrangement current desktop =
                                     )
                                     ++ [ ( "bell"
                                          , Html.button [ class "wb-status-item", attribute "type" "button", attribute "title" ("Notifications: " ++ String.fromInt parts.unread ++ " unread"), attribute "data-status" item.id, Html.Events.onClick handlers.notices ]
-                                            [ Widget.icon "notification" [ class "wb-status-icon" ] ]
+                                            (Widget.icon "notification" [ class "wb-status-icon" ]
+                                                :: (if parts.unread == 0 then
+                                                        []
+
+                                                    else
+                                                        [ Html.span [ class "wb-status-unread" ] [ Html.text (String.fromInt parts.unread) ] ]
+                                                   )
+                                            )
                                          )
                                        ]
                                 )

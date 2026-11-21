@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 
 // Items 1–4 of the gaps' top list on the replay provider: project rules reach agents and are shown, OS notifications
 // (permission, firing while hidden, a click opening the queue, the panel and its unread count), context from
@@ -93,8 +94,10 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
-await page.goto(url);
-await page.waitForSelector("cds-side-nav-link", { state: "attached" });
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
+console.log(`workspace: ${chrome.mode}`);
+await chrome.go(page, "Agents");
 
 const until = async (probe, timeout = 30000) => {
   const deadline = Date.now() + timeout;
@@ -136,7 +139,8 @@ const events = () =>
 const kinds = (kind) => events().filter((event) => event.kind === kind);
 const goals = () => page.evaluate(() => [...document.querySelectorAll(".node.goal")].map((n) => n.id.replace(/^g-/, "")));
 const badge = (selector) => page.evaluate((s) => Number(document.querySelector(`${s} cds-badge-indicator`)?.getAttribute("count") ?? "0"), selector);
-const line = page.locator("#command-line input");
+const unread = () => (chrome.packed ? page.evaluate(() => Number(document.querySelector('[data-status="bell"] .wb-status-unread')?.textContent ?? "0")) : badge("#notifications-action"));
+const line = page.locator(chrome.composerSelector);
 const viewer = await page.evaluate(() => localStorage.getItem("teaide-viewer"));
 
 // 1. Rules: the tools, the widget.
@@ -162,7 +166,7 @@ check(
   (schema.rules ?? []).some((rule) => rule.path === ".teaide/rules/prisma.md" && rule.reason?.tag === "touches" && rule.reason.glob === "prisma/**"),
   JSON.stringify(schema),
 );
-await page.locator("cds-side-nav-link", { hasText: /^\s*Widgets\s*$/ }).click();
+await chrome.go(page, "Widgets");
 check(
   "the Rules widget lists the project's rules",
   !!(await until(async () => /app\/api\/AGENTS\.md/.test(await page.evaluate(() => document.querySelector("#w-Rules")?.innerText ?? "")), 60000)),
@@ -174,7 +178,7 @@ check(
   !!(await until(async () => /is under app\/api\//.test(await page.evaluate(() => document.querySelector("#w-Rules")?.innerText ?? "")), 20000)),
   await page.evaluate(() => document.querySelector("#w-Rules")?.innerText ?? ""),
 );
-await page.locator("cds-side-nav-link", { hasText: /^\s*Agents\s*$/ }).click();
+await chrome.go(page, "Agents");
 
 // 2. Notifications: permission from the header panel, never on load.
 const asked = await page.evaluate(() => Notification.permission);
@@ -190,7 +194,7 @@ check(
 await page.click("#notifications-action");
 
 // 3. Ask mode: a read-only answer with sources, no goal, the mode remembered per viewer.
-await page.locator("#command-line input").click();
+await (await chrome.composer(page)).click();
 await line.fill("Why");
 await page.waitForSelector("#command-panel #command-mode");
 await page.locator("#command-mode cds-content-switcher-item[value=ask]").click();
@@ -228,8 +232,8 @@ check(
 );
 if (shots) await page.screenshot({ path: join(shots, "assist-code.png") });
 await page.reload();
-await page.waitForSelector("cds-side-nav-link", { state: "attached" });
-await page.locator("#command-line input").click();
+await chrome.drawn(page);
+await (await chrome.composer(page)).click();
 await line.fill("x");
 check(
   "after a reload the command line remembers Ask for this viewer",
@@ -239,6 +243,7 @@ await page.locator("#command-mode cds-content-switcher-item[value=goal]").click(
 await until(async () => (await answer("viewer", { viewer })).mode === "goal", 10000);
 
 // 4. A goal with @-mentioned context, rules on the board, notifications while hidden.
+if (chrome.packed) await chrome.go(page, "Agents");
 await line.fill("Fix the posts API crash after the Prisma migration @route");
 check(
   "@ offers the matching file in a Carbon list box",
@@ -307,7 +312,7 @@ check(
   !!(await until(async () => (await titles()).some((title) => /^An agent asks you: .*\[postId\]/.test(title)), 30000)),
   JSON.stringify(await titles()),
 );
-check("the header shows the unread count", (await badge("#notifications-action")) > 0, String(await badge("#notifications-action")));
+check("the header shows the unread count", (await unread()) > 0, String(await unread()));
 await page.evaluate(() => window.teaideNotified.find((n) => /asks you/.test(n.title))?.onclick());
 await page.evaluate(() => window.teaideHide(false));
 check(
@@ -323,7 +328,7 @@ check(
   !!(await until(() => page.evaluate(() => document.querySelectorAll("#notifications-panel .notice-item").length > 0), 5000)),
 );
 if (shots) await page.screenshot({ path: join(shots, "assist-panel.png") });
-check("opening the panel reads them: the unread count goes", !!(await until(async () => (await badge("#notifications-action")) === 0, 10000)));
+check("opening the panel reads them: the unread count goes", !!(await until(async () => (await unread()) === 0, 10000)));
 check("nothing is notified while the page is visible", (await page.evaluate(() => window.teaideNotified.length)) === shownCount);
 await page.locator('#notifications-panel cds-checkbox[data-kind="diff"]').click();
 check(
@@ -367,7 +372,7 @@ check(
   received().some((turn) => /^question: Why does GET \/api\/posts fail on this handler/.test(turn.cue) && /<item kind="selection" path="app\/api\/posts\/route\.ts" first="14" last="39"/.test(turn.system)),
 );
 await page.keyboard.press("Escape");
-await page.locator("cds-side-nav-link", { hasText: "Terminal" }).click();
+await chrome.go(page, "Terminal");
 await until(() => page.evaluate(() => !!document.querySelector("#screen x-terminal .w-terminal-pane:not([hidden]) .xterm-screen")), 20000);
 await until(async () => ((await tool("terminal", "pty_list", {})).payload.result?.sessions ?? []).length > 0, 20000);
 await page.locator("#screen x-terminal .w-terminal-pane:not([hidden]) .xterm-screen").click();
