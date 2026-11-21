@@ -6,7 +6,7 @@ import { language, syntaxTree } from "@codemirror/language";
 import { highlightCode } from "@lezer/highlight";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import { call } from "./tools.js";
-import { offsetOf, placeOf, reveal, replaced } from "./editor.js";
+import { offsetOf, placeOf, revealAt, replaced } from "./editor.js";
 import { valueAt } from "./debug.js";
 
 const look = EditorView.theme({
@@ -165,10 +165,14 @@ const links = StateField.define({
   ],
 });
 
-export const assist = (editor, host) => {
+export const assist = (editor, host, documents) => {
   const emit = (name, detail) => host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true }));
-  const at = (view, position, extra = {}) => ({ path: editor.path, ...placeOf(view.state.doc, position), text: view.state.doc.toString(), ...extra });
-  const ask = (tool, view, position, extra) => call("lsp", tool, at(view, position, extra));
+  const ask = (tool, doc, position, extra = {}) => documents.ask(editor, tool, { ...placeOf(doc, position), ...extra }, doc);
+  const moved = (view, doc, location) => {
+    if (location.path !== editor.path) return location;
+    const changes = documents.since(view, doc);
+    return changes === null ? null : { ...location, ...placeOf(view.state.doc, changes.mapPos(offsetOf(doc, location.line, location.column))) };
+  };
   const wordAt = (view, position) => {
     const line = view.state.doc.lineAt(position);
     const offset = position - line.from;
@@ -195,9 +199,8 @@ export const assist = (editor, host) => {
     if (!context.explicit && typed === null && !/[.>:/"'@<]/.test(before)) return null;
     const from = typed === null ? context.pos : typed.from;
     const prefix = (typed === null ? "" : typed.text).toLowerCase();
-    const view = context.view ?? editor.view;
     const attempt = (left) =>
-      ask("lsp_completion", view, context.pos).catch((problem) =>
+      ask("lsp_completion", context.state.doc, context.pos).catch((problem) =>
         left > 0 && passing.has(code(problem)) && !context.aborted ? new Promise((resolve) => setTimeout(resolve, 500)).then(() => attempt(left - 1)) : null,
       );
     const result = await attempt(4);
@@ -219,15 +222,16 @@ export const assist = (editor, host) => {
   const hover = hoverTooltip(
     async (view, position) => {
       if (editor.holding === "held") return null;
+      const doc = view.state.doc;
       const value = await valueAt(view, position);
       if (value !== null) return value;
-      const result = await quietly(ask("lsp_hover", view, position));
-      if (result === null || !result.contents) return null;
-      const doc = view.state.doc;
+      const result = await quietly(ask("lsp_hover", doc, position));
+      const changes = documents.since(view, doc);
+      if (result === null || !result.contents || changes === null) return null;
       const range = result.range;
       return {
-        pos: range ? offsetOf(doc, range.line, range.column) : position,
-        end: range ? offsetOf(doc, range.endLine, range.endColumn) : position,
+        pos: changes.mapPos(range ? offsetOf(doc, range.line, range.column) : position),
+        end: changes.mapPos(range ? offsetOf(doc, range.endLine, range.endColumn) : position),
         above: true,
         create: () => ({ dom: rendered(view, result.contents) }),
       };
@@ -236,11 +240,13 @@ export const assist = (editor, host) => {
   );
 
   const signature = (view) => {
+    const doc = view.state.doc;
     const position = view.state.selection.main.head;
-    quietly(ask("lsp_signature_help", view, position)).then((result) => {
+    quietly(ask("lsp_signature_help", doc, position)).then((result) => {
       const first = result?.signatures?.[0];
-      if (view.state.selection.main.head !== position) return;
-      view.dispatch({ effects: showSignature.of(first === undefined ? null : { pos: position, signature: first }) });
+      const changes = documents.since(view, doc);
+      if (changes === null || view.state.selection.main.head !== changes.mapPos(position)) return;
+      view.dispatch({ effects: showSignature.of(first === undefined ? null : { pos: changes.mapPos(position), signature: first }) });
     });
   };
 
@@ -263,7 +269,7 @@ export const assist = (editor, host) => {
   const problems = linter(
     async (view) => {
       const doc = view.state.doc;
-      const result = await quietly(call("lsp", "lsp_diagnostics", { path: editor.path, text: doc.toString() }));
+      const result = await quietly(documents.ask(editor, "lsp_diagnostics", {}, doc));
       if (result === null || view.state.doc !== doc) return kept(view);
       if (result.state === "pending") {
         setTimeout(() => view.state.doc === doc && forceLinting(view), 500);
@@ -292,7 +298,7 @@ export const assist = (editor, host) => {
     let timer = 0;
     const fetch = () => {
       const doc = view.state.doc;
-      quietly(call("lsp", "lsp_document_symbols", { path: editor.path, text: doc.toString() })).then((result) => {
+      quietly(documents.ask(editor, "lsp_document_symbols", {}, doc)).then((result) => {
         if (result !== null && view.state.doc === doc) emit("editor-symbols", { path: editor.path, symbols: result.symbols });
       });
     };
@@ -307,22 +313,26 @@ export const assist = (editor, host) => {
     };
   });
 
+  const went = (target) => {
+    if (target.path === editor.path) revealAt(editor, offsetOf(editor.view.state.doc, target.line, target.column));
+    else emit("editor-open", { path: target.path, line: target.line, column: target.column });
+  };
+
+  const located = (view, doc, result) => (result?.locations ?? []).map((location) => moved(view, doc, location)).filter((location) => location !== null);
+
   const definition = (view, position) => {
-    quietly(ask("lsp_definition", view, position)).then((result) => {
-      const target = result?.locations?.[0];
+    const doc = view.state.doc;
+    quietly(ask("lsp_definition", doc, position)).then((result) => {
+      const target = located(view, doc, result)[0];
       if (target !== undefined) went(target);
     });
     return true;
   };
 
-  const went = (target) => {
-    if (target.path === editor.path) reveal(editor, target.line, target.column);
-    else emit("editor-open", { path: target.path, line: target.line, column: target.column });
-  };
-
   const navigate = (tool, title) => (view) => {
-    quietly(ask(tool, view, view.state.selection.main.head)).then((result) => {
-      const found = result?.locations ?? [];
+    const doc = view.state.doc;
+    quietly(ask(tool, doc, view.state.selection.main.head)).then((result) => {
+      const found = located(view, doc, result);
       if (found.length === 1) went(found[0]);
       else if (found.length > 1) editor.peek(title, found);
     });
@@ -338,14 +348,16 @@ export const assist = (editor, host) => {
   };
 
   const peeking = (tool, title) => (view) => {
-    quietly(ask(tool, view, view.state.selection.main.head)).then((result) => editor.peek(title, result?.locations ?? []));
+    const doc = view.state.doc;
+    quietly(ask(tool, doc, view.state.selection.main.head)).then((result) => editor.peek(title, located(view, doc, result)));
     return true;
   };
 
   const hierarchy = (tool, family, direction) => (view) => {
+    const doc = view.state.doc;
     const position = view.state.selection.main.head;
-    const place = { path: editor.path, ...placeOf(view.state.doc, position), family, direction };
-    ask(tool, view, position, { direction }).then(
+    const place = { path: editor.path, ...placeOf(doc, position), family, direction };
+    ask(tool, doc, position, { direction }).then(
       (result) => emit("editor-hierarchy", { ...place, result }),
       (problem) => emit("editor-hierarchy", { ...place, problem: code(problem) ?? "failed" }),
     );
@@ -353,26 +365,28 @@ export const assist = (editor, host) => {
   };
 
   const references = (view) => {
+    const doc = view.state.doc;
     const position = view.state.selection.main.head;
     const symbol = wordAt(view, position).text;
-    quietly(ask("lsp_references", view, position)).then((result) => {
-      if (result !== null) emit("editor-references", { path: editor.path, symbol, locations: result.locations });
+    quietly(ask("lsp_references", doc, position)).then((result) => {
+      if (result !== null) emit("editor-references", { path: editor.path, symbol, locations: located(view, doc, result) });
     });
     return true;
   };
 
   const format = (view) => {
     const doc = view.state.doc;
-    quietly(call("lsp", "lsp_format", { path: editor.path, text: doc.toString() })).then((result) => {
+    quietly(documents.ask(editor, "lsp_format", {}, doc)).then((result) => {
       if (result !== null && view.state.doc === doc) replaced(view, result.text, "input.format");
     });
     return true;
   };
 
   const actions = (view) => {
+    const doc = view.state.doc;
     const position = view.state.selection.main.head;
-    quietly(ask("lsp_code_actions", view, position)).then((result) => {
-      if (result !== null) emit("editor-actions", { path: editor.path, ...placeOf(view.state.doc, position), actions: result.actions });
+    quietly(ask("lsp_code_actions", doc, position)).then((result) => {
+      if (result !== null) emit("editor-actions", { path: editor.path, ...placeOf(doc, position), actions: result.actions });
     });
     return true;
   };
@@ -407,7 +421,7 @@ export const assist = (editor, host) => {
                   const name = (input.value ?? "").trim();
                   close();
                   if (name === "" || name === value.text) return;
-                  quietly(ask("lsp_rename", view, value.from, { newName: name })).then((result) => {
+                  quietly(ask("lsp_rename", view.state.doc, value.from, { newName: name })).then((result) => {
                     if (result !== null) emit("editor-rename", { path: editor.path, from: value.text, to: name, edits: result.edits });
                   });
                 });
@@ -478,13 +492,15 @@ export const assist = (editor, host) => {
     const spotAt = (position) => {
       const node = syntaxTree(view.state).resolveInner(position, 1);
       const line = view.state.doc.lineAt(position);
-      return /String/.test(node.name) && node.to - node.from > 2 && node.from >= line.from && node.to <= line.to
-        ? { from: node.from + 1, to: node.to - 1, text: view.state.sliceDoc(node.from + 1, node.to - 1) }
-        : wordAt(view, position);
+      const spot =
+        /String/.test(node.name) && node.to - node.from > 2 && node.from >= line.from && node.to <= line.to
+          ? { from: node.from + 1, to: node.to - 1, text: view.state.sliceDoc(node.from + 1, node.to - 1) }
+          : wordAt(view, position);
+      return { ...spot, doc: view.state.doc };
     };
     const definitionOf = (spot) => {
       const key = `${spot.from}:${spot.text}`;
-      if (!found.has(key)) found.set(key, quietly(ask("lsp_definition", view, spot.from)).then((result) => result?.locations?.[0] ?? null));
+      if (!found.has(key)) found.set(key, quietly(ask("lsp_definition", spot.doc, spot.from)).then((result) => result?.locations?.[0] ?? null));
       return found.get(key);
     };
     const look = () => {
@@ -496,10 +512,11 @@ export const assist = (editor, host) => {
       probe = spot;
       clearTimeout(timer);
       timer = setTimeout(() => {
+        if (probe !== spot) return;
         definitionOf(spot).then((target) => {
           if (probe !== spot) return;
           if (target === null) return view.state.field(links) !== null && view.dispatch({ effects: linked.of(null) });
-          const doc = view.state.doc;
+          const doc = spot.doc;
           const { from, to } =
             target.origin === undefined
               ? spot
@@ -546,6 +563,7 @@ export const assist = (editor, host) => {
     return {
       update(update) {
         if (update.docChanged) {
+          clearTimeout(timer);
           found.clear();
           files.clear();
           probe = null;

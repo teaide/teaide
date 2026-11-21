@@ -2,7 +2,6 @@ import { EditorView, Decoration, ViewPlugin, WidgetType } from "@codemirror/view
 import { StateField, StateEffect } from "@codemirror/state";
 import { highlightingFor } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
-import { call } from "./tools.js";
 import { offsetOf, placeOf } from "./editor.js";
 
 const look = EditorView.theme({
@@ -121,11 +120,11 @@ const ranged = (fetch, margin, delay) =>
     },
   );
 
-export const assist = (editor) => {
+export const assist = (editor, documents) => {
   const quietly = (promise) => promise.catch(() => null);
   const fetchHints = (view, span, doc) => {
     if (view.state.field(shownHints) !== "on") return;
-    quietly(call("lsp", "lsp_inlay_hints", { path: editor.path, text: doc.toString(), ...span })).then((result) => {
+    quietly(documents.ask(editor, "lsp_inlay_hints", span, doc)).then((result) => {
       if (result === null || view.state.doc !== doc) return;
       const ranges = result.hints.map((hint) =>
         Decoration.widget({ widget: new Hint(hint.label, hint.kind), side: hint.kind === "parameter" ? -1 : 1 }).range(offsetOf(doc, hint.line, hint.column)),
@@ -134,7 +133,7 @@ export const assist = (editor) => {
     });
   };
   const fetchTokens = (view, span, doc) =>
-    quietly(call("lsp", "lsp_semantic_tokens", { path: editor.path, text: doc.toString(), ...span })).then((result) => {
+    quietly(documents.ask(editor, "lsp_semantic_tokens", span, doc)).then((result) => {
       if (result === null || view.state.doc !== doc) return;
       const ranges = [];
       for (const token of result.tokens) {
@@ -167,7 +166,7 @@ export const assist = (editor) => {
             if (view.state.field(occurrences).size > 0) view.dispatch({ effects: lit.of(Decoration.none) });
             return;
           }
-          quietly(call("lsp", "lsp_document_highlight", { path: editor.path, ...placeOf(doc, selection.head), text: doc.toString() })).then((result) => {
+          quietly(documents.ask(editor, "lsp_document_highlight", placeOf(doc, selection.head), doc)).then((result) => {
             if (result === null || view.state.doc !== doc || view.state.selection.main.head !== selection.head) return;
             const ranges = result.highlights
               .map((found) => ({ from: offsetOf(doc, found.line, found.column), to: offsetOf(doc, found.endLine, found.endColumn), kind: found.kind }))

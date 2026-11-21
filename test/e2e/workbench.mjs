@@ -327,6 +327,25 @@ await goTo(shownIn(2), cnLine, 18);
 await palette("Show type hierarchy: supertypes");
 check("a language server without type hierarchies says so", await settled(() => /cannot show this hierarchy/.test(document.querySelector("#code-hierarchy-problem")?.getAttribute("subtitle") ?? ""), null, 15000));
 
+const errorsBefore = errors.length;
+await inView(shownIn(2), "view.dispatch({ selection: { anchor: view.state.doc.length } }); view.focus();");
+await page.keyboard.press("Enter");
+await page.keyboard.type("// typed at the end, then taken back", { delay: 10 });
+const typedAt = await inView(shownIn(2), "const box = view.coordsAtPos(view.state.doc.length - 4); return { x: box.left, y: (box.top + box.bottom) / 2 };");
+await page.mouse.move(typedAt.x, typedAt.y);
+await inView(
+  shownIn(2),
+  "const held = { metaKey: arg === 'Meta', ctrlKey: arg === 'Control' }; window.dispatchEvent(new KeyboardEvent('keydown', { key: arg, ...held })); view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', keyCode: 90, ...held, bubbles: true, cancelable: true }));",
+  mod,
+);
+await page.waitForTimeout(300);
+await page.evaluate((key) => window.dispatchEvent(new KeyboardEvent("keyup", { key })), mod);
+check(
+  "⌘ pressed over typed text that the undo takes away asks nothing past the end of the document",
+  errors.length === errorsBefore && !(await textOf(shownIn(2))).includes("taken back"),
+  JSON.stringify(errors.slice(errorsBefore, errorsBefore + 2)),
+);
+
 await page.mouse.click(800, 10);
 await page.keyboard.press(`${mod}+Shift+P`);
 await page.waitForSelector("#finder", { timeout: 5000 });

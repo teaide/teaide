@@ -329,8 +329,9 @@ export const placeOf = (doc, position) => {
   return { line: found.number, column: [...found.text.slice(0, position - found.from)].length + 1 };
 };
 
-export const reveal = (editor, line, column) => {
-  const position = offsetOf(editor.view.state.doc, line, column);
+export const reveal = (editor, line, column) => revealAt(editor, offsetOf(editor.view.state.doc, line, column));
+
+export const revealAt = (editor, position) => {
   editor.view.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: "center" }) });
   if (editor.view.dom.getClientRects().length > 0) editor.view.focus();
 };

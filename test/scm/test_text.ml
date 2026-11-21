@@ -1,5 +1,11 @@
 let failures = ref 0
 
+(** What reaches the core for one document, in the order it arrives. *)
+type arrival =
+  | Typed of int * string  (** An editor's buffer at this stamp. *)
+  | Read of string  (** The file on disk. *)
+  | Let_go of int  (** The editor let go at this stamp. *)
+
 let check name ok =
   if not ok then incr failures;
   Printf.printf "%s  %s\n" (if ok then "ok  " else "FAIL") name
@@ -59,6 +65,41 @@ let () =
   in
   let print_place (text, { Lsp_text.line; column }) = Printf.sprintf "%S at %d:%d" text line column in
   let count = Pbt.count 2000 in
+  let arrived arrivals =
+    let checked (held, ok) step =
+      let fits =
+        match (held, step) with
+        | None, Lsp_document.Opened opened -> opened.version = 1
+        | Some (held : Lsp_document.t), Lsp_document.Changed { before; after } -> before == held.text && after.version = held.version + 1
+        | Some held, Kept kept -> kept.version = held.version && kept.text == held.text
+        | None, (Changed _ | Kept _) | Some _, Opened _ -> false
+      in
+      (Some (Lsp_document.held step), ok && fits)
+    in
+    List.fold_left
+      (fun ((held, ok) as state) arrival ->
+        match arrival with
+        | Typed (stamp, text) -> checked state (Lsp_document.step held (Stamped stamp) text)
+        | Read text -> checked state (Lsp_document.step held Unstamped text)
+        | Let_go stamp -> ( match Lsp_document.release held stamp with Closed -> (None, ok) | Untouched -> state))
+      (None, true) arrivals
+  in
+  let newest arrivals =
+    Option.map snd
+      (List.fold_left
+         (fun newest arrival ->
+           match arrival with
+           | Typed (stamp, text) when Option.fold ~none:true ~some:(fun (best, _) -> stamp > best) newest -> Some (stamp, text)
+           | Typed _ | Read _ | Let_go _ -> newest)
+         None arrivals)
+  in
+  let printed arrivals =
+    String.concat ", "
+      (List.map
+         (function
+           | Typed (stamp, text) -> Printf.sprintf "%d %S" stamp text | Read text -> Printf.sprintf "disk %S" text | Let_go stamp -> Printf.sprintf "let go at %d" stamp)
+         arrivals)
+  in
   Pbt.run
     [
       Test.make ~name:"lines are split where LSP splits them: \\n, \\r\\n and a lone \\r" ~count ~print:(Printf.sprintf "%S") Pbt.utf8
@@ -109,4 +150,43 @@ let () =
           let from = byte_of text first and until = byte_of text last in
           Lsp_text.replaced (Lsp_text.of_string text) [ (first, last, insert) ]
           = String.sub text 0 from ^ insert ^ String.sub text until (String.length text - until));
+      Test.make ~name:"the changes sent while undoing and redoing an edit history bring the server to each text" ~count
+        ~print:(fun (base, edits, moves) -> Printf.sprintf "%S, %d edits, %d moves" base (List.length edits) (List.length moves))
+        Gen.(triple Pbt.utf8 (list_size (int_range 1 8) (triple nat nat_small Pbt.utf8)) (list_size (int_range 1 20) (oneof_list [ `Undo; `Redo ])))
+        (fun (base, edits, moves) ->
+          let edited text (at, removed, inserted) =
+            let starts = Array.of_list (characters text @ [ String.length text ]) in
+            let first = at mod Array.length starts in
+            let last = min (Array.length starts - 1) (first + removed) in
+            String.sub text 0 starts.(first) ^ inserted ^ String.sub text starts.(last) (String.length text - starts.(last))
+          in
+          let history = Array.of_list (List.rev (List.fold_left (fun texts edit -> edited (List.hd texts) edit :: texts) [ base ] edits)) in
+          let _, walked =
+            List.fold_left
+              (fun (at, texts) move ->
+                let at = match move with `Undo -> max 0 (at - 1) | `Redo -> min (Array.length history - 1) (at + 1) in
+                (at, history.(at) :: texts))
+              (Array.length history - 1, [])
+              moves
+          in
+          let texts = Array.to_list history @ List.rev walked in
+          List.for_all2 (fun held text -> applied held text = text) (List.filteri (fun index _ -> index < List.length texts - 1) texts) (List.tl texts));
+      Test.make ~name:"whatever order an editor's texts and disk reads arrive in, the server keeps the newest stamp's text" ~count ~print:printed
+        Gen.(
+          list_size (int_range 1 10) (pair bool Pbt.utf8) >>= fun made ->
+          shuffle_list (List.mapi (fun index (typed, text) -> if typed then Typed (index + 1, text) else Read text) made))
+        (fun arrivals ->
+          let held, ok = arrived arrivals in
+          ok && Option.fold ~none:true ~some:(fun text -> Option.map (fun (held : Lsp_document.t) -> held.text.text) held = Some text) (newest arrivals));
+      Test.make ~name:"an editor that let go and opened the file again keeps its newest text, whenever the letting go arrives" ~count ~print:printed
+        Gen.(
+          pair (list_size (int_range 0 5) Pbt.utf8) (list_size (int_range 0 5) Pbt.utf8) >>= fun (before, after) ->
+          let gone = List.length before in
+          pair (shuffle_list (List.mapi (fun index text -> Typed (index + 1, text)) before))
+            (shuffle_list (Let_go gone :: List.mapi (fun index text -> Typed (gone + index + 1, text)) after))
+          |> map (fun (earlier, later) -> earlier @ later))
+        (fun arrivals ->
+          let held, ok = arrived arrivals in
+          let reopened = List.filter (function Typed (stamp, _) -> List.exists (function Let_go gone -> stamp > gone | Typed _ | Read _ -> false) arrivals | Read _ | Let_go _ -> false) arrivals in
+          ok && Option.map (fun (held : Lsp_document.t) -> held.text.text) held = newest reopened);
     ]

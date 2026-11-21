@@ -118,8 +118,8 @@ let lsp () =
                     let uri = Lsp_uri.of_path file in
                     Result.map (fun document -> { session; uri; document }) (Lsp_session.sync session ~uri ~language:id
                          ~revision:
-                           (Option.fold ~none:Lsp_session.Unstamped
-                              ~some:(fun stamp -> Lsp_session.Stamped stamp)
+                           (Option.fold ~none:Lsp_document.Unstamped
+                              ~some:(fun stamp -> Lsp_document.Stamped stamp)
                               (Yojson.Safe.Util.to_int_option (Yojson.Safe.Util.member "revision" arguments)))
                          text))))))
   in
@@ -888,6 +888,33 @@ let lsp () =
                              (List.init (List.length ranges) Fun.id)
                              (Ok [])))
                 | _ -> Error (`Lsp (Unsupported { server = opened.session.name; meth = "ocamllsp/typeEnclosing" })))));
+      };
+      {
+        name = "lsp_sync";
+        about =
+          "Hands an editor's buffer to the file's language server before a request about another file, so that the request sees \
+           it; an older stamp than the server holds changes nothing.";
+        access = Tool.Reads;
+        fields = [ path; Tool.required "text" `String "The file's current unsaved text"; revision ];
+        run = (fun arguments -> Result.map_error failure (Result.map (fun opened -> `Assoc [ ("path", `String (shown opened.uri)) ]) (touch arguments)));
+      };
+      {
+        name = "lsp_release";
+        about = "An editor no longer holds the file: its language server drops the buffer and reads the file on disk again.";
+        access = Tool.Reads;
+        fields = [ path; Tool.required "revision" `Integer "The stamp when the editor let go; a buffer stamped later stays" ];
+        run =
+          (fun arguments ->
+            Result.map_error failure
+              (Result.bind (Tool.argument arguments "path") (fun path ->
+                   Result.bind (Result.map_error (fun failure -> `Tool failure) (Tool.given_number arguments "revision")) (fun stamp ->
+                       Result.bind (located path) (fun file ->
+                           Result.bind (Lsp_language.of_path path) (fun (language, _) ->
+                               Result.map
+                                 (fun () -> `Assoc [ ("path", `String path) ])
+                                 (match !(List.assoc language states) with
+                                 | Running session -> Lsp_session.release session ~uri:(Lsp_uri.of_path file) ~stamp
+                                 | Idle | Broken _ -> Ok ())))))));
       };
       {
         name = "lsp_status";

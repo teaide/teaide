@@ -16,14 +16,6 @@ type error =
   | Silent of { server : string; meth : string; seconds : float }  (** No answer to the method in time. *)
   | Unready of { server : string; cause : error; tail : string option }  (** Initialization failed. *)
 
-(** Where a text sent to the server comes from. *)
-type revision =
-  | Stamped of int  (** An editor's buffer at this stamp; an older stamp never replaces a newer one. *)
-  | Unstamped  (** The file on disk, or a caller that keeps no order. *)
-
-(** A document the server holds: the version last sent, its text, and the newest editor stamp it has seen. *)
-type document = { version : int; text : Lsp_text.t; stamp : int }
-
 (** Diagnostics a server published, with the text they were published for. *)
 type report = { source : string; found : Yojson.Safe.t list }
 
@@ -47,7 +39,7 @@ type t = {
   mutable health : health;
   mutable capabilities : Yojson.Safe.t;
   mutable server : string option;
-  documents : (string, document) Hashtbl.t;
+  documents : (string, Lsp_document.t) Hashtbl.t;
   diagnostics : (string, report) Hashtbl.t;
   answers : (int, awaited) Hashtbl.t;  (** Requests in flight. *)
   timings : (string, float list) Hashtbl.t;  (** The last answers' round trips per method, in seconds, newest first. *)
@@ -238,8 +230,8 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
               let uri = Lsp_json.text (Lsp_json.member "uri" params) in
               Option.iter
                 (fun held ->
-                  if Option.value ~default:held.version (Lsp_json.number (Lsp_json.member "version" params)) = held.version then
-                    Hashtbl.replace t.diagnostics uri { source = held.text.Lsp_text.text; found = Lsp_json.items (Lsp_json.member "diagnostics" params) })
+                  if Option.value ~default:held.Lsp_document.version (Lsp_json.number (Lsp_json.member "version" params)) = held.version then
+                    Hashtbl.replace t.diagnostics uri { source = held.Lsp_document.text.Lsp_text.text; found = Lsp_json.items (Lsp_json.member "diagnostics" params) })
                 (Hashtbl.find_opt t.documents uri)
           | `String meth, ((`Int _ | `String _) as id) ->
               let result =
@@ -365,7 +357,7 @@ let health t =
 let diagnostics t uri ~seconds =
   let fresh () =
     Option.bind (Hashtbl.find_opt t.documents uri) (fun held ->
-        Option.bind (Hashtbl.find_opt t.diagnostics uri) (fun report -> if report.source = held.text.Lsp_text.text then Some report.found else None))
+        Option.bind (Hashtbl.find_opt t.diagnostics uri) (fun report -> if report.source = held.Lsp_document.text.Lsp_text.text then Some report.found else None))
   in
   let deadline = Unix.gettimeofday () +. seconds in
   Mutex.protect t.lock (fun () ->
@@ -394,42 +386,44 @@ let diagnostics t uri ~seconds =
         (wait deadline))
 
 let sync t ~uri ~language ~revision text =
-  let fresh = Lsp_text.of_string text in
   Mutex.protect t.writing (fun () ->
-      let held = Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri) in
-      let seen = Option.fold ~none:0 ~some:(fun held -> held.stamp) held in
-      let stamp = match revision with Stamped stamp -> max stamp seen | Unstamped -> seen in
-      let change version message params =
-        Mutex.protect t.lock (fun () -> Hashtbl.replace t.documents uri { version; text = fresh; stamp });
-        Result.map (fun () -> fresh) (notify t message params)
-      in
-      match (held, revision) with
-      | Some held, Stamped given when given < held.stamp -> Ok held.text
-      | Some held, _ when held.text.Lsp_text.text = text ->
-          Mutex.protect t.lock (fun () -> Hashtbl.replace t.documents uri { held with stamp });
-          Ok held.text
-      | Some held, _ ->
-          change (held.version + 1) "textDocument/didChange"
-            (`Assoc
-               [
-                 ("textDocument", `Assoc [ ("uri", `String uri); ("version", `Int (held.version + 1)) ]);
-                 ( "contentChanges",
-                   `List
-                     [
-                       (match Lsp_json.member "textDocumentSync" t.capabilities with
-                       | `Int 2 -> Lsp_text.changed held.text text
-                       | `Assoc _ as sync when Lsp_json.member "change" sync = `Int 2 -> Lsp_text.changed held.text text
-                       | _ -> `Assoc [ ("text", `String text) ]);
-                     ] );
-               ])
-      | None, _ ->
-          change 1 "textDocument/didOpen"
-            (`Assoc
-               [
-                 ( "textDocument",
-                   `Assoc [ ("uri", `String uri); ("languageId", `String language); ("version", `Int 1); ("text", `String text) ] );
-               ]))
+      let step = Lsp_document.step (Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri)) revision text in
+      let held = Lsp_document.held step in
+      Mutex.protect t.lock (fun () -> Hashtbl.replace t.documents uri held);
+      Result.map
+        (fun () -> held.text)
+        (match step with
+        | Kept _ -> Ok ()
+        | Changed { before; after } ->
+            notify t "textDocument/didChange"
+              (`Assoc
+                 [
+                   ("textDocument", `Assoc [ ("uri", `String uri); ("version", `Int after.version) ]);
+                   ( "contentChanges",
+                     `List
+                       [
+                         (match Lsp_json.member "textDocumentSync" t.capabilities with
+                         | `Int 2 -> Lsp_text.changed before text
+                         | `Assoc _ as sync when Lsp_json.member "change" sync = `Int 2 -> Lsp_text.changed before text
+                         | _ -> `Assoc [ ("text", `String text) ]);
+                       ] );
+                 ])
+        | Opened opened ->
+            notify t "textDocument/didOpen"
+              (`Assoc
+                 [
+                   ( "textDocument",
+                     `Assoc [ ("uri", `String uri); ("languageId", `String language); ("version", `Int opened.version); ("text", `String text) ] );
+                 ])))
 
-let text t uri = Mutex.protect t.lock (fun () -> Option.map (fun held -> held.text) (Hashtbl.find_opt t.documents uri))
+let release t ~uri ~stamp =
+  Mutex.protect t.writing (fun () ->
+      match Lsp_document.release (Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri)) stamp with
+      | Closed ->
+          Mutex.protect t.lock (fun () -> Hashtbl.remove t.documents uri);
+          notify t "textDocument/didClose" (`Assoc [ ("textDocument", `Assoc [ ("uri", `String uri) ]) ])
+      | Untouched -> Ok ())
+
+let text t uri = Mutex.protect t.lock (fun () -> Option.map (fun held -> held.Lsp_document.text) (Hashtbl.find_opt t.documents uri))
 
 let timings t = Mutex.protect t.lock (fun () -> Hashtbl.fold (fun meth taken found -> (meth, taken) :: found) t.timings [])

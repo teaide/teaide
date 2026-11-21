@@ -1,4 +1,6 @@
-(copy_files# ../../integrations/{tool,files,files_search,git,lsp_text,lsp_json}.ml)
+(copy_files# ../../integrations/{tool,files,files_search,git,lsp_text,lsp_json,lsp_document}.ml)
+
+(copy_files# ../../integrations/lsp_document.mli)
 
 (tests
  (names test_hunks test_search test_text pbt_search pbt_hunks pbt_churn)

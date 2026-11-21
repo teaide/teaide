@@ -24,7 +24,7 @@ const esbuild = (await import(pathToFileURL(join(root, "shell/node_modules/esbui
 const bundle = join(mkdtempSync(join(tmpdir(), "teaide-pbt-")), "editor.mjs");
 await esbuild.build({
   stdin: {
-    contents: `export { offsetOf, placeOf, lineBreakOf, textOf } from "./editor.js"; export { EditorState } from "@codemirror/state"; export * as Y from "yjs";`,
+    contents: `export { offsetOf, placeOf, lineBreakOf, textOf } from "./editor.js"; export { registry } from "./documents.js"; export { EditorState, ChangeSet } from "@codemirror/state"; export { history, undo, redo } from "@codemirror/commands"; export * as Y from "yjs";`,
     resolveDir: join(root, "elements/js"),
   },
   nodePaths: [join(root, "shell/node_modules")],
@@ -45,6 +45,11 @@ const shell = () => new Function(`${connect.slice(from, until)}\nreturn { patche
 const results = [];
 const property = (name, arbitrary, predicate) => {
   const outcome = fc.check(fc.property(arbitrary, predicate), { numRuns: runs, seed });
+  results.push(!outcome.failed);
+  console.log(outcome.failed ? `FAIL  ${name}\n${fc.defaultReportMessage(outcome)}` : `ok    ${name}`);
+};
+const asyncProperty = async (name, arbitrary, predicate) => {
+  const outcome = await fc.check(fc.asyncProperty(arbitrary, predicate), { numRuns: runs, seed });
   results.push(!outcome.failed);
   console.log(outcome.failed ? `FAIL  ${name}\n${fc.defaultReportMessage(outcome)}` : `ok    ${name}`);
 };
@@ -135,6 +140,181 @@ property("a file opened in the editor and saved untouched keeps its bytes, CRLF 
   const doc = editor.EditorState.create({ doc: text }).doc;
   return editor.textOf(doc, editor.lineBreakOf(text)) === text;
 });
+
+const editing = fc.oneof(
+  { weight: 4, arbitrary: fc.record({ kind: fc.constant("type"), at: fc.nat(), removed: fc.nat(4), inserted: fc.array(piece, { maxLength: 4 }).map((pieces) => pieces.join("")) }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constantFrom("undo", "redo") }) },
+);
+const edited = (view, op) => {
+  const state = view.state;
+  let transaction = null;
+  if (op.kind === "type") {
+    const from = op.at % (state.doc.length + 1);
+    transaction = state.update({ changes: { from, to: Math.min(state.doc.length, from + op.removed), insert: op.inserted }, userEvent: "input.type" });
+  } else (op.kind === "undo" ? editor.undo : editor.redo)({ state, dispatch: (made) => (transaction = made) });
+  if (transaction === null) return null;
+  view.state = transaction.state;
+  return { docChanged: transaction.docChanged, startState: state, state: transaction.state, changes: transaction.changes };
+};
+const quiet = { later: () => null, cancel: () => {} };
+
+property(
+  "an answer about an older state of the document maps into the current one, never past its end, and an untouched character keeps its place",
+  fc.tuple(
+    text,
+    fc.array(
+      fc.oneof(
+        { weight: 4, arbitrary: editing },
+        { weight: 2, arbitrary: fc.record({ kind: fc.constant("ask"), at: fc.nat() }) },
+        { weight: 2, arbitrary: fc.record({ kind: fc.constant("answer"), which: fc.nat() }) },
+      ),
+      { maxLength: 40 },
+    ),
+  ),
+  ([initial, ops]) => {
+    const documents = editor.registry(() => new Promise(() => {}), quiet);
+    const view = { state: editor.EditorState.create({ doc: initial, extensions: [editor.history()] }) };
+    const watcher = documents.watch({ path: "a.ts" }, view);
+    const asked = [];
+    return ops.every((op) => {
+      if (op.kind === "ask") {
+        const doc = view.state.doc;
+        const place = editor.placeOf(doc, op.at % (doc.length + 1));
+        asked.push({ doc, offset: editor.offsetOf(doc, place.line, place.column) });
+        return true;
+      }
+      if (op.kind === "answer") {
+        if (asked.length === 0) return true;
+        const [{ doc, offset }] = asked.splice(op.which % asked.length, 1);
+        const changes = documents.since(view, doc);
+        if (changes === null) return false;
+        const now = view.state.doc;
+        const mapped = changes.mapPos(offset);
+        editor.placeOf(now, mapped);
+        const kept = offset === doc.length || changes.touchesRange(offset, offset + 1) !== false || doc.sliceString(offset, offset + 1) === now.sliceString(mapped, mapped + 1);
+        return mapped >= 0 && mapped <= now.length && (doc !== now || mapped === offset) && kept;
+      }
+      const update = edited(view, op);
+      if (update !== null) watcher.update(update);
+      return true;
+    });
+  },
+);
+
+property(
+  "positions mapped through random change sets, one by one or composed, stay inside the document and keep their order",
+  fc.tuple(text, fc.array(fc.record({ at: fc.nat(), removed: fc.nat(6), inserted: fc.array(piece, { maxLength: 3 }).map((pieces) => pieces.join("")) }), { maxLength: 12 }), fc.nat()),
+  ([initial, edits, probe]) => {
+    let state = editor.EditorState.create({ doc: initial });
+    const start = state.doc;
+    const steps = edits.map((edit) => {
+      const from = edit.at % (state.doc.length + 1);
+      const transaction = state.update({ changes: { from, to: Math.min(state.doc.length, from + edit.removed), insert: edit.inserted } });
+      state = transaction.state;
+      return transaction.changes;
+    });
+    const composed = steps.reduce((all, step) => all.compose(step), editor.ChangeSet.empty(start.length));
+    const position = probe % (start.length + 1);
+    return [-1, 1].every((side) => {
+      const ways = [(at) => composed.mapPos(at, side), (at) => steps.reduce((now, step) => step.mapPos(now, side), at)];
+      return ways.every((mapped) => mapped(position) >= 0 && mapped(position) <= state.doc.length && mapped(Math.max(0, position - 1)) <= mapped(position));
+    });
+  },
+);
+
+await asyncProperty(
+  "a request about one file reaches the server after the newest text of every other open file, and a quiet page leaves the server with every open file's text",
+  fc.tuple(
+    fc.scheduler(),
+    fc.array(text, { minLength: 2, maxLength: 3 }),
+    fc.array(
+      fc.oneof(
+        { weight: 5, arbitrary: fc.record({ kind: fc.constant("edit"), file: fc.nat(2), op: editing }) },
+        { weight: 2, arbitrary: fc.record({ kind: fc.constant("ask"), file: fc.nat(2) }) },
+        { weight: 4, arbitrary: fc.record({ kind: fc.constant("deliver") }) },
+        { weight: 2, arbitrary: fc.record({ kind: fc.constant("tick") }) },
+        { weight: 1, arbitrary: fc.record({ kind: fc.constantFrom("close", "rebuild"), file: fc.nat(2) }) },
+      ),
+      { maxLength: 40 },
+    ),
+  ),
+  async ([scheduler, initial, ops]) => {
+    const disk = initial.map((content, index) => [`f${index}.ts`, editor.EditorState.create({ doc: content }).doc.toString()]);
+    const server = new Map();
+    const shown = new Map(disk.map(([path, content]) => [path, [content]]));
+    const timers = new Set();
+    const wrong = [];
+    let clock = 0;
+    const held = (path) => server.get(path)?.text ?? new Map(disk).get(path);
+    const handled = (tool, args) => {
+      const before = server.get(args.path);
+      if (tool === "lsp_release") {
+        if (before !== undefined && before.stamp <= args.revision) server.delete(args.path);
+        return {};
+      }
+      if (before === undefined || before.stamp <= args.revision) server.set(args.path, { stamp: args.revision, text: args.text });
+      for (const [path, from] of args.probe ?? []) if (!shown.get(path).slice(from).includes(held(path))) wrong.push(`${tool} on ${args.path} saw ${JSON.stringify(held(path))} for ${path}`);
+      return {};
+    };
+    const documents = editor.registry((tool, args) => scheduler.schedule(Promise.resolve(tool)).then(() => handled(tool, args)), {
+      clock: () => (clock += 1),
+      later: (act) => {
+        const timer = { act };
+        timers.add(timer);
+        return timer;
+      },
+      cancel: (timer) => timers.delete(timer),
+    });
+    const opened = (path, state) => {
+      const view = { state };
+      return { editor: { path }, view, watcher: documents.watch({ path }, view) };
+    };
+    const files = disk.map(([path, content]) => opened(path, editor.EditorState.create({ doc: content, extensions: [editor.history()] })));
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    for (const op of ops) {
+      const index = (op.file ?? 0) % files.length;
+      const [path, content] = disk[index];
+      if (files[index] === null && (op.kind === "edit" || op.kind === "ask")) {
+        files[index] = opened(path, editor.EditorState.create({ doc: content, extensions: [editor.history()] }));
+        shown.get(path).push(content);
+      }
+      const file = files[index];
+      if (op.kind === "edit") {
+        const update = edited(file.view, op.op);
+        if (update !== null) {
+          file.watcher.update(update);
+          if (update.docChanged) shown.get(path).push(update.state.doc.toString());
+        }
+      } else if (op.kind === "ask") {
+        const probe = files.filter((other) => other !== null && other !== file).map((other) => [other.editor.path, shown.get(other.editor.path).length - 1]);
+        documents.ask(file.editor, "lsp_definition", { probe }, file.view.state.doc).catch((problem) => wrong.push(String(problem)));
+      } else if (op.kind === "deliver") {
+        if (scheduler.count() > 0) await scheduler.waitOne();
+      } else if (op.kind === "tick") {
+        for (const timer of [...timers]) {
+          timers.delete(timer);
+          timer.act();
+        }
+      } else if (file !== null) {
+        file.watcher.destroy();
+        files[index] = op.kind === "rebuild" ? { ...file, watcher: documents.watch(file.editor, file.view) } : null;
+        if (op.kind === "close") shown.get(path).push(content);
+      }
+      await settle();
+    }
+    for (let round = 0; round < 10 && (timers.size > 0 || scheduler.count() > 0); round += 1) {
+      for (const timer of [...timers]) {
+        timers.delete(timer);
+        timer.act();
+      }
+      await settle();
+      await scheduler.waitAll();
+      await settle();
+    }
+    const stale = files.filter((file) => file !== null && held(file.editor.path) !== file.view.state.doc.toString()).map((file) => file.editor.path);
+    return wrong.length === 0 && stale.length === 0;
+  },
+);
 
 const Y = editor.Y;
 const bytes = (encoded) => Uint8Array.from(Buffer.from(encoded, "base64"));

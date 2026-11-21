@@ -188,6 +188,7 @@ const busy = latencies.map((latency) => latency.busy);
 console.log(`keystrokes traced: ${latencies.length}, main-thread work p95 ${percentile(busy, 0.95)?.toFixed(2)} ms, max ${Math.max(...busy).toFixed(2)} ms; input to paint p50 ${percentile(wall, 0.5)?.toFixed(2)} ms, p95 ${percentile(wall, 0.95)?.toFixed(2)} ms`);
 check("every keystroke was traced to a paint", latencies.length >= 50, String(latencies.length));
 budget("keystroke to paint in the pack's editor, input to painted frame (p95)", percentile(wall, 0.95), 16);
+await page.keyboard.press(`${mod}+z`);
 
 // a tab moved to the front of its group, kept across a reload
 const order = () => page.evaluate(() => [...document.querySelectorAll("#code-tabs cds-tab")].map((tab) => tab.getAttribute("value")));
