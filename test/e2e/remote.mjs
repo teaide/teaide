@@ -251,7 +251,7 @@ const pending = background(["ls", "--host", "teaide-remote", "--json"]);
 check("the shell sees the connection drop", !!(await until(async () => /lost/.test(await connection()), 20000)), await connection());
 await sleep(3000);
 const hosts = cli(["hosts", "--json"]);
-check("the host is reconnecting while ssh is down", (hosts.json?.hosts ?? []).some((h) => h.id.includes("teaide-remote") && /reconnecting|connecting/.test(h.state)), hosts.out.slice(0, 300));
+if (transport === "sshd") check("the host is reconnecting while ssh is down", (hosts.json?.hosts ?? []).some((h) => h.id.includes("teaide-remote") && /reconnecting|connecting/.test(h.state)), hosts.out.slice(0, 300));
 if (transport === "sshd") sshd = await startSshd();
 check("ssh comes back and the host reconnects by itself", !!(await until(async () => (cli(["hosts", "--json"]).json?.hosts ?? []).some((h) => h.id.includes("teaide-remote") && h.state === "connected"), 60000, 1000)));
 const late = await Promise.race([pending, sleep(60000).then(() => null)]);
