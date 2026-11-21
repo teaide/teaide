@@ -431,7 +431,7 @@ await page.locator('.wb-view[data-view="explorer"] x-naming input').press("Enter
 check("Enter creates the file on disk and opens it", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/pack-note.ts", null, 15000) && existsSync(join(project, "lib/pack-note.ts")));
 const paneMenu = async (label) => {
   await page.locator('.wb-pane-header cds-overflow-menu').first().click();
-  await page.locator("cds-overflow-menu-item, cds-menu-item", { hasText: label }).first().click();
+  await page.locator(".wb-pane-header :is(cds-overflow-menu-item, cds-menu-item)", { hasText: label }).first().click();
 };
 await paneMenu("Rename");
 check("Rename types the new name in place", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"] cds-tree-node[data-branch="lib/pack-note.ts"] x-naming'), null, 10000));
