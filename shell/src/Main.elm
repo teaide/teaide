@@ -1625,11 +1625,40 @@ rearranged layout changes model =
 
 compositor : Model -> Widget.Compositor Msg
 compositor model =
+    let
+        composing placeholder =
+            Html.div [ class "wb-composer" ]
+                [ Composer.view (Code.diagnoses model.code) Composed model.composer
+                , Html.div [ class "wb-composer-box" ]
+                    [ Html.node "cds-textarea"
+                        [ id "pack-composer"
+                        , class "wb-composer-field"
+                        , attribute "placeholder" placeholder
+                        , attribute "rows" "2"
+                        , attribute "label-text" "Goal or question for the agents"
+                        , attribute "hide-label" ""
+                        , property "value" (Encode.string model.draft)
+                        , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
+                        , Html.Events.preventDefaultOn "keydown" (composerKeys model)
+                        ]
+                        []
+                    , Html.div [ class "wb-composer-bar" ]
+                        [ Html.node "cds-icon-button"
+                            [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", Html.Events.onClick (Drafted (model.draft ++ "@")) ]
+                            [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
+                        , Html.span [ class "wb-spacer" ] []
+                        , Html.node "cds-icon-button"
+                            [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", id "pack-send", Html.Events.onClick Submitted ]
+                            [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
+                        ]
+                    ]
+                ]
+    in
     { kept = \key -> Arrange.kept "" key model.arrangement
     , resized = \key told text -> Resplit key text (Maybe.map (\program -> program text) told)
     , act = Acted
     , ruled = ruling model.board
-    , composer = composing model
+    , composer = composing
     }
 
 
@@ -1800,36 +1829,6 @@ ruling board decision =
 
         Widget.Deny consent ->
             waitingConsent consent "danger--tertiary" "Deny"
-
-
-composing : Model -> String -> Html Msg
-composing model placeholder =
-    Html.div [ class "wb-composer" ]
-        [ Composer.view (Code.diagnoses model.code) Composed model.composer
-        , Html.div [ class "wb-composer-box" ]
-            [ Html.node "cds-textarea"
-                [ id "pack-composer"
-                , class "wb-composer-field"
-                , attribute "placeholder" placeholder
-                , attribute "rows" "2"
-                , attribute "label-text" "Goal or question for the agents"
-                , attribute "hide-label" ""
-                , property "value" (Encode.string model.draft)
-                , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
-                , Html.Events.preventDefaultOn "keydown" (composerKeys model)
-                ]
-                []
-            , Html.div [ class "wb-composer-bar" ]
-                [ Html.node "cds-icon-button"
-                    [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", Html.Events.onClick (Drafted (model.draft ++ "@")) ]
-                    [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
-                , Html.span [ class "wb-spacer" ] []
-                , Html.node "cds-icon-button"
-                    [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", id "pack-send", Html.Events.onClick Submitted ]
-                    [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
-                ]
-            ]
-        ]
 
 
 packView : Model -> String -> List (Html Msg)

@@ -388,22 +388,6 @@ placeOf viewId layout =
         )
 
 
-visibilityOf : String -> Layout -> Arrangement -> Visibility
-visibilityOf dockName layout arrangement =
-    Maybe.withDefault
-        (case dockName of
-            "left" ->
-                layout.frame.left.shown
-
-            "right" ->
-                layout.frame.right.shown
-
-            _ ->
-                layout.frame.bottom.shown
-        )
-        (Arrange.visibility layout.name dockName arrangement)
-
-
 showing : String -> Layout -> List Change
 showing viewId layout =
     Maybe.withDefault [] (Maybe.map (\place -> [ Picked place.stack viewId, Toggled place.dock Shown ]) (placeOf viewId layout))
@@ -417,8 +401,22 @@ hiding viewId layout =
 toggling : String -> Layout -> Arrangement -> List Change
 toggling key layout arrangement =
     let
+        visibilityOf dockName =
+            Maybe.withDefault
+                (case dockName of
+                    "left" ->
+                        layout.frame.left.shown
+
+                    "right" ->
+                        layout.frame.right.shown
+
+                    _ ->
+                        layout.frame.bottom.shown
+                )
+                (Arrange.visibility layout.name dockName arrangement)
+
         flipped dockName =
-            case visibilityOf dockName layout arrangement of
+            case visibilityOf dockName of
                 Shown ->
                     [ Toggled dockName Hidden ]
 
@@ -432,7 +430,7 @@ toggling key layout arrangement =
         Maybe.withDefault []
             (Maybe.map
                 (\place ->
-                    case ( visibilityOf place.dock layout arrangement, Maybe.withDefault place.default (Arrange.picked layout.name place.stack arrangement) == key ) of
+                    case ( visibilityOf place.dock, Maybe.withDefault place.default (Arrange.picked layout.name place.stack arrangement) == key ) of
                         ( Shown, True ) ->
                             [ Toggled place.dock Hidden ]
 
@@ -586,20 +584,10 @@ view handlers parts arrangement layout desktop =
                         (List.map
                             (\each ->
                                 ( each.id
-                                , Html.div
-                                    (class "wb-view"
-                                        :: attribute "data-view" each.id
-                                        :: (if each.id == chosen then
-                                                []
-
-                                            else
-                                                [ attribute "hidden" "" ]
-                                           )
-                                    )
-                                    [ Widget.view (Tuple.second (content each)) ]
+                                , Html.div [ class "wb-view", attribute "data-view" each.id ] [ Widget.view (Tuple.second (content each)) ]
                                 )
                             )
-                            found
+                            (List.filter (\each -> each.id == chosen) found)
                         )
 
                 actions =

@@ -15,11 +15,11 @@ type documents = { groups : Protocol.tab_group list; focused : int }
 type t = { sheets : sheet Names.t; documents : documents option }
 type error = Malformed of string
 
-let blank = { sizes = Names.empty; shown = Names.empty; picks = Names.empty; marks = Names.empty }
 let empty = { sheets = Names.empty; documents = None }
 
 let apply ~layout (change : Protocol.layout_change) t =
   let changed change =
+    let blank = { sizes = Names.empty; shown = Names.empty; picks = Names.empty; marks = Names.empty } in
     { t with sheets = Names.update layout (fun sheet -> Some (change (Option.value ~default:blank sheet))) t.sheets }
   in
   match change with

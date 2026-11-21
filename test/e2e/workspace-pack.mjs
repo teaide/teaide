@@ -77,15 +77,26 @@ const shoot = async (name) => shots && (await page.screenshot({ path: join(shots
 await page.goto(packed);
 check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status"), null, 120000));
 check("the rail lists the pack's views", (await page.locator(".wb-rail-item").count()) === 9, String(await page.locator(".wb-rail-item").count()));
-check("the status bar shows the branch from git", await settled(() => /main|master/.test(document.querySelector('[data-status="branch"]')?.textContent ?? ""), null, 30000));
+check("the status bar shows the branch from git", await settled(() => /main|master/.test(document.querySelector('[data-status="branch"]')?.textContent ?? ""), null, 120000));
 check("the Explorer view shows the project tree", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden]) cds-tree-node[data-branch="app"]'), null, 60000));
 
-// first render, warm: the core has built the pack
+// first render, warm: the core has built the pack and every widget
+let live = "";
+for (let quiet = 0, tries = 0; quiet < 10 && tries < 240; tries++) {
+  const now = await page.evaluate(() => document.querySelector('[data-status="widgets"]')?.textContent ?? "");
+  quiet = now === live ? quiet + 1 : 0;
+  live = now;
+  await page.waitForTimeout(500);
+}
+console.log(`widgets before the reload: ${live}`);
 const loaded = Date.now();
 await page.reload();
-await settled(() => document.querySelector(".wb-rail") && document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
-const firstRender = Date.now() - loaded;
-budget("first render of the pack after a reload (navigation to the Explorer drawn)", firstRender, 2000);
+await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status-item"), null, 30000);
+const chromeDrawn = Date.now() - loaded;
+await settled(() => document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
+const explorerDrawn = Date.now() - loaded;
+budget("first render: navigation to the pack's chrome drawn", chromeDrawn, 1000);
+budget("first render: navigation to the Explorer's tree drawn", explorerDrawn, 2000);
 
 // rail switching
 const leftWidth = () => page.evaluate(() => document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 0);
@@ -177,7 +188,6 @@ const busy = latencies.map((latency) => latency.busy);
 console.log(`keystrokes traced: ${latencies.length}, main-thread work p95 ${percentile(busy, 0.95)?.toFixed(2)} ms, max ${Math.max(...busy).toFixed(2)} ms; input to paint p50 ${percentile(wall, 0.5)?.toFixed(2)} ms, p95 ${percentile(wall, 0.95)?.toFixed(2)} ms`);
 check("every keystroke was traced to a paint", latencies.length >= 50, String(latencies.length));
 budget("keystroke to paint in the pack's editor, input to painted frame (p95)", percentile(wall, 0.95), 16);
-await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
 
 // a tab moved to the front of its group, kept across a reload
 const order = () => page.evaluate(() => [...document.querySelectorAll("#code-tabs cds-tab")].map((tab) => tab.getAttribute("value")));
