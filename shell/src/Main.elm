@@ -4098,9 +4098,21 @@ card folds all sight hosted =
         key =
             property "key" (Encode.string (Protocol.widgetIdToString hosted.id))
 
+        waiting =
+            ( hosted.title
+            , Html.node "x-lazy" [ key, property "sight" (Encode.string "seen") ] [ Widget.surface (Protocol.widgetIdToString hosted.id), Html.div [ class "cds--skeleton__placeholder w-unseen" ] [] ]
+            , []
+            )
+
         ( title, content, comments ) =
-            case sight of
-                Seen ->
+            case ( sight, hosted.tree, hosted.shown ) of
+                ( Seen, Nothing, Building ) ->
+                    waiting
+
+                ( Seen, Nothing, Board.Live ) ->
+                    waiting
+
+                ( Seen, _, _ ) ->
                     let
                         ( named, widget ) =
                             case drawn { folds = folds, all = all, compositor = Nothing } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
@@ -4115,7 +4127,7 @@ card folds all sight hosted =
                     , [ Html.node "x-comments" [ property "target" (Encode.string ("widget:" ++ Protocol.widgetIdToString hosted.id)) ] [] ]
                     )
 
-                Unseen ->
+                ( Unseen, _, _ ) ->
                     ( hosted.title
                     , Html.node "x-lazy"
                         [ key, property "sight" (Encode.string "unseen"), Html.Events.on "lazy-visible" (Decode.succeed (Revealed hosted.id)) ]
