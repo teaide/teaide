@@ -2131,7 +2131,16 @@ packView model name =
             ]
     in
     Widget.surface id_
-        :: (case Maybe.map (\hosted -> ( hosted.shown, hosted.tree )) (Dict.get id_ model.board.hosted) of
+        :: List.filterMap
+            (\( widget, pack ) ->
+                if pack == name && String.startsWith (id_ ++ "Layout") widget then
+                    Just (Widget.surface widget)
+
+                else
+                    Nothing
+            )
+            (Dict.toList model.board.packs)
+        ++ (case Maybe.map (\hosted -> ( hosted.shown, hosted.tree )) (Dict.get id_ model.board.hosted) of
         Just ( Broken failure, _ ) ->
             [ Html.div [ class "wb-waiting" ]
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]

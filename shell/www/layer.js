@@ -145,6 +145,11 @@ customElements.define(
       }
     }
     connectedCallback() {
+      if (Object.hasOwn(this, "rect")) {
+        const early = this.rect;
+        delete this.rect;
+        this.rect = early;
+      }
       this.show(this.wanted);
       if (this.listening) return;
       this.listening = true;

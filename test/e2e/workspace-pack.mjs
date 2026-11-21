@@ -51,9 +51,10 @@ mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 const logged = (kind) => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter((line) => line.includes(`"kind":"${kind}"`));
 
+const config = mkdtempSync(join(tmpdir(), "teaide-config-"));
 const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
   stdio: ["ignore", "pipe", "inherit"],
-  env: { ...process.env, TEAIDE_DEMO_WORLD: "taxonomy" },
+  env: { ...process.env, TEAIDE_DEMO_WORLD: "taxonomy", TEAIDE_CONFIG: config },
 });
 process.on("exit", () => child.kill());
 process.on("uncaughtException", (error) => {
@@ -69,6 +70,8 @@ const foreign = [];
 const sent = [];
 page.on("pageerror", (e) => errors.push(`${e}\n${e.stack ?? ""}`));
 page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
+const ptySockets = [];
+page.on("websocket", (socket) => new URL(socket.url()).pathname.startsWith("/pty") && ptySockets.push(socket.url()));
 page.on("websocket", (socket) => socket.on("framesent", (frame) => sent.push({ at: Date.now(), socket: new URL(socket.url()).pathname, payload: String(frame.payload) })));
 const cdp = await page.context().newCDPSession(page);
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
@@ -297,6 +300,134 @@ await switchTo("Screens");
 check("the Screens layout shows the widgets panel", await settled(() => document.querySelector(".wb")?.dataset.layout === "Screens" && !!document.querySelector('.wb-view[data-view="widgets"]:not([hidden])'), null, 10000));
 await switchTo("Code");
 check("back to the Code layout, its dock sizes are its own", await settled(() => document.querySelector(".wb")?.dataset.layout === "Code", null, 10000));
+
+// the surface layer: an editor tab moved to another group keeps its element, its text and its undo history
+const editorOf = (key) => `.wb-layer > [data-surface="tab:${key}"] x-editor`;
+const inEditor = (key, body, arg) => page.evaluate(({ selector, body, arg }) => new Function("view", "arg", body)(document.querySelector(`${selector} .cm-content`).cmTile.root.view, arg), { selector: editorOf(key), body, arg });
+await page.locator('.code-group[data-group="1"] cds-tab[value="components/ui/button.tsx"]').click();
+await settled((selector) => !!document.querySelector(`${selector} .cm-content`)?.cmTile, editorOf("components/ui/button.tsx"), 15000);
+const original = await inEditor("components/ui/button.tsx", "return view.state.doc.toString()");
+await page.evaluate((selector) => {
+  window.keptEditor = document.querySelector(selector);
+}, editorOf("components/ui/button.tsx"));
+await inEditor("components/ui/button.tsx", "view.dispatch({ selection: { anchor: 0 } }); view.focus()");
+await page.keyboard.type("// kept across groups\n");
+await page.locator('.code-group[data-group="1"] cds-tab[value="app/api/posts/route.ts"]').click();
+await page.keyboard.press(`${mod}+Backslash`);
+check("⌘\\ splits the pack's editor area into a second group", await settled(() => document.querySelectorAll(".wb-editors .code-group").length === 2, null, 5000));
+await page.locator('.code-group[data-group="1"] cds-tab[value="components/ui/button.tsx"]').dragTo(page.locator('.code-group[data-group="2"] cds-tabs'));
+check(
+  "a tab dragged onto the other group moves there",
+  await settled(() => !!document.querySelector('.code-group[data-group="2"] cds-tab[value="components/ui/button.tsx"]') && !document.querySelector('.code-group[data-group="1"] cds-tab[value="components/ui/button.tsx"]'), null, 5000),
+);
+check("the moved editor is the same element: nothing was recreated", await page.evaluate((selector) => document.querySelector(selector) === window.keptEditor && window.keptEditor.isConnected, editorOf("components/ui/button.tsx")));
+check(
+  "the moved editor sits over its slot in the second group",
+  await settled(() => {
+    const slot = document.querySelector('.code-group[data-group="2"] x-slot:not([hidden])')?.getBoundingClientRect();
+    const surface = document.querySelector('.wb-layer > [data-surface="tab:components/ui/button.tsx"]')?.getBoundingClientRect();
+    return !!slot && !!surface && slot.width > 100 && Math.abs(slot.left - surface.left) <= 1 && Math.abs(slot.top - surface.top) <= 1 && Math.abs(slot.width - surface.width) <= 1;
+  }, null, 5000),
+);
+await inEditor("components/ui/button.tsx", "view.focus()");
+for (let tries = 0; tries < 6 && (await inEditor("components/ui/button.tsx", "return view.state.doc.toString()")) !== original; tries++) await page.keyboard.press(`${mod}+z`);
+check("undo in the moved editor takes back what was typed before the move", (await inEditor("components/ui/button.tsx", "return view.state.doc.toString()")) === original);
+await switchTo("Review");
+await switchTo("Code");
+check("switching layouts and back keeps the editor's element", await settled((selector) => document.querySelector(selector) === window.keptEditor, editorOf("components/ui/button.tsx"), 5000));
+
+// a view moved to another dock keeps its element; the terminal its session
+const ptyBefore = ptySockets.length;
+await page.evaluate(() => {
+  window.keptTerminal = document.querySelector('.wb-layer > [data-surface="view:terminal"] x-terminal');
+});
+const committedBefore = sent.filter((frame) => frame.payload.includes('"kind":"layout.commit"')).length;
+await page.locator('.wb-stack-tabbed [data-view-menu="terminal"]').click();
+await page.locator('.wb-stack-tabbed [data-view-menu="terminal"] cds-menu-item[label="Move to the right dock"]').click();
+check("the view menu moves the terminal to the right dock", await settled(() => document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, 5000));
+check("the moved terminal is the same element", await page.evaluate(() => !!window.keptTerminal && document.querySelector('.wb-layer > [data-surface="view:terminal"] x-terminal') === window.keptTerminal));
+check("the moved terminal attached no new pty", ptySockets.length === ptyBefore, `${ptyBefore} → ${ptySockets.length}`);
+await page.waitForTimeout(300);
+const movedCommits = sent.filter((frame) => frame.payload.includes('"kind":"layout.commit"')).length - committedBefore;
+check("moving a view is one gesture and one commit", movedCommits === 1, String(movedCommits));
+await page.locator('.wb-stack-tabbed cds-tab[data-view="problems"]').dragTo(page.locator('.wb-stack[data-view-drop="left"] .wb-pane-header'));
+check("a bottom tab dragged onto the left dock's header moves the view there", await settled(() => document.querySelector('.wb-stack[data-view-drop="left"] .wb-pane-title')?.textContent === "Problems", null, 5000));
+
+// maximize and restore
+const leftBefore = await leftWidth();
+await page.locator(".wb-stack-tabbed .wb-tab-strip").dblclick({ position: { x: 400, y: 10 } });
+check("a double click on the bottom panel's strip maximizes it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "bottom" && (document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 1) === 0, null, 5000));
+await page.locator(".wb-stack-tabbed .wb-tab-strip").dblclick({ position: { x: 400, y: 10 } });
+check("a second double click restores every pane to its size", await settled((width) => document.querySelector(".wb")?.dataset.maximized === "" && Math.abs((document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 0) - width) <= 2, leftBefore, 5000), `${leftBefore} → ${await leftWidth()}`);
+
+// a view floating over the workbench, moved by its header and kept across a reload
+await page.locator('.wb-stack[data-view-drop="left"] [data-view-menu="problems"]').click();
+await page.locator('.wb-stack[data-view-drop="left"] [data-view-menu="problems"] cds-menu-item[label="Float"]').click();
+check("Float puts the view in a panel over the workbench", await settled(() => !!document.querySelector('.wb-float[data-view="problems"]'), null, 5000));
+const handle = await page.locator('.wb-float[data-view="problems"] .wb-float-handle').boundingBox();
+await page.mouse.move(handle.x + 40, handle.y + 12);
+await page.mouse.down();
+for (let step = 1; step <= 10; step++) await page.mouse.move(handle.x + 40 + step * 12, handle.y + 12 + step * 6);
+await page.mouse.up();
+const floated = await page.evaluate(() => document.querySelector('.wb-float[data-view="problems"]')?.getBoundingClientRect().toJSON());
+check("the floating panel moves with its header", Math.abs(floated.x - handle.x - 120) <= 2, `${handle.x} → ${floated.x}`);
+check(
+  "the floating view's surface sits inside its panel",
+  await settled(() => {
+    const panel = document.querySelector('.wb-float[data-view="problems"]')?.getBoundingClientRect();
+    const surface = document.querySelector('.wb-layer > [data-surface="view:problems"]')?.getBoundingClientRect();
+    return !!panel && !!surface && surface.left >= panel.left && surface.right <= panel.right + 1 && surface.top > panel.top && surface.bottom <= panel.bottom + 1;
+  }, null, 5000),
+);
+await page.waitForTimeout(800);
+await page.reload();
+await settled(() => document.querySelector(".wb-rail") && document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
+check("after a reload the terminal is still in the right dock", await settled(() => document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, 15000));
+check("after a reload the floating view is where it was let go", await settled((x) => Math.abs((document.querySelector('.wb-float[data-view="problems"]')?.getBoundingClientRect().x ?? 0) - x) <= 2, floated.x, 15000));
+
+// another desktop of the same person gets the placements, not the documents; a tablet keeps its own arrangement
+const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const desktop = await other.newPage();
+desktop.on("pageerror", (e) => errors.push(`second desktop: ${e}`));
+await desktop.goto(packed);
+check("a second desktop of the same person shows the terminal where the person moved it", await desktop.waitForFunction(() => document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, { timeout: 60000 }).then(() => true, () => false));
+check("a second desktop has its own documents", await desktop.evaluate(() => !document.querySelector('cds-tab[value="components/ui/button.tsx"]')));
+const tablet = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+tablet.on("pageerror", (e) => errors.push(`tablet: ${e}`));
+await tablet.goto(`${packed}&form=tablet&arrangement=workbench`);
+check(
+  "a tablet keeps its own arrangement: the terminal where the pack put it",
+  await tablet.waitForFunction(() => !!document.querySelector('.wb-stack-tabbed cds-tab[data-view="terminal"]') && !document.querySelector('.wb-float[data-view="problems"]'), null, { timeout: 60000 }).then(() => true, () => false),
+);
+await tablet.locator('.wb-stack-tabbed [data-view-menu]').first().click();
+await tablet.locator('.wb-stack-tabbed cds-menu-item[label="Maximize"]').first().click();
+await tablet.waitForFunction(() => document.querySelector(".wb")?.dataset.maximized === "bottom", null, { timeout: 5000 }).catch(() => null);
+await page.waitForTimeout(1500);
+check("the tablet's maximize does not reach the desktop", await page.evaluate(() => document.querySelector(".wb")?.dataset.maximized === ""));
+await other.close();
+await tablet.context().close();
+
+// Save layout as code: the arrangement becomes an Elm layout in the person's layer, which the pack then draws
+await page.locator("#layout-menu").click();
+await page.locator('cds-header-menu-item[data-layout-action="save"]').click();
+const savedFile = join(config, "packs", "classic-ide", "ClassicIdeLayoutCode.elm");
+let saved = "";
+for (let tries = 0; tries < 50 && saved === ""; tries++) {
+  saved = existsSync(savedFile) ? readFileSync(savedFile, "utf8") : "";
+  if (saved === "") await page.waitForTimeout(200);
+}
+check("Save layout as code writes the layout into the person's layer", /module ClassicIdeLayoutCode exposing/.test(saved) && /right = .*"terminal"/.test(saved), saved.split("\n").find((line) => line.includes("right =")) ?? `no file; toasts: ${await page.evaluate(() => [...document.querySelectorAll("cds-toast-notification")].map((toast) => toast.getAttribute("subtitle") ?? toast.textContent).join(" | "))}`);
+check("the saved layout puts the floating view back in its default place", /"problems"/.test(saved.split("\n").find((line) => line.includes("bottom =")) ?? ""));
+check("the core builds the saved layout as a program of the pack", await settled(() => true, null, 100).then(async () => {
+  for (let tries = 0; tries < 150; tries++) {
+    if (logged("pack.installed").some((line) => line.includes("ClassicIdeLayoutCode"))) return true;
+    await page.waitForTimeout(200);
+  }
+  return false;
+}));
+await page.locator("#layout-menu").click();
+await page.locator('cds-header-menu-item[data-layout-action="reset"]').click();
+check("after Reset the floating view is gone and the saved code keeps the terminal in the right dock", await settled(() => !document.querySelector('.wb-float[data-view="problems"]') && document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, 30000));
 await page.setViewportSize({ width: 1920, height: 1080 });
 await page.waitForTimeout(1000);
 await shoot("code-1920");

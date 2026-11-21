@@ -32,6 +32,11 @@ const arrangement = () => {
   if (asked === "mobile" || asked === "workbench") return asked;
   return coarse.matches || narrow.matches ? "mobile" : "workbench";
 };
+const form = () => {
+  const asked = params.get("form");
+  if (asked === "desktop" || asked === "tablet" || asked === "phone") return asked;
+  return coarse.matches ? (narrow.matches ? "phone" : "tablet") : "desktop";
+};
 const theme = () => {
   const asked = params.get("theme");
   if (asked === "g10" || asked === "g100") return asked;
@@ -59,7 +64,7 @@ const channel = TeaideDisplay.create({
 TeaideDisplay.channel = channel;
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, form: coarse.matches ? (narrow.matches ? "phone" : "tablet") : "desktop", workspace, permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { viewer, form: form(), workspace, permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });

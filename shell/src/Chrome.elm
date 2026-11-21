@@ -352,7 +352,7 @@ gridDecoder =
 {-| A named layout of the desktop with the person's arrangement on top: where every view stands now.
 -}
 type alias Scene =
-    { layout : Layout, placed : Placement.Placed }
+    { layout : Layout, declared : List String, placed : Placement.Placed }
 
 
 scene : String -> Arrangement -> Desktop msg -> Maybe Scene
@@ -360,6 +360,7 @@ scene name arrangement desktop =
     Maybe.map
         (\layout ->
             { layout = layout
+            , declared = List.map .id desktop.views
             , placed =
                 Placement.effective (List.map .id desktop.views)
                     (Arrange.placements layout.name arrangement)
@@ -511,7 +512,7 @@ zooming pane current arrangement =
         [ Maximized pane ]
 
 
-{-| The scene as the frame a pack writes (the wire shape of `Desktop.Frame`): each stack showing what the person picked, each split weighted by the sizes the person left, each dock at its size and shown or not, the centre opening the given documents. Floating views have no place in a frame and are left out.
+{-| The scene as the frame a pack writes (the wire shape of `Desktop.Frame`): each stack showing what the person picked, each split weighted by the sizes the person left, each dock at its size and shown or not, the centre opening the given documents. A frame has no floating views, so a floating view goes back to where it stood before it floated.
 -}
 saved : Scene -> Arrangement -> List Widget.Ref -> Encode.Value
 saved current arrangement center =
@@ -521,6 +522,21 @@ saved current arrangement center =
 
         frame =
             current.layout.frame
+
+        placed =
+            Placement.effective current.declared
+                (List.filter
+                    (\( _, place ) ->
+                        case place of
+                            Placement.InStack _ _ ->
+                                True
+
+                            Placement.Floating _ ->
+                                False
+                    )
+                    (Arrange.placements name arrangement)
+                )
+                { left = frame.left.grid, right = frame.right.grid, bottom = frame.bottom.grid }
 
         strings =
             Encode.list Encode.string
@@ -599,9 +615,9 @@ saved current arrangement center =
     Encode.object
         [ ( "rail", strings frame.rail )
         , ( "foot", strings frame.foot )
-        , ( "left", dock "left" "frame" frame.left current.placed.left )
-        , ( "right", dock "right" "frame" frame.right current.placed.right )
-        , ( "bottom", dock "bottom" "center" frame.bottom current.placed.bottom )
+        , ( "left", dock "left" "frame" frame.left placed.left )
+        , ( "right", dock "right" "frame" frame.right placed.right )
+        , ( "bottom", dock "bottom" "center" frame.bottom placed.bottom )
         , ( "center"
           , Encode.list identity
                 [ Encode.string "Documents"
