@@ -313,7 +313,17 @@ document handlers layout arrangement board diffId =
             Html.node "x-review"
                 [ class "wb-review", attribute "data-review-id" diffId ]
                 [ Html.div [ class "wb-review-bar" ]
-                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text (String.fromInt (List.length changed) ++ " files") ]
+                    [ Html.span [ class "cds--type-body-compact-01 wb-review-count" ]
+                        [ Html.text
+                            (String.fromInt (List.length changed)
+                                ++ (if List.length changed == 1 then
+                                        " file"
+
+                                    else
+                                        " files"
+                                   )
+                            )
+                        ]
                     , Html.span [ class "wb-review-stat cds--type-code-01" ]
                         [ Html.span [ class "tone-good" ] [ Html.text ("+" ++ String.fromInt (Tuple.first totals)) ]
                         , Html.text " "

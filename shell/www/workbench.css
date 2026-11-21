@@ -63,9 +63,14 @@
 
 /* Content drawn in a pane loses the page chrome it has on a screen: no page header, no 16 px inset, no tiles */
 .wb-view .cds--page-header { display: none; }
-.wb-view .w-page-body { padding: 0; }
-.wb-view .cds--css-grid--narrow { padding-inline: 0; margin-inline: 0; }
+.wb-view .w-page-body { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
 .wb-view .w-page-fill { padding: 0; gap: 0; }
+/* A pack's own content: rows run edge to edge with their own 16 px inset; text, bars and buttons take the same inset */
+.wb-view > .cds--stack-vertical { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
+.wb-view .cds--stack-vertical > :is(.cds--type-heading-compact-01, .cds--type-body-compact-01, .cds--type-heading-03, .cds--progress-bar, .cds--stack-horizontal, cds-inline-notification) { padding-inline: var(--cds-spacing-05); }
+.wb-view .cds--stack-vertical > cds-inline-notification { margin-inline: var(--cds-spacing-05); padding-inline: 0; }
+.wb-view .w-callout { margin-inline: var(--cds-spacing-05); }
+.wb-view > .cds--stack-vertical > .wb-composer:last-child { margin-block-end: calc(-1 * var(--cds-spacing-05)); }
 
 /* Rows: xs (24 px), the icon in a 16 px column, a second line in label-01, a fact at the right in code-01 */
 .wb .w-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--wb-row); padding: var(--cds-spacing-01) var(--cds-spacing-03) var(--cds-spacing-01) var(--cds-spacing-05); cursor: default; }
@@ -126,6 +131,7 @@
 /* Review: a 40 px bar of what is compared and the decision, then every file in one scroller with sticky headers */
 .wb-review { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
 .wb-review-bar { flex: none; display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); overflow: hidden; }
+.wb-review-count, .wb-review-stat { white-space: nowrap; }
 .wb-review-position { color: var(--cds-text-secondary); white-space: nowrap; margin-inline-start: var(--cds-spacing-03); }
 .wb-review-spacer { flex: 1 1 auto; }
 .wb-review-files { flex: 1 1 0; min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-layer-01); outline: none; }

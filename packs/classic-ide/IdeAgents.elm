@@ -210,7 +210,7 @@ view model =
                                     Widget.callout Widget.Error "Merge conflict" [ Widget.text decision.title, Widget.act (Palette "") "Open the review queue" ]
                     in
                     Widget.column
-                        ([ Widget.heading
+                        ([ Widget.label
                             (if String.isEmpty agent.parent then
                                 "Plan the goal"
 
@@ -240,7 +240,7 @@ view model =
                     , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
                     ]
                 , Widget.column
-                    [ Widget.heading goal.text
+                    [ Widget.label goal.text
                     , Widget.muted
                         (String.join " · "
                             (List.filter (not << String.isEmpty)

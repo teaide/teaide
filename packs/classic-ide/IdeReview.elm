@@ -113,7 +113,7 @@ view model =
             in
             Widget.column
                 [ Widget.paneBar [ Widget.iconButton Widget.CodeIcon "Code layout" (Switch "Code") ]
-                , Widget.column [ Widget.heading goal.text, Widget.muted (goal.branch ++ " · " ++ String.fromInt goal.agents ++ " agents") ]
+                , Widget.column [ Widget.label goal.text, Widget.muted (goal.branch ++ " · " ++ String.fromInt goal.agents ++ " agents") ]
                 , Widget.label ("Changes · " ++ String.fromInt (List.length changes))
                 , if List.isEmpty changes then
                     Widget.muted "No change waits for review."
