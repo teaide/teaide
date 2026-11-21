@@ -72,7 +72,7 @@
 .wb-view .w-callout { margin-inline: var(--cds-spacing-05); }
 /* A widget made for a page, drawn in a dock: its fields, choices and snippets take the same 16 px inset as its text, its
    grid is one column (the grid's own container query), and a horizontal stack of controls wraps (os.md 4.2) */
-.wb-view { container: wb-view / inline-size; }
+.wb-view { container: wb-view / inline-size; overflow-wrap: anywhere; }
 .wb-view .cds--stack-vertical > :is(cds-select, cds-dropdown, cds-combo-box, cds-multi-select, cds-text-input, cds-textarea, cds-search, cds-number-input, cds-code-snippet, cds-checkbox, cds-radio-button-group, cds-toggle, cds-button, cds-progress-bar, cds-accordion, .w-cds-tabs, .w-cds-content-switcher) { margin-inline: var(--cds-spacing-05); inline-size: auto; }
 .wb-view .cds--stack-vertical > .w-table:has(> .cds--structured-list) { padding-inline: var(--cds-spacing-03); }
 .wb-view .w-grid, .wb-view .w-grid > .cds--css-grid-column { margin-inline: 0; }
