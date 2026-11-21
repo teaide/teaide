@@ -40,6 +40,8 @@ type Shows msg
     | Evidence
     | BoardView
     | ThreadsView
+    | OutlineView
+    | ProblemsView
     | Opening Widget.Ref
 
 
@@ -126,6 +128,8 @@ type alias Parts msg =
     , evidence : Html msg
     , board : Html msg
     , threads : Html msg
+    , outline : Html msg
+    , diagnostics : Html msg
     , said : Maybe Said
     , widget : String -> Maybe (Widget msg)
     , waiting : Int
@@ -208,6 +212,12 @@ decoder wiring =
 
                                                 "Threads" ->
                                                     ThreadsView
+
+                                                "Outline" ->
+                                                    OutlineView
+
+                                                "Problems" ->
+                                                    ProblemsView
 
                                                 _ ->
                                                     Evidence
@@ -706,11 +716,11 @@ view handlers parts arrangement current desktop =
                     fallback
 
         leftShown =
-            case ( current.placed.left, shownOf "left" frame.left ) of
-                ( Just (Placement.Stacked stack), Shown ) ->
-                    Just (pickOf stack.key (stack.before ++ stack.shown :: stack.after) stack.shown)
+            case shownOf "left" frame.left of
+                Shown ->
+                    Maybe.map (\stack -> pickOf stack.key (stack.before ++ stack.shown :: stack.after) stack.shown) (Maybe.andThen (Placement.holding frame.rail) current.placed.left)
 
-                _ ->
+                Hidden ->
                     Nothing
 
         lifted widget =
@@ -763,6 +773,12 @@ view handlers parts arrangement current desktop =
 
                 ThreadsView ->
                     ( [], Widget.Native parts.threads )
+
+                OutlineView ->
+                    ( [], Widget.Native parts.outline )
+
+                ProblemsView ->
+                    ( [], Widget.Native parts.diagnostics )
 
                 Opening _ ->
                     ( [], Widget.Native (Html.text "") )
@@ -1244,8 +1260,25 @@ view handlers parts arrangement current desktop =
                             Maybe.withDefault (Html.text "") (Maybe.map (\language -> Html.span [ class "wb-status-item", attribute "data-status" item.id ] [ Html.text language ]) parts.language)
 
                         OpenProblems ->
+                            let
+                                counted number word =
+                                    String.fromInt number
+                                        ++ " "
+                                        ++ word
+                                        ++ (if number == 1 then
+                                                ""
+
+                                            else
+                                                "s"
+                                           )
+                            in
                             Html.button
-                                [ class "wb-status-item", attribute "type" "button", attribute "title" "Problems in open files", attribute "data-status" item.id, Html.Events.onClick (handlers.act (ShowView "problems")) ]
+                                [ class "wb-status-item"
+                                , attribute "type" "button"
+                                , attribute "title" ("Problems in open files: " ++ counted parts.problems.errors "error" ++ " · " ++ counted parts.problems.warnings "warning")
+                                , attribute "data-status" item.id
+                                , Html.Events.onClick (handlers.act (ShowView "problems"))
+                                ]
                                 [ Widget.icon "error--filled" [ class "wb-status-icon tone-danger" ]
                                 , Html.span [] [ Html.text (String.fromInt parts.problems.errors) ]
                                 , Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ]

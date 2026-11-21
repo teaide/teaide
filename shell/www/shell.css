@@ -176,6 +176,8 @@ x-editor .cm-mergeView { block-size: 100%; overflow-y: auto; }
 .code-conflict { max-inline-size: none; }
 .code-side { flex: 0 1 24rem; min-inline-size: 16rem; display: flex; flex-direction: column; gap: var(--cds-spacing-03); overflow: hidden auto; overscroll-behavior: contain; }
 .code-side-empty { padding: var(--cds-spacing-03) 0; }
+.code-side-head { display: flex; align-items: center; gap: var(--cds-spacing-02); }
+.code-side-head cds-content-switcher { flex: 1 1 auto; min-inline-size: 0; }
 .code-line { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .code-commit { overflow: auto; }
 cds-tree-node x-icon { pointer-events: none; }

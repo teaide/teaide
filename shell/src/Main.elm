@@ -2311,6 +2311,9 @@ packView model name =
 
                                 editing =
                                     Code.workbench FromCode documents model.code
+
+                                docked =
+                                    Code.docked FromCode model.code
                             in
                             [ Chrome.view
                                 { act = Acted
@@ -2326,6 +2329,8 @@ packView model name =
                                 , evidence = Review.evidence model.board active
                                 , board = boardCanvas
                                 , threads = Threads.pane FromThreads model.threads
+                                , outline = docked.outline
+                                , diagnostics = docked.problems
                                 , said =
                                     List.head
                                         (List.filterMap
@@ -2603,7 +2608,7 @@ perform action model =
             acted (Widget.OpenRef (Widget.HostedRef (widgetIdToString widget))) model
 
         ( Packed _, Problems ) ->
-            acted (Widget.ShowView "problems") { model | code = Code.showProblems model.code }
+            acted (Widget.ShowView "problems") model
 
         ( Packed _, Terminal ) ->
             acted (Widget.ToggleView "terminal") model
@@ -3474,6 +3479,9 @@ hotkey overlay =
 
                     ( Searching _, "p", ( Command, Unshifted ) ) ->
                         Decode.succeed (Summon "")
+
+                    ( Searching _, "escape", ( Plain, _ ) ) ->
+                        plain Leave
 
                     ( Bare, "t", ( Command, Shifted ) ) ->
                         Decode.succeed (Invoke Reopen)

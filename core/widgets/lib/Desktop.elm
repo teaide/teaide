@@ -68,12 +68,14 @@ type Shows msg
     | Opens Ref
 
 
-{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, and the Ask threads.
+{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, the Ask threads, the active editor's outline, and the problems the language servers found in the open files.
 -}
 type System
     = Evidence
     | Board
     | Threads
+    | Outline
+    | Problems
 
 
 {-| A named arrangement of the views.

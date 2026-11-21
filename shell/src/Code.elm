@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, showProblems, step, tabGroups, Groups, tally, toggleBlame, toggleLayout, unopenable, update, view, workbench)
+module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, showProblems, step, tabGroups, Groups, docked, tally, toggleBlame, toggleLayout, unopenable, update, view, workbench)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -1766,7 +1766,7 @@ view model =
                 Html.div [ class "code-main" ]
                     [ Html.div [ class "code-body" ]
                         [ Tuple.first (groups identity Dict.empty model InPlace laid)
-                        , Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree
+                        , Html.Lazy.lazy7 side EveryPane model.pane (activePath model) model.symbols model.references model.problems model.tree
                         ]
                     ]
         , dialogs model
@@ -1805,11 +1805,14 @@ workbench wrap documents model =
                     Html.div [ class "code-body wb-code-body" ]
                         (area
                             :: (case model.pane of
-                                    Outline ->
-                                        []
+                                    References ->
+                                        [ Html.map wrap (Html.Lazy.lazy7 side LookupPanes model.pane (activePath model) model.symbols model.references model.problems model.tree) ]
+
+                                    Hierarchy ->
+                                        [ Html.map wrap (Html.Lazy.lazy7 side LookupPanes model.pane (activePath model) model.symbols model.references model.problems model.tree) ]
 
                                     _ ->
-                                        [ Html.map wrap (Html.Lazy.lazy6 side model.pane (activePath model) model.symbols model.references model.problems model.tree) ]
+                                        []
                                )
                         )
             , Html.map wrap (dialogs model)
@@ -1886,27 +1889,30 @@ groups wrap documents model editing laid =
                     Html.map wrap (Html.Lazy.lazy5 editor model.blame visible group.id tab (Maybe.withDefault Opening (Dict.get tab.path model.buffers)))
 
         surfaces =
-            List.concatMap
-                (\group ->
-                    let
-                        (Tabs _ now _) =
-                            group.tabs
-                    in
-                    List.map
-                        (\tab ->
-                            ( surfaceOf group tab
-                            , Html.div
-                                [ class "wb-surface wb-editor-surface"
-                                , attribute "data-surface" (surfaceOf group tab)
-                                , Html.Events.on "focusin" (Decode.succeed (wrap (Focused group.id)))
-                                , Html.Events.on "mousedown" (Decode.succeed (wrap (Focused group.id)))
-                                ]
-                                [ tabBody group now tab ]
+            List.concat
+                (List.indexedMap
+                    (\index group ->
+                        let
+                            (Tabs _ now _) =
+                                group.tabs
+                        in
+                        List.map
+                            (\tab ->
+                                ( surfaceOf group tab
+                                , Html.div
+                                    [ class "wb-surface wb-editor-surface"
+                                    , attribute "data-surface" (surfaceOf group tab)
+                                    , attribute "data-group" (String.fromInt (index + 1))
+                                    , Html.Events.on "focusin" (Decode.succeed (wrap (Focused group.id)))
+                                    , Html.Events.on "mousedown" (Decode.succeed (wrap (Focused group.id)))
+                                    ]
+                                    [ tabBody group now tab ]
+                                )
                             )
-                        )
-                        (tabList group.tabs)
+                            (tabList group.tabs)
+                    )
+                    all
                 )
-                all
 
         groupView visibility number group =
             let
@@ -2534,15 +2540,24 @@ editor blame visibility group tab buffer =
         )
 
 
-side : Pane -> Maybe String -> Dict String (List Symbol) -> Maybe { symbol : String, locations : List Location } -> Dict String (List Problem) -> Tree -> Html Msg
-side pane active symbols references problems tree =
+place : String -> Int -> Int -> Msg
+place path line column =
+    Went path (Just { line = line, column = column })
+
+
+whole : String -> Decode.Decoder Int
+whole text =
+    Maybe.withDefault (Decode.fail text) (Maybe.map Decode.succeed (String.toInt text))
+
+
+quiet : String -> Html Msg
+quiet text =
+    Html.p [ class "cds--type-helper-text-01 tone-muted code-side-empty" ] [ Html.text text ]
+
+
+outlined : Maybe String -> Dict String (List Symbol) -> Html Msg
+outlined active symbols =
     let
-        switch value name =
-            Html.node "cds-content-switcher-item" [ attribute "value" value ] [ Html.text name ]
-
-        place path line column =
-            Went path (Just { line = line, column = column })
-
         here =
             Maybe.withDefault "" active
 
@@ -2578,12 +2593,92 @@ side pane active symbols references problems tree =
                 )
                 (List.map node children)
             )
+    in
+    case Maybe.withDefault [] (Dict.get here symbols) of
+        [] ->
+            quiet "The outline of the open file appears here."
 
-        whole text =
-            Maybe.withDefault (Decode.fail text) (Maybe.map Decode.succeed (String.toInt text))
+        found ->
+            Html.Keyed.node "cds-tree-view"
+                [ attribute "label" "Outline"
+                , attribute "hide-label" ""
+                , attribute "size" "xs"
+                , id "code-outline"
+                , Html.Events.on "click"
+                    (Decode.map2 (\line column -> place here line column)
+                        (Decode.at [ "target", "dataset", "line" ] (Decode.string |> Decode.andThen whole))
+                        (Decode.at [ "target", "dataset", "column" ] (Decode.string |> Decode.andThen whole))
+                    )
+                ]
+                (List.map node (Tuple.first (nested 0 found)))
 
-        quiet text =
-            Html.p [ class "cds--type-helper-text-01 tone-muted code-side-empty" ] [ Html.text text ]
+
+listed : Dict String (List Problem) -> Html Msg
+listed problems =
+    case List.concatMap (\( path, items ) -> List.map (\found -> ( path, found )) items) (Dict.toList problems) of
+        [] ->
+            quiet "No problems in the open files."
+
+        found ->
+            Html.node "cds-contained-list"
+                [ attribute "label" ("Problems · " ++ String.fromInt (List.length found)), attribute "size" "sm", id "code-problems", class "code-problems" ]
+                (List.map
+                    (\( path, problem ) ->
+                        Html.node "cds-contained-list-item"
+                            [ attribute "clickable" "", Html.Events.onClick (place path problem.line problem.column) ]
+                            [ Widget.icon
+                                (case problem.severity of
+                                    Error ->
+                                        "error--filled"
+
+                                    Warning ->
+                                        "warning--alt--filled"
+
+                                    Note ->
+                                        "information"
+                                )
+                                [ attribute "slot" "icon"
+                                , class
+                                    (case problem.severity of
+                                        Error ->
+                                            "tone-danger"
+
+                                        Warning ->
+                                            "tone-attention"
+
+                                        Note ->
+                                            "tone-muted"
+                                    )
+                                ]
+                            , Html.div [ class "code-problem" ]
+                                [ Html.div [ class "cds--type-body-compact-01 code-problem-message" ] [ Html.text problem.message ]
+                                , Html.div [ class "cds--type-label-01 tone-muted code-problem-place" ] [ Html.text (path ++ ":" ++ String.fromInt problem.line ++ ":" ++ String.fromInt problem.column) ]
+                                ]
+                            ]
+                    )
+                    found
+                )
+
+
+docked : (Msg -> msg) -> Model -> { outline : Html msg, problems : Html msg }
+docked wrap model =
+    { outline = Html.map wrap (Html.div [ class "code-docked code-docked-outline" ] [ Html.Lazy.lazy2 outlined (activePath model) model.symbols ])
+    , problems = Html.map wrap (Html.div [ class "code-docked code-docked-problems" ] [ Html.Lazy.lazy listed model.problems ])
+    }
+
+
+{-| Which panes the side pane offers: all four beside the Code screen's editors, or in a workspace pack only the answers to a lookup (references, a hierarchy), the outline and the problems being views of the pack's docks.
+-}
+type Panes
+    = EveryPane
+    | LookupPanes
+
+
+side : Panes -> Pane -> Maybe String -> Dict String (List Symbol) -> Maybe { symbol : String, locations : List Location } -> Dict String (List Problem) -> Tree -> Html Msg
+side panes pane active symbols references problems tree =
+    let
+        switch value name =
+            Html.node "cds-content-switcher-item" [ attribute "value" value ] [ Html.text name ]
 
         branch trail (Node at below) =
             let
@@ -2619,64 +2714,64 @@ side pane active symbols references problems tree =
             )
     in
     Html.div [ class "code-side", id "code-side" ]
-        [ Html.node "cds-content-switcher"
-            [ attribute "size" "sm"
-            , attribute "value"
-                (case pane of
-                    Outline ->
-                        "outline"
+        [ Html.div [ class "code-side-head" ]
+            [ Html.node "cds-content-switcher"
+                [ attribute "size" "sm"
+                , attribute "value"
+                    (case pane of
+                        Outline ->
+                            "outline"
 
-                    References ->
-                        "references"
+                        References ->
+                            "references"
 
-                    Problems ->
-                        "problems"
+                        Problems ->
+                            "problems"
 
-                    Hierarchy ->
-                        "hierarchy"
+                        Hierarchy ->
+                            "hierarchy"
+                    )
+                , Html.Events.on "cds-content-switcher-selected"
+                    (Decode.at [ "detail", "item", "value" ] Decode.string
+                        |> Decode.andThen
+                            (\value ->
+                                case value of
+                                    "outline" ->
+                                        Decode.succeed (Switched Outline)
+
+                                    "references" ->
+                                        Decode.succeed (Switched References)
+
+                                    "problems" ->
+                                        Decode.succeed (Switched Problems)
+
+                                    "hierarchy" ->
+                                        Decode.succeed (Switched Hierarchy)
+
+                                    _ ->
+                                        Decode.fail value
+                            )
+                    )
+                ]
+                (case panes of
+                    EveryPane ->
+                        [ switch "outline" "Outline", switch "references" "References", switch "problems" "Problems", switch "hierarchy" "Hierarchy" ]
+
+                    LookupPanes ->
+                        [ switch "references" "References", switch "hierarchy" "Hierarchy" ]
                 )
-            , Html.Events.on "cds-content-switcher-selected"
-                (Decode.at [ "detail", "item", "value" ] Decode.string
-                    |> Decode.andThen
-                        (\value ->
-                            case value of
-                                "outline" ->
-                                    Decode.succeed (Switched Outline)
+            , case panes of
+                EveryPane ->
+                    Html.text ""
 
-                                "references" ->
-                                    Decode.succeed (Switched References)
-
-                                "problems" ->
-                                    Decode.succeed (Switched Problems)
-
-                                "hierarchy" ->
-                                    Decode.succeed (Switched Hierarchy)
-
-                                _ ->
-                                    Decode.fail value
-                        )
-                )
+                LookupPanes ->
+                    Html.node "cds-icon-button"
+                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", attribute "id" "code-side-close", class "code-side-close", Html.Events.onClick (Switched Outline) ]
+                        [ Widget.icon "close" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Close" ] ]
             ]
-            [ switch "outline" "Outline", switch "references" "References", switch "problems" "Problems", switch "hierarchy" "Hierarchy" ]
         , case pane of
             Outline ->
-                case Maybe.withDefault [] (Dict.get here symbols) of
-                    [] ->
-                        quiet "The outline of the open file appears here."
-
-                    found ->
-                        Html.Keyed.node "cds-tree-view"
-                            [ attribute "label" "Outline"
-                            , attribute "hide-label" ""
-                            , attribute "size" "xs"
-                            , id "code-outline"
-                            , Html.Events.on "click"
-                                (Decode.map2 (\line column -> place here line column)
-                                    (Decode.at [ "target", "dataset", "line" ] (Decode.string |> Decode.andThen whole))
-                                    (Decode.at [ "target", "dataset", "column" ] (Decode.string |> Decode.andThen whole))
-                                )
-                            ]
-                            (List.map node (Tuple.first (nested 0 found)))
+                outlined active symbols
 
             References ->
                 case references of
@@ -2698,47 +2793,7 @@ side pane active symbols references problems tree =
                             )
 
             Problems ->
-                case List.concatMap (\( path, items ) -> List.map (\found -> ( path, found )) items) (Dict.toList problems) of
-                    [] ->
-                        quiet "No problems in the open files."
-
-                    found ->
-                        Html.node "cds-contained-list"
-                            [ attribute "label" ("Problems · " ++ String.fromInt (List.length found)), attribute "size" "sm", id "code-problems" ]
-                            (List.map
-                                (\( path, problem ) ->
-                                    Html.node "cds-contained-list-item"
-                                        [ attribute "clickable" "", Html.Events.onClick (place path problem.line problem.column) ]
-                                        [ Widget.icon
-                                            (case problem.severity of
-                                                Error ->
-                                                    "error--filled"
-
-                                                Warning ->
-                                                    "warning--alt--filled"
-
-                                                Note ->
-                                                    "information"
-                                            )
-                                            [ attribute "slot" "icon"
-                                            , class
-                                                (case problem.severity of
-                                                    Error ->
-                                                        "tone-danger"
-
-                                                    Warning ->
-                                                        "tone-attention"
-
-                                                    Note ->
-                                                        "tone-muted"
-                                                )
-                                            ]
-                                        , Html.div [ class "cds--type-body-compact-01" ] [ Html.text problem.message ]
-                                        , Html.div [ class "cds--type-label-01 tone-muted" ] [ Html.text (path ++ ":" ++ String.fromInt problem.line ++ ":" ++ String.fromInt problem.column) ]
-                                        ]
-                                )
-                                found
-                            )
+                listed problems
 
             Hierarchy ->
                 let
