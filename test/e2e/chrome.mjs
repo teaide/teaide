@@ -34,7 +34,7 @@ export const command = async (page, name, { timeout = 10000 } = {}) => {
     await page.waitForSelector("#finder", { timeout });
   }
   await page.locator("#file-search input").fill(`>${name}`);
-  const option = page.locator("#finder [role=option]", { hasText: exactly(name) }).first();
+  const option = page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: exactly(name) }) }).first();
   await option.waitFor({ timeout });
   await option.click();
   await page.waitForSelector("#finder", { state: "detached", timeout });
@@ -62,7 +62,8 @@ export const offers = async (page, title) => {
   }
   await page.locator("#file-search input").fill(`>Show ${title}`);
   const found = await page
-    .locator("#finder [role=option]", { hasText: exactly(`Show ${title}`) })
+    .locator("#finder [role=option]")
+    .filter({ has: page.locator(".palette-name", { hasText: exactly(`Show ${title}`) }) })
     .first()
     .waitFor({ timeout: 1000 })
     .then(() => true, () => false);
@@ -95,6 +96,16 @@ export const said = (page) =>
         : ([...document.querySelectorAll("#notices cds-toast-notification")].at(-1)?.getAttribute("subtitle") ?? ""),
     packed,
   );
+
+// The title of the screen in front: its page header's title on the built-in screens; in a pack, the label of the
+// focused editor group's active tab (a screen opens as a document whose tab names it).
+export const screenTitle = (page) =>
+  page.evaluate((packed) => {
+    if (!packed) return document.querySelector("#screen .cds--page-header__content__title")?.innerText ?? "";
+    const tabs = document.querySelector(".code-group-focused #code-tabs, .code-group-focused cds-tabs") ?? document.querySelector("#code-tabs");
+    const active = tabs?.getAttribute("value");
+    return ([...(tabs?.querySelectorAll("cds-tab") ?? [])].find((tab) => tab.getAttribute("value") === active)?.innerText ?? "").trim();
+  }, packed);
 
 // Resolves once a condition the suite reads through the page holds, rejects after the timeout (like waitForFunction).
 export const until = async (page, condition, timeout = 5000) => {

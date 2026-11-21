@@ -2277,7 +2277,7 @@ packView model name =
                                                                                     []
                                                                                )
                                                                         )
-                                                                        [ Widget.surface (widgetIdToString hosted.id), Widget.page (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ]
+                                                                        [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ]
                                                               }
                                                             )
                                                         )
@@ -4423,7 +4423,7 @@ wired drawing scope hosted tree =
 screenBody : Dict String Widget.Fold -> Dict String Hosted -> WidgetId -> Html Msg
 screenBody folds all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page (drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page Widget.Roomy (drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 

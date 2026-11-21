@@ -63,7 +63,7 @@ drawn density decoder tree =
     in
     case Decode.decodeValue (decoder { hooks = chosen, widget = "w", scope = "w-w", folds = Dict.empty, embeds = Dict.empty, compositor = Nothing }) tree of
         Ok widget ->
-            Html.div [] [ Widget.view widget, Widget.page widget ]
+            Html.div [] [ Widget.view widget, Widget.page Widget.Roomy widget ]
 
         Err error ->
             Html.text (Decode.errorToString error)

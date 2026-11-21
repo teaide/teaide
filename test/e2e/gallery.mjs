@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -31,7 +32,9 @@ const foreign = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await page.goto(url);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
+console.log(`workspace: ${chrome.mode}`);
 
 const settled = (fn, arg, timeout = 8000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const screenText = () => page.evaluate(() => document.querySelector("#screen")?.innerText ?? "");
@@ -44,12 +47,12 @@ const panelShown = (index) =>
   }, index);
 
 check(
-  "a screen widget appears in the side navigation",
-  await settled(() => [...document.querySelectorAll("cds-side-nav-link")].some((n) => /Gallery/.test(n.innerText)), null, 30000),
+  "a screen widget is offered as a screen",
+  await chrome.until(page, () => chrome.offers(page, "Gallery"), 30000).then(() => true, () => false),
 );
 check("a screen widget is not a canvas node", (await page.locator("#w-Gallery").count()) === 0);
-await page.locator("cds-side-nav-link", { hasText: "Gallery" }).click();
-check("the screen takes the page", await settled(() => document.querySelector("#screen .cds--page-header__content__title")?.innerText === "Widget gallery"));
+await chrome.go(page, "Gallery");
+check("the screen takes the page", await chrome.until(page, async () => (await chrome.screenTitle(page)) === (chrome.packed ? "Gallery" : "Widget gallery") && (await page.locator("#screen .w-page-bar, #screen .cds--page-header").count()) > 0, 8000).then(() => true, () => false));
 if (shots) await page.screenshot({ path: join(shots, "gallery-text.png") });
 
 const kit = [
@@ -60,9 +63,10 @@ const kit = [
   "cds-form", "x-controlled", "cds-table", "cds-contained-list", "cds-tree-view", "cds-pagination", "x-editor", "x-diff", "x-chart",
   "x-canvas", "cds-table-toolbar", "cds-big-number", "cds-icon-indicator", "clabs-empty-state", "cds-modal", "x-icon", "x-files", "cds-copy-button",
 ];
-const missing = await page.evaluate((tags) => tags.filter((tag) => !customElements.get(tag) || !document.querySelector(`#screen ${tag}`)), kit);
+const dense = chrome.packed ? { "clabs-empty-state": ".w-empty" } : {};
+const missing = await page.evaluate(([tags, dense]) => tags.filter((tag) => (dense[tag] ? !document.querySelector(`#screen ${dense[tag]}`) : !customElements.get(tag) || !document.querySelector(`#screen ${tag}`))), [kit, dense]);
 check("every kit component of the gallery is defined and drawn", missing.length === 0, JSON.stringify(missing));
-const classes = [".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]", ".w-markdown h3", ".w-markdown .w-md-suggestion", ".w-markdown table", ".w-patch .w-patch-added", ".w-patch .w-patch-thread .cds--tile", ".w-tab-nav cds-tab"];
+const classes = [chrome.packed ? ".w-page-bar" : ".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]", ".w-markdown h3", ".w-markdown .w-md-suggestion", ".w-markdown table", ".w-patch .w-patch-added", ".w-patch .w-patch-thread .cds--tile", ".w-tab-nav cds-tab"];
 const absent = await page.evaluate((list) => list.filter((selector) => !document.querySelector(`#screen ${selector}`)), classes);
 check("presentational components are Carbon CSS markup", absent.length === 0, JSON.stringify(absent));
 
