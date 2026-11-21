@@ -640,14 +640,13 @@ item ctx model key =
                                             case
                                                 Decode.decodeValue
                                                     (Widget.fromWire
-                                                        { scope = "consent"
-                                                        , press = \_ -> ctx.actions.ignored
-                                                        , submit = \_ _ -> ctx.actions.ignored
-                                                        , embed = \_ _ -> Widget.Text Muted ""
+                                                        { hooks = Widget.Hooks { press = \_ _ -> ctx.actions.ignored, submit = \_ _ _ -> ctx.actions.ignored, fold = \_ _ -> ctx.actions.ignored, embedded = \_ _ _ -> Widget.Text Muted "" }
+                                                        , widget = "consent"
+                                                        , scope = "consent"
                                                         , folds = Dict.empty
-                                                        , fold = \_ _ -> ctx.actions.ignored
+                                                        , embeds = Dict.empty
                                                         , compositor = Nothing
-                                                        }
+                                                      }
                                                         []
                                                     )
                                                     tree

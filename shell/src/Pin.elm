@@ -195,14 +195,13 @@ view pins =
                                 case
                                     Decode.decodeValue
                                         (Widget.fromWire
-                                            { scope = "pin"
-                                            , press = \_ -> Ignored
-                                            , submit = \_ _ -> Ignored
-                                            , embed = \_ _ -> Widget.Text Widget.Muted ""
+                                            { hooks = Widget.Hooks { press = \_ _ -> Ignored, submit = \_ _ _ -> Ignored, fold = \_ _ -> Ignored, embedded = \_ _ _ -> Widget.Text Widget.Muted "" }
+                                            , widget = "pin"
+                                            , scope = "pin"
                                             , folds = Dict.empty
-                                            , fold = \_ _ -> Ignored
+                                            , embeds = Dict.empty
                                             , compositor = Nothing
-                                            }
+                                          }
                                             []
                                         )
                                         tree
