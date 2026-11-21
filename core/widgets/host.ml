@@ -401,7 +401,7 @@ let build (t : t) name file =
                   moved t name { running with live }))
 
 let run (t : t) =
-  let listed folder = match Sys.readdir folder with exception Sys_error _ -> [] | names -> List.sort compare (Array.to_list names) in
+  let listed folder = match Sys.readdir folder with exception Sys_error _ -> [] | names -> Array.to_list names in
   let files folder origin =
     List.filter_map
       (fun file ->
