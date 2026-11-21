@@ -138,7 +138,7 @@ const logged = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "ut
   const drawn = await page
     .waitForFunction(() => {
       const first = document.querySelector(".hosted .w-card-scroll x-lazy");
-      return first !== null && first.querySelector("x-surface") !== null && first.querySelector(".cds--skeleton__placeholder, .cds--skeleton__text") === null && first.children.length > 1;
+      return first !== null && first.querySelector(".cds--skeleton__placeholder, .cds--skeleton__text") === null && [...first.children].some((child) => child.tagName !== "X-SURFACE");
     }, null, { timeout: 30000 })
     .then(() => Date.now() - started, () => null);
   check("first render after a reload, the core settled: the shell's chrome < 1000 ms", chrome < 1000, `${chrome} ms`);
