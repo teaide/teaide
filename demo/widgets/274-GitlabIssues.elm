@@ -143,13 +143,11 @@ view model =
                         Widget.muted "No issues"
 
                     Feed.Ready list ->
-                        Widget.table [ "", "Title", "Labels", "Author", "" ]
+                        Widget.table [ "Issue", "Labels", "" ]
                             (List.map
                                 (\one ->
-                                    [ Widget.toned Widget.Accent ("#" ++ String.fromInt one.iid)
-                                    , Widget.text one.title
+                                    [ Widget.column [ Widget.text one.title, Widget.muted ("#" ++ String.fromInt one.iid ++ " · " ++ one.author) ]
                                     , Widget.line (List.map (Widget.tag Widget.Teal) one.labels)
-                                    , Widget.text one.author
                                     , if one.state == "closed" then
                                         Widget.button "Reopen" (Set one.iid "opened")
 

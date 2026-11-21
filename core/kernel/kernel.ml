@@ -91,7 +91,8 @@ let handle t elsewhere ~reply (command : Protocol.command) =
   | Auto_view { call; value } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.auto_view ~call ~value ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
-  | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _
+  | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ | Conversation_ask _
+  | Conversation_reply _ | Conversation_fork _ | Conversation_set _
   | Device_pair _ | Device_revoke _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ ->
       problem
         (Wrong_channel

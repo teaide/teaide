@@ -176,7 +176,14 @@ let () =
       let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let host = Widgets.Host.create log ~hub ~project ~session in
-      ignore (Roster.host log ~session ~project (Agents.create log ~session ~project ~hub) hub);
+      let agents = Agents.create log ~session ~project ~hub in
+      Result.iter
+        (fun converse ->
+          ignore
+            (Roster.host log ~session ~project agents converse
+               ~owner:(Converse.person converse (Person_id "p1") ~name:"Sandbox" ~colour:"purple")
+               hub))
+        (Converse.create log ~project ~agents ~hub);
       let elsewhere =
         {
           Kernel.widget_event = Widgets.Host.event host;

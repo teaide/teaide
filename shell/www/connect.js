@@ -111,6 +111,7 @@ const check = async () => {
     pushKey = found.push ?? null;
     if (window.isSecureContext && "serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
     tell({ tag: "device", state: "paired", device: found.device, name: found.name, ...(await pushState()) });
+    window.dispatchEvent(new CustomEvent("teaide-device-paired", { detail: { device: found.device } }));
     open();
   } else if (found.state === "unpaired") {
     const refused = found.problem && found.problem.tag !== "device_unpaired" ? { problem: found.problem } : {};
@@ -174,8 +175,19 @@ app.ports.browser.subscribe(async (order) => {
     paired = false;
     socket?.close();
     tell({ tag: "device", state: "unpaired", code: "", name: deviceName() });
+  } else if (order.action === "feed") {
+    window.dispatchEvent(new CustomEvent("teaide-feed-send", { detail: order.command }));
+  } else if (order.action === "download") {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([order.text], { type: "text/markdown;charset=utf-8" }));
+    link.download = order.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "thread.md";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 });
+window.addEventListener("teaide-feed-reply", (event) => app.ports.inbound.send({ tag: "frame", frame: { reply: event.detail } }));
 const trees = new Map();
 let socket = null;
 

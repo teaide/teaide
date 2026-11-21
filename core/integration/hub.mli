@@ -78,6 +78,7 @@ val host :
 
 val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
+val secrets : t -> string list Lwt.t
 val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
 val problem : integration:string -> tool:string -> error -> Protocol.problem
 val json_of_error : error -> Yojson.Safe.t

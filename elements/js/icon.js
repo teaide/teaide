@@ -52,6 +52,9 @@ import errorFilled20 from "@carbon/icons/es/error--filled/20.js";
 import checkmarkFilled20 from "@carbon/icons/es/checkmark--filled/20.js";
 import warningFilled20 from "@carbon/icons/es/warning--filled/20.js";
 import informationFilled20 from "@carbon/icons/es/information--filled/20.js";
+import recentlyViewed from "@carbon/icons/es/recently-viewed/16.js";
+import pinFilled from "@carbon/icons/es/pin--filled/16.js";
+import recentlyViewed20 from "@carbon/icons/es/recently-viewed/20.js";
 
 const icons = {
   "folder": folder,
@@ -107,6 +110,9 @@ const icons = {
   "checkmark--filled/20": checkmarkFilled20,
   "warning--filled/20": warningFilled20,
   "information--filled/20": informationFilled20,
+  "recently-viewed": recentlyViewed,
+  "pin--filled": pinFilled,
+  "recently-viewed/20": recentlyViewed20,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

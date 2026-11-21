@@ -21,6 +21,7 @@ type Event
     | Consented ConsentId Grant
     | StoppedGoal GoalId
     | StoppedAgent AgentId
+    | ShowedThreads
 
 
 {-| How many agents stand in each state.
@@ -76,14 +77,18 @@ header board =
                 , ( Widget.Stopped, counted.stopped, "stopped" )
                 ]
         , actions =
-            if waiting == 0 then
-                []
+            Html.node "cds-button"
+                [ attribute "kind" "ghost", attribute "size" "md", id "threads-action", Html.Events.onClick ShowedThreads ]
+                [ Html.text "Threads", Widget.icon "recently-viewed" [ attribute "slot" "icon" ] ]
+                :: (if waiting == 0 then
+                        []
 
-            else
-                [ Html.node "cds-button"
-                    [ attribute "kind" "primary", attribute "size" "md", id "review-action", Html.Events.onClick (Reviewed 0) ]
-                    [ Html.text ("Review " ++ String.fromInt waiting), Widget.icon "arrow--right" [ attribute "slot" "icon" ] ]
-                ]
+                    else
+                        [ Html.node "cds-button"
+                            [ attribute "kind" "primary", attribute "size" "md", id "review-action", Html.Events.onClick (Reviewed 0) ]
+                            [ Html.text ("Review " ++ String.fromInt waiting), Widget.icon "arrow--right" [ attribute "slot" "icon" ] ]
+                        ]
+                   )
         }
 
 

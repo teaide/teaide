@@ -18,6 +18,27 @@ let succeeded ~cwd arguments =
     (function 0, out, _ -> Ok out | code, _, output -> Error (`Worktree (Git_failed { arguments; code; output })))
     (git ~cwd arguments)
 
+let ignored ~common =
+  let exclude = List.fold_left Filename.concat common [ "info"; "exclude" ] in
+  let listed = match In_channel.with_open_bin exclude In_channel.input_all with text -> text | exception Sys_error _ -> "" in
+  let ours = [ "/.teaide/*"; "!/.teaide/threads/" ] in
+  let others =
+    List.filter
+      (fun line -> not (List.mem (String.trim line) ([ ".teaide/"; ".teaide"; "/.teaide/"; "/.teaide"; ".teaide/*" ] @ ours)))
+      (String.split_on_char '\n' listed)
+  in
+  let wanted = String.concat "\n" (List.filter (fun line -> line <> "") others @ ours) ^ "\n" in
+  if wanted <> listed then
+    match
+      if not (Sys.file_exists (Filename.dirname exclude)) then Sys.mkdir (Filename.dirname exclude) 0o755;
+      Out_channel.with_open_bin exclude (fun channel -> Out_channel.output_string channel wanted)
+    with
+    | () -> ()
+    | exception Sys_error _ -> ()
+
+let excluded ~project =
+  Lwt.map (Result.iter (fun common -> ignored ~common)) (succeeded ~cwd:project [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ])
+
 let opened ~project ~name =
   let open Lwt_result.Syntax in
   let* top =
@@ -26,18 +47,7 @@ let opened ~project ~name =
       (git ~cwd:project [ "rev-parse"; "--show-toplevel" ])
   in
   let* common = succeeded ~cwd:top [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ] in
-  let exclude = List.fold_left Filename.concat common [ "info"; "exclude" ] in
-  let listed = match In_channel.with_open_bin exclude In_channel.input_all with text -> text | exception Sys_error _ -> "" in
-  Option.fold
-    ~none:
-      (match
-         Out_channel.with_open_gen [ Open_wronly; Open_append; Open_creat ] 0o644 exclude (fun channel ->
-             output_string channel ((match listed with "" -> "" | _ when String.ends_with ~suffix:"\n" listed -> "" | _ -> "\n") ^ ".teaide/\n"))
-       with
-      | () -> ()
-      | exception Sys_error _ -> ())
-    ~some:ignore
-    (List.find_opt (String.equal ".teaide/") (String.split_on_char '\n' listed));
+  ignored ~common;
   let directory = List.fold_left Filename.concat top [ ".teaide"; "worktrees"; name ] and branch = "teaide/" ^ name in
   let+ _ = succeeded ~cwd:top [ "worktree"; "add"; "-b"; branch; directory; "HEAD" ] in
   { directory; branch }

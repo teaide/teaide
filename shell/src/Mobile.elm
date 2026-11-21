@@ -4,9 +4,9 @@ module Mobile exposing (Actions, Context, Model, Msg(..), Screen(..), init, path
 -}
 
 import Agents
-import Ask
 import Board exposing (Board, Pending(..))
 import Composer
+import Conversation
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -17,6 +17,7 @@ import Json.Encode as Encode
 import Notices
 import Patch
 import Phone
+import Threads
 import Protocol exposing (Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
 import Unified
 import Widget exposing (State(..), Tone(..))
@@ -75,6 +76,7 @@ type alias Actions msg =
     , sought : String -> msg
     , picked : Composer.Item -> msg
     , ask : String -> msg
+    , searched : String -> msg
     , read : String -> msg
     , opened : Notices.Notice -> msg
     , prefer : NoticeKind -> Notify -> msg
@@ -89,7 +91,7 @@ type alias Actions msg =
 
 type alias Context msg =
     { board : Board
-    , questions : Dict String Ask.Question
+    , threads : List Threads.Row
     , notices : List Notices.Notice
     , seen : Int
     , muted : List NoticeKind
@@ -1052,37 +1054,53 @@ goals ctx =
 threads : Context msg -> List (Html msg)
 threads ctx =
     let
-        asked =
-            List.sortBy (\question -> 0 - Maybe.withDefault 0 (String.toInt (String.dropLeft 1 (Protocol.questionIdToString question.id)))) (Dict.values ctx.questions)
+        name who =
+            case who of
+                Conversation.Person person ->
+                    person.name
 
-        state question =
-            case question.answer of
-                Ask.Thinking ->
-                    Widget.statusTag Running "Reading"
+                Conversation.Assistant model ->
+                    "Assistant · " ++ model
 
-                Ask.Answered _ ->
-                    Widget.statusTag Done "Answered"
-
-                Ask.Failed _ ->
-                    Widget.statusTag Widget.Failed "Not answered"
+        when updated =
+            String.replace "T" " " (String.left 16 updated)
     in
-    [ top { back = Nothing, label = "", title = "Threads", description = "Questions asked in Ask mode: read-only answers with their sources.", aside = [] }
+    [ top { back = Nothing, label = "", title = "Threads", description = "Ask threads: read-only answers with their sources, and the follow-ups after them.", aside = [] }
     , body
         [ button "primary" "Ask a question" [ id "mobile-ask" ] (ctx.actions.wrap (Went Compose))
-        , if List.isEmpty asked then
-            empty "noData" "No questions yet" "Ask about the code; a read-only session answers with sources and changes nothing." []
+        , Html.node "cds-search"
+            [ id "mobile-thread-search"
+            , attribute "size" "lg"
+            , attribute "label-text" "Search threads"
+            , attribute "placeholder" "Search threads"
+            , attribute "close-button-label-text" "Clear"
+            , Html.Events.on "cds-search-input" (Decode.map ctx.actions.searched (Decode.at [ "detail", "value" ] Decode.string))
+            ]
+            []
+        , if List.isEmpty ctx.threads then
+            empty "noData" "No threads yet" "Ask about the code; a read-only session answers with sources and changes nothing." []
 
           else
-            list "mobile-threads" "Asked"
+            list "mobile-threads" "Recent"
                 (List.map
-                    (\question ->
-                        row (Protocol.questionIdToString question.id)
-                            (ctx.actions.ask (Protocol.questionIdToString question.id))
-                            [ Html.span [ class "cds--type-heading-compact-01 mobile-row-title" ] [ Html.text question.text ]
-                            , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ] [ state question ]
+                    (\thread ->
+                        row thread.id
+                            (ctx.actions.ask thread.id)
+                            [ Html.span [ class "cds--type-heading-compact-01 mobile-row-title" ] [ Html.text thread.title ]
+                            , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (name thread.starter ++ " · " ++ when thread.updated) ]
+                            , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                                (tag "gray" (counted thread.turns "turn")
+                                    :: (case thread.visibility of
+                                            Conversation.Shared ->
+                                                [ tag "teal" "Shared" ]
+
+                                            Conversation.Private ->
+                                                []
+                                       )
+                                )
                             ]
                     )
-                    asked
+                    ctx.threads
                 )
         ]
     ]

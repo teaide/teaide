@@ -89,6 +89,8 @@ const connect = (backoff, standing) => {
     }
     if (kind === "invite.minted") session.minted = payload;
     if (kind === "problem") session.problems = [payload.problem, ...session.problems].slice(0, 3);
+    if (kind === "conversation.started" || (kind === "problem" && conversational.has(payload.problem.tag)))
+      window.dispatchEvent(new CustomEvent("teaide-feed-reply", { detail: { kind, payload } }));
   };
   socket.onopen = () => {
     session.people.clear();
@@ -110,6 +112,23 @@ const connect = (backoff, standing) => {
 const send = (kind, payload) => {
   if (feed !== null && feed.readyState === WebSocket.OPEN) feed.send(JSON.stringify({ kind, payload }));
 };
+
+const conversational = new Set([
+  "conversation_not_found",
+  "conversation_gone",
+  "turn_not_found",
+  "turn_empty",
+  "turn_too_long",
+  "title_empty",
+  "title_too_long",
+  "context_refused",
+  "secret_left",
+  "threads_unwritable",
+  "model_not_configured",
+  "model_failed",
+]);
+
+window.addEventListener("teaide-feed-send", (event) => send(event.detail.kind, event.detail.payload));
 
 export const comment = (target, text) => {
   if (target.tag === "file") send("comment.on_file", { room: target.room, anchor: target.anchor, head: target.head, quote: target.quote, text });
@@ -180,4 +199,6 @@ export const leave = (room) => {
   }, 1000);
 };
 
+// A paired phone has no token: its HttpOnly device cookie admits it, once connect.js knows it is paired.
 if (token !== "") connect(250, "unheard");
+else window.addEventListener("teaide-device-paired", () => connect(250, "unheard"), { once: true });
