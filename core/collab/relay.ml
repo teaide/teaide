@@ -6,12 +6,18 @@ type t = {
   people : People.t;
   threads : Threads.t;
   rooms : (string, Room.t) Hashtbl.t;
+  conversations : conversations option;
+}
+
+and conversations = {
+  command : Person.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t;
+  recorded : int -> (int * Protocol.reply list) Lwt.t;
 }
 
 type settings = { owner : Person.Name.t; remote : Origin.t option }
 type request = { path : string; query : (string * string) list; headers : (string * string) list }
 
-let create ~log ~session ~dir { owner; remote } =
+let create ~log ~session ~dir ?conversations { owner; remote } =
   {
     log;
     project = Workspace.at dir;
@@ -20,7 +26,10 @@ let create ~log ~session ~dir { owner; remote } =
     people = People.create log ~session ~owner;
     threads = Threads.create log ~session;
     rooms = Hashtbl.create 8;
+    conversations;
   }
+
+let owner t = People.owner t.people
 
 let own t token = People.own t.people token
 
@@ -88,6 +97,15 @@ let serve (t : t) ~local { path; query; headers } input output =
       | Feed.Resolve thread ->
           People.enlist t.people person;
           threaded thread (Threads.resolve t.threads ~by:person.id thread)
+      | Feed.Converse command ->
+          Option.fold
+            ~none:(problem (Wrong_channel { kind = "conversation" }))
+            ~some:(fun conversations ->
+              Lwt.bind (conversations.command person command) (function
+                | Ok (Some reply) -> say (Protocol.Replied reply)
+                | Ok None -> Lwt.return_unit
+                | Error refused -> problem refused))
+            t.conversations
     in
     let rec listen () =
       Lwt.bind (Socket.receive socket) (function
@@ -107,8 +125,16 @@ let serve (t : t) ~local { path; query; headers } input output =
     in
     Lwt.bind (say (Protocol.Replied admitted)) (fun () ->
         let forwarding = Lwt.catch (fun () -> forward 0) (fun _ -> Lwt.return_unit) in
+        let rec told seen conversations =
+          Lwt.bind (conversations.recorded seen) (fun (seen, replies) ->
+              Lwt.bind (Lwt_list.iter_s (fun reply -> say (Protocol.Replied reply)) replies) (fun () -> told seen conversations))
+        in
+        let telling =
+          Option.fold ~none:Lwt.return_unit ~some:(fun conversations -> Lwt.catch (fun () -> told 0 conversations) (fun _ -> Lwt.return_unit)) t.conversations
+        in
         Lwt.finalize listen (fun () ->
             Lwt.cancel forwarding;
+            Lwt.cancel telling;
             Lwt.return_unit))
   in
   let share doc person socket =

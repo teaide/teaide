@@ -295,7 +295,18 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls
             | `Stopped -> `Tools (Tools.Conflict "stopped while the merge waited for the person")
           in
           Lwt.map (Result.map_error failed)
-            (let* () = Worktree.committed tree ~message:(Option.value ~default:task !step) in
+            (let* () =
+               Worktree.committed tree
+                 ~message:
+                   (String.concat "\n\n"
+                      (Option.value ~default:task !step
+                      :: List.filter_map
+                           (fun (resolved : Assist.Context.resolved) ->
+                             match resolved.item with
+                             | Conversation { conversation = Conversation_id id } -> Some ("TeaIDE-Thread: " ^ id)
+                             | File _ | Lines _ | Selection _ | Symbol _ | Terminal _ | Output _ | Commit _ | Diff _ | Problem _ | Url _ | Tool _ | Goal _ -> None)
+                           run.context))
+             in
              Option.fold ~none:(Lwt.return_ok ()) ~some:(fun diff -> run.merge ~diff ~cancelled tree) !staged));
       keep = Tools.keep workspace;
       os;
@@ -485,14 +496,23 @@ let stop_goal t (Protocol.Goal_id key as goal) =
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
 
-type answered = { answer : string; sources : Protocol.citation list }
+type thread = { conversation : Protocol.conversation_id; turn : string }
+type answered = { answer : string; sources : Protocol.citation list; tokens : int; model : string }
 
-let ask t ~context text =
+let ask t ~thread ~recalled ~context text =
   Result.map
     (fun model ->
       let question = Protocol.Question_id (fresh t "k") in
       let (Question_id key) = question in
-      append t (Question_asked { question; text; items = List.map Assist.Context.to_protocol context });
+      append t
+        (Question_asked
+           {
+             question;
+             text;
+             items = List.map Assist.Context.to_protocol context;
+             conversation = Option.map (fun thread -> thread.conversation) thread;
+             turn = Option.map (fun thread -> thread.turn) thread;
+           });
       let apis = usable t (configured t) in
       let os = Os.only [ Os.Read; Grep ] (Os.granted t.project ~net:[] ~apis) in
       let workspace = Os.workspace os in
@@ -582,17 +602,18 @@ let ask t ~context text =
         let+ report =
           Session.solve world ~on ~cancelled:(fst (Lwt.wait ()))
             (String.concat "\n\n"
-               [
-                 "Answer this question about the project: " ^ text;
+               (List.filter (fun part -> part <> "") [ recalled ]
+               @ [
+                 (match recalled with "" -> "Answer this question about the project: " | _ -> "Answer this follow-up about the project, given the conversation above: ") ^ text;
                  "Read and search the project first; nothing can be changed. Then reply in plain text, without a program: \
                   the answer in Markdown, citing the files it rests on as path:line.";
-               ])
+               ]))
         in
         match report.ending with
         | Ok answer ->
             let sources = cited answer in
             append t (Question_answered { question; answer; sources; tokens = !spent });
-            Ok { answer; sources }
+            Ok { answer; sources; tokens = !spent; model = Model.name model }
         | Error stop ->
             let fault : Protocol.question_fault =
               match stop with

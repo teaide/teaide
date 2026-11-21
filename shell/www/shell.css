@@ -225,3 +225,6 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .w-patch-sign { display: inline-block; inline-size: var(--cds-spacing-05); color: var(--cds-text-secondary); user-select: none; }
 .w-patch-thread td { padding: var(--cds-spacing-03) var(--cds-spacing-05); background: var(--cds-layer-01); white-space: normal; font-family: 'IBM Plex Sans', sans-serif; }
 .w-tab-nav { overflow-x: auto; }
+.conversation-said { white-space: pre-wrap; overflow-wrap: break-word; }
+.conversation-turn + .conversation-turn { border-block-start: 1px solid var(--cds-border-subtle-01); padding-block-start: var(--cds-spacing-05); }
+.threads-title { overflow-wrap: anywhere; }

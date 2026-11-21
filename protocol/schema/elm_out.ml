@@ -32,7 +32,8 @@ let rec encoder : Schema.ty -> string -> string =
         (encoder inner "present") value
   | List inner -> Printf.sprintf "(Encode.list (\\item -> %s) %s)" (encoder inner "item") value
   | Id id -> Printf.sprintf "Encode.string (%sToString %s)" (Names.elm_field (Names.ocaml_id id)) value
-  | Record name | Variant name -> failwith ("commands cannot carry " ^ name)
+  | Variant name -> Printf.sprintf "(encode%s %s)" (Names.elm_constructor name) value
+  | Record name -> failwith ("commands cannot carry " ^ name)
   | Json -> value
 
 let record (fields : Schema.field list) =
@@ -128,6 +129,38 @@ let module_ (schema : Schema.t) =
         ])
       schema.variants
   in
+  let carried =
+    List.filter
+      (fun (variant : Schema.variant) ->
+        List.exists
+          (fun (message : Schema.message) -> List.exists (fun (field : Schema.field) -> field.ty = Variant variant.name) message.fields)
+          schema.commands)
+      schema.variants
+  in
+  let variant_encoders =
+    List.map
+      (fun (variant : Schema.variant) ->
+        let name = Names.elm_constructor variant.name in
+        Printf.sprintf "encode%s : %s -> Encode.Value\nencode%s value =\n    case value of\n%s" name name name
+          (String.concat ""
+             (List.map
+                (fun (case : Schema.case) ->
+                  let constructor = Names.elm_constructor case.constructor in
+                  match case.carries with
+                  | Bare -> Printf.sprintf "        %s ->\n            Encode.object [ ( \"tag\", Encode.string %S ) ]\n\n" constructor case.tag
+                  | Value carried ->
+                      Printf.sprintf "        %s carried ->\n            Encode.object [ ( \"tag\", Encode.string %S ), ( \"value\", %s ) ]\n\n" constructor
+                        case.tag (encoder carried "carried")
+                  | Fields (first, rest) ->
+                      Printf.sprintf "        %s fields ->\n            Encode.object [ ( \"tag\", Encode.string %S ), %s ]\n\n" constructor case.tag
+                        (String.concat ", "
+                           (List.map
+                              (fun (field : Schema.field) ->
+                                Printf.sprintf "( %S, %s )" field.name (encoder field.ty ("fields." ^ Names.elm_field field.name)))
+                              (first :: rest))))
+                variant.cases)))
+      carried
+  in
   let command_case (message : Schema.message) =
     Printf.sprintf
       "        %s payload ->\n            Encode.object\n                [ ( \"kind\", Encode.string %S )\n                , ( \"payload\", Encode.object [ %s ] )\n                ]\n"
@@ -149,7 +182,7 @@ let module_ (schema : Schema.t) =
        "import Json.Encode as Encode";
        "";
      ]
-    @ ids @ records @ variants
+    @ ids @ records @ variants @ variant_encoders
     @ [
         "type alias Event =\n    { seq : Int, ts : Float, session : SessionId, body : Body }\n";
         custom "Body" schema.events [ "Unknown String" ];

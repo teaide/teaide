@@ -10,6 +10,8 @@ Several people work in one TeaIDE session: the owner who started the core, and g
 | Comments | Threads on a text span (anchored to Yjs relative positions), on a widget, on a canvas node. |
 | Follow mode | Click an avatar: your screen, the file in their Code screen and their portal follow that person until you stop. |
 | Shared decisions | The queue shows who else is looking at or answering the item; the first answer wins. |
+| Ask threads | Everyone in the session sees the Ask threads and writes in them: a follow-up from a guest is answered like the owner's, shows under the guest's name and colour, and reaches every open copy of the thread at once. The thread shows who else has it open. |
+| Threads through git | A shared thread is a text file in `.teaide/threads/`; commit and push it, and colleagues who pull see it, add to it while you are offline, and push back. Merges never conflict. |
 
 ## How it works
 
@@ -38,7 +40,8 @@ The endpoint speaks the y-websocket wire protocol (`y-protocols` sync and awaren
 The feed uses the same frames as `/ws` (`{"event": …}`, `{"reply": …}`, commands as `{"kind", "payload"}`) but carries only the collaboration part of the log. It exists because `/ws` does not know which person sent a command; the feed's token does.
 
 - Out: a `person.admitted` reply, then every `person.invited`, `comment.added` and `thread.resolved` in the log, live. An `invite.minted` reply answers `person.invite`; a `problem` reply answers anything refused.
-- In: `comment.on_file`, `comment.on_widget`, `comment.on_node`, `comment.reply`, `thread.resolve`, `person.invite`. Any other command gets `problem wrong_channel`, and these six get the same problem on `/ws`.
+- In: `comment.on_file`, `comment.on_widget`, `comment.on_node`, `comment.reply`, `thread.resolve`, `person.invite`, and the Ask thread commands `conversation.ask`, `conversation.reply`, `conversation.fork`, `conversation.set`. Any other command gets `problem wrong_channel`, and these get the same problem on `/ws`.
+- Out, for Ask threads: `conversation.started {conversation, turn}` answers the asker, and every published event of a thread is sent to everyone as `conversation.recorded {conversation, event}`.
 
 ## Protocol additions
 
@@ -63,6 +66,23 @@ Presence and cursors are not in the log: they travel as awareness on the `sessio
 - Tokens live only in memory: every link dies when the core restarts, like the launch token. People themselves (id, name, colour) are in the log, so comments keep their authors.
 - Colours go round Carbon's tag palette: purple, teal, cyan, magenta, green, blue, red, gray.
 - A guest can do in the UI everything the owner can, and every effect runs on the owner's machine. Invite only people you would let type in your terminal.
+
+## Ask threads
+
+A thread is the conversation Ask mode starts: your question, the answer with its sources, and every follow-up. Open the history with the clock icon in the header, the **Threads** action on the Agents page, or "Show the Ask threads" in the palette.
+
+**In a live session.** Guests post follow-ups over the collaboration feed, so each turn carries the name and colour of whoever wrote it; the answer comes from a read-only session on the owner's machine, which is told the earlier turns. Everyone with the thread open sees new turns within a second and sees who else is in it (the tags next to Shared or Private). On a live session guests see the same threads as the owner, private ones included, as they see the rest of the session: private means "not published to git", not "hidden from people you invited".
+
+**Through git, when you are not online together.**
+
+1. Open the thread's overflow menu and choose **Share through git**. TeaIDE writes `.teaide/threads/<thread id>.jsonl` and `.teaide/threads/.gitattributes`. Before writing, it replaces every secret it knows (integration tokens from the Keychain or the environment, OAuth grants, environment variables named like tokens) with `[redacted]`, also when a token is split across lines; if anything that looks like a token remains (a GitHub, Slack, Stripe or AWS key, a JWT, a private key), the thread is not shared and the reason is shown. Edit nothing by hand: remove the turn's secret by keeping the thread private.
+2. Commit the file with your change and push. Later turns and renames rewrite the file; commit it again when you push.
+3. A colleague who pulls sees the thread in their history within two seconds, with your name on your turns, and can follow up. Their turns land in the same file; when both of you added turns, git merges the two files line by line (`merge=union`), and TeaIDE reads any merge, even one with conflict markers left in, as the union of both sides.
+4. **Make private** removes the file from your checkout (commit the removal); copies colleagues already pulled stay theirs. **Delete** deletes the thread everywhere once pushed if you started it; otherwise it only hides it for you.
+
+Every thread remembers where it started: the project (the same on every clone and host), the worktree, relative to the main checkout, and the branch. A goal started from a thread links it to the goal's and each agent's worktree (`teaide/<goal>-<agent>`). The history's worktree dropdown, the Threads widget and `call agents.threads worktree=.teaide/worktrees/g3-a5` (or `branch=…`) show only the threads of one worktree. Renames travel with the file; pins and archives are yours alone. When an agent's change comes from a thread ("Make it a goal" in the thread), its commits carry a `TeaIDE-Thread: <id>` trailer, and `call agents.thread commit=<hash>` names the thread behind a commit.
+
+Moving or renaming the project folder loses nothing: threads live in `.teaide/` inside the project and are found by their ids, not by the folder's path. A core opened in an agent's worktree under `.teaide/worktrees/` uses the main checkout's threads.
 
 ## Remote access
 
@@ -131,8 +151,10 @@ All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), 
 - Guests have the owner's command rights.
 - Follow mode follows the screen, the Code screen's file and the portal, not the canvas camera.
 - Comments on widgets are reachable from the widget grid; widgets drawn on the agents canvas get node comments instead.
+- Private Ask threads are visible to guests of a live session (see "Ask threads").
 
 ## Tests
 
 - `dune test`: `core/collab/test` checks the update reader and the state vector against updates written by Yjs itself (`yjs.json`), the seed byte for byte, awareness, documents, the store, people, threads and the feed's parsing.
+- `cd test/e2e && node threads.mjs`: Ask threads, two people in one thread with presence and a live turn, a sheet from another machine, the folder moved.
 - `cd test/e2e && node collab.mjs`: two browser contexts on a real core. Presence for both, an invite link, follow mode, typing seen in the other editor within 500 ms, a remote caret, per-person undo, file, node and thread comments, who-is-looking in the queue, first answer wins, replay after a reload and after a core restart, a wrong token refused.

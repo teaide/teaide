@@ -73,6 +73,9 @@ end = struct
       "checkmark--filled/20";
       "warning--filled/20";
       "information--filled/20";
+      "recently-viewed";
+      "recently-viewed/20";
+      "pin--filled";
     ]
 
   let of_json json = Option.bind (Js.Json.decodeString json) (fun name -> List.find_opt (String.equal name) known)
