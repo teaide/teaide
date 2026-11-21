@@ -1,0 +1,4 @@
+(library
+ (name geometry)
+ (public_name teaide.geometry)
+ (modes native melange))

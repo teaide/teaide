@@ -38,6 +38,17 @@ let constructor (message : Schema.message) =
 
 let case_constructor (case : Schema.case) = String.capitalize_ascii case.constructor
 
+let rec refers : Schema.ty -> bool = function
+  | Record _ | Variant _ -> true
+  | Option inner | List inner -> refers inner
+  | String | Int | Float | Id _ | Json -> false
+
+let plain (schema : Schema.t) =
+  List.filter (fun (record : Schema.record) -> not (List.exists (fun (field : Schema.field) -> refers field.ty) record.fields)) schema.records
+
+let composite (schema : Schema.t) =
+  List.filter (fun (record : Schema.record) -> List.exists (fun (field : Schema.field) -> refers field.ty) record.fields) schema.records
+
 let types (schema : Schema.t) =
   String.concat "\n"
     (List.map
@@ -45,6 +56,9 @@ let types (schema : Schema.t) =
          Printf.sprintf "type %s = %s of string [@@unboxed]" (Names.ocaml_id id)
            (Names.ocaml_id_constructor id))
        schema.ids
+    @ List.map
+        (fun (record : Schema.record) -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields))
+        (plain schema)
     @ List.map
         (fun (variant : Schema.variant) ->
           Printf.sprintf "\ntype %s = %s" variant.name
@@ -60,7 +74,7 @@ let types (schema : Schema.t) =
         schema.variants
     @ List.map
         (fun (record : Schema.record) -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields))
-        schema.records
+        (composite schema)
     @ [
         "";
         "type body =";
@@ -214,8 +228,9 @@ let list decode = function
         items (Ok [])
   | json -> mismatch "list" json
 |};
+      String.concat "\n" (List.map record_codecs (plain schema));
       String.concat "\n" (List.map variant_codecs schema.Schema.variants);
-      String.concat "\n" (List.map record_codecs schema.records);
+      String.concat "\n" (List.map record_codecs (composite schema));
       to_json "body_to_json" schema.events;
       to_json "command_body_to_json" schema.commands;
       to_json "reply_to_json" schema.replies;

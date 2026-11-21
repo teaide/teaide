@@ -67,6 +67,8 @@ let protocol =
             [ field "path" String; field "scope" (Variant "rule_scope"); field "reason" (Variant "rule_reason"); field "fit" (Variant "fit") ];
         };
         { name = "citation"; fields = [ field "path" String; field "line" (Option Int) ] };
+        { name = "pane_size"; fields = [ field "pane" String; field "size" Int ] };
+        { name = "tab_group"; fields = [ field "tabs" (List String); field "active" String ] };
       ];
     variants =
       [
@@ -346,6 +348,19 @@ let protocol =
               named "seen" "set_seen" [ field "seq" Int ];
             ];
         };
+        { name = "layout_fold"; cases = [ named "open" "pane_open" []; named "shut" "pane_shut" [] ] };
+        { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
+        {
+          name = "layout_change";
+          cases =
+            [
+              named "resized" "layout_resized" [ field "split" String; field "sizes" (List (Record "pane_size")) ];
+              named "folded" "layout_folded" [ field "pane" String; field "fold" (Variant "layout_fold") ];
+              named "picked" "layout_picked" [ field "host" String; field "item" String ];
+              named "arranged" "layout_arranged" [ field "groups" (List (Record "tab_group")); field "focused" Int ];
+              named "marked" "layout_marked" [ field "review" String; field "file" String; field "mark" (Variant "viewed_mark") ];
+            ];
+        };
         {
           name = "firing";
           cases = [ case "started" [ field "goal" (Id "goal") ]; case "refused" [ field "problem" (Variant "problem") ] ];
@@ -484,6 +499,8 @@ let protocol =
         };
         { kind = "question.failed"; fields = [ field "question" (Id "question"); field "fault" (Variant "question_fault") ] };
         { kind = "viewer.set"; fields = [ field "viewer" String; field "setting" (Variant "viewer_setting") ] };
+        { kind = "layout.committed"; fields = [ field "viewer" String; field "layout" String; field "change" (Variant "layout_change") ] };
+        { kind = "pack.installed"; fields = [ field "widget" (Id "widget"); field "pack" String ] };
       ];
     commands =
       [

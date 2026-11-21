@@ -1,0 +1,4 @@
+(test
+ (name pbt_split)
+ (modules pbt_split)
+ (libraries pbt geometry qcheck-core))
