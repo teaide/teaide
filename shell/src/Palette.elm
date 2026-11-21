@@ -705,7 +705,7 @@ view context wiring model =
                         Run command ->
                             case wiring.placement of
                                 Centred ->
-                                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text command.name ], muted command.keys ]
+                                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], muted command.keys ]
 
                                 Dropped ->
                                     [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], chips command.keys ]
