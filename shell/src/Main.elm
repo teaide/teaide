@@ -213,6 +213,7 @@ type alias Model =
     , connection : Connection
     , toasts : List Toast
     , told : Int
+    , hushed : List String
     , revealed : List WidgetId
     , pins : Pin.Pins
     , code : Code.Model
@@ -272,6 +273,7 @@ type Msg
     | ShowStaged
     | FromBoard Agents.Event
     | Dismissed Int
+    | Hushed String
     | Quieted Int
     | Pinned Pin.Msg
     | Followed { screen : String, file : Maybe String }
@@ -418,6 +420,7 @@ main =
                   , toasts = []
                   , told = 0
                   , revealed = []
+                  , hushed = []
                   , pins = Pin.empty
                   , code = Code.empty
                   , folds = Dict.empty
@@ -441,6 +444,9 @@ main =
                   , workspace =
                         case flag "workspace" "" of
                             "" ->
+                                Builtin
+
+                            "builtin" ->
                                 Builtin
 
                             name ->
@@ -1806,6 +1812,9 @@ update msg model =
         Dismissed number ->
             ( { model | toasts = List.filter (\toast -> toast.number /= number) model.toasts }, Cmd.none )
 
+        Hushed key ->
+            ( { model | hushed = key :: model.hushed }, Cmd.none )
+
         Quieted number ->
             ( { model | toasts = List.filter (\toast -> toast.severity == Fault || toast.number > number) model.toasts }, Cmd.none )
 
@@ -2210,8 +2219,8 @@ ruling board decision =
             waitingConflict diff "primary" "Take the agent's change"
 
 
-packView : Model -> String -> List (Html Msg)
-packView model name =
+packView : Model -> String -> Html Msg -> List (Html Msg)
+packView model name toasting =
     let
         id_ =
             packId name
@@ -2231,6 +2240,7 @@ packView model name =
                     , backToBuiltin
                     ]
                 ]
+            , toasting
             ]
     in
     Widget.surface id_
@@ -2258,6 +2268,7 @@ packView model name =
                     , backToBuiltin
                     ]
                 ]
+            , toasting
             ]
 
         Just ( _, Just tree ) ->
@@ -2306,14 +2317,7 @@ packView model name =
                                                               , icon = "dashboard"
                                                               , body =
                                                                     Html.div
-                                                                        (class "wb-document-page"
-                                                                            :: (if Code.activeDocument model.code == Just key then
-                                                                                    [ id "screen" ]
-
-                                                                                else
-                                                                                    []
-                                                                               )
-                                                                        )
+                                                                        (class "wb-document-page" :: front key)
                                                                         [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ]
                                                               }
                                                             )
@@ -2326,10 +2330,17 @@ packView model name =
                                             (Code.documentKeys model.code)
                                         )
 
+                                front key =
+                                    if Code.activeDocument model.code == Just key then
+                                        [ id "screen" ]
+
+                                    else
+                                        []
+
                                 places =
                                     [ ( "board", { title = "Agents board", icon = "bot", body = Html.div [ class "wb-board" ] [ boardCanvas ] } )
-                                    , ( "gallery", { title = "Widgets", icon = "dashboard", body = Html.div [ class "wb-gallery" ] [ gallery model (cardsOf model) ] } )
-                                    , ( "projects", { title = "Projects", icon = "folder", body = Html.div [ class "wb-projects" ] [ Html.map FromHosts (Hosts.view model.hosts) ] } )
+                                    , ( "gallery", { title = "Widgets", icon = "dashboard", body = Html.div (class "wb-gallery" :: front "gallery") [ gallery model (cardsOf model) ] } )
+                                    , ( "projects", { title = "Projects", icon = "folder", body = Html.div (class "wb-projects" :: front "projects") [ Html.map FromHosts (Hosts.view model.hosts) ] } )
                                     ]
 
                                 active =
@@ -2363,6 +2374,7 @@ packView model name =
                                 , evidence = Review.evidence model.board active
                                 , board = boardCanvas
                                 , threads = Threads.pane FromThreads model.threads
+                                , toasts = toasting
                                 , said =
                                     List.head
                                         (List.filterMap
@@ -2463,6 +2475,7 @@ packView model name =
                             , backToBuiltin
                             ]
                         ]
+                    , toasting
                     ]
 
                 Nothing ->
@@ -3730,7 +3743,15 @@ view model =
 
         toasting =
             Html.Keyed.node "div"
-            [ id "notices" ]
+            (id "notices"
+                :: (case model.workspace of
+                        Builtin ->
+                            []
+
+                        Packed _ ->
+                            [ class "wb-notices" ]
+                   )
+            )
             (List.map
                 (\toast ->
                     ( String.fromInt toast.number
@@ -3784,6 +3805,60 @@ view model =
                     Packed _ ->
                         List.filter (\toast -> toast.severity == Fault) model.toasts
                 )
+                ++ List.map
+                    (\( key, position, ( title, words ) ) ->
+                        ( key
+                        , Html.node "cds-actionable-notification"
+                            [ class "wb-decision"
+                            , attribute "kind" "info"
+                            , property "hasFocus" (Encode.bool False)
+                            , property "closeOnEscape" (Encode.bool False)
+                            , attribute "low-contrast" ""
+                            , attribute "title" title
+                            , attribute "subtitle" words
+                            , attribute "close-button-label" "Not now"
+                            , attribute "data-pending" key
+                            , Html.Events.on "cds-notification-closed" (Decode.succeed (Hushed key))
+                            ]
+                            [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (OpenQueue position) ] [ Html.text "Review" ] ]
+                        )
+                    )
+                    (case model.workspace of
+                        Builtin ->
+                            []
+
+                        Packed _ ->
+                            List.take 2
+                                (List.reverse
+                                    (List.filterMap
+                                        (\( position, pending ) ->
+                                            Maybe.map (\said -> ( pendingKey pending, position, said ))
+                                                (case pending of
+                                                    Board.Question decision ->
+                                                        Just ( "An agent asks you", decision.question )
+
+                                                    Board.Permission consent ->
+                                                        Just
+                                                            ( "An agent asks for your consent"
+                                                            , case consent.call of
+                                                                Protocol.IntegrationCall call ->
+                                                                    "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+
+                                                                Protocol.TeagentQuestion asked ->
+                                                                    asked.question
+                                                            )
+
+                                                    Board.Review _ ->
+                                                        Nothing
+
+                                                    Board.Clash _ ->
+                                                        Nothing
+                                                )
+                                        )
+                                        (List.filter (\( _, pending ) -> not (List.member (pendingKey pending) model.hushed)) (List.indexedMap Tuple.pair (Board.queue model.board)))
+                                    )
+                                )
+                    )
             )
 
         overlays =
@@ -4128,7 +4203,7 @@ view model =
                 ]
                 ((case model.workspace of
                     Packed pack ->
-                        packView model pack
+                        packView model pack toasting
                             ++ (case model.panel of
                                     PanelOpen seen ->
                                         [ Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices ]
@@ -4139,7 +4214,6 @@ view model =
                                     PanelShut ->
                                         []
                                )
-                            ++ [ toasting ]
 
                     Builtin ->
                         [ Html.node "cds-header"

@@ -261,7 +261,29 @@ const answer = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText:
 check("the agent's question comes with its options as the person's rulings", await answer.first().waitFor({ timeout: 60000 }).then(() => true, () => false));
 check("the status bar counts what waits, live", await settled(() => /^[1-9]\d* needs? you/.test(document.querySelector('[data-status="waiting"]')?.textContent ?? ""), null, 10000), await page.locator('[data-status="waiting"]').innerText());
 check("the token count in the status bar moves", await settled(() => !/^0 tokens/.test(document.querySelector('[data-status="tokens"]')?.textContent ?? "0 tokens"), null, 10000), await page.locator('[data-status="tokens"]').innerText());
+// a decision that cannot wait: an actionable toast at the editor area's bottom right, never over the agent pane or the editor tabs
+const decisionToast = '#notices cds-actionable-notification.wb-decision[data-pending^="decision:"]';
+check("a question that blocks an agent is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
+const toastPlace = await page.evaluate((selector) => {
+  const box = (element) => element?.getBoundingClientRect().toJSON();
+  return { toast: box(document.querySelector(selector)), pane: box(document.querySelector('.wb-pane[data-pane="right"]')), editors: box(document.querySelector(".wb-editors")), tabs: box(document.querySelector(".code-group #code-tabs")), toasts: document.querySelectorAll("#notices .wb-decision").length };
+}, decisionToast);
+check(
+  "the decision toast sits over the editor area, not over the agent pane or the editor tabs",
+  !!toastPlace.toast && !!toastPlace.pane && !!toastPlace.editors && toastPlace.toast.right <= toastPlace.pane.left + 1 && toastPlace.toast.left >= toastPlace.editors.left - 1 && toastPlace.toast.top >= toastPlace.editors.top - 1 && toastPlace.toast.bottom <= toastPlace.editors.bottom + 1 && (!toastPlace.tabs || toastPlace.toast.top >= toastPlace.tabs.bottom),
+  JSON.stringify(toastPlace),
+);
+check("at most two decision toasts show", toastPlace.toasts <= 2, String(toastPlace.toasts));
+check("a decision toast does not take the focus from what the person is doing", await page.evaluate(() => !document.querySelector("#notices")?.contains(document.activeElement)), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""));
 await shoot("code-question-1440");
+await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
+check("the toast's Review opens the queue on the question", await settled(() => /both routes/.test(document.querySelector("#queue")?.innerText ?? ""), null, 5000), await page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "no queue"));
+await page.keyboard.press("Escape");
+await page.locator(`${decisionToast} .cds--actionable-notification__close-button`).first().click();
+check(
+  "Not now puts the toast away while the question still waits in the agent pane",
+  await settled((selector) => !document.querySelector(selector), decisionToast, 5000) && (await answer.count()) > 0,
+);
 await answer.first().click();
 check("answering in the agent pane answers the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 50; tries++) {

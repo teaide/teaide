@@ -15,7 +15,14 @@
   color: var(--cds-text-primary);
 }
 .wb .tone-caution { color: var(--cds-support-warning); }
-.wb-app #notices { inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-03)); }
+/* Toasts (errors, and decisions that cannot wait) sit at the bottom right of the editor area, as VS Code's do: never
+   over the docks, the agent pane, the editor tabs or the header's menus; at most two decisions show at once */
+#notices.wb-notices { z-index: 7000; inline-size: 28rem; inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-03)); }
+.wb .wb-editors { anchor-name: --wb-editors; }
+@supports (anchor-name: --wb-editors) {
+  #notices.wb-notices { position-anchor: --wb-editors; inset-block-start: auto; inset-block-end: calc(anchor(bottom) + var(--cds-spacing-03)); inset-inline-end: calc(anchor(right) + var(--cds-spacing-03)); max-inline-size: calc(anchor-size(width) - 2 * var(--cds-spacing-03)); }
+}
+#notices.wb-notices cds-actionable-notification { max-inline-size: 100%; }
 
 /* Header: Carbon's UI shell header in the grid instead of fixed; project and branch menus, the command centre, then
    the review queue, notifications and people */

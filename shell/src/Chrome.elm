@@ -126,6 +126,7 @@ type alias Parts msg =
     , evidence : Html msg
     , board : Html msg
     , threads : Html msg
+    , toasts : Html msg
     , said : Maybe Said
     , widget : String -> Maybe (Widget msg)
     , waiting : Int
@@ -1420,6 +1421,7 @@ view handlers parts arrangement current desktop =
             [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
             , Html.div [ class "wb-status-side wb-status-trailing" ] (List.map statusItem (side Trailing))
             ]
+        , parts.toasts
         ]
 
 
