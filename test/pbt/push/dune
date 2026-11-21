@@ -1,0 +1,14 @@
+(test
+ (name pbt_push)
+ (libraries
+  pbt
+  push
+  mirage-crypto
+  mirage-crypto-ec
+  digestif.c
+  base64
+  yojson
+  lwt
+  lwt.unix
+  unix
+  qcheck-core))
