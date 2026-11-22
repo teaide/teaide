@@ -92,20 +92,20 @@
   .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, .w-date) { flex: 1 1 100%; }
 }
 
-/* A table in a narrow dock or document (os.md 4.2) keeps its columns but gives up their width: tighter
+/* A table in a narrow dock (os.md 4.2) keeps its columns but gives up their width: tighter
    cells whose words may break, the first column taking what is left, a row's controls kept on one line until the
    container is under 20 rem, where cells tighten again and controls may wrap */
 @container (max-width: 30rem) {
-  :is(.wb-view, .wb-document) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; overflow-wrap: anywhere; }
-  :is(.wb-view, .wb-document) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
-  :is(.wb-view, .wb-document) .w-table .w-clip { max-inline-size: 25cqi; }
-  :is(.wb-view, .wb-document) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
-  :is(.wb-view, .wb-document) .w-table :is(.cds--structured-list-td, .cds--structured-list-th) { padding-inline: var(--cds-spacing-03); overflow-wrap: anywhere; }
+  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; overflow-wrap: anywhere; }
+  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
+  .wb-view .w-table .w-clip { max-inline-size: 25cqi; }
+  .wb-view .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
+  .wb-view .w-table :is(.cds--structured-list-td, .cds--structured-list-th) { padding-inline: var(--cds-spacing-03); overflow-wrap: anywhere; }
 }
 @container (max-width: 20rem) {
-  :is(.wb-view, .wb-document) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
-  :is(.wb-view, .wb-document) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
-  :is(.wb-view, .wb-document) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
+  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
+  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
+  .wb-view .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
 }
 
 /* An empty state in the IDE is text, as in a panel: no illustration (visual.md 2.16) */
@@ -166,9 +166,9 @@
 .wb-board > x-canvas, .wb-board > .board-empty { flex: 1 1 0; min-block-size: 0; }
 .wb-gallery > .w-page-body { padding-block: var(--cds-spacing-05); }
 .wb-gallery .cds--tile { background: var(--cds-layer-02); }
-/* The gallery's cards follow the editor area's width, not the window's: one column under 60 rem */
+/* The gallery's cards follow the editor area's width, not the window's: one column under 75 rem */
 .wb-gallery { container: wb-gallery / inline-size; }
-@container wb-gallery (max-width: 60rem) {
+@container wb-gallery (max-width: 75rem) {
   .wb-gallery .w-grid > .cds--css-grid-column { grid-column: 1 / -1; }
 }
 .wb-projects { padding: var(--cds-spacing-05); }

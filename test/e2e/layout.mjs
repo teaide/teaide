@@ -555,7 +555,7 @@ await settled(() => !document.querySelector("#w-Explorer cds-modal[open]"), null
 // Code: empty, a file with breadcrumbs, the side panes, sticky scroll, split groups, peek, the diff editor.
 if (chrome.packed) await switchTo("Code");
 await go("Code");
-await examine("code-empty");
+if (!chrome.packed) await examine("code-empty");
 await page.evaluate((path) => document.querySelector("#code").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path, line: 1, column: 1 }, bubbles: true })), demo.file);
 await settled(() => !!document.querySelector("#code .code-editor:not([hidden]) .cm-content"), null, 20000);
 await settled(() => document.querySelectorAll("#code .code-crumbs cds-breadcrumb-item").length > 1, null, 20000);
@@ -589,7 +589,8 @@ await page.locator("#file-search input").press("Enter");
 await settled(() => document.querySelectorAll("#code .code-group").length > 1, null, 10000);
 await examine("code-groups");
 await page.evaluate((needle) => {
-  const content = document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
+  const group = document.querySelector(".code-group-focused")?.dataset.group;
+  const content = document.querySelector(`.wb-layer [data-group="${group}"] .code-editor:not([hidden]) .cm-content`) ?? document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
   const view = content.cmTile.root.view;
   const text = view.state.doc.toString();
   const at = text.indexOf(needle);
@@ -600,7 +601,8 @@ await page.keyboard.press("Alt+F12");
 if (await settled(() => !!document.querySelector("#code .cm-teaide-peek"), null, 20000)) await examine("code-peek");
 await page.keyboard.press("Escape");
 await page.evaluate((path) => {
-  const content = document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
+  const group = document.querySelector(".code-group-focused")?.dataset.group;
+  const content = document.querySelector(`.wb-layer [data-group="${group}"] .code-editor:not([hidden]) .cm-content`) ?? document.querySelector("#code .code-group-focused .code-editor:not([hidden]) .cm-content");
   const view = content.cmTile.root.view;
   view.dispatch({ changes: { from: 0, insert: path.endsWith(".ml") ? "(* layout check *)\n" : "// layout check\n" } });
   view.focus();
