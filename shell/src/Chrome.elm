@@ -418,8 +418,15 @@ decoder wiring =
                 (Decode.field "run" (Widget.actionOf wiring [ key "keys", int index, key "run" ]))
                 (Decode.field "when" whenOf)
 
+        named =
+            Decode.oneOf
+                [ Decode.map2 (\tag argument -> tag ++ " " ++ argument) (Decode.index 0 Decode.string) (Decode.index 1 Decode.string)
+                , Decode.map2 (\tag argument -> tag ++ " " ++ argument) (Decode.index 0 Decode.string) (Decode.index 1 (Decode.oneOf [ Decode.index 0 Decode.string, Decode.string ]))
+                , Decode.succeed ""
+                ]
+
         bound =
-            optional "keys" (Decode.list (Decode.map2 Tuple.pair (Decode.field "run" Decode.value) (Decode.field "chord" chordOf)))
+            optional "keys" (Decode.list (Decode.map2 Tuple.pair (Decode.field "run" named) (Decode.field "chord" chordOf)))
 
         commandOf chords index =
             Decode.map4
@@ -431,7 +438,7 @@ decoder wiring =
                             , run = running
                             , keys =
                                 Maybe.withDefault ""
-                                    (List.head (List.filterMap (\( value, chord ) -> if Encode.encode 0 value == Encode.encode 0 raw then Just (chordText chord) else Nothing) chords))
+                                    (List.head (List.filterMap (\( action, chord ) -> if action == raw && action /= "" then Just (chordText chord) else Nothing) chords))
                             , when = when
                             }
                         )
@@ -439,7 +446,7 @@ decoder wiring =
                 )
                 (Decode.field "id" Decode.string)
                 (Decode.field "title" Decode.string)
-                (Decode.field "run" (Decode.map2 Tuple.pair Decode.value (Widget.actionOf wiring [ key "commands", int index, key "run" ])))
+                (Decode.field "run" (Decode.map2 Tuple.pair named (Widget.actionOf wiring [ key "commands", int index, key "run" ])))
                 (Decode.field "when" whenOf)
 
         ruleOf index =

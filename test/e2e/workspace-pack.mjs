@@ -337,6 +337,7 @@ const original = await inEditor("components/ui/button.tsx", "return view.state.d
 await page.evaluate((selector) => {
   window.keptEditor = document.querySelector(selector);
 }, editorOf("components/ui/button.tsx"));
+await settled((selector) => getComputedStyle(document.querySelector(selector).closest("[data-surface]")).visibility === "visible", editorOf("components/ui/button.tsx"), 5000);
 await inEditor("components/ui/button.tsx", "view.dispatch({ selection: { anchor: 0 } }); view.focus()");
 await page.keyboard.type("// kept across groups\n");
 await page.locator('.code-group[data-group="1"] cds-tab[value="app/api/posts/route.ts"]').click();
