@@ -1,7 +1,7 @@
 (tests
  (names pbt_split pbt_arrangement pbt_frame)
  (modules pbt_split pbt_arrangement pbt_frame)
- (libraries pbt geometry layout log widgets protocol yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+ (libraries pbt geometry layout layers log widgets protocol yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
 
 (test
  (name pbt_placement)

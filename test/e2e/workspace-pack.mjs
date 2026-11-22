@@ -365,6 +365,7 @@ const original = await inEditor("components/ui/button.tsx", "return view.state.d
 await page.evaluate((selector) => {
   window.keptEditor = document.querySelector(selector);
 }, editorOf("components/ui/button.tsx"));
+await settled((selector) => getComputedStyle(document.querySelector(selector).closest("[data-surface]")).visibility === "visible", editorOf("components/ui/button.tsx"), 5000);
 await inEditor("components/ui/button.tsx", "view.dispatch({ selection: { anchor: 0 } }); view.focus()");
 await page.keyboard.type("// kept across groups\n");
 await page.locator('.code-group[data-group="1"] cds-tab[value="app/api/posts/route.ts"]').click();
@@ -484,7 +485,7 @@ await tablet.context().close();
 // Save layout as code: the arrangement becomes an Elm layout in the person's layer, which the pack then draws
 await page.locator("#layout-menu").click();
 await page.locator('cds-header-menu-item[data-layout-action="save"]').click();
-const savedFile = join(config, "packs", "classic-ide", "ClassicIdeLayoutCode.elm");
+const savedFile = join(config, "workspace", "ClassicIdeLayoutCode.elm");
 let saved = "";
 for (let tries = 0; tries < 50 && saved === ""; tries++) {
   saved = existsSync(savedFile) ? readFileSync(savedFile, "utf8") : "";
@@ -492,9 +493,9 @@ for (let tries = 0; tries < 50 && saved === ""; tries++) {
 }
 check("Save layout as code writes the layout into the person's layer", /module ClassicIdeLayoutCode exposing/.test(saved) && /right = .*"terminal"/.test(saved), saved.split("\n").find((line) => line.includes("right =")) ?? `no file; toasts: ${await page.evaluate(() => [...document.querySelectorAll("cds-toast-notification")].map((toast) => toast.getAttribute("subtitle") ?? toast.textContent).join(" | "))}`);
 check("the saved layout puts the floating view back in its default place", /"problems"/.test(saved.split("\n").find((line) => line.includes("bottom =")) ?? ""));
-check("the core builds the saved layout as a program of the pack", await settled(() => true, null, 100).then(async () => {
+check("the core builds the saved layout as a layer of the workspace program", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 150; tries++) {
-    if (logged("pack.installed").some((line) => line.includes("ClassicIdeLayoutCode"))) return true;
+    if (logged("workspace.built").some((line) => line.includes("ClassicIdeLayoutCode"))) return true;
     await page.waitForTimeout(200);
   }
   return false;

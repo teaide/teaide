@@ -18,7 +18,7 @@ import Notices
 import Patch
 import Phone
 import Threads
-import Protocol exposing (Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
+import Protocol exposing (Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, widgetIdToString)
 import Unified
 import Widget exposing (State(..), Tone(..))
 
@@ -70,6 +70,8 @@ type alias Actions msg =
     , answer : DecisionId -> String -> msg
     , consent : ConsentId -> Grant -> msg
     , resolve : DiffId -> Side -> msg
+    , acceptLayer : ProposalId -> msg
+    , declineLayer : ProposalId -> msg
     , drafted : String -> msg
     , submitted : msg
     , composed : Composer.Msg -> msg
@@ -248,6 +250,9 @@ pendingKey pending =
 
         Clash conflict ->
             "conflict:" ++ diffIdToString conflict.diff
+
+        Proposed proposal ->
+            "proposal:" ++ proposalIdToString proposal.id
 
 
 view : Context msg -> Model -> Html msg
@@ -530,6 +535,9 @@ inbox ctx =
 
                     Clash conflict ->
                         lines "Conflict" "Merge conflict" (String.join ", " conflict.files) []
+
+                    Proposed proposal ->
+                        lines "Workspace" "A workspace change" proposal.path []
                 )
     in
     [ top
@@ -704,6 +712,26 @@ item ctx model key =
                 [ Html.div [ class "mobile-bar-stack" ]
                     [ button "primary" "Take the agent's change" [ id "mobile-theirs" ] (ctx.actions.resolve conflict.diff Theirs)
                     , button "secondary" "Keep the goal branch" [ id "mobile-ours" ] (ctx.actions.resolve conflict.diff Ours)
+                    ]
+                ]
+            ]
+
+        Just (Proposed proposal) ->
+            [ top
+                { back = back
+                , label = "Workspace change"
+                , title = "A change to your workspace"
+                , description = "Written to " ++ proposal.path ++ " when you accept it."
+                , aside = []
+                }
+            , body
+                [ watchers
+                , Html.node "cds-code-snippet" [ attribute "type" "multi", attribute "hide-copy-button" "" ] [ Html.text proposal.source ]
+                ]
+            , bar
+                [ Html.div [ class "mobile-bar-stack" ]
+                    [ button "primary" "Accept" [ id "mobile-accept-layer" ] (ctx.actions.acceptLayer proposal.id)
+                    , button "secondary" "Decline" [ id "mobile-decline-layer" ] (ctx.actions.declineLayer proposal.id)
                     ]
                 ]
             ]

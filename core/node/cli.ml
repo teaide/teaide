@@ -17,7 +17,7 @@ type remote = {
 }
 
 type t =
-  | Core of { project : string option; shell : string option; packs : string option }
+  | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
   | Daemon of daemon
   | Open of { folder : string option; host : string option; output : output }
   | Close of { project : string; host : string option }
@@ -54,7 +54,7 @@ let usage =
   String.concat "\n"
     [
       "usage: teaide <verb> [arguments] [--json]";
-      "  teaide [core] [FOLDER] [--shell DIR] [--packs DIR]  one core in the foreground";
+      "  teaide [core] [FOLDER] [--shell DIR] [--packs DIR] [--safe]  one core in the foreground (--safe: the starter alone)";
       "  teaide daemon start|stop [--keep-cores]|status|run|attach";
       "  teaide open [FOLDER] [--host H]               open a project, print its address";
       "  teaide close PROJECT [--host H]";
@@ -75,7 +75,7 @@ let usage =
 let parse arguments =
   let verbs =
     [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "help" ] in
-  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person" ] in
+  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
   let rec split verb (values, on, positional) = function
@@ -140,8 +140,9 @@ let parse arguments =
   match verb with
   | "help" -> Ok Help
   | "core" ->
-      let* () = allowed [ "shell"; "packs" ] in
-      at_most_one (fun project -> Ok (Core { project; shell = value "shell"; packs = value "packs" }))
+      let* () = allowed [ "shell"; "packs"; "safe" ] in
+      at_most_one (fun project ->
+          Ok (Core { project; shell = value "shell"; packs = value "packs"; mode = Option.value ~default:Protocol.Full_stack (List.find_map (function "safe" -> Some Protocol.Safe_stack | _ -> None) on) }))
   | "daemon" -> (
       match positional with
       | [ "start" ] ->
@@ -288,7 +289,8 @@ let arguments t =
   in
   match t with
   | Help -> [ "help" ]
-  | Core { project; shell; packs } -> line "core" (given "shell" shell @ given "packs" packs) (Option.to_list project)
+  | Core { project; shell; packs; mode } ->
+      line "core" (given "shell" shell @ given "packs" packs @ match mode with Protocol.Safe_stack -> [ "--safe" ] | Full_stack -> []) (Option.to_list project)
   | Daemon Start -> [ "daemon"; "start" ]
   | Daemon (Stop End_cores) -> [ "daemon"; "stop" ]
   | Daemon (Stop Keep_cores) -> [ "daemon"; "stop"; "--keep-cores" ]

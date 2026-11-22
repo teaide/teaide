@@ -33,7 +33,8 @@ let () =
           (fun folder ->
             Widgets.Host.create log
               ~hub:(Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name))
-              ~project ~session ~packs:[ folder ] ~display)
+              ~project ~session ~packs:[ folder ] ~display
+              ~workspace:{ pack = "classic-ide"; config = Filename.concat project ".teaide"; mode = Full_stack })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run
@@ -45,6 +46,7 @@ let () =
                 display;
                 layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;
                 layers = Filename.concat project ".teaide-layers";
+                settle = (fun proposal _ -> Error (Proposal_not_found { proposal }));
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

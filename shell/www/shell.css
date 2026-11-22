@@ -232,3 +232,27 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .conversation-said { white-space: pre-wrap; overflow-wrap: break-word; }
 .conversation-turn + .conversation-turn { border-block-start: 1px solid var(--cds-border-subtle-01); padding-block-start: var(--cds-spacing-05); }
 .threads-title { overflow-wrap: anywhere; }
+
+/* A proposed workspace change in the review queue: the status bar now and after, the changed items marked. */
+.queue-preview {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.queue-statusbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  min-block-size: 1.5rem;
+  padding-inline: 0.5rem;
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+  background: var(--cds-background);
+  color: var(--cds-text-secondary);
+}
+
+.queue-status-item--changed {
+  color: var(--cds-text-primary);
+  box-shadow: inset 0 -2px 0 var(--cds-support-success);
+}

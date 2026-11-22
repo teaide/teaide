@@ -1,12 +1,13 @@
-module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Said(..), Scene, Shows(..), View, decoder, floating, hiding, layered, moving, opening, placedViews, saved, scene, showing, toggling, view, visible, zooming)
+module Chrome exposing (Binding, Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Modifier(..), Parts, Said(..), Scene, Shows(..), View, chordText, decoder, floating, hiding, moving, offered, opening, placedViews, pressed, saved, scene, showing, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
-The person's saved layouts (programs of the person's layer whose desktops hold only layouts) replace the pack's of the same name and add the new ones (`layered`). A view moves to the end of a stack, or of a dock's first stack (a new one when the dock is empty), and shows there with its dock (`moving`). `saved` writes the scene as the frame a pack ships (`Desktop.Frame` on the wire): each stack showing what the person picked, splits weighted by the sizes the person left, docks at their sizes; a frame has no floating views, so a floating view goes back to where it stood before it floated.
+The desktop is the workspace program's: the starter and every layer over it already applied in the core, its palette commands and key bindings offered in the layout they name (`offered`, `pressed`), its rules fired by the shell once per trigger (`Rules`). A view moves to the end of a stack, or of a dock's first stack (a new one when the dock is empty), and shows there with its dock (`moving`). `saved` writes the scene as the frame a pack ships (`Desktop.Frame` on the wire): each stack showing what the person picked, splits weighted by the sizes the person left, docks at their sizes; a frame has no floating views, so a floating view goes back to where it stood before it floated.
 -}
 
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
 import Placement
+import Rules
 import Protocol exposing (FramePane(..))
 import Dict
 import Html exposing (Html)
@@ -19,7 +20,44 @@ import Widget exposing (Act(..), Icon, Widget)
 
 
 type alias Desktop msg =
-    { views : List (View msg), layouts : List Layout, status : List (Item msg), header : List (Head msg) }
+    { views : List (View msg)
+    , layouts : List Layout
+    , status : List (Item msg)
+    , header : List (Head msg)
+    , commands : List (Command msg)
+    , keys : List (Binding msg)
+    , rules : List ( Rules.Trigger, msg )
+    }
+
+
+{-| A palette command of the desktop, with the chord of the binding that runs the same action, if any.
+-}
+type alias Command msg =
+    { id : String, title : String, run : msg, keys : String, when : When }
+
+
+type alias Binding msg =
+    { chord : Chord, run : msg, when : When }
+
+
+type alias Chord =
+    { key : String, modifiers : List Modifier }
+
+
+type Modifier
+    = Mod
+    | Shift
+    | Alt
+
+
+{-| When a command or a binding is offered.
+-}
+type When
+    = Always
+    | InLayout String
+    | Unless When
+    | AllOf (List When)
+    | AnyOf (List When)
 
 
 type alias View msg =
@@ -333,12 +371,179 @@ decoder wiring =
                             _ ->
                                 Decode.succeed People
                     )
+
+        whenOf =
+            tagged
+                |> Decode.andThen
+                    (\tag ->
+                        case tag of
+                            "InLayout" ->
+                                Decode.map InLayout (Decode.index 1 Decode.string)
+
+                            "Unless" ->
+                                Decode.map Unless (Decode.index 1 (Decode.lazy (\_ -> whenOf)))
+
+                            "AllOf" ->
+                                Decode.map AllOf (Decode.index 1 (Decode.list (Decode.lazy (\_ -> whenOf))))
+
+                            "AnyOf" ->
+                                Decode.map AnyOf (Decode.index 1 (Decode.list (Decode.lazy (\_ -> whenOf))))
+
+                            _ ->
+                                Decode.succeed Always
+                    )
+
+        chordOf =
+            Decode.map2 Chord
+                (Decode.field "key" (Decode.map String.toLower Decode.string))
+                (Decode.field "modifiers"
+                    (Decode.map (\given -> List.filter (\modifier -> List.member modifier given) [ Mod, Shift, Alt ])
+                        (Decode.list
+                            (Decode.string
+                                |> Decode.andThen
+                                    (\name ->
+                                        case name of
+                                            "Mod" ->
+                                                Decode.succeed Mod
+
+                                            "Shift" ->
+                                                Decode.succeed Shift
+
+                                            "Alt" ->
+                                                Decode.succeed Alt
+
+                                            _ ->
+                                                Decode.fail name
+                                    )
+                            )
+                        )
+                    )
+                )
+
+        optional field decode =
+            Decode.oneOf [ Decode.field field decode, Decode.succeed [] ]
+
+        bindingOf index =
+            Decode.map3 (\chord run when -> Maybe.map (\running -> { chord = chord, run = running, when = when }) run)
+                (Decode.field "chord" chordOf)
+                (Decode.field "run" (Widget.actionOf wiring [ key "keys", int index, key "run" ]))
+                (Decode.field "when" whenOf)
+
+        named =
+            Decode.oneOf
+                [ Decode.map2 (\tag argument -> tag ++ " " ++ argument) (Decode.index 0 Decode.string) (Decode.index 1 Decode.string)
+                , Decode.map2 (\tag argument -> tag ++ " " ++ argument) (Decode.index 0 Decode.string) (Decode.index 1 (Decode.oneOf [ Decode.index 0 Decode.string, Decode.string ]))
+                , Decode.succeed ""
+                ]
+
+        bound =
+            optional "keys" (Decode.list (Decode.map2 Tuple.pair (Decode.field "run" named) (Decode.field "chord" chordOf)))
+
+        commandOf chords index =
+            Decode.map4
+                (\id title ( raw, run ) when ->
+                    Maybe.map
+                        (\running ->
+                            { id = id
+                            , title = title
+                            , run = running
+                            , keys =
+                                Maybe.withDefault ""
+                                    (List.head (List.filterMap (\( action, chord ) -> if action == raw && action /= "" then Just (chordText chord) else Nothing) chords))
+                            , when = when
+                            }
+                        )
+                        run
+                )
+                (Decode.field "id" Decode.string)
+                (Decode.field "title" Decode.string)
+                (Decode.field "run" (Decode.map2 Tuple.pair named (Widget.actionOf wiring [ key "commands", int index, key "run" ])))
+                (Decode.field "when" whenOf)
+
+        ruleOf index =
+            Decode.map2 (\on run -> Maybe.map (\running -> ( on, running )) run)
+                (Decode.field "on"
+                    (tagged
+                        |> Decode.andThen
+                            (\tag ->
+                                case tag of
+                                    "Entered" ->
+                                        Decode.map Rules.Entered (Decode.index 1 Decode.string)
+
+                                    _ ->
+                                        Decode.succeed Rules.Started
+                            )
+                    )
+                )
+                (Decode.field "run" (Widget.actionOf wiring [ key "rules", int index, key "run" ]))
     in
-    Decode.map4 Desktop
+    Decode.map7 Desktop
         (Decode.field "views" (indexed viewOf))
         (Decode.field "layouts" (Decode.list (Decode.map2 Layout (Decode.field "name" Decode.string) (Decode.field "frame" frameOf))))
         (Decode.field "status" (indexed itemOf))
         (Decode.field "header" (indexed headOf))
+        (bound |> Decode.andThen (\chords -> optional "commands" (Decode.map (List.filterMap identity) (indexed (commandOf chords)))))
+        (optional "keys" (Decode.map (List.filterMap identity) (indexed bindingOf)))
+        (optional "rules" (Decode.map (List.filterMap identity) (indexed ruleOf)))
+
+
+chordText : Chord -> String
+chordText chord =
+    String.concat
+        (List.map
+            (\modifier ->
+                case modifier of
+                    Mod ->
+                        "⌘"
+
+                    Shift ->
+                        "⇧"
+
+                    Alt ->
+                        "⌥"
+            )
+            chord.modifiers
+        )
+        ++ (case chord.key of
+                " " ->
+                    "Space"
+
+                "`" ->
+                    "`"
+
+                other ->
+                    String.toUpper other
+           )
+
+
+offered : String -> Desktop msg -> { commands : List (Command msg), keys : List (Binding msg) }
+offered layout desktop =
+    let
+        holds when =
+            case when of
+                Always ->
+                    True
+
+                InLayout name ->
+                    name == layout
+
+                Unless inner ->
+                    not (holds inner)
+
+                AllOf all ->
+                    List.all holds all
+
+                AnyOf any ->
+                    List.any holds any
+    in
+    { commands = List.filter (\command -> holds command.when) desktop.commands
+    , keys = List.filter (\binding -> holds binding.when) desktop.keys
+    }
+
+
+pressed : Chord -> String -> Desktop msg -> Maybe msg
+pressed chord layout desktop =
+    List.head (List.filterMap (\binding -> if binding.chord == chord then Just binding.run else Nothing) (offered layout desktop).keys)
 
 
 gridDecoder : Decode.Decoder Placement.Grid
@@ -388,22 +593,6 @@ scene name arrangement desktop =
             [] ->
                 List.head desktop.layouts
         )
-
-
-layered : List (Desktop msg) -> Desktop msg -> Desktop msg
-layered layers desktop =
-    let
-        saved =
-            List.concatMap .layouts layers
-
-        savedAs name =
-            List.head (List.filter (\layout -> layout.name == name) saved)
-    in
-    { desktop
-        | layouts =
-            List.map (\layout -> Maybe.withDefault layout (savedAs layout.name)) desktop.layouts
-                ++ List.filter (\layout -> not (List.any (\own -> own.name == layout.name) desktop.layouts)) saved
-    }
 
 
 docksOf : Placement.Placed -> List ( String, Maybe Placement.Tree )
@@ -595,59 +784,38 @@ saved current arrangement center =
             Encode.list Encode.string
 
         tree found =
-            case found of
-                Placement.Stacked stack ->
-                    let
-                        views =
-                            stack.before ++ stack.shown :: stack.after
+            let
+                grid frozen =
+                    case frozen of
+                        Placement.Stack before front after ->
+                            Encode.list identity [ Encode.string "Stack", strings before, Encode.string front, strings after ]
 
-                        front =
-                            Maybe.withDefault stack.shown (Maybe.andThen (\pick -> if List.member pick views then Just pick else Nothing) (Arrange.picked name stack.key arrangement))
+                        Placement.Split axis parts ->
+                            let
+                                part ( weight, inner ) =
+                                    Encode.list identity [ Encode.int weight, grid inner ]
+                            in
+                            case parts of
+                                first :: second :: rest ->
+                                    Encode.list identity
+                                        [ Encode.string "Split"
+                                        , Encode.string
+                                            (case axis of
+                                                Placement.Across ->
+                                                    "Across"
 
-                        ( before, after, _ ) =
-                            List.foldl
-                                (\view ( earlier, later, seen ) ->
-                                    if view == front then
-                                        ( earlier, later, True )
+                                                Placement.Down ->
+                                                    "Down"
+                                            )
+                                        , part first
+                                        , part second
+                                        , Encode.list part rest
+                                        ]
 
-                                    else if seen then
-                                        ( earlier, later ++ [ view ], seen )
-
-                                    else
-                                        ( earlier ++ [ view ], later, seen )
-                                )
-                                ( [], [], False )
-                                views
-                    in
-                    Encode.list identity [ Encode.string "Stack", strings before, Encode.string front, strings after ]
-
-                Placement.Parted split ->
-                    let
-                        sized =
-                            List.indexedMap (\index ( weight, part ) -> ( Maybe.withDefault weight (Arrange.size name split.key (String.fromInt index) arrangement), part )) split.parts
-
-                        part ( weight, inner ) =
-                            Encode.list identity [ Encode.int (max 1 weight), tree inner ]
-                    in
-                    case sized of
-                        first :: second :: rest ->
-                            Encode.list identity
-                                [ Encode.string "Split"
-                                , Encode.string
-                                    (case split.axis of
-                                        Placement.Across ->
-                                            "Across"
-
-                                        Placement.Down ->
-                                            "Down"
-                                    )
-                                , part first
-                                , part second
-                                , Encode.list part rest
-                                ]
-
-                        _ ->
-                            Maybe.withDefault Encode.null (Maybe.map (\( _, only ) -> tree only) (List.head sized))
+                                _ ->
+                                    Maybe.withDefault Encode.null (Maybe.map (\( _, only ) -> grid only) (List.head parts))
+            in
+            grid (Placement.frozen (\stack -> Arrange.picked name stack arrangement) (\split index -> Arrange.size name split (String.fromInt index) arrangement) found)
 
         dock dockName split declared placedTree =
             Encode.object

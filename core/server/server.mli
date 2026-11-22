@@ -8,8 +8,12 @@ type commands = {
       (** Runs until the sender's next [source.watch] or until its socket closes. *)
   display : Display.t;  (** Each socket attaches to it as one compositor. *)
   layouts : Layout.Store.t;  (** Arrangements, keyed by the socket's person and the device it names. *)
-  layers : string;  (** The person's layer of the packs, where Save layout as code writes. *)
+  layers : string;  (** The person's layers of the workspace program, where Save layout as code writes. *)
+  settle : Protocol.proposal_id -> verdict -> (unit, Protocol.problem) result;  (** A proposed layer, accepted or declined by the owner. *)
 }
+
+(** What the person decides about a proposed layer. *)
+and verdict = Accepted | Declined
 
 (** What the core does for a paired device's push notifications. *)
 type notifier = {

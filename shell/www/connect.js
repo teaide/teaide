@@ -64,7 +64,7 @@ const channel = TeaideDisplay.create({
 TeaideDisplay.channel = channel;
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, form: form(), workspace, permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { viewer, form: form(), workspace, safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
@@ -149,6 +149,11 @@ app.ports.browser.subscribe(async (order) => {
     const url = new URL(location.href);
     if (order.name === "") url.searchParams.delete("workspace");
     else url.searchParams.set("workspace", order.name);
+    history.replaceState(null, "", url);
+  } else if (order.action === "safe") {
+    const url = new URL(location.href);
+    if (order.mode === "safe") url.searchParams.set("safe", "1");
+    else url.searchParams.delete("safe");
     history.replaceState(null, "", url);
   } else if (order.action === "permission" && "Notification" in window) {
     const state = await Notification.requestPermission();

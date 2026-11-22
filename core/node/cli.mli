@@ -35,8 +35,9 @@ type remote = {
 }
 
 type t =
-  | Core of { project : string option; shell : string option; packs : string option }
-      (** One core in the foreground, as before the daemon; [packs] is a folder of workspace packs besides the project's own. *)
+  | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
+      (** One core in the foreground, as before the daemon; [packs] is a folder of workspace packs besides the project's own;
+          [--safe] runs the workspace program's starter alone. *)
   | Daemon of daemon
   | Open of { folder : string option; host : string option; output : output }
   | Close of { project : string; host : string option }

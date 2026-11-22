@@ -56,9 +56,10 @@ let loaded ~name source =
         ("Feed", Widgets.Library.feed);
         ("Auto", Widgets.Library.auto);
         ("Desktop", Widgets.Library.desktop);
+        ("Layer", Layers.Library.layer);
         (module_name, source);
       ]
-      ~entries:[ { Value.module_name; name = "main" }; layout ]
+      ~entries:[ { Value.module_name; name = "layer" }; layout ]
   with
   | Error report -> Error report
   | Ok modules -> (
@@ -71,14 +72,14 @@ let () =
     [
       Test.make ~name:"a frame reads back from its wire JSON as itself" ~count:(Pbt.count 1000) ~print frame (fun frame ->
           Layout.Frame.of_wire (Layout.Frame.to_wire frame) = Ok frame);
-      Test.make ~name:"Save layout as code: the Elm written for a frame compiles, and the layout it defines is that frame under that name"
+      Test.make ~name:"Save layout as code: the layer written for a frame compiles, and the layout it defines is that frame under that name"
         ~count:(Pbt.count 12) ~print:Print.(pair Fun.id print) Gen.(pair text frame) (fun (name, frame) ->
           match loaded ~name (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame) with
           | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)
           | Ok json ->
               Yojson.Safe.Util.member "name" json = `String name
               && Layout.Frame.of_wire (Yojson.Safe.Util.member "frame" json) = Ok frame);
-      Test.make ~name:"a saved layout is only ever written inside the person's layer, in its pack's folder; a name that is not a pack's is refused"
+      Test.make ~name:"a saved layout is only ever written inside the person's layers; a name that is not a pack's is refused"
         ~count:(Pbt.count 200)
         ~print:Print.(pair Fun.id Fun.id)
         Gen.(pair (oneof [ oneof_list [ "classic-ide"; "../escape"; "a/b"; ""; ".."; "Pack"; "my-pack2" ]; Pbt.utf8 ]) text)
@@ -88,7 +89,7 @@ let () =
           let written = Layout.Layer.save ~folder ~pack ~name (Layout.Frame.to_wire frame) in
           ignore (Sys.command ("rm -rf " ^ Filename.quote folder));
           match written with
-          | Ok path -> Filename.dirname path = Filename.concat folder pack && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack && pack <> ""
+          | Ok path -> Filename.dirname path = folder && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack && pack <> ""
           | Error (`Layer (Layout.Layer.Unnamed _)) -> pack = "" || not (String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack)
           | Error (`Layer (Layout.Layer.Unreadable _ | Layout.Layer.Unwritable _)) -> false);
       Test.make ~name:"a saved layout's module name is an Elm module name made from the pack and the layout" ~count:(Pbt.count 1000) text (fun name ->

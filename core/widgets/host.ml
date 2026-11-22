@@ -24,6 +24,36 @@ type course = Still | Moved
 (** Where a widget file comes from: the project's [widgets/], or a workspace pack, by the pack's name. *)
 type origin = Project | Pack of string
 
+type workspace = { pack : string; config : string; mode : Protocol.stack_mode }
+
+type preview = {
+  path : string;
+  changes : Protocol.layer_change list;
+  before : Protocol.status_fact list;
+  after : Protocol.status_fact list;
+  capabilities : Protocol.capability list;
+}
+
+type refusal = Unproposable of Protocol.layer_scope | No_stack | Unbuilt of Protocol.layer_failure
+
+(** Whether the stack last built whole, or runs something less (the last good stack, a prefix, or nothing new). *)
+type standing = Whole | Partial
+
+(** The workspace program as last resolved: its sources, how it stood and how each layer stood, what
+    [workspace.context] tells its programs, the integrations' generation it was built against, and the last stack
+    that built whole. *)
+type stacked = {
+  found : Layers.Stack.t option;
+  standing : standing;
+  states : (Layers.Stack.layer * Layers.Stack.state) list;
+  context : Yojson.Safe.t;
+  generation : int;
+  last_good : Layers.Stack.t option;
+}
+
+(** A build of the stack that drew a desktop, not yet running. *)
+type candidate = { compiled : Interp.t; started : Live.t; fed_with : (string * string) list }
+
 type t = {
   log : Log.t;
   hub : Integration.Hub.t;
@@ -44,6 +74,10 @@ type t = {
   display : Display.t;
   rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
+  workspace : workspace;
+  stacked : stacked ref;
+  poked : unit Lwt_condition.t;  (** Signalled when a layer's file changed through the core. *)
+  woken : unit Lwt_condition.t;  (** Signalled when what [workspace.context] says changed. *)
 }
 
 (** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
@@ -52,8 +86,26 @@ type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id }
 
-let create log ~hub ~project ~session ~packs ~display =
+let create log ~hub ~project ~session ~packs ~display ~workspace =
   {
+    workspace;
+    stacked =
+      ref
+        {
+          found = None;
+          standing = Partial;
+          states = [];
+          context = `Null;
+          generation = -1;
+          last_good =
+            Option.bind
+              (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "os"; "last-good"; "stack.json" ]) In_channel.input_all with
+              | text -> ( match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
+              | exception Sys_error _ -> None)
+              Layers.Stack.of_json;
+        };
+    poked = Lwt_condition.create ();
+    woken = Lwt_condition.create ();
     log;
     hub;
     project;
@@ -171,6 +223,7 @@ let bus (t : t) name = { rows = rows t; host = t; audience = Nobody; widget = Pr
 let data bus source =
   match List.assoc_opt source bus.rows with
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
+  | _ when source = "workspace.context" -> Some !(bus.host.stacked).context
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
@@ -379,6 +432,23 @@ let moved t name (running : running) =
            }))
     (listened t name running.program running.live running.fed)
 
+let libraries sources =
+  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer) ] in
+  let imports text =
+    List.filter_map
+      (fun line -> match String.split_on_char ' ' (String.trim line) with "import" :: module_name :: _ -> Some module_name | _ -> None)
+      (String.split_on_char '\n' text)
+  in
+  let rec closure found = function
+    | [] -> found
+    | text :: rest ->
+        let fresh = List.filter (fun (name, _) -> List.mem name (imports text) && not (List.mem_assoc name found)) optional in
+        closure (found @ fresh) (rest @ List.map snd fresh)
+  in
+  let picked = closure [] sources in
+  [ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ]
+  @ List.filter (fun (name, _) -> List.mem_assoc name picked) optional
+
 let build (t : t) name source =
   Telemetry.Span.lwt Entry "widget.build" [ ("teaide.widget", `String name) ] @@ fun span ->
   Lwt.map (fun built ->
@@ -389,22 +459,7 @@ let build (t : t) name source =
   if List.mem name (taken t) then
     Lwt.return (broken t name Name_taken)
   else
-    let imported =
-      List.filter_map
-        (fun (library, text) ->
-          if List.exists (fun line -> String.trim line = "import " ^ library || String.starts_with ~prefix:("import " ^ library ^ " ") (String.trim line)) (String.split_on_char '\n' source)
-          then Some (library, text)
-          else None)
-        [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop) ]
-    in
-    match
-      Lang.compile_modules
-        (Lang.Calls.plugging (devices t) Lang.Calls.pure)
-        ([ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ]
-        @ imported
-        @ [ (name, source) ])
-        ~entries:[ main ]
-    with
+    match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries [ source ] @ [ (name, source) ]) ~entries:[ main ] with
     | Error report -> Lwt.return (broken t name (Compile_failed { report }))
     | Ok modules -> (
         let program = Interp.load ~budget:(Each 5_000_000) modules in
@@ -429,6 +484,136 @@ let build (t : t) name source =
                let* live, fed, _ = listened t name program live [] in
                let* drawn = Lwt.return (drew t name live None) in
                Lwt.return_ok { program; live; fed; view = Current drawn }))
+
+let candidate (t : t) name modules =
+  let open Lwt_result.Syntax in
+  let main = { Value.module_name = name; name = "main" } in
+  let broken result = Result.map_error (fun failure -> Protocol.Layer_broken { failure }) result in
+  let* program =
+    Lwt.return
+      (Result.map
+         (Interp.load ~budget:(Each 5_000_000))
+         (Result.map_error
+            (fun report -> Protocol.Layer_broken { failure = Compile_failed { report } })
+            (Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries (List.map snd modules) @ modules) ~entries:[ main ])))
+  in
+  let* live, tasks = Lwt.return (broken (Result.map_error failure (Live.started program main))) in
+  let* live = Lwt.map broken (settled (bus t name) program live tasks) in
+  let* live, fed, _ = Lwt.map broken (listened t name program live []) in
+  let* value = Lwt.return (broken (Result.map_error failure (Live.drawn live))) in
+  let* desktop =
+    Lwt.return
+      (Result.map_error
+         (fun (`Desktop (Layers.Desktop.Misshaped { part; found })) -> Protocol.Layer_not_a_desktop { report = part ^ ": " ^ found })
+         (Layers.Desktop.of_wire (Wire.json value)))
+  in
+  Option.fold
+    ~none:(Lwt.return_ok ({ compiled = program; started = live; fed_with = fed }, desktop))
+    ~some:(fun chord -> Lwt.return_error (Protocol.Layer_binds_system_key { chord = Layers.Desktop.chord_text chord }))
+    (Layers.Desktop.system_binding desktop)
+
+let restack (t : t) =
+  let open Lwt.Syntax in
+  let report : Protocol.layer_failure -> string = function
+    | Layer_broken { failure = Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Misshaped { report } } -> report
+    | Layer_broken { failure } -> failure_code failure
+    | Layer_binds_system_key { chord } -> "It binds " ^ chord ^ ", a key of the system's: the palette, Escape and Space stay the system's."
+    | Layer_not_a_desktop { report } -> "It does not draw a desktop: " ^ report
+  in
+  let module_name = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' t.workspace.pack)) in
+  let discovered =
+    Option.map
+      (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack = t.workspace.pack; starter })
+      (List.find_opt Sys.file_exists (List.map (fun packs -> List.fold_left Filename.concat packs [ t.workspace.pack; module_name ^ ".elm" ]) t.packs))
+  in
+  match discovered with
+  | None | Some (Error (`Stack _)) -> Lwt.return_unit
+  | Some (Ok stack) -> (
+      let known = !(t.stacked) in
+      let generation = Integration.Hub.generation t.hub in
+      match known.found with
+      | Some found when Digest.equal (Layers.Stack.digest found) (Layers.Stack.digest stack) && (known.standing = Whole || known.generation = generation) ->
+          let context = Layers.Stack.context stack t.workspace.mode known.states in
+          if context <> known.context then begin
+            t.stacked := { known with found = Some stack; context };
+            Lwt_condition.broadcast t.woken ()
+          end;
+          Lwt.return_unit
+      | Some _ | None ->
+          let name = Layers.Stack.surface stack in
+          let mode = t.workspace.mode in
+          let layers = match mode with Full_stack -> Layers.Stack.size stack | Safe_stack -> 0 in
+          let good =
+            match mode with
+            | Safe_stack -> None
+            | Full_stack ->
+                Option.bind known.last_good (fun good ->
+                    if Digest.equal (Layers.Stack.digest good) (Layers.Stack.digest stack) || Layers.Stack.surface good <> name then None else Some good)
+          in
+          let* outcome =
+            Layers.Stack.resolve ~layers
+              ~attempt:(fun k -> candidate t name (Layers.Stack.modules stack k))
+              ~last_good:(Option.map (fun good () -> candidate t name (Layers.Stack.modules good (Layers.Stack.size good))) good)
+              ~blamed:(function Layer_broken { failure = Compile_failed { report } } -> Layers.Stack.named stack report | _ -> None)
+          in
+          let states = Layers.Stack.states stack mode outcome ~report in
+          t.stacked :=
+            {
+              found = Some stack;
+              states;
+              context = Layers.Stack.context stack mode states;
+              generation;
+              standing = (match outcome with Built _ -> Whole | Kept_last_good _ | Fell_back _ | Unbuilt _ -> Partial);
+              last_good = (match (outcome, mode) with Built _, Full_stack -> Some stack | _ -> known.last_good);
+            };
+          let failed (layer : Layers.Stack.layer) failure = append t (Workspace_failed { scope = layer.scope; path = layer.path; failure }) in
+          let blamed index = Option.value ~default:stack.starter (List.nth_opt stack.layers index) in
+          (match outcome with
+          | Built _ -> (
+              append t (Workspace_built { stack = Layers.Stack.entries stack layers; mode });
+              match mode with
+              | Safe_stack -> ()
+              | Full_stack -> (
+                  let folder = List.fold_left Filename.concat t.project [ ".teaide"; "os"; "last-good" ] in
+                  let rec made dir =
+                    if not (Sys.file_exists dir) then begin
+                      made (Filename.dirname dir);
+                      Sys.mkdir dir 0o755
+                    end
+                  in
+                  try
+                    made folder;
+                    Out_channel.with_open_bin (Filename.concat folder "stack.json") (fun channel ->
+                        Out_channel.output_string channel (Yojson.Safe.to_string (Layers.Stack.to_json stack)))
+                  with Sys_error report -> Telemetry.Log.write Error "workspace.last_good_unsaved" [ ("teaide.report", `String report) ]))
+          | Kept_last_good { culprit; failure; _ } ->
+              failed (match culprit with Starter_broke -> stack.starter | Layer_broke index -> blamed index) failure;
+              Option.iter (fun good -> append t (Workspace_fell_back { fallback = To_last_good; stack = Layers.Stack.entries good (Layers.Stack.size good) })) good
+          | Fell_back { prefix; failure; _ } ->
+              failed (blamed prefix) failure;
+              append t (Workspace_fell_back { fallback = To_prefix; stack = Layers.Stack.entries stack prefix })
+          | Unbuilt failure -> failed stack.starter failure);
+          let installed ((chosen : candidate), _) =
+            if Hashtbl.find_opt t.packed name <> Some t.workspace.pack then begin
+              Hashtbl.replace t.packed name t.workspace.pack;
+              append t (Pack_installed { widget = Widget_id name; pack = t.workspace.pack })
+            end;
+            let previous =
+              Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
+                  match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Some drawn.looks | Broken -> None)
+            in
+            Lwt.map
+              (Result.iter (fun (live, fed, _) ->
+                   Result.iter
+                     (fun drawn ->
+                       Hashtbl.replace t.entries name
+                         { stamp = 0.; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; live; fed; view = Current drawn } })
+                     (drew t name live previous)))
+              (listened t name chosen.compiled chosen.started chosen.fed_with)
+          in
+          match outcome with
+          | Built running | Kept_last_good { running; _ } | Fell_back { running; _ } -> installed running
+          | Unbuilt _ -> Lwt.return_unit)
 
 let run (t : t) =
   let listed folder = match Sys.readdir folder with exception Sys_error _ -> [] | names -> Array.to_list names in
@@ -496,7 +681,8 @@ let run (t : t) =
                         (List.concat_map
                            (fun module_name ->
                              module_name
-                             :: Option.fold ~none:[] ~some:imports (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop) ]))
+                             :: Option.fold ~none:[] ~some:imports
+                                  (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer) ]))
                            (imports source))
                     in
                     let key =
@@ -583,7 +769,14 @@ let run (t : t) =
   let rec loop seen generation =
     Lwt.bind
       (Lwt.pick
-         [ Lwt.map ignore (Log.after t.log seen); Integration.Hub.changed t.hub; Lwt_condition.wait t.focused; Display.sighted t.display; Lwt_unix.sleep 0.7 ])
+         [
+           Lwt.map ignore (Log.after t.log seen);
+           Integration.Hub.changed t.hub;
+           Lwt_condition.wait t.focused;
+           Lwt_condition.wait t.woken;
+           Display.sighted t.display;
+           Lwt_unix.sleep 0.7;
+         ])
       (fun () ->
         let now = Log.last t.log and generation = briefed generation in
         Lwt.bind
@@ -607,8 +800,20 @@ let run (t : t) =
                  (Lwt.bind (scan ()) draw)))
           (fun () -> loop now generation))
   in
+  let rec watched () =
+    Lwt.bind (Lwt.pick [ Lwt_unix.sleep 0.1; Lwt_condition.wait t.poked ]) (fun () ->
+        Lwt.bind
+          (Lwt.catch
+             (fun () -> Lwt_mutex.with_lock t.lock (fun () -> restack t))
+             (fun exn ->
+               Telemetry.Log.write Error "workspace.restack_failed" [ ("teaide.report", `String (Printexc.to_string exn)) ];
+               Lwt.return_unit))
+          watched)
+  in
   if not (Sys.file_exists t.folder) then Sys.mkdir t.folder 0o755;
-  Lwt.bind (Integration.Hub.connected t.hub) (fun () -> loop (Log.last t.log) (-1))
+  Lwt.bind (Integration.Hub.connected t.hub) (fun () ->
+      Lwt.async watched;
+      loop (Log.last t.log) (-1))
 
 let event t ~widget ~path ~text ~reply =
   let (Protocol.Widget_id name) = widget in
@@ -711,3 +916,56 @@ let focus t ~path =
   t.active := `Assoc [ ("path", Option.fold ~none:`Null ~some:(fun path -> `String path) path) ];
   Lwt_condition.broadcast t.focused ();
   Lwt.return_unit
+
+let poke t = Lwt_condition.broadcast t.poked ()
+
+let preview (t : t) ~scope ~source =
+  Lwt_mutex.with_lock t.lock (fun () ->
+      match !(t.stacked).found with
+      | None -> Lwt.return_error (`Preview No_stack)
+      | Some stack -> (
+          match Layers.Stack.target { config = t.workspace.config; project = t.project; pack = t.workspace.pack; starter = stack.starter.path } scope with
+          | Error (`Stack (Layers.Stack.Not_proposable scope)) -> Lwt.return_error (`Preview (Unproposable scope))
+          | Error (`Stack (Layers.Stack.Starter_unreadable _ | Layers.Stack.Unsettled _)) -> Lwt.return_error (`Preview No_stack)
+          | Ok path ->
+              let proposed = Layers.Stack.replaced stack ~scope ~path ~source in
+              let name = Layers.Stack.surface stack in
+              let integrations =
+                List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
+              in
+              let called text =
+                List.filter_map
+                  (fun line ->
+                    match String.split_on_char ' ' (String.trim line) with
+                    | "import" :: module_name :: _ when List.mem module_name integrations -> Some (Protocol.May_call { integration = module_name })
+                    | _ -> None)
+                  (String.split_on_char '\n' text)
+              in
+              let running =
+                Option.value
+                  ~default:{ Layers.Desktop.views = []; layouts = []; status = []; header = []; commands = []; keys = []; rules = [] }
+                  (Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
+                       match entry.built with
+                       | Running running -> Option.bind (Result.to_option (Live.drawn running.live)) (fun value -> Result.to_option (Layers.Desktop.of_wire (Wire.json value)))
+                       | Broken -> None))
+              in
+              let earlier =
+                Option.fold ~none:"" ~some:(fun (layer : Layers.Stack.layer) -> layer.source) (List.find_opt (fun (layer : Layers.Stack.layer) -> layer.path = path) stack.layers)
+              in
+              Lwt.bind (candidate t name (Layers.Stack.modules stack (Layers.Stack.size stack))) @@ fun current ->
+              let before = Result.fold ~ok:snd ~error:(fun _ -> running) current in
+              Lwt.map
+                (function
+                  | Error failure -> Error (`Preview (Unbuilt failure))
+                  | Ok (_, after) ->
+                      let had = Layers.Desktop.capabilities before @ called earlier in
+                      Ok
+                        {
+                          path;
+                          changes = Layers.Desktop.changes ~before ~after;
+                          before = Layers.Desktop.facts before;
+                          after = Layers.Desktop.facts after;
+                          capabilities =
+                            List.filter (fun capability -> not (List.mem capability had)) (List.sort_uniq compare (Layers.Desktop.capabilities after @ called source));
+                        })
+                (candidate t name (Layers.Stack.modules proposed (Layers.Stack.size proposed)))))

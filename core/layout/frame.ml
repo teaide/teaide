@@ -6,6 +6,19 @@ type ref_ = File of string | Line of string * int | Review of string | Hosted of
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : ref_ list }
 type error = Misshaped of { part : string; found : string }
 
+let ref_of_wire json =
+  let misshaped part found = Error (`Frame (Misshaped { part; found = Yojson.Safe.to_string found })) in
+  let text part = function `String value -> Ok value | other -> misshaped part other in
+  match json with
+  | `List [ `String "File"; path ] -> Result.map (fun path -> File path) (text "a file" path)
+  | `List [ `String "Line"; path; `Int line ] -> Result.map (fun path -> Line (path, line)) (text "a file" path)
+  | `List [ `String "Review"; diff ] -> Result.map (fun diff -> Review diff) (text "a review" diff)
+  | `List [ `String "Hosted"; name ] -> Result.map (fun name -> Hosted name) (text "a widget" name)
+  | `String "AgentsBoard" -> Ok Agents_board
+  | `String "Gallery" -> Ok Gallery
+  | `String "Projects" -> Ok Projects
+  | other -> misshaped "a document" other
+
 let of_wire json =
   let misshaped part found = Error (`Frame (Misshaped { part; found = Yojson.Safe.to_string found })) in
   let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
@@ -41,16 +54,7 @@ let of_wire json =
               (fun shown -> { grid; size; shown })
               (match member "shown" json with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other)))
   in
-  let reference = function
-    | `List [ `String "File"; path ] -> Result.map (fun path -> File path) (text "a file" path)
-    | `List [ `String "Line"; path; line ] -> Result.bind (text "a file" path) (fun path -> Result.map (fun line -> Line (path, line)) (number "a line" line))
-    | `List [ `String "Review"; diff ] -> Result.map (fun diff -> Review diff) (text "a review" diff)
-    | `List [ `String "Hosted"; name ] -> Result.map (fun name -> Hosted name) (text "a widget" name)
-    | `String "AgentsBoard" -> Ok Agents_board
-    | `String "Gallery" -> Ok Gallery
-    | `String "Projects" -> Ok Projects
-    | other -> misshaped "a document" other
-  in
+  let reference = ref_of_wire in
   Result.bind (listed "the rail" (text "a view") (member "rail" json)) (fun rail ->
       Result.bind (listed "the rail's foot" (text "a view") (member "foot" json)) (fun foot ->
           Result.bind (dock (member "left" json)) (fun left ->
@@ -157,30 +161,22 @@ let to_elm ~pack ~name t =
   in
   String.concat "\n"
     [
-      Printf.sprintf "module %s exposing (layout, main)" (module_name ~pack ~name);
+      Printf.sprintf "module %s exposing (layer, layout)" (module_name ~pack ~name);
       "";
-      Printf.sprintf "{-| The layout %s of the %s pack, saved from your arrangement as code. Edit it like any Elm: the" (quoted name) pack;
-      "pack's own layout of the same name gives way to it, and deleting this file brings the pack's back.";
+      Printf.sprintf "{-| The layout %s over the %s pack, saved from your arrangement as code: a layer of your workspace" (quoted name) pack;
+      "program. Edit it like any Elm: the layout of the same name below it gives way to it, and deleting this file brings that";
+      "one back.";
       "-}";
       "";
       "import Action exposing (Ref(..))";
       "import Desktop exposing (Center(..), Grid(..), Shown(..))";
-      "import Live";
+      "import Layer";
       "import Widget";
       "";
       "";
-      "type Msg";
-      "    = Kept";
-      "";
-      "";
-      "main : Live.Program () Msg (Desktop.Desktop Msg)";
-      "main =";
-      "    Live.program";
-      "        { init = ( (), Cmd.none )";
-      "        , update = \\_ model -> ( model, Cmd.none )";
-      "        , view = \\_ -> { views = [], layouts = [ layout ], status = [], header = [] }";
-      "        , subscriptions = \\_ -> Sub.none";
-      "        }";
+      "layer : Layer.Layer msg";
+      "layer =";
+      Printf.sprintf "    Layer.make %s (\\_ desktop -> Layer.withLayout layout desktop)" (quoted ("Layout " ^ name));
       "";
       "";
       "layout : Desktop.Layout";

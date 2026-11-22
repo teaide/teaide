@@ -1,0 +1,28 @@
+(tests
+ (names pbt_settings pbt_stack)
+ (modules pbt_settings pbt_stack)
+ (libraries pbt layers widgets layout yojson lwt lwt.unix qcheck-core teagent.lang teagent.interp teagent.value teagent.wire teagent.live))
+
+(test
+ (name pbt_rules)
+ (modules pbt_rules)
+ (deps ../../../shell/src/Rules.elm)
+ (action
+  (run %{test} ../../../shell/src/Rules.elm))
+ (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_saved)
+ (modules pbt_saved)
+ (deps ../../../shell/src/Placement.elm)
+ (action
+  (run %{test} ../../../shell/src/Placement.elm))
+ (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire teagent.live))
+
+(test
+ (name pbt_coverage)
+ (modules pbt_coverage)
+ (deps ../../../packs/classic-ide/ClassicIde.elm)
+ (action
+  (run %{test} ../../../packs/classic-ide/ClassicIde.elm))
+ (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

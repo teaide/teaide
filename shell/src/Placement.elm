@@ -1,6 +1,6 @@
-module Placement exposing (Axis(..), Grid(..), Grids, Place(..), Placed, Rect, Tree(..), effective, holding, stackKeys)
+module Placement exposing (Axis(..), Grid(..), Grids, Place(..), Placed, Rect, Tree(..), effective, frozen, holding, stackKeys)
 
-{-| Where the person's placements put a pack's views (docs/os.md §3.2): the docks' grids as the program declared them, with each placed view taken out of its default stack and put where the person moved it (a stack, at an index) or floating over the workbench. Stacks and splits keep the key the program's structure gave them, so the person's picks and sizes still find them; a stack left empty disappears and a split left with one part becomes that part (a split the program nests in one of its axis stays as declared). A placement of a view the program no longer declares, or into a stack it no longer has, stays dormant and the view keeps its default place. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
+{-| Where the person's placements put a pack's views (docs/os.md §3.2): the docks' grids as the program declared them, with each placed view taken out of its default stack and put where the person moved it (a stack, at an index) or floating over the workbench. Stacks and splits keep the key the program's structure gave them, so the person's picks and sizes still find them; a stack left empty disappears and a split left with one part becomes that part (a split the program nests in one of its axis stays as declared). A placement of a view the program no longer declares, or into a stack it no longer has, stays dormant and the view keeps its default place. `frozen` writes a dock as it stands back as a program declares one: each stack showing what the person picked (by the stack's key), each split weighted by the sizes the person left (by the split's key and the part's index); Save layout as code writes it, so the saved layout with no arrangement on top stands as the arrangement made it. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
 -}
 
 
@@ -75,6 +75,45 @@ holding views tree =
 
         Parted split ->
             List.head (List.filterMap (\( _, part ) -> holding views part) split.parts)
+
+
+frozen : (String -> Maybe String) -> (String -> Int -> Maybe Int) -> Tree -> Grid
+frozen pick size tree =
+    case tree of
+        Stacked stack ->
+            let
+                views =
+                    stack.before ++ stack.shown :: stack.after
+
+                front =
+                    Maybe.withDefault stack.shown
+                        (Maybe.andThen
+                            (\picked ->
+                                if List.member picked views then
+                                    Just picked
+
+                                else
+                                    Nothing
+                            )
+                            (pick stack.key)
+                        )
+
+                before =
+                    List.foldr
+                        (\view kept ->
+                            if view == front then
+                                []
+
+                            else
+                                view :: kept
+                        )
+                        []
+                        views
+            in
+            Stack before front (List.drop (List.length before + 1) views)
+
+        Parted split ->
+            Split split.axis (List.indexedMap (\index ( weight, part ) -> ( max 1 (Maybe.withDefault weight (size split.key index)), frozen pick size part )) split.parts)
 
 
 effective : List String -> List ( String, Place ) -> Grids -> Placed

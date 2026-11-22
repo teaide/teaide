@@ -8,6 +8,7 @@
   integration
   telemetry
   workspace
+  layers
   lwt
   lwt.unix
   yojson
