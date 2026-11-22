@@ -400,17 +400,19 @@ const closeOverlays = async () => {
   }
 };
 
+const switchTo = async (name) => {
+  await closeOverlays();
+  await page.locator("#layout-menu").click();
+  await page.locator(`cds-header-menu-item[data-layout="${name}"]`).click();
+  await settled((name) => document.querySelector(".wb")?.dataset.layout === name, name, 10000);
+  await frames();
+};
+
 // A workspace pack: its layouts and the states the person reaches in them.
 if (chrome.packed && !mobile) {
   const pick = async (branch) => {
     await page.locator(`.wb-view[data-view="explorer"] cds-tree-node[data-branch="${branch}"]`).first().click({ position: { x: 80, y: 12 } });
     await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`) || document.querySelector("#code-tabs")?.getAttribute("value") === branch, branch, 8000);
-  };
-  const switchTo = async (name) => {
-    await page.locator("#layout-menu").click();
-    await page.locator(`cds-header-menu-item[data-layout="${name}"]`).click();
-    await settled((name) => document.querySelector(".wb")?.dataset.layout === name, name, 10000);
-    await frames();
   };
   await settled(() => !!document.querySelector('cds-tree-node[data-branch]'), null, 60000);
   await examine("pack-code-empty");
@@ -487,7 +489,9 @@ await page.click("#notifications-action");
 if (await settled(() => !!document.querySelector("#notifications-panel"), null, 5000)) await examine("notifications-empty");
 await page.click("#notifications-action");
 
-// Widgets: every card drawn (cards below the fold draw when they scroll into view).
+// Widgets: every card drawn (cards below the fold draw when they scroll into view); in a pack, screens and cards are
+// looked at in its Screens layout, as the person does.
+if (chrome.packed) await switchTo("Screens");
 await go("Widgets");
 await settled((cards) => document.querySelectorAll("#screen .hosted").length >= cards, demo.cards, 60000);
 for (let step = 0; step < 40; step++) {
@@ -549,6 +553,7 @@ await press("#w-Explorer cds-modal[open] cds-modal-footer-button", /^Cancel$/);
 await settled(() => !document.querySelector("#w-Explorer cds-modal[open]"), null, 5000);
 
 // Code: empty, a file with breadcrumbs, the side panes, sticky scroll, split groups, peek, the diff editor.
+if (chrome.packed) await switchTo("Code");
 await go("Code");
 await examine("code-empty");
 await page.evaluate((path) => document.querySelector("#code").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path, line: 1, column: 1 }, bubbles: true })), demo.file);

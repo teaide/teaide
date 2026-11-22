@@ -28,10 +28,15 @@ export const drawn = async (page, timeout = 120000) => {
 
 // A command run from the palette: the pack's command centre, else Space's finder.
 export const command = async (page, name, { timeout = 10000 } = {}) => {
-  if (!(await page.locator("#finder").count())) {
+  for (let tries = 0; tries < 3 && !(await page.locator("#finder").count()); tries++) {
+    if (tries > 0) {
+      console.log(`chrome.command: the palette did not open for "${name}"; ${await page.evaluate(() => `focus on ${document.activeElement?.outerHTML.slice(0, 120)}, overlays ${[...document.querySelectorAll("cds-modal[open], #queue, #portal, #ask")].map((e) => e.id || e.localName).join(",")}`)}`);
+      await page.screenshot({ path: `${process.env.TMPDIR ?? "/tmp"}/teaide-palette-missed.png` }).catch(() => null);
+      await page.keyboard.press("Escape");
+    }
     if (packed) await page.locator("#command-centre").click();
     else await page.keyboard.press("Meta+Shift+P");
-    await page.waitForSelector("#finder", { timeout });
+    await page.waitForSelector("#finder", { timeout: timeout / 2 }).catch(() => null);
   }
   await page.locator("#file-search input").fill(`>${name}`);
   const option = page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: exactly(name) }) }).first();

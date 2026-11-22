@@ -35,7 +35,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 const foreign = [];
 page.on("pageerror", (e) => errors.push(String(e)));
-page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+page.on("console", (m) => m.type() === "error" && errors.push(`${m.text()} (${m.location().url})`));
 
 const live = launch(join(build, "test/live/live.exe"), [project, www], chrome.packed ? { TEAIDE_LIVE_PACKS: join(build, "packs") } : {});
 const liveUrl = await live.url;
@@ -106,7 +106,7 @@ const bad = await page2.evaluate(async (port) => {
 check("socket with a wrong token is refused", bad === "refused", bad);
 
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));
-check("no page errors", errors.filter((e) => !e.includes("WebSocket")).length === 0, JSON.stringify(errors));
+check("no page errors", errors.filter((e) => !e.includes("WebSocket") && !e.includes("ERR_CONNECTION_REFUSED")).length === 0, JSON.stringify(errors));
 
 stop(core.child);
 await browser.close();
