@@ -25,8 +25,8 @@
 #notices.wb-notices cds-actionable-notification { max-inline-size: 100%; }
 
 /* Header: Carbon's UI shell header in the grid instead of fixed; project and branch menus, the command centre, then
-   the review queue, notifications and people */
-.wb > cds-header.wb-header { position: relative; inset: auto; z-index: 8000; border-block-end: 1px solid var(--wb-line); }
+   the review queue, notifications and people; above a widget's open modal, so the review queue it may wait on opens */
+.wb > cds-header.wb-header { position: relative; inset: auto; z-index: 9500; border-block-end: 1px solid var(--wb-line); }
 .wb-header-menu { flex: none; }
 .wb-command-centre { flex: 0 1 30rem; margin-inline: auto; padding-inline: var(--cds-spacing-05); min-inline-size: 0; }
 .wb-command-centre-field { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-03); inline-size: 100%; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-field-01); color: var(--cds-text-placeholder); cursor: text; overflow: hidden; }
@@ -188,9 +188,9 @@
 
 /* The surface layer (docs/os.md §4.5): views and editors live in one flat layer over the frame, each positioned over
    the empty slot of its key by layer.js; a surface whose slot is gone or hidden is hidden, not destroyed. Docked
-   surfaces sit under the sashes; floating panels over them, and floating views over their panels. Each layer is
-   its own stacking context, so a widget's modal stays under the header: the review queue it may wait on opens. */
-.wb-layer, .wb-floats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; isolation: isolate; }
+   surfaces sit under the sashes; floating panels over them, and floating views over their panels, all in one
+   stacking context under the header */
+.wb-layer, .wb-floats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .wb-surface { position: absolute; inset-block-start: 0; inset-inline-start: 0; pointer-events: auto; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 .wb-surface.wb-view { display: block; }
 .wb-surface.wb-view:has(> x-terminal), .wb-surface.wb-view:has(> .w-terminal) { display: flex; }
