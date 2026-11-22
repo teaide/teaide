@@ -1,9 +1,37 @@
-(** The project's widgets: long-lived programs drawn on the display channel only while some compositor shows them. *)
+(** The project's widgets: long-lived programs drawn on the display channel only while some compositor shows them; and
+    the workspace program, the stack of layers over the starter pack's desktop (docs/os.md §2), built, hot-reloaded
+    and fallen back from like a widget whose program the core writes. [preview] builds the stack with a proposed main
+    layer of a scope apart from the running one and compares the two; [poke] rebuilds the stack now (an accepted
+    proposal wrote a layer's file). *)
 
 type t
 
+(** The workspace program (docs/os.md §2): the pack whose desktop module is the starter, the person's TeaIDE folder
+    where their layers and the organization's live, and whether every layer runs or the starter alone. *)
+type workspace = { pack : string; config : string; mode : Protocol.stack_mode }
+
+(** What a proposed layer changes: the desktop's parts, the status bar before and after, and what the layer may now
+    do that it could not before. *)
+type preview = {
+  path : string;
+  changes : Protocol.layer_change list;
+  before : Protocol.status_fact list;
+  after : Protocol.status_fact list;
+  capabilities : Protocol.capability list;
+}
+
+(** Why a proposal has no preview. *)
+type refusal = Unproposable of Protocol.layer_scope | No_stack | Unbuilt of Protocol.layer_failure
+
 val create :
-  Log.t -> hub:Integration.Hub.t -> project:string -> session:Protocol.session_id -> packs:string list -> display:Display.t -> t
+  Log.t ->
+  hub:Integration.Hub.t ->
+  project:string ->
+  session:Protocol.session_id ->
+  packs:string list ->
+  display:Display.t ->
+  workspace:workspace ->
+  t
 val run : t -> unit Lwt.t
 val make : t -> Blueprint.order -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 
@@ -21,3 +49,7 @@ val view : t -> call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> u
 
 (** The Code screen's active file changed: widgets following [Teaide.activeFileFeed] get it. *)
 val focus : t -> path:string option -> unit Lwt.t
+
+val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `Preview of refusal ]) result Lwt.t
+
+val poke : t -> unit

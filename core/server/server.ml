@@ -4,7 +4,10 @@ type commands = {
   display : Display.t;
   layouts : Layout.Store.t;
   layers : string;
+  settle : Protocol.proposal_id -> verdict -> (unit, Protocol.problem) result;
 }
+
+and verdict = Accepted | Declined
 type notifier = {
   key : unit -> string option;
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
@@ -455,6 +458,10 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                     | Error (`Layer (Layout.Layer.Unnamed pack)) -> problem (Layout_unreadable { report = "not a pack: " ^ pack })
                     | Error (`Layer (Layout.Layer.Unwritable { path; report })) -> problem (Layout_unsaved { path; report }))
                 | Invited _ | Phone _ -> problem Owner_only)
+          | Protocol.Layer_accept { proposal }, _, _ ->
+              Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.settle proposal Accepted) | Invited _ | Phone _ -> problem Owner_only)
+          | Protocol.Layer_decline { proposal }, _, _ ->
+              Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.settle proposal Declined) | Invited _ | Phone _ -> problem Owner_only)
           | _ -> None
         in
         let rec feed seq =

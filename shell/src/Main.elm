@@ -8,6 +8,7 @@ import Browser
 import Browser.Dom
 import Browser.Events
 import Chrome
+import Rules
 import Code
 import Composer
 import Conversation
@@ -28,7 +29,7 @@ import Palette
 import Phone
 import Pin
 import Portal exposing (Edits(..), File(..), Portal)
-import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
+import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
 import Review
 import Task
@@ -63,6 +64,19 @@ type Workspace
 
 {-| How far the person's arrangement of a pack came back: not yet, read but its documents not opened (the pack had not drawn), or done.
 -}
+{-| Whether a pack draws the workspace program's whole stack, or its starter alone in this window (safe mode, `?safe=1`).
+-}
+type Safety
+    = Layered
+    | StarterOnly
+
+
+{-| The rules of the desktop as the compositor last fired them: what it saw, and the layout the person had picked then (nothing before the first desktop).
+-}
+type alias Fired =
+    { seen : Rules.Seen, at : Maybe String }
+
+
 type Restoring
     = Awaiting
     | Read
@@ -138,6 +152,7 @@ type Hotkey
     | OpenCurrentFile
     | StartEditing
     | Invoke Action
+    | Bound Msg
 
 
 {-| Whether a key came with Shift held.
@@ -169,6 +184,8 @@ type Action
     | SaveLayoutCode
     | MoveView String String
     | PairPhones
+    | Running Msg
+    | Safely Safety
 
 
 {-| Which field of the find-in-files screen a command focuses.
@@ -243,6 +260,8 @@ type alias Model =
     , session : Phone.Session
     , devices : List Devices.Device
     , hosts : Hosts.Model
+    , safety : Safety
+    , ruled : Fired
     }
 
 
@@ -258,6 +277,8 @@ type Msg
     | Answer DecisionId String
     | Consent ConsentId Grant
     | Resolve DiffId Side
+    | AcceptLayer ProposalId
+    | DeclineLayer ProposalId
     | Noted String
     | Pressing Hotkey
     | Focused
@@ -381,11 +402,43 @@ main =
                         _ ->
                             Nothing
 
-                ( committed, commits ) =
+                ( arrangedNow, commits ) =
                     Maybe.withDefault ( restored, Cmd.none ) (Maybe.map (\change -> rearranged "" [ change ] restored) arranged)
+
+                ( committed, firings ) =
+                    case arrangedNow.workspace of
+                        Packed name ->
+                            case ( Maybe.andThen .tree (Dict.get (deskId name arrangedNow) arrangedNow.board.hosted), arrangedNow.ruled.at == Just (layoutName arrangedNow) ) of
+                                ( Just _, False ) ->
+                                    Maybe.withDefault ( arrangedNow, Cmd.none )
+                                        (Maybe.map
+                                            (\desktop ->
+                                                let
+                                                    ( seen, runs ) =
+                                                        Rules.fired (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (Chrome.scene (layoutName arrangedNow) arrangedNow.arranged desktop))) desktop.rules arrangedNow.ruled.seen
+                                                in
+                                                List.foldl
+                                                    (\run ( model, issued ) ->
+                                                        let
+                                                            ( next, more ) =
+                                                                update run model
+                                                        in
+                                                        ( next, Cmd.batch [ issued, more ] )
+                                                    )
+                                                    ( { arrangedNow | ruled = { seen = seen, at = Just (layoutName arrangedNow) } }, Cmd.none )
+                                                    runs
+                                            )
+                                            (desktopOf name arrangedNow)
+                                        )
+
+                                _ ->
+                                    ( arrangedNow, Cmd.none )
+
+                        Builtin ->
+                            ( arrangedNow, Cmd.none )
             in
             if active == Code.activePath before.code && List.isEmpty closed then
-                ( committed, Cmd.batch [ command, restoring, commits ] )
+                ( committed, Cmd.batch [ command, restoring, commits, firings ] )
 
             else
                 ( { committed
@@ -394,7 +447,7 @@ main =
                         Maybe.withDefault after.recent
                             (Maybe.map (\path -> List.take 30 (("file:" ++ path) :: List.filter (\known -> known /= "file:" ++ path) after.recent)) active)
                   }
-                , Cmd.batch [ command, restoring, commits, send (EditorFocused { path = active }) ]
+                , Cmd.batch [ command, restoring, commits, firings, send (EditorFocused { path = active }) ]
                 )
     in
     Browser.element
@@ -467,6 +520,13 @@ main =
                             Phone.Linked
                   , devices = Devices.empty
                   , hosts = Hosts.empty
+                  , safety =
+                        if flag "safe" "" == "1" then
+                            StarterOnly
+
+                        else
+                            Layered
+                  , ruled = { seen = Rules.unseen, at = Nothing }
                   }
                 , Cmd.none
                 )
@@ -1585,6 +1645,12 @@ update msg model =
                 )
             )
 
+        AcceptLayer proposal ->
+            ( model, send (LayerAccept { proposal = proposal }) )
+
+        DeclineLayer proposal ->
+            ( model, send (LayerDecline { proposal = proposal }) )
+
         Resolve diff side ->
             ( model
             , send
@@ -1611,10 +1677,16 @@ update msg model =
             ( browse -1 model, Cmd.none )
 
         Pressing AcceptCurrent ->
-            ( model, Maybe.withDefault Cmd.none (Maybe.map (\diff -> send (DiffAccept { diff = diff })) (currentDiff model)) )
+            ( model
+            , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\diff -> send (DiffAccept { diff = diff })) (currentDiff model)))
+                (Maybe.map (\proposal -> send (LayerAccept { proposal = proposal })) (currentProposal model))
+            )
 
         Pressing ReturnCurrent ->
-            ( model, Maybe.withDefault Cmd.none (Maybe.map (\_ -> focusNote) (currentDiff model)) )
+            ( model
+            , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\_ -> focusNote) (currentDiff model)))
+                (Maybe.map (\proposal -> send (LayerDecline { proposal = proposal })) (currentProposal model))
+            )
 
         Pressing Leave ->
             case model.overlay of
@@ -1634,6 +1706,9 @@ update msg model =
 
         Pressing (Summon prefix) ->
             summoned prefix model
+
+        Pressing (Bound bound) ->
+            update bound model
 
         Pressing (Invoke action) ->
             perform action model
@@ -1958,19 +2033,22 @@ desktopOf name model =
                         )
                 )
                 hosted.tree
-
-        layers =
-            List.filterMap
-                (\( widget, pack ) ->
-                    if pack == name && String.startsWith (packId name ++ "Layout") widget then
-                        Maybe.andThen decoded (Dict.get widget model.board.hosted)
-
-                    else
-                        Nothing
-                )
-                (Dict.toList model.board.packs)
     in
-    Maybe.map (Chrome.layered layers) (Maybe.andThen decoded (Dict.get (packId name) model.board.hosted))
+    Maybe.andThen decoded (Dict.get (deskId name model) model.board.hosted)
+
+
+deskId : String -> Model -> String
+deskId name model =
+    let
+        stacked =
+            packId name ++ "Workspace"
+    in
+    case ( model.safety, Maybe.andThen .tree (Dict.get stacked model.board.hosted) ) of
+        ( Layered, Just _ ) ->
+            stacked
+
+        _ ->
+            packId name
 
 
 sceneOf : Model -> Maybe Chrome.Scene
@@ -2172,7 +2250,7 @@ packView : Model -> String -> List (Html Msg)
 packView model name =
     let
         id_ =
-            packId name
+            deskId name model
 
         backToBuiltin =
             Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", Html.Events.onClick (Pressing (Invoke (Workspaces Builtin))) ] [ Html.text "Use the built-in screens" ]
@@ -2191,16 +2269,19 @@ packView model name =
                 ]
             ]
     in
-    Widget.surface id_
-        :: List.filterMap
-            (\( widget, pack ) ->
-                if pack == name && String.startsWith (id_ ++ "Layout") widget then
-                    Just (Widget.surface widget)
+    (case model.safety of
+        Layered ->
+            [ Widget.surface (packId name ++ "Workspace") ]
 
-                else
-                    Nothing
-            )
-            (Dict.toList model.board.packs)
+        StarterOnly ->
+            []
+    )
+        ++ (if id_ == packId name then
+                [ Widget.surface id_ ]
+
+            else
+                []
+           )
         ++ (case Maybe.map (\hosted -> ( hosted.shown, hosted.tree )) (Dict.get id_ model.board.hosted) of
         Just ( Broken failure, _ ) ->
             [ Html.div [ class "wb-waiting" ]
@@ -2517,6 +2598,9 @@ pendingKey pending =
         Board.Clash conflict ->
             "conflict:" ++ Protocol.diffIdToString conflict.diff
 
+        Board.Proposed proposal ->
+            "proposal:" ++ Protocol.proposalIdToString proposal.id
+
 
 
 
@@ -2605,6 +2689,28 @@ perform action model =
         ( Packed _, SaveLayoutCode ) ->
             update SaveLayout model
 
+        ( _, Running msg ) ->
+            update msg model
+
+        ( _, Safely safety ) ->
+            ( { model | safety = safety }
+            , browser
+                (Encode.object
+                    [ ( "action", Encode.string "safe" )
+                    , ( "mode"
+                      , Encode.string
+                            (case safety of
+                                StarterOnly ->
+                                    "safe"
+
+                                Layered ->
+                                    "layered"
+                            )
+                      )
+                    ]
+                )
+            )
+
         ( Packed _, MoveView viewId dock ) ->
             Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (Chrome.moving viewId dock current) model) (sceneOf model))
 
@@ -2640,6 +2746,12 @@ performed action model =
             ( model, Cmd.none )
 
         MoveView _ _ ->
+            ( model, Cmd.none )
+
+        Running _ ->
+            ( model, Cmd.none )
+
+        Safely _ ->
             ( model, Cmd.none )
 
         Navigate place ->
@@ -2866,6 +2978,27 @@ paletteContext model =
         ]
             ++ List.map (\screen -> command ("screen:" ++ widgetIdToString screen.id) ("Show " ++ screen.title) "" (Navigate (OnScreen screen.id))) (screens model.board)
             ++ Maybe.withDefault [] (Maybe.map (\current -> layoutCommands current) (sceneOf model))
+            ++ (case model.workspace of
+                    Packed name ->
+                        Maybe.withDefault []
+                            (Maybe.map
+                                (\desktop ->
+                                    List.map (\offer -> command ("desktop:" ++ offer.id) offer.title offer.keys (Running offer.run))
+                                        (Chrome.offered (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (sceneOf model))) desktop).commands
+                                )
+                                (desktopOf name model)
+                            )
+                            ++ [ case model.safety of
+                                    Layered ->
+                                        command "workspace-safe" "Reload in safe mode: the starter alone, no layers" "" (Safely StarterOnly)
+
+                                    StarterOnly ->
+                                        command "workspace-layers" "Leave safe mode: every layer of the workspace" "" (Safely Layered)
+                               ]
+
+                    Builtin ->
+                        []
+               )
             ++ stepping
     , tools = model.tools
     , outline = Code.outline model.code
@@ -3245,6 +3378,15 @@ problemText problem =
         Protocol.LayoutUnsaved p ->
             "The layout was not saved to " ++ p.path ++ ": " ++ p.report
 
+        Protocol.ProposalNotFound _ ->
+            "There is no such workspace change in the log."
+
+        Protocol.ProposalSettled _ ->
+            "This workspace change is already settled."
+
+        Protocol.LayerUnwritten p ->
+            "The layer was not written to " ++ p.path ++ ": " ++ p.report
+
 
 infoText : Protocol.Info -> String
 infoText info =
@@ -3347,6 +3489,21 @@ currentDiff model =
     Maybe.map .id (currentReview model)
 
 
+currentProposal : Model -> Maybe ProposalId
+currentProposal model =
+    case model.overlay of
+        Reviewing position ->
+            case List.head (List.drop position (Board.queue model.board)) of
+                Just (Board.Proposed proposal) ->
+                    Just proposal.id
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
 currentReview : Model -> Maybe Diff
 currentReview model =
     case model.overlay of
@@ -3401,16 +3558,36 @@ subscriptions model =
     in
     Sub.batch
         (inbound socket
-            :: Browser.Events.onKeyDown (Decode.map Pressing (hotkey model.overlay))
+            :: Browser.Events.onKeyDown
+                (Decode.map Pressing
+                    (hotkey model.overlay
+                        (\chord ->
+                            case model.workspace of
+                                Packed name ->
+                                    Maybe.andThen
+                                        (\desktop -> Chrome.pressed chord (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (sceneOf model))) desktop)
+                                        (desktopOf name model)
+
+                                Builtin ->
+                                    Nothing
+                        )
+                    )
+                )
             :: Maybe.withDefault [] (Maybe.map (\_ -> [ Browser.Events.onAnimationFrame (\_ -> Refocus) ]) model.focusing)
         )
 
 
-hotkey : Overlay -> Decode.Decoder Hotkey
-hotkey overlay =
-    Decode.map5
-        (\key tag editable held shifted ->
+hotkey : Overlay -> (Chrome.Chord -> Maybe Msg) -> Decode.Decoder Hotkey
+hotkey overlay bound =
+    Decode.map6
+        (\key tag editable held shifted alted ->
             { key = key
+            , alt =
+                if alted then
+                    [ Chrome.Alt ]
+
+                else
+                    []
             , chord =
                 if held then
                     Command
@@ -3436,6 +3613,7 @@ hotkey overlay =
         (Decode.oneOf [ Decode.at [ "target", "isContentEditable" ] Decode.bool, Decode.succeed False ])
         (Decode.map2 (||) (Decode.oneOf [ Decode.field "metaKey" Decode.bool, Decode.succeed False ]) (Decode.oneOf [ Decode.field "ctrlKey" Decode.bool, Decode.succeed False ]))
         (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
+        (Decode.oneOf [ Decode.field "altKey" Decode.bool, Decode.succeed False ])
         |> Decode.andThen
             (\press ->
                 let
@@ -3501,6 +3679,33 @@ hotkey overlay =
 
                     ( Viewing _, "e", ( Plain, _ ) ) ->
                         plain StartEditing
+
+                    ( Bare, key, ( held, shifted ) ) ->
+                        let
+                            modifiers =
+                                List.concat
+                                    [ if held == Command then
+                                        [ Chrome.Mod ]
+
+                                      else
+                                        []
+                                    , if shifted == Shifted then
+                                        [ Chrome.Shift ]
+
+                                      else
+                                        []
+                                    , press.alt
+                                    ]
+                        in
+                        case ( bound { key = key, modifiers = modifiers }, held ) of
+                            ( Just run, Command ) ->
+                                Decode.succeed (Bound run)
+
+                            ( Just run, Plain ) ->
+                                plain (Bound run)
+
+                            ( Nothing, _ ) ->
+                                Decode.fail press.key
 
                     _ ->
                         Decode.fail press.key
@@ -3717,6 +3922,8 @@ view model =
                             , answer = Answer
                             , consent = Consent
                             , resolve = Resolve
+                            , acceptLayer = AcceptLayer
+                            , declineLayer = DeclineLayer
                             , ignored = Focused
                             , noted = Noted
                             }
@@ -3969,6 +4176,8 @@ view model =
                     , answer = \decision choice -> Then Mobile.Inbox (Answer decision choice)
                     , consent = \consent grant -> Then Mobile.Inbox (Consent consent grant)
                     , resolve = \diff side -> Then Mobile.Inbox (Resolve diff side)
+                    , acceptLayer = \proposal -> Then Mobile.Inbox (AcceptLayer proposal)
+                    , declineLayer = \proposal -> Then Mobile.Inbox (DeclineLayer proposal)
                     , drafted = Drafted
                     , submitted =
                         case model.composer.mode of

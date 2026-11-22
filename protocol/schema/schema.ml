@@ -53,7 +53,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -90,6 +90,8 @@ let protocol =
         { name = "tab_documents"; fields = [ field "groups" (List (Record "tab_group")); field "focused" Int ] };
         { name = "held"; fields = [ field "surface" (Id "widget"); field "have" Int ] };
         { name = "painted"; fields = [ field "surface" (Id "widget"); field "version" Int ] };
+        { name = "layer_entry"; fields = [ field "scope" (Variant "layer_scope"); field "path" String; field "hash" String ] };
+        { name = "status_fact"; fields = [ field "id" String; field "text" String ] };
       ];
     variants =
       [
@@ -313,6 +315,9 @@ let protocol =
               case "threads_unwritable" [ field "path" String; field "report" String ];
               case "layout_unreadable" [ field "report" String ];
               case "layout_unsaved" [ field "path" String; field "report" String ];
+              case "proposal_not_found" [ field "proposal" (Id "proposal") ];
+              case "proposal_settled" [ field "proposal" (Id "proposal") ];
+              case "layer_unwritten" [ field "path" String; field "report" String ];
             ];
         };
         {
@@ -460,6 +465,65 @@ let protocol =
         {
           name = "firing";
           cases = [ case "started" [ field "goal" (Id "goal") ]; case "refused" [ field "problem" (Variant "problem") ] ];
+        };
+        {
+          name = "layer_scope";
+          cases =
+            [
+              named "starter" "starter_scope" [];
+              named "org" "org_scope" [];
+              named "team" "team_scope" [ field "name" String ];
+              named "role" "role_scope" [ field "name" String ];
+              named "project" "project_scope" [];
+              named "person" "person_scope" [];
+              named "person_here" "person_here_scope" [];
+            ];
+        };
+        { name = "stack_mode"; cases = [ named "full" "full_stack" []; named "safe" "safe_stack" [] ] };
+        {
+          name = "layer_failure";
+          cases =
+            [
+              named "broken" "layer_broken" [ field "failure" (Variant "widget_failure") ];
+              named "binds_system_key" "layer_binds_system_key" [ field "chord" String ];
+              named "not_a_desktop" "layer_not_a_desktop" [ field "report" String ];
+            ];
+        };
+        {
+          name = "fallback";
+          cases =
+            [ named "last_good" "to_last_good" []; named "prefix" "to_prefix" [] ];
+        };
+        {
+          name = "desktop_part";
+          cases =
+            [
+              named "status_item" "part_status" [];
+              named "view" "part_view" [];
+              named "layout" "part_layout" [];
+              named "command" "part_command" [];
+              named "binding" "part_binding" [];
+              named "header_item" "part_header" [];
+              named "rule" "part_rule" [];
+            ];
+        };
+        {
+          name = "layer_change";
+          cases =
+            [
+              named "adds" "change_adds" [ field "part" (Variant "desktop_part"); field "name" String ];
+              named "removes" "change_removes" [ field "part" (Variant "desktop_part"); field "name" String ];
+              named "alters" "change_alters" [ field "part" (Variant "desktop_part"); field "name" String ];
+            ];
+        };
+        {
+          name = "capability";
+          cases =
+            [
+              named "calls" "may_call" [ field "integration" String ];
+              named "places" "may_place" [ field "widget" String ];
+              named "binds" "may_bind" [ field "chord" String ];
+            ];
         };
       ];
     events =
@@ -618,6 +682,25 @@ let protocol =
             ];
         };
         { kind = "pack.installed"; fields = [ field "widget" (Id "widget"); field "pack" String ] };
+        { kind = "workspace.built"; fields = [ field "stack" (List (Record "layer_entry")); field "mode" (Variant "stack_mode") ] };
+        { kind = "workspace.failed"; fields = [ field "scope" (Variant "layer_scope"); field "path" String; field "failure" (Variant "layer_failure") ] };
+        { kind = "workspace.fell_back"; fields = [ field "fallback" (Variant "fallback"); field "stack" (List (Record "layer_entry")) ] };
+        {
+          kind = "layer.proposed";
+          fields =
+            [
+              field "proposal" (Id "proposal");
+              field "scope" (Variant "layer_scope");
+              field "path" String;
+              field "source" String;
+              field "changes" (List (Variant "layer_change"));
+              field "before" (List (Record "status_fact"));
+              field "after" (List (Record "status_fact"));
+              field "capabilities" (List (Variant "capability"));
+            ];
+        };
+        { kind = "layer.accepted"; fields = [ field "proposal" (Id "proposal"); field "path" String ] };
+        { kind = "layer.declined"; fields = [ field "proposal" (Id "proposal") ] };
       ];
     commands =
       [
@@ -703,6 +786,8 @@ let protocol =
           fields = [ field "device" String; field "form" (Variant "device_form"); field "layout" String; field "changes" (List (Variant "layout_change")) ];
         };
         { kind = "layout.save"; fields = [ field "pack" String; field "name" String; field "frame" Json ] };
+        { kind = "layer.accept"; fields = [ field "proposal" (Id "proposal") ] };
+        { kind = "layer.decline"; fields = [ field "proposal" (Id "proposal") ] };
       ];
     replies =
       [

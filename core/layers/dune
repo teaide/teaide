@@ -1,0 +1,17 @@
+(library
+ (name layers)
+ (public_name teaide.layers)
+ (libraries protocol log layout lwt yojson unix))
+
+(rule
+ (targets library.ml)
+ (deps lib/Layer.elm)
+ (action
+  (with-stdout-to
+   library.ml
+   (progn
+    (echo "let layer = {elm|")
+    (cat lib/Layer.elm)
+    (echo "|elm}\n")))))
+
+(data_only_dirs lib)

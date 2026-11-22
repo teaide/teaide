@@ -1,14 +1,15 @@
-module ClassicIde exposing (main)
+module ClassicIde exposing (Model, Msg, main, starter)
 
-{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop. It declares what can be placed (views), three named layouts that place them (Code, Review, Screens), the status bar and the header; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
+{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), three named layouts that place them (Code, Review, Screens), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
 -}
 
 import Action exposing (Action(..), Ref(..))
 import Bus
-import Desktop exposing (Center(..), Grid(..), HeaderItem(..), Indicator(..), Mark(..), Shown(..), Shows(..), Side(..), StatusShows(..), System(..))
+import Desktop exposing (Center(..), Grid(..), HeaderItem(..), Indicator(..), Mark(..), Modifier(..), Shown(..), Shows(..), Side(..), StatusShows(..), System(..), When(..))
 import Git
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Layer
 import Live
 import Widget
 
@@ -20,6 +21,7 @@ type alias Model =
     , staged : List Bus.Staged
     , branch : Branch
     , project : String
+    , core : Layer.Core
     }
 
 
@@ -37,25 +39,43 @@ type Msg
     | GotStaged (List Bus.Staged)
     | GotStatus Decode.Value
     | GotRemotes Decode.Value
+    | GotCore Layer.Core
 
 
 main : Live.Program Model Msg (Desktop.Desktop Msg)
 main =
-    Live.program
-        { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], branch = Unread, project = "Project" }, Cmd.none )
-        , update = update
-        , view = desktop
-        , subscriptions =
-            \_ ->
-                Sub.batch
-                    [ Bus.on Bus.widgets GotWidgets
-                    , Bus.on Bus.budget GotBudget
-                    , Bus.on Bus.decisions GotDecisions
-                    , Bus.on Bus.staged GotStaged
-                    , Git.gitStatusFeed (Encode.object []) GotStatus
-                    , Git.gitRemotesFeed (Encode.object []) GotRemotes
-                    ]
-        }
+    Layer.program starter []
+
+
+starter : Layer.Base Model Msg
+starter =
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], branch = Unread, project = "Project", core = Layer.unknown }, Cmd.none )
+    , update = update
+    , desktop = desktop
+    , facts =
+        \model ->
+            { core = model.core
+            , agents = { running = model.budget.running, needYou = List.length model.decisions }
+            , branch =
+                case model.branch of
+                    OnBranch on ->
+                        Just on.name
+
+                    Unread ->
+                        Nothing
+            }
+    , subscriptions =
+        \_ ->
+            Sub.batch
+                [ Bus.on Bus.widgets GotWidgets
+                , Bus.on Bus.budget GotBudget
+                , Bus.on Bus.decisions GotDecisions
+                , Bus.on Bus.staged GotStaged
+                , Git.gitStatusFeed (Encode.object []) GotStatus
+                , Git.gitRemotesFeed (Encode.object []) GotRemotes
+                , Layer.listen GotCore
+                ]
+    }
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -72,6 +92,9 @@ update msg model =
 
         GotStaged staged ->
             ( { model | staged = staged }, Cmd.none )
+
+        GotCore core ->
+            ( { model | core = core }, Cmd.none )
 
         GotStatus value ->
             let
@@ -97,8 +120,8 @@ update msg model =
             ( { model | project = Result.withDefault model.project (Result.map named (Decode.decodeValue first value)) }, Cmd.none )
 
 
-desktop : Model -> Desktop.Desktop Msg
-desktop model =
+desktop : Layer.Context -> Model -> Desktop.Desktop Msg
+desktop context model =
     let
         has name =
             List.any (\hosted -> hosted.name == name) model.widgets
@@ -127,10 +150,129 @@ desktop model =
         view id title icon shows =
             { id = id, title = title, icon = icon, mark = Unmarked, shows = shows }
 
+        scopeName scope =
+            case scope of
+                Layer.Starter ->
+                    "Starter"
+
+                Layer.Org ->
+                    "Organization"
+
+                Layer.Team name ->
+                    "Team " ++ name
+
+                Layer.Role name ->
+                    "Role " ++ name
+
+                Layer.Project ->
+                    "Project"
+
+                Layer.Person ->
+                    "Person"
+
+                Layer.PersonHere ->
+                    "Person, this project"
+
+        fileName path =
+            Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
+
+        standing layered =
+            case ( layered.state, List.member layered.path context.applied || layered.scope == Layer.Starter ) of
+                ( Layer.Off Layer.SafeMode, _ ) ->
+                    Just "off: safe mode"
+
+                ( Layer.Off (Layer.Broken _), _ ) ->
+                    Just "off: does not build"
+
+                ( Layer.Off (Layer.Above below), _ ) ->
+                    Just ("off: " ++ fileName below ++ " under it does not build")
+
+                ( Layer.Kept _, True ) ->
+                    Just "last good version: the file does not build"
+
+                ( _, False ) ->
+                    Just "off in this window: safe mode"
+
+                ( Layer.On, True ) ->
+                    Nothing
+
+        reports =
+            List.filterMap
+                (\layered ->
+                    case layered.state of
+                        Layer.Kept report ->
+                            Just ( layered, report )
+
+                        Layer.Off (Layer.Broken report) ->
+                            Just ( layered, report )
+
+                        _ ->
+                            Nothing
+                )
+                context.stack
+
+        layersView =
+            Widget.column
+                (Widget.label "Layers, from the starter up"
+                    :: List.map
+                        (\layered ->
+                            Widget.row
+                                { icon =
+                                    Just
+                                        (case standing layered of
+                                            Nothing ->
+                                                Widget.SuccessIcon
+
+                                            Just _ ->
+                                                Widget.AttentionIcon
+                                        )
+                                , title = scopeName layered.scope
+                                , detail = layered.path
+                                , meta = Maybe.withDefault "on" (standing layered)
+                                , pick = Widget.Unpicked
+                                , run = Just (Open (File layered.path))
+                                }
+                        )
+                        context.stack
+                    ++ List.concatMap
+                        (\( layered, report ) ->
+                            [ Widget.notification Widget.Error (scopeName layered.scope ++ " layer: " ++ fileName layered.path ++ " does not build") "The compiler's report follows; save the file again once it is fixed."
+                            , Widget.code report
+                            ]
+                        )
+                        reports
+                    ++ (if context.mode == Layer.Safe then
+                            [ Widget.muted "TeaIDE runs in safe mode: only the starter applies. Start it without --safe to bring the layers back." ]
+
+                        else
+                            []
+                       )
+                )
+
+        offLayers =
+            List.filter (\layered -> standing layered /= Nothing) context.stack
+
+        layersFact =
+            case ( reports, offLayers, context.mode ) of
+                ( ( layered, _ ) :: _, _, _ ) ->
+                    Just (scopeName layered.scope ++ " layer does not build")
+
+                ( [], _, Layer.Safe ) ->
+                    Just "Safe mode"
+
+                ( [], [ layered ], Layer.Full ) ->
+                    Just (scopeName layered.scope ++ " layer off")
+
+                ( [], _ :: _ :: _, Layer.Full ) ->
+                    Just (String.fromInt (List.length offLayers) ++ " layers off")
+
+                ( [], [], Layer.Full ) ->
+                    Nothing
+
         settings =
             Widget.column
                 [ Widget.label "Workspace pack"
-                , Widget.muted "Classic IDE, from packs/classic-ide. Its layouts and the views they place are Elm the core interprets; your sizes, docks and open documents are kept for you, apart from the code."
+                , Widget.muted "Classic IDE, from packs/classic-ide, is the starter of your workspace program: the organization's, your team's, the project's and your own layers apply over it (Show the workspace layers). Your sizes, docks and open documents are kept for you, apart from the code."
                 , Widget.label "Layouts"
                 , Widget.line
                     [ Widget.act (Switch "Code") "Code"
@@ -167,6 +309,7 @@ desktop model =
             , view "evidence" "Agent" Widget.BotIcon (System Evidence)
             , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
             , view "threads" "Threads" Widget.HistoryIcon (System Threads)
+            , view "workspace" "Workspace" Widget.SettingsIcon (Drawn layersView)
             ]
 
         rail =
@@ -182,7 +325,7 @@ desktop model =
             { grid = Just (Stack [] shown (List.filter (\id -> id /= shown && not (List.member id documents)) (rail ++ foot))), size = 272, shown = Shown }
 
         bottom =
-            { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output", "threads" ]), size = 216, shown = Shown }
+            { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output", "threads", "workspace" ]), size = 216, shown = Shown }
 
         branchName =
             case model.branch of
@@ -267,6 +410,46 @@ desktop model =
         , { id = "core", side = Trailing, rank = 5, shows = Indicator CoreConnection }
         , { id = "bell", side = Trailing, rank = 6, shows = Indicator NoticeBell }
         ]
+            ++ Maybe.withDefault [] (Maybe.map (\text -> [ fact "layers" Leading 5 (Just Widget.AttentionIcon) text "The workspace program's layers: which are off, and why" (Just (Show "workspace")) ]) layersFact)
+    , commands =
+        List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always })
+            [ ( "layout-code", "Switch to the Code layout", Switch "Code" )
+            , ( "layout-review", "Switch to the Review layout", Switch "Review" )
+            , ( "layout-screens", "Switch to the Screens layout", Switch "Screens" )
+            , ( "show-explorer", "Show the Explorer", Show "explorer" )
+            , ( "show-search", "Show Search", Show "search" )
+            , ( "show-scm", "Show Source control", Show "scm" )
+            , ( "show-agents", "Show the agents' review", Show "agents" )
+            , ( "show-debug", "Show Run and debug", Show "debug" )
+            , ( "show-tests", "Show Tests", Show "tests" )
+            , ( "show-widget-list", "Show the widget list", Show "widgets" )
+            , ( "show-integrations", "Show Integrations", Show "integrations" )
+            , ( "show-settings", "Show Settings", Show "settings" )
+            , ( "show-problems", "Show Problems", Show "problems" )
+            , ( "show-output", "Show Output", Show "output" )
+            , ( "show-agent-pane", "Show the agent pane", Show "agent" )
+            , ( "show-evidence", "Show the agent's evidence", Show "evidence" )
+            , ( "show-workspace", "Show the workspace layers", Show "workspace" )
+            , ( "toggle-side-bar", "Toggle the side bar", Toggle "left" )
+            , ( "toggle-panel", "Toggle the bottom panel", Toggle "bottom" )
+            , ( "toggle-agent-pane", "Toggle the agent pane", Toggle "right" )
+            , ( "toggle-terminal", "Toggle the terminal", Toggle "terminal" )
+            , ( "open-board", "Open the agents board", Open AgentsBoard )
+            , ( "open-gallery", "Open the widget gallery", Open Gallery )
+            , ( "find-command", "Run a command", Palette ">" )
+            ]
+    , keys =
+        List.map (\( modifiers, key, run ) -> { chord = { key = key, modifiers = modifiers }, run = run, when = Always })
+            [ ( [ Mod ], "b", Toggle "left" )
+            , ( [ Mod ], "j", Toggle "bottom" )
+            , ( [ Mod, Alt ], "b", Toggle "right" )
+            , ( [ Mod ], "`", Toggle "terminal" )
+            , ( [ Mod, Shift ], "e", Show "explorer" )
+            , ( [ Mod, Shift ], "g", Show "scm" )
+            , ( [ Mod, Shift ], "d", Show "debug" )
+            , ( [ Mod, Shift ], "m", Show "problems" )
+            ]
+    , rules = []
     , header =
         [ Menu
             { id = "project"

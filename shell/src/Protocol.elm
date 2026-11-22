@@ -96,6 +96,13 @@ deviceIdToString : DeviceId -> String
 deviceIdToString (DeviceId value) =
     value
 
+type ProposalId
+    = ProposalId String
+
+proposalIdToString : ProposalId -> String
+proposalIdToString (ProposalId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -254,6 +261,27 @@ paintedDecoder =
         (\surface version ->  { surface = surface, version = version })
         (Decode.field "surface" (Decode.map WidgetId Decode.string))
         (Decode.field "version" Decode.int)
+
+type alias LayerEntry =
+    { scope : LayerScope, path : String, hash : String }
+
+layerEntryDecoder : Decode.Decoder LayerEntry
+layerEntryDecoder =
+    Decode.map3
+        (\scope path hash ->  { scope = scope, path = path, hash = hash })
+        (Decode.field "scope" layerScopeDecoder)
+        (Decode.field "path" Decode.string)
+        (Decode.field "hash" Decode.string)
+
+type alias StatusFact =
+    { id : String, text : String }
+
+statusFactDecoder : Decode.Decoder StatusFact
+statusFactDecoder =
+    Decode.map2
+        (\id text ->  { id = id, text = text })
+        (Decode.field "id" Decode.string)
+        (Decode.field "text" Decode.string)
 
 type Author
     = ByAgent AgentId
@@ -976,6 +1004,9 @@ type Problem
     | ThreadsUnwritable { path : String, report : String }
     | LayoutUnreadable { report : String }
     | LayoutUnsaved { path : String, report : String }
+    | ProposalNotFound { proposal : ProposalId }
+    | ProposalSettled { proposal : ProposalId }
+    | LayerUnwritten { path : String, report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -1354,6 +1385,22 @@ problemDecoder =
                     "layout_unsaved" ->
                         Decode.map2
                             (\path report -> LayoutUnsaved { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "proposal_not_found" ->
+                        Decode.map
+                            (\proposal -> ProposalNotFound { proposal = proposal })
+                            (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+
+                    "proposal_settled" ->
+                        Decode.map
+                            (\proposal -> ProposalSettled { proposal = proposal })
+                            (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+
+                    "layer_unwritten" ->
+                        Decode.map2
+                            (\path report -> LayerUnwritten { path = path, report = report })
                             (Decode.field "path" Decode.string)
                             (Decode.field "report" Decode.string)
 
@@ -2108,6 +2155,223 @@ firingDecoder =
                         Decode.fail ("unknown firing " ++ tag)
             )
 
+type LayerScope
+    = StarterScope
+    | OrgScope
+    | TeamScope { name : String }
+    | RoleScope { name : String }
+    | ProjectScope
+    | PersonScope
+    | PersonHereScope
+
+layerScopeDecoder : Decode.Decoder LayerScope
+layerScopeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "starter" ->
+                        Decode.succeed StarterScope
+
+                    "org" ->
+                        Decode.succeed OrgScope
+
+                    "team" ->
+                        Decode.map
+                            (\name -> TeamScope { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "role" ->
+                        Decode.map
+                            (\name -> RoleScope { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "project" ->
+                        Decode.succeed ProjectScope
+
+                    "person" ->
+                        Decode.succeed PersonScope
+
+                    "person_here" ->
+                        Decode.succeed PersonHereScope
+
+                    _ ->
+                        Decode.fail ("unknown layer_scope " ++ tag)
+            )
+
+type StackMode
+    = FullStack
+    | SafeStack
+
+stackModeDecoder : Decode.Decoder StackMode
+stackModeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "full" ->
+                        Decode.succeed FullStack
+
+                    "safe" ->
+                        Decode.succeed SafeStack
+
+                    _ ->
+                        Decode.fail ("unknown stack_mode " ++ tag)
+            )
+
+type LayerFailure
+    = LayerBroken { failure : WidgetFailure }
+    | LayerBindsSystemKey { chord : String }
+    | LayerNotADesktop { report : String }
+
+layerFailureDecoder : Decode.Decoder LayerFailure
+layerFailureDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "broken" ->
+                        Decode.map
+                            (\failure -> LayerBroken { failure = failure })
+                            (Decode.field "failure" widgetFailureDecoder)
+
+                    "binds_system_key" ->
+                        Decode.map
+                            (\chord -> LayerBindsSystemKey { chord = chord })
+                            (Decode.field "chord" Decode.string)
+
+                    "not_a_desktop" ->
+                        Decode.map
+                            (\report -> LayerNotADesktop { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown layer_failure " ++ tag)
+            )
+
+type Fallback
+    = ToLastGood
+    | ToPrefix
+
+fallbackDecoder : Decode.Decoder Fallback
+fallbackDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "last_good" ->
+                        Decode.succeed ToLastGood
+
+                    "prefix" ->
+                        Decode.succeed ToPrefix
+
+                    _ ->
+                        Decode.fail ("unknown fallback " ++ tag)
+            )
+
+type DesktopPart
+    = PartStatus
+    | PartView
+    | PartLayout
+    | PartCommand
+    | PartBinding
+    | PartHeader
+    | PartRule
+
+desktopPartDecoder : Decode.Decoder DesktopPart
+desktopPartDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "status_item" ->
+                        Decode.succeed PartStatus
+
+                    "view" ->
+                        Decode.succeed PartView
+
+                    "layout" ->
+                        Decode.succeed PartLayout
+
+                    "command" ->
+                        Decode.succeed PartCommand
+
+                    "binding" ->
+                        Decode.succeed PartBinding
+
+                    "header_item" ->
+                        Decode.succeed PartHeader
+
+                    "rule" ->
+                        Decode.succeed PartRule
+
+                    _ ->
+                        Decode.fail ("unknown desktop_part " ++ tag)
+            )
+
+type LayerChange
+    = ChangeAdds { part : DesktopPart, name : String }
+    | ChangeRemoves { part : DesktopPart, name : String }
+    | ChangeAlters { part : DesktopPart, name : String }
+
+layerChangeDecoder : Decode.Decoder LayerChange
+layerChangeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "adds" ->
+                        Decode.map2
+                            (\part name -> ChangeAdds { part = part, name = name })
+                            (Decode.field "part" desktopPartDecoder)
+                            (Decode.field "name" Decode.string)
+
+                    "removes" ->
+                        Decode.map2
+                            (\part name -> ChangeRemoves { part = part, name = name })
+                            (Decode.field "part" desktopPartDecoder)
+                            (Decode.field "name" Decode.string)
+
+                    "alters" ->
+                        Decode.map2
+                            (\part name -> ChangeAlters { part = part, name = name })
+                            (Decode.field "part" desktopPartDecoder)
+                            (Decode.field "name" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown layer_change " ++ tag)
+            )
+
+type Capability
+    = MayCall { integration : String }
+    | MayPlace { widget : String }
+    | MayBind { chord : String }
+
+capabilityDecoder : Decode.Decoder Capability
+capabilityDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "calls" ->
+                        Decode.map
+                            (\integration -> MayCall { integration = integration })
+                            (Decode.field "integration" Decode.string)
+
+                    "places" ->
+                        Decode.map
+                            (\widget -> MayPlace { widget = widget })
+                            (Decode.field "widget" Decode.string)
+
+                    "binds" ->
+                        Decode.map
+                            (\chord -> MayBind { chord = chord })
+                            (Decode.field "chord" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown capability " ++ tag)
+            )
+
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
     case value of
@@ -2305,6 +2569,12 @@ type Body
     | LayoutCommitted { viewer : String, layout : String, change : LayoutChange }
     | ArrangementCommitted { person : PersonId, device : String, form : DeviceForm, layout : String, changes : List LayoutChange }
     | PackInstalled { widget : WidgetId, pack : String }
+    | WorkspaceBuilt { stack : List LayerEntry, mode : StackMode }
+    | WorkspaceFailed { scope : LayerScope, path : String, failure : LayerFailure }
+    | WorkspaceFellBack { fallback : Fallback, stack : List LayerEntry }
+    | LayerProposed { proposal : ProposalId, scope : LayerScope, path : String, source : String, changes : List LayerChange, before : List StatusFact, after : List StatusFact, capabilities : List Capability }
+    | LayerAccepted { proposal : ProposalId, path : String }
+    | LayerDeclined { proposal : ProposalId }
     | Unknown String
 
 type Command
@@ -2349,6 +2619,8 @@ type Command
     | LayoutAttach { device : String, form : DeviceForm }
     | LayoutCommit { device : String, form : DeviceForm, layout : String, changes : List LayoutChange }
     | LayoutSave { pack : String, name : String, frame : Decode.Value }
+    | LayerAccept { proposal : ProposalId }
+    | LayerDecline { proposal : ProposalId }
 
 type Reply
     = Problem { problem : Problem }
@@ -2650,6 +2922,42 @@ bodyDecoder kind =
                 (\widget pack -> PackInstalled { widget = widget, pack = pack })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "pack" Decode.string)
+        "workspace.built" ->
+            Decode.map2
+                (\stack mode -> WorkspaceBuilt { stack = stack, mode = mode })
+                (Decode.field "stack" (Decode.list layerEntryDecoder))
+                (Decode.field "mode" stackModeDecoder)
+        "workspace.failed" ->
+            Decode.map3
+                (\scope path failure -> WorkspaceFailed { scope = scope, path = path, failure = failure })
+                (Decode.field "scope" layerScopeDecoder)
+                (Decode.field "path" Decode.string)
+                (Decode.field "failure" layerFailureDecoder)
+        "workspace.fell_back" ->
+            Decode.map2
+                (\fallback stack -> WorkspaceFellBack { fallback = fallback, stack = stack })
+                (Decode.field "fallback" fallbackDecoder)
+                (Decode.field "stack" (Decode.list layerEntryDecoder))
+        "layer.proposed" ->
+            Decode.map8
+                (\proposal scope path source changes before after capabilities -> LayerProposed { proposal = proposal, scope = scope, path = path, source = source, changes = changes, before = before, after = after, capabilities = capabilities })
+                (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                (Decode.field "scope" layerScopeDecoder)
+                (Decode.field "path" Decode.string)
+                (Decode.field "source" Decode.string)
+                (Decode.field "changes" (Decode.list layerChangeDecoder))
+                (Decode.field "before" (Decode.list statusFactDecoder))
+                (Decode.field "after" (Decode.list statusFactDecoder))
+                (Decode.field "capabilities" (Decode.list capabilityDecoder))
+        "layer.accepted" ->
+            Decode.map2
+                (\proposal path -> LayerAccepted { proposal = proposal, path = path })
+                (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                (Decode.field "path" Decode.string)
+        "layer.declined" ->
+            Decode.map
+                (\proposal -> LayerDeclined { proposal = proposal })
+                (Decode.field "proposal" (Decode.map ProposalId Decode.string))
         _ ->
             Decode.succeed (Unknown kind)
 
@@ -2963,4 +3271,14 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "layout.save" )
                 , ( "payload", Encode.object [ ( "pack", Encode.string payload.pack ), ( "name", Encode.string payload.name ), ( "frame", payload.frame ) ] )
+                ]
+        LayerAccept payload ->
+            Encode.object
+                [ ( "kind", Encode.string "layer.accept" )
+                , ( "payload", Encode.object [ ( "proposal", Encode.string (proposalIdToString payload.proposal) ) ] )
+                ]
+        LayerDecline payload ->
+            Encode.object
+                [ ( "kind", Encode.string "layer.decline" )
+                , ( "payload", Encode.object [ ( "proposal", Encode.string (proposalIdToString payload.proposal) ) ] )
                 ]

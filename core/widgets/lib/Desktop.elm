@@ -1,5 +1,8 @@
 module Desktop exposing
-    ( Center(..)
+    ( Binding
+    , Center(..)
+    , Chord
+    , Command
     , Desktop
     , Dock
     , Frame
@@ -8,18 +11,22 @@ module Desktop exposing
     , Indicator(..)
     , Layout
     , Mark(..)
+    , Modifier(..)
+    , Rule
     , Shown(..)
     , Shows(..)
     , Side(..)
     , StatusItem
     , StatusShows(..)
     , System(..)
+    , Trigger(..)
     , View
+    , When(..)
     , dock
     , hidden
     )
 
-{-| A workspace pack's desktop: the views it offers, the named layouts that place them (the first is the default), the status bar and the header. The shell draws it, keeps the person's arrangement (sizes, shown views, open documents) on top, and runs every resize, switch and drag itself; the program only says what exists and where it starts.
+{-| A workspace pack's desktop: the views it offers, the named layouts that place them (the first is the default), the status bar, the header, the palette's commands, the key bindings and the rules that place views when something happens. The shell draws it, keeps the person's arrangement (sizes, shown views, open documents) on top, and runs every resize, switch and drag itself; the program only says what exists and where it starts.
 
     main =
         Live.program { init = ..., update = ..., view = desktop, subscriptions = ... }
@@ -29,6 +36,9 @@ module Desktop exposing
         , layouts = [ { name = "Code", frame = code } ]
         , status = [ { id = "branch", side = Desktop.Leading, rank = 0, shows = Desktop.Fact { icon = Just Widget.BranchIcon, text = model.branch, tip = "The current branch", run = Nothing } } ]
         , header = [ Desktop.CommandCentre, Desktop.ReviewQueue ]
+        , commands = [ { id = "show-explorer", title = "Show the Explorer", run = Action.Show "explorer", when = Desktop.Always } ]
+        , keys = [ { chord = { key = "e", modifiers = [ Desktop.Mod, Desktop.Shift ] }, run = Action.Show "explorer", when = Desktop.Always } ]
+        , rules = [ { on = Desktop.Entered "Review", run = Action.Show "evidence" } ]
         }
 
 -}
@@ -42,7 +52,59 @@ type alias Desktop msg =
     , layouts : List Layout
     , status : List (StatusItem msg)
     , header : List (HeaderItem msg)
+    , commands : List (Command msg)
+    , keys : List (Binding msg)
+    , rules : List (Rule msg)
     }
+
+
+{-| A command of the palette: its id, its title, what it runs, and when it is offered.
+-}
+type alias Command msg =
+    { id : String, title : String, run : Action msg, when : When }
+
+
+{-| A key binding the shell resolves itself, with no round trip. The palette, Escape, the review queue's keys and safe mode are the system's: a layer that binds them does not build.
+-}
+type alias Binding msg =
+    { chord : Chord, run : Action msg, when : When }
+
+
+{-| A key and the modifiers held with it; `Mod` is ⌘ on a Mac and Ctrl elsewhere.
+-}
+type alias Chord =
+    { key : String, modifiers : List Modifier }
+
+
+{-| A modifier key.
+-}
+type Modifier
+    = Mod
+    | Shift
+    | Alt
+
+
+{-| When a command or a binding is offered: always, in a named layout, or a combination.
+-}
+type When
+    = Always
+    | InLayout String
+    | Unless When
+    | AllOf (List When)
+    | AnyOf (List When)
+
+
+{-| What to do once when something happens; a rule never runs again on the same occurrence, so it never fights the person who moved what it placed.
+-}
+type alias Rule msg =
+    { on : Trigger, run : Action msg }
+
+
+{-| What a rule waits for: the desktop came up for the person, or the person entered a named layout.
+-}
+type Trigger
+    = Started
+    | Entered String
 
 
 {-| Something a layout places: its id (the person's arrangement keys it by this), its title, its rail icon and mark, and what it shows.

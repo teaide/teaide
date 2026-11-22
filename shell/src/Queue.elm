@@ -8,7 +8,7 @@ import Html.Events
 import Modal
 import Json.Decode as Decode
 import Json.Encode
-import Protocol exposing (Asker(..), Author(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, widgetIdToString)
+import Protocol exposing (Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, widgetIdToString)
 import Widget exposing (Direction(..), Tone(..), Widget(..))
 
 
@@ -21,6 +21,8 @@ type alias Actions msg =
     , noted : String -> msg
     , consent : ConsentId -> Grant -> msg
     , resolve : DiffId -> Side -> msg
+    , acceptLayer : ProposalId -> msg
+    , declineLayer : ProposalId -> msg
     , ignored : msg
     }
 
@@ -187,6 +189,125 @@ view actions at drawn board =
                 ]
                 [ footerButton "secondary" "Keep the goal branch" (actions.resolve conflict.diff Ours)
                 , footerButton "primary" "Take the agent's change" (actions.resolve conflict.diff Theirs)
+                ]
+
+        Just (Proposed proposal) ->
+            let
+                partWord part =
+                    case part of
+                        PartStatus ->
+                            "the status item"
+
+                        PartView ->
+                            "the view"
+
+                        PartLayout ->
+                            "the layout"
+
+                        PartCommand ->
+                            "the command"
+
+                        PartBinding ->
+                            "the key binding"
+
+                        PartHeader ->
+                            "the header item"
+
+                        PartRule ->
+                            "the rule"
+
+                said change =
+                    case change of
+                        ChangeAdds added ->
+                            "Adds " ++ partWord added.part ++ " “" ++ added.name ++ "”"
+
+                        ChangeRemoves removed ->
+                            "Removes " ++ partWord removed.part ++ " “" ++ removed.name ++ "”"
+
+                        ChangeAlters altered ->
+                            "Changes " ++ partWord altered.part ++ " “" ++ altered.name ++ "”"
+
+                scopeWord =
+                    case proposal.scope of
+                        StarterScope ->
+                            "the starter"
+
+                        OrgScope ->
+                            "the organization's layer"
+
+                        TeamScope team ->
+                            "the team layer " ++ team.name
+
+                        RoleScope role ->
+                            "the role layer " ++ role.name
+
+                        ProjectScope ->
+                            "the project's layer"
+
+                        PersonScope ->
+                            "your layer"
+
+                        PersonHereScope ->
+                            "your layer for this project"
+
+                granted capability =
+                    case capability of
+                        MayCall call ->
+                            "Reads from the " ++ call.integration ++ " integration's module"
+
+                        MayPlace placed ->
+                            "Places the widget " ++ placed.widget
+
+                        MayBind bound ->
+                            "Binds the key " ++ bound.chord
+
+                bar label facts others =
+                    Html.div [ class "queue-preview-bar cds--stack-vertical cds--stack-scale-2" ]
+                        [ Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text label ]
+                        , Html.div [ class "queue-statusbar" ]
+                            (List.map
+                                (\fact ->
+                                    if List.any (\other -> other.id == fact.id && other.text == fact.text) others then
+                                        Html.span [ class "queue-status-item cds--type-label-01" ] [ Html.text fact.text ]
+
+                                    else
+                                        Html.span [ class "queue-status-item queue-status-item--changed cds--type-label-01" ] [ Html.text fact.text ]
+                                )
+                                (List.filter (\fact -> not (String.isEmpty fact.text)) facts)
+                            )
+                        ]
+
+                heading =
+                    case proposal.changes of
+                        first :: _ ->
+                            "Workspace change: " ++ String.toLower (String.left 1 (said first)) ++ String.dropLeft 1 (said first)
+
+                        [] ->
+                            "Workspace change with nothing to show"
+            in
+            Modal.view { name = "queue", label = place, heading = heading, size = Modal.Large, close = actions.close }
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 queue-proposal" ]
+                    [ Widget.view (Text Muted ("A change to " ++ scopeWord ++ ", written to " ++ proposal.path ++ " when you accept it. Nothing changes until then."))
+                    , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("proposal:" ++ proposalIdToString proposal.id)) ] []
+                    , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "What it changes" ]
+                    , Html.ul [ class "cds--list--unordered queue-changes" ]
+                        (List.map (\change -> Html.li [ class "cds--list__item" ] [ Html.text (said change) ]) proposal.changes)
+                    , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Preview of the status bar" ]
+                    , Html.div [ class "queue-preview cds--layer-two" ] [ bar "Now" proposal.before proposal.after, bar "After you accept" proposal.after proposal.before ]
+                    , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "What it may do that it could not before" ]
+                    , case proposal.capabilities of
+                        [] ->
+                            Html.p [ class "cds--type-body-compact-01 queue-capabilities" ] [ Html.text "Nothing new: no integration, widget or key it did not have." ]
+
+                        capabilities ->
+                            Html.ul [ class "cds--list--unordered queue-capabilities" ] (List.map (\capability -> Html.li [ class "cds--list__item" ] [ Html.text (granted capability) ]) capabilities)
+                    , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "The layer" ]
+                    , Html.node "cds-code-snippet" [ attribute "type" "multi", attribute "hide-copy-button" "" ] [ Html.text proposal.source ]
+                    , hint "A to accept · R to decline · J / K to move through the queue · Esc to close"
+                    ]
+                ]
+                [ footerButton "secondary" "Decline" (actions.declineLayer proposal.id)
+                , footerButton "primary" "Accept" (actions.acceptLayer proposal.id)
                 ]
 
         Just (Review diff) ->

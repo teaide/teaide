@@ -176,7 +176,10 @@ let () =
       let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let display = Display.create () in
-      let host = Widgets.Host.create log ~hub ~project ~session ~packs:[] ~display in
+      let host =
+        Widgets.Host.create log ~hub ~project ~session ~packs:[] ~display
+          ~workspace:{ pack = "classic-ide"; config = Filename.concat project ".teaide"; mode = Full_stack }
+      in
       let agents = Agents.create log ~session ~project ~hub in
       Result.iter
         (fun converse ->
@@ -224,7 +227,7 @@ let () =
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
-              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Filename.concat project ".teaide-layers" })
+              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Filename.concat project ".teaide-layers"; settle = (fun proposal _ -> Error (Proposal_not_found { proposal })) })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
              Integration.Hub.serving hub ~origin:started.origin;

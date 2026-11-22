@@ -6,7 +6,7 @@ let () =
         ("teaide: "
         ^ Yojson.Safe.to_string (match failure with `Cli error -> Node.Cli.json_of_error error | `Target error -> Node.Target.json_of_error error));
       exit (Verbs.code Usage)
-  | Ok (Core { project; shell; packs }) -> (
+  | Ok (Core { project; shell; packs; mode }) -> (
       let project = Option.value project ~default:(Sys.getcwd ()) in
       let built = List.fold_left Filename.concat (Filename.dirname Sys.executable_name) [ Filename.parent_dir_name; Filename.parent_dir_name ] in
       let root =
@@ -45,8 +45,8 @@ let () =
           let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
-          let layers = Layout.Layer.folder () in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ layers; packs ] ~display in
+          let config = Layers.Stack.config () in
+          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs ] ~display ~workspace:{ pack = "classic-ide"; config; mode } in
           let agents = Agents.create log ~session ~project:root_dir ~hub in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
@@ -115,6 +115,19 @@ let () =
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Layout.Store.host layouts ~owner:(Collab.Relay.owner collab).id hub);
+          Result.iter_error
+            (fun (`Hub problem) -> prerr_endline ("teaide: the os integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Widgets.Proposals.host host log ~session hub);
+          let settle proposal (verdict : Server.verdict) =
+            let settled = match verdict with Accepted -> Layers.Proposal.accept log ~session proposal | Declined -> Layers.Proposal.decline log ~session proposal in
+            match settled with
+            | Ok _ ->
+                Widgets.Host.poke host;
+                Ok ()
+            | Error (`Proposal (Layers.Proposal.Unknown proposal)) -> Error (Protocol.Proposal_not_found { proposal })
+            | Error (`Proposal (Layers.Proposal.Settled proposal)) -> Error (Protocol.Proposal_settled { proposal })
+            | Error (`Proposal (Layers.Proposal.Unwritten { path; report })) -> Error (Protocol.Layer_unwritten { path; report })
+          in
           let elsewhere =
             {
               Kernel.widget_event = Widgets.Host.event host;
@@ -211,7 +224,7 @@ let () =
                  in
                  Lwt.bind
                    (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier
-                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers })
+                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Layers.Stack.person ~config; settle })
                    (fun started ->
                      Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
                      Integration.Hub.serving hub ~origin:started.origin;

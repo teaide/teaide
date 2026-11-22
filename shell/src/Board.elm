@@ -10,6 +10,7 @@ module Board exposing
     , Pending(..)
     , Phase(..)
     , Frame
+    , Proposal
     , Hosted
     , Resolution(..)
     , Shown(..)
@@ -24,7 +25,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, RuleApplied, Side, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, widgetIdToString)
+import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, ProposalId, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, widgetIdToString)
 
 
 type Phase
@@ -78,11 +79,18 @@ type alias Decision =
     { id : DecisionId, agent : AgentId, question : String, options : List String, resolution : Resolution }
 
 
+{-| A proposed layer of the workspace program: where it would be written, its source, what it changes on the desktop, the status bar before and after, and what it may now do.
+-}
+type alias Proposal =
+    { id : ProposalId, scope : LayerScope, path : String, source : String, changes : List LayerChange, before : List StatusFact, after : List StatusFact, capabilities : List Capability, resolution : Resolution }
+
+
 type Pending
     = Question Decision
     | Review Diff
     | Permission Consent
     | Clash Conflict
+    | Proposed Proposal
 
 
 {-| What became of a widget the last time it was built.
@@ -114,6 +122,7 @@ type alias Board =
     , decisions : Dict String Decision
     , consents : Dict String Consent
     , conflicts : Dict String Conflict
+    , proposals : Dict String Proposal
     , order : List Pending
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
@@ -123,7 +132,7 @@ type alias Board =
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
 
 
 apply : Event -> Board -> Board
@@ -287,6 +296,28 @@ settle body board =
                     }
             in
             { board | conflicts = Dict.insert (diffIdToString conflicted.diff) conflict board.conflicts, order = board.order ++ [ Clash conflict ] }
+
+        LayerProposed proposed ->
+            let
+                proposal =
+                    { id = proposed.proposal, scope = proposed.scope, path = proposed.path, source = proposed.source, changes = proposed.changes, before = proposed.before, after = proposed.after, capabilities = proposed.capabilities, resolution = Open }
+            in
+            { board | proposals = Dict.insert (proposalIdToString proposed.proposal) proposal board.proposals, order = board.order ++ [ Proposed proposal ] }
+
+        LayerAccepted accepted ->
+            { board | proposals = Dict.update (proposalIdToString accepted.proposal) (Maybe.map (\p -> { p | resolution = Accepted })) board.proposals }
+
+        LayerDeclined declined ->
+            { board | proposals = Dict.update (proposalIdToString declined.proposal) (Maybe.map (\p -> { p | resolution = Withdrawn })) board.proposals }
+
+        WorkspaceBuilt _ ->
+            board
+
+        WorkspaceFailed _ ->
+            board
+
+        WorkspaceFellBack _ ->
+            board
 
         MergeResolved resolved ->
             { board | conflicts = Dict.update (diffIdToString resolved.diff) (Maybe.map (\c -> { c | resolution = Resolved resolved.side })) board.conflicts }
@@ -566,6 +597,10 @@ queue board =
                 Clash conflict ->
                     Dict.get (diffIdToString conflict.diff) board.conflicts
                         |> Maybe.andThen (\current -> openOnly current.resolution (Clash current))
+
+                Proposed proposal ->
+                    Dict.get (proposalIdToString proposal.id) board.proposals
+                        |> Maybe.andThen (\current -> openOnly current.resolution (Proposed current))
         )
         board.order
 
@@ -606,5 +641,8 @@ pendingFor id board =
 
                 Clash conflict ->
                     Maybe.map agentIdToString conflict.author == Just (agentIdToString id)
+
+                Proposed _ ->
+                    False
         )
         (queue board)

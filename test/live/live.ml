@@ -32,6 +32,7 @@ let () =
            (Server.start ~root ~log { handle = (fun ~reply:_ _ -> Lwt.return_unit); watch = (fun ~sources:_ ~reply:_ -> Lwt.return_unit); display = Display.create ();
               layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;
               layers = Filename.concat project ".teaide-layers";
+              settle = (fun proposal _ -> Error (Proposal_not_found { proposal }));
             })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
