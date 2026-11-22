@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import { builtinOnly } from "./chrome.mjs";
 import { existsSync, mkdirSync, cpSync, rmSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -48,7 +49,7 @@ process.on("uncaughtException", (error) => {
 const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", r));
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
-await page.goto(url);
+await page.goto(builtinOnly(url));
 
 const until = async (probe, timeout = 15000) => {
   const deadline = Date.now() + timeout;

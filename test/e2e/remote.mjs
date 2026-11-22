@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import { builtinOnly } from "./chrome.mjs";
 
 // Remote over ssh: a second daemon plays the remote machine. With an sshd we can run as this user (OpenSSH's sshd on a
 // loopback port, its own host key and authorized key), the daemon goes through the real ssh: ControlMaster, ProxyJump,
@@ -199,7 +200,7 @@ const context = await browser.newContext({ viewport: { width: 1500, height: 950 
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
-await page.goto(url);
+await page.goto(builtinOnly(url));
 check("the remote project's shell loads through the local port", await until(() => page.evaluate(() => document.querySelectorAll("cds-side-nav-link").length >= 3), 30000));
 const connection = () => page.evaluate(() => document.querySelector("#connection")?.getAttribute("aria-label") ?? "");
 check("the shell's socket reaches the remote core", !!(await until(async () => /Connected to the core/.test(await connection()), 20000)), await connection());
@@ -297,7 +298,7 @@ await page.keyboard.press("Escape");
 // 6. The local shell lists the remote host and opens its project.
 const local = cli(["open", headless, "--json"]);
 const localPage = await context.newPage();
-await localPage.goto(local.json?.project?.url);
+await localPage.goto(builtinOnly(local.json?.project?.url));
 await localPage.waitForSelector("cds-side-nav-link");
 await localPage.locator("cds-side-nav-link", { hasText: "Projects" }).click();
 check("the local Projects view shows the remote host as connected", !!(await until(() => localPage.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /teaide-remote.*connected/.test(n.getAttribute("label")))), 15000)));

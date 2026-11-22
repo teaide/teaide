@@ -497,7 +497,7 @@ main =
                   , workspace =
                         case flag "workspace" "" of
                             "" ->
-                                Builtin
+                                Packed "classic-ide"
 
                             "builtin" ->
                                 Builtin
@@ -2761,7 +2761,7 @@ perform action model =
                           , Encode.string
                                 (case workspace of
                                     Builtin ->
-                                        ""
+                                        "builtin"
 
                                     Packed name ->
                                         name

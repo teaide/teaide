@@ -143,12 +143,10 @@ navigator.serviceWorker?.addEventListener("message", (event) => {
 app.ports.browser.subscribe(async (order) => {
   if (order.action === "workspace") {
     try {
-      if (order.name === "") localStorage.removeItem("teaide-workspace");
-      else localStorage.setItem("teaide-workspace", order.name);
+      localStorage.setItem("teaide-workspace", order.name);
     } catch {}
     const url = new URL(location.href);
-    if (order.name === "") url.searchParams.delete("workspace");
-    else url.searchParams.set("workspace", order.name);
+    url.searchParams.set("workspace", order.name);
     history.replaceState(null, "", url);
   } else if (order.action === "safe") {
     const url = new URL(location.href);

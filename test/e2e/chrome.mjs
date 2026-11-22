@@ -3,7 +3,7 @@
 // TEAIDE_WORKSPACE=classic-ide asks for one in the address; unset, the shell runs its default and the suite checks that
 // the default is what it expects. Every journey goes through what a person would use in that chrome.
 
-const shellDefault = "builtin";
+const shellDefault = "classic-ide";
 const asked = process.env.TEAIDE_WORKSPACE ?? "";
 export const workspace = asked === "" ? shellDefault : asked;
 export const packed = workspace !== "builtin";
@@ -16,7 +16,14 @@ export const address = (url) => {
   return parsed.toString();
 };
 
-const exactly = (text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
+// The address of the built-in screens, for the suites that drive only them (they have no pack mode yet).
+export const builtinOnly = (url) => {
+  const parsed = new URL(url);
+  parsed.searchParams.set("workspace", "builtin");
+  return parsed.toString();
+};
+
+const exactly =(text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
 
 // The chrome a page drew, once it drew one: the pack's rail or the built-in side navigation. A suite that asked for
 // one and got the other stops here instead of failing every later check.

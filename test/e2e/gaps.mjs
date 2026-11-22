@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import { builtinOnly } from "./chrome.mjs";
 
 // The gaps checklist of docs/research/gaps.md, probed on the demo (demo/run.sh --project taxonomy, replay provider, no
 // tokens): each row prints have, partial or missing. Missing rows are reported, not failed; the run fails only when the
@@ -41,7 +42,7 @@ await page.addInitScript(() => {
     document.dispatchEvent(new Event("visibilitychange"));
   };
 });
-await page.goto(url);
+await page.goto(builtinOnly(url));
 await page.waitForFunction(() => document.querySelectorAll("cds-side-nav-link").length >= 3, null, { timeout: 60000 });
 const settled = (fn, arg, timeout) => page.waitForFunction(fn, arg, { timeout }).then(() => "settled", () => "timed out");
 const mod = process.platform === "darwin" ? "Meta" : "Control";

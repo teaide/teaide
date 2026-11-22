@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start, stop } from "./harness.mjs";
+import { builtinOnly } from "./chrome.mjs";
 
 // The agents integration on the replay provider: goals, agents, timelines, usage, wait and schedules as tools the
 // palette lists, a widget calls and an agent calls through the consent card. No tokens are spent.
@@ -48,7 +49,7 @@ const context = await browser.newContext({ viewport: { width: 1600, height: 1000
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
-await page.goto(url);
+await page.goto(builtinOnly(url));
 
 const until = async (probe, timeout = 30000) => {
   const deadline = Date.now() + timeout;

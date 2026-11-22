@@ -9,6 +9,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
+import { builtinOnly } from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readdirSync, writeFileSync, rmdirSync, symlinkSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -67,7 +68,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 let frames = 0;
 page.on("websocket", (socket) => socket.on("framereceived", (frame) => String(frame.payload).includes('"kind":"display.frame"') && (frames += 1)));
-await page.goto(url, { waitUntil: "commit", timeout: 120000 });
+await page.goto(builtinOnly(url), { waitUntil: "commit", timeout: 120000 });
 await page.waitForFunction(() => [...document.querySelectorAll("cds-side-nav-link")].some((item) => /Widgets/.test(item.innerText)), null, { timeout: 120000 });
 await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
 

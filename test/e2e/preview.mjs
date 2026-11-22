@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
+import { builtinOnly } from "./chrome.mjs";
 import { createServer } from "node:net";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,7 +56,7 @@ const allowed = [new URL(url).origin, site];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("request", (r) => !r.url().startsWith("data:") && !allowed.includes(new URL(r.url()).origin) && foreign.push(r.url()));
-await page.goto(url);
+await page.goto(builtinOnly(url));
 
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const tool = (name, args) =>
