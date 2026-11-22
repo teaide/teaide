@@ -34,7 +34,6 @@ type t = {
 type error = Misshaped of { part : string; found : string }
 
 let of_wire json =
-  let ( let* ) = Result.bind in
   let misshaped part found = Error (`Desktop (Misshaped { part; found = Yojson.Safe.to_string found })) in
   let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
   let text part = function `String value -> Ok value | other -> misshaped part other in
@@ -56,37 +55,38 @@ let of_wire json =
   in
   let maybe read = function `String "Nothing" -> Ok None | `List [ `String "Just"; inner ] -> Result.map Option.some (read inner) | other -> misshaped "a Maybe" other in
   let view json =
-    let* id = text "a view's id" (member "id" json) in
-    let* title = text "a view's title" (member "title" json) in
-    let* shows =
-      match member "shows" json with
-      | `List (`String "Drawn" :: _) -> Ok Drawn
-      | `List [ `String "WidgetNamed"; `String name ] -> Ok (Widget_named name)
-      | `List [ `String "System"; `String system ] -> Ok (System system)
-      | `List [ `String "Opens"; ref_ ] -> Result.map (fun ref_ -> Opens ref_) (reference ref_)
-      | other -> misshaped "what a view shows" other
-    in
-    Ok { id; title; shows }
+    Result.bind (text "a view's id" (member "id" json)) (fun id ->
+        Result.bind (text "a view's title" (member "title" json)) (fun title ->
+            Result.map
+              (fun shows -> { id; title; shows })
+              (match member "shows" json with
+              | `List (`String "Drawn" :: _) -> Ok Drawn
+              | `List [ `String "WidgetNamed"; `String name ] -> Ok (Widget_named name)
+              | `List [ `String "System"; `String system ] -> Ok (System system)
+              | `List [ `String "Opens"; ref_ ] -> Result.map (fun ref_ -> Opens ref_) (reference ref_)
+              | other -> misshaped "what a view shows" other)))
   in
   let layout json =
-    let* name = text "a layout's name" (member "name" json) in
-    Result.map (fun frame -> (name, frame))
-      (Result.map_error (fun (`Frame (Layout.Frame.Misshaped { part; found })) -> `Desktop (Misshaped { part; found })) (Layout.Frame.of_wire (member "frame" json)))
+    Result.bind (text "a layout's name" (member "name" json)) (fun name ->
+        Result.map
+          (fun frame -> (name, frame))
+          (Result.map_error (fun (`Frame (Layout.Frame.Misshaped { part; found })) -> `Desktop (Misshaped { part; found })) (Layout.Frame.of_wire (member "frame" json))))
   in
   let status json =
-    let* id = text "a status item's id" (member "id" json) in
-    match member "shows" json with
-    | `List [ `String "Fact"; fact ] ->
-        let* text = text "a fact's text" (member "text" fact) in
-        Result.map (fun run -> { id; says = Fact text; run }) (maybe action (member "run" fact))
-    | `List [ `String "Indicator"; `String indicator ] -> Ok { id; says = Indicator indicator; run = None }
-    | other -> misshaped "what a status item shows" other
+    Result.bind (text "a status item's id" (member "id" json)) (fun id ->
+        match member "shows" json with
+        | `List [ `String "Fact"; fact ] ->
+            Result.bind (text "a fact's text" (member "text" fact)) (fun text ->
+                Result.map (fun run -> { id; says = Fact text; run }) (maybe action (member "run" fact)))
+        | `List [ `String "Indicator"; `String indicator ] -> Ok { id; says = Indicator indicator; run = None }
+        | other -> misshaped "what a status item shows" other)
   in
   let header = function
     | `List [ `String "Menu"; menu ] ->
-        let* item = text "a menu's id" (member "id" menu) in
-        Result.map (fun actions -> { item; actions })
-          (listed "a menu's items" (function `List [ _; run ] -> action run | other -> misshaped "a menu item" other) (member "items" menu))
+        Result.bind (text "a menu's id" (member "id" menu)) (fun item ->
+            Result.map
+              (fun actions -> { item; actions })
+              (listed "a menu's items" (function `List [ _; run ] -> action run | other -> misshaped "a menu item" other) (member "items" menu)))
     | `String item -> Ok { item; actions = [] }
     | other -> misshaped "a header item" other
   in
@@ -97,34 +97,31 @@ let of_wire json =
     | other -> misshaped "a modifier" other
   in
   let command json =
-    let* id = text "a command's id" (member "id" json) in
-    let* title = text "a command's title" (member "title" json) in
-    Result.map (fun run -> { id; title; run }) (action (member "run" json))
+    Result.bind (text "a command's id" (member "id" json)) (fun id ->
+        Result.bind (text "a command's title" (member "title" json)) (fun title -> Result.map (fun run -> { id; title; run }) (action (member "run" json))))
   in
   let binding json =
     let chord = member "chord" json in
-    let* key = text "a chord's key" (member "key" chord) in
-    let* modifiers = listed "a chord's modifiers" modifier (member "modifiers" chord) in
-    Result.map (fun run -> { chord = { key = String.lowercase_ascii key; modifiers = List.sort_uniq compare modifiers }; run }) (action (member "run" json))
+    Result.bind (text "a chord's key" (member "key" chord)) (fun key ->
+        Result.bind (listed "a chord's modifiers" modifier (member "modifiers" chord)) (fun modifiers ->
+            Result.map (fun run -> { chord = { key = String.lowercase_ascii key; modifiers = List.sort_uniq compare modifiers }; run }) (action (member "run" json))))
   in
   let rule json =
-    let* on =
-      match member "on" json with
+    Result.bind
+      (match member "on" json with
       | `String "Started" -> Ok Started
       | `List [ `String "Entered"; `String layout ] -> Ok (Entered layout)
-      | other -> misshaped "a trigger" other
-    in
-    Result.map (fun run -> { on; run }) (action (member "run" json))
+      | other -> misshaped "a trigger" other)
+      (fun on -> Result.map (fun run -> { on; run }) (action (member "run" json)))
   in
   let optional key read = match member key json with `Null -> Ok [] | found -> listed key read found in
-  let* views = listed "views" view (member "views" json) in
-  let* layouts = listed "layouts" layout (member "layouts" json) in
-  let* status = listed "status" status (member "status" json) in
-  let* header = listed "header" header (member "header" json) in
-  let* commands = optional "commands" command in
-  let* keys = optional "keys" binding in
-  let* rules = optional "rules" rule in
-  Ok { views; layouts; status; header; commands; keys; rules }
+  Result.bind (listed "views" view (member "views" json)) (fun views ->
+      Result.bind (listed "layouts" layout (member "layouts" json)) (fun layouts ->
+          Result.bind (listed "status" status (member "status" json)) (fun status ->
+              Result.bind (listed "header" header (member "header" json)) (fun header ->
+                  Result.bind (optional "commands" command) (fun commands ->
+                      Result.bind (optional "keys" binding) (fun keys ->
+                          Result.map (fun rules -> { views; layouts; status; header; commands; keys; rules }) (optional "rules" rule)))))))
 
 let chord_text chord =
   String.concat "+"

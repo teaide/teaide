@@ -40,7 +40,6 @@ let project_id project =
 
 let here places = List.fold_left Filename.concat places.config [ "projects"; project_id places.project ]
 let project_folder places = List.fold_left Filename.concat places.project [ ".teaide"; "workspace" ]
-let org places = Filename.concat places.config "org"
 
 let rank : Protocol.layer_scope -> int = function
   | Starter_scope -> 0
@@ -52,7 +51,7 @@ let rank : Protocol.layer_scope -> int = function
   | Person_here_scope -> 6
 
 let discover places =
-  let ( let* ) = Result.bind in
+  let org = Filename.concat places.config "org" in
   let read path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None in
   let exposes_layer source =
     let length = String.length source in
@@ -96,13 +95,13 @@ let discover places =
     (first @ rest, helpers)
   in
   let settled path = Result.map_error (fun (`Settings error) -> `Stack (Unsettled error)) (Settings.read path) in
-  let* starter =
+  let starter =
     match read places.starter with
     | Some source -> Ok { scope = Starter_scope; path = places.starter; module_name = Filename.remove_extension (Filename.basename places.starter); source }
     | None -> Error (`Stack (Starter_unreadable { path = places.starter; report = "cannot read the file" }))
   in
-  let org_layers, org_helpers = scoped (org places) ~main:"Org" Org_scope in
-  let teams = modules (Filename.concat (org places) "teams") (fun name -> Protocol.Team_scope { name }) in
+  let org_layers, org_helpers = scoped org ~main:"Org" Org_scope in
+  let teams = modules (Filename.concat org "teams") (fun name -> Protocol.Team_scope { name }) in
   let role =
     Option.bind (read (Filename.concat places.config "profile.json")) (fun text ->
         match Yojson.Safe.Util.(to_string_option (member "role" (Yojson.Safe.from_string text))) with
@@ -111,37 +110,41 @@ let discover places =
   in
   let roles =
     Option.fold ~none:[]
-      ~some:(fun name -> List.filter (fun found -> found.module_name = name) (modules (Filename.concat (org places) "roles") (fun name -> Protocol.Role_scope { name })))
+      ~some:(fun name -> List.filter (fun found -> found.module_name = name) (modules (Filename.concat org "roles") (fun name -> Protocol.Role_scope { name })))
       role
   in
   let project_layers, project_helpers = scoped (project_folder places) ~main:"Project" Project_scope in
   let person_layers, person_helpers = scoped (person ~config:places.config) ~main:"Personal" Person_scope in
   let here_layers, here_helpers = scoped (here places) ~main:"PersonalHere" Person_here_scope in
-  let* settings =
+  let settings =
     List.fold_left
       (fun below path -> Result.bind below (fun below -> Result.map (fun top -> Settings.over ~top below) (settled path)))
       (Ok Settings.empty)
       (List.map
          (fun folder -> Filename.concat folder "settings.json")
-         [ Filename.dirname places.starter; org places; project_folder places; person ~config:places.config; here places ])
+         [ Filename.dirname places.starter; org; project_folder places; person ~config:places.config; here places ])
   in
-  let* locks =
-    let path = Filename.concat (org places) "policy.json" in
+  let locks =
+    let path = Filename.concat org "policy.json" in
     match Option.map Yojson.Safe.from_string (read path) with
     | None -> Ok Settings.empty
     | Some (`Assoc fields) -> Result.map_error (fun (`Settings error) -> `Stack (Unsettled error)) (Settings.of_json (Option.value ~default:(`Assoc []) (List.assoc_opt "locks" fields)))
     | Some other -> Error (`Stack (Unsettled (Settings.Not_an_object (Yojson.Safe.to_string other))))
     | exception Yojson.Json_error report -> Error (`Stack (Unsettled (Settings.Unreadable { path; report })))
   in
-  Ok
-    {
-      pack = places.pack;
-      starter;
-      layers = org_layers @ List.filter (fun found -> exposes_layer found.source) teams @ roles @ project_layers @ person_layers @ here_layers;
-      helpers = org_helpers @ project_helpers @ person_helpers @ here_helpers;
-      settings;
-      locks;
-    }
+  Result.bind starter (fun starter ->
+      Result.bind settings (fun settings ->
+          Result.map
+            (fun locks ->
+              {
+                pack = places.pack;
+                starter;
+                layers = org_layers @ List.filter (fun found -> exposes_layer found.source) teams @ roles @ project_layers @ person_layers @ here_layers;
+                helpers = org_helpers @ project_helpers @ person_helpers @ here_helpers;
+                settings;
+                locks;
+              })
+            locks))
 
 let size (t : t) = List.length t.layers
 let surface (t : t) = t.starter.module_name ^ "Workspace"

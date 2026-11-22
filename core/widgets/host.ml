@@ -485,12 +485,6 @@ let build (t : t) name source =
                let* drawn = Lwt.return (drew t name live None) in
                Lwt.return_ok { program; live; fed; view = Current drawn }))
 
-let report : Protocol.layer_failure -> string = function
-  | Layer_broken { failure = Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Misshaped { report } } -> report
-  | Layer_broken { failure } -> failure_code failure
-  | Layer_binds_system_key { chord } -> "It binds " ^ chord ^ ", a key of the system's: the palette, Escape and Space stay the system's."
-  | Layer_not_a_desktop { report } -> "It does not draw a desktop: " ^ report
-
 let candidate (t : t) name modules =
   let open Lwt_result.Syntax in
   let main = { Value.module_name = name; name = "main" } in
@@ -518,16 +512,19 @@ let candidate (t : t) name modules =
     ~some:(fun chord -> Lwt.return_error (Protocol.Layer_binds_system_key { chord = Layers.Desktop.chord_text chord }))
     (Layers.Desktop.system_binding desktop)
 
-let starter (t : t) =
-  let module_name = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' t.workspace.pack)) in
-  List.find_opt Sys.file_exists (List.map (fun packs -> List.fold_left Filename.concat packs [ t.workspace.pack; module_name ^ ".elm" ]) t.packs)
-
 let restack (t : t) =
   let open Lwt.Syntax in
+  let report : Protocol.layer_failure -> string = function
+    | Layer_broken { failure = Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Misshaped { report } } -> report
+    | Layer_broken { failure } -> failure_code failure
+    | Layer_binds_system_key { chord } -> "It binds " ^ chord ^ ", a key of the system's: the palette, Escape and Space stay the system's."
+    | Layer_not_a_desktop { report } -> "It does not draw a desktop: " ^ report
+  in
+  let module_name = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' t.workspace.pack)) in
   let discovered =
     Option.map
       (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack = t.workspace.pack; starter })
-      (starter t)
+      (List.find_opt Sys.file_exists (List.map (fun packs -> List.fold_left Filename.concat packs [ t.workspace.pack; module_name ^ ".elm" ]) t.packs))
   in
   match discovered with
   | None | Some (Error (`Stack _)) -> Lwt.return_unit

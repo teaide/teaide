@@ -3697,15 +3697,12 @@ hotkey overlay bound =
                                     , press.alt
                                     ]
                         in
-                        case ( bound { key = key, modifiers = modifiers }, held ) of
-                            ( Just run, Command ) ->
-                                Decode.succeed (Bound run)
+                        case ( held, press.focus ) of
+                            ( Plain, InField ) ->
+                                Decode.fail "typing"
 
-                            ( Just run, Plain ) ->
-                                plain (Bound run)
-
-                            ( Nothing, _ ) ->
-                                Decode.fail press.key
+                            _ ->
+                                Maybe.withDefault (Decode.fail press.key) (Maybe.map (\run -> Decode.succeed (Bound run)) (bound { key = key, modifiers = modifiers }))
 
                     _ ->
                         Decode.fail press.key
