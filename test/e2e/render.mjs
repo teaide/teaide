@@ -270,13 +270,14 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
   console.log(`${ok ? "ok  " : "FAIL"}  one leaf of one widget changes: render work <= 1 ms — ${median(timings).toFixed(2)} ms`);
 }
 
-// A pack's dock: widgets made for pages drawn Dense (xs rows, empty states as text) in a .wb-view of any width from 16 rem
+// A pack's dock: widgets made for pages drawn Dense (xs rows, empty states as text, toolbars) in a .wb-view of any width from 16 rem
 // (a dock narrower than its 17 rem default) to 45 rem, with tables of up to three columns of paths, tags, links and row actions, with Carbon's kit and the shell's styles: every table row is drawn, nothing scrolls
-// sideways and no box or line of text reaches past the dock's edge (os.md 4.2, the container queries of the docks).
+// sideways, no box reaches past either edge of the dock and no line of text past its end (a path clipped at its start
+// keeps its end in view) (os.md 4.2, the container queries of the docks).
 {
   const dock = await browser.newPage();
   dock.on("pageerror", (error) => errors.push(String(error)));
-  await dock.setContent('<!doctype html><html><body style="margin:0"><div class="wb-view" id="dock" style="block-size:900px"><div id="main"></div></div></body></html>');
+  await dock.setContent('<!doctype html><html><body style="margin:0"><div class="wb" style="position:static;display:block"><div class="wb-view" id="dock" style="block-size:900px"><div id="main"></div></div></div></body></html>');
   for (const sheet of ["kit.css", "shell.css", "workbench.css"]) await dock.addStyleTag({ content: readFileSync(join(build, "shell/www", sheet), "utf8") });
   await dock.addScriptTag({ content: readFileSync(join(build, "shell/www/kit.js"), "utf8"), type: "module" });
   await dock.addScriptTag({ content: readFileSync(out, "utf8") });
@@ -302,6 +303,7 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
     fc.array(cell, { minLength: 1, maxLength: 6 }).map((items) => ["Stack", "Row", items]),
     fc.tuple(text, text).map(([title, body]) => ["EmptyState", { kind: "NoData", title, text: body, actions: [] }]),
     fc.tuple(table, table).map(([master, detail]) => ["Grid", [{ span: 6, body: master }, { span: 10, body: detail }]]),
+    fc.array(fc.constantFrom("Acknowledge", "Resolve", "Open in Datadog", "Clone as draft"), { minLength: 1, maxLength: 6 }).map((labels) => ["Toolbar", labels.map((label) => ["Button", { label, tone: "Muted" }])]),
   );
   const docked = fc.array(part, { minLength: 1, maxLength: 4 }).map((parts) => ["Stack", "Column", parts]);
   const rowsOf = (node) =>
@@ -319,12 +321,12 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
         view.style.inlineSize = `${width}px`;
         app.ports.trees.send({ step: from, patched: tree, fresh: null });
         await window.painted();
-        const edge = view.getBoundingClientRect().right;
+        const { left: start, right: edge } = view.getBoundingClientRect();
         const patched = document.getElementById("patched").firstElementChild.firstElementChild;
         const past = [];
         for (const element of patched.querySelectorAll("*")) {
           const box = element.getBoundingClientRect();
-          if (box.width > 0 && box.right > edge + 1) past.push(`${element.localName}.${String(element.className).split(" ")[0]} ends at ${Math.round(box.right)}`);
+          if (box.width > 0 && (box.right > edge + 1 || box.left < start - 1)) past.push(`${element.localName}.${String(element.className).split(" ")[0]} spans ${Math.round(box.left)} to ${Math.round(box.right)}`);
         }
         const walker = document.createTreeWalker(patched, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -342,11 +344,19 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
     if (!ok) console.log(JSON.stringify({ width, ...found, expected: rowsOf(tree) }));
     return ok;
   });
-  const action = fc.tuple(fc.constantFrom("Run all", "Replace all", "Refresh", "Start debugging", "x"), fc.constantFrom("Muted", "Accent", "Danger")).map(([label, tone]) => ["Button", { label, tone }]);
-  const screen = fc
-    .tuple(text, fc.constantFrom("", "57 results in 24 files", "a phrase of several words that wraps in a narrow dock"), fc.uniqueArray(action, { maxLength: 4, selector: ([, { label }]) => label }), fc.array(part, { maxLength: 2 }))
-    .map(([title, subtitle, actions, rest]) => ["Screen", { title, body: ["Stack", "Column", [["PageHeader", { title, subtitle, actions }], ...rest]] }]);
-  await check("a screen opened as a pack document keeps what its page header says and every action, as sm buttons in a bar that fits a document of any width", fc.tuple(screen, fc.integer({ min: 256, max: 1200 })), async ([tree, width]) => {
+
+  // A screen opened as a document draws its page header Dense, as a bar under the tab that names the screen: the
+  // header's own title when it says more than the screen's, what it says, every action as an sm button; no page header
+  // and no bar when it would be empty.
+  const screenTitle = fc.constantFrom("GitHub", "PR review", "Gallery");
+  const action = fc.tuple(fc.constantFrom("Run all", "Replace all", "New issue", "Close pull request", "x"), fc.constantFrom("Muted", "Accent", "Danger")).map(([label, tone]) => ["Button", { label, tone }]);
+  const header = fc.record({
+    title: fc.constantFrom("", "GitHub", "PR review", "taxonomy-team/taxonomy", "Posts API: read author_id with a fallback #92 and a title long enough to need an ellipsis in a narrow document"),
+    subtitle: fc.constantFrom("", "Open, merged and closed pull requests", "57 results in 24 files", "x"),
+    actions: fc.uniqueArray(action, { maxLength: 4, selector: ([, { label }]) => label }),
+  });
+  await check("a screen opened as a pack document keeps its page header's title when it says more than the screen's, what it says and every action as sm buttons, in a bar that fits a document of any width and is not drawn empty", fc.tuple(screenTitle, header, fc.array(part, { maxLength: 2 }), fc.integer({ min: 256, max: 1200 })), async ([title, said, rest, width]) => {
+    const tree = ["Screen", { title, body: ["Stack", "Column", [["PageHeader", said], ["Text", "Normal", "body"], ...rest]] }];
     const found = await dock.evaluate(
       async ({ tree, width, from }) => {
         const view = document.getElementById("dock");
@@ -354,25 +364,28 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
         app.ports.trees.send({ step: from, patched: tree, fresh: null });
         await window.painted();
         const page = document.querySelector("#patched .w-page");
-        const bar = page?.querySelector(":scope > .w-page-bar");
+        const bar = page?.querySelector(":scope > .w-page-bar") ?? null;
         const edge = view.getBoundingClientRect().right;
         return {
           header: !!page?.querySelector(".cds--page-header"),
+          bar: bar !== null,
+          named: bar?.querySelector(".w-page-bar-title")?.textContent ?? null,
           said: bar?.querySelector(".w-page-bar-said")?.textContent ?? null,
-          buttons: [...(bar?.querySelectorAll(".w-page-bar-actions > cds-button") ?? [])].map((button) => [button.textContent.trim(), button.getAttribute("size")]),
+          buttons: [...(bar?.querySelectorAll(".w-page-bar-actions cds-button") ?? [])].map((button) => [button.textContent.trim(), button.getAttribute("size")]),
           past: [...(bar?.querySelectorAll("*") ?? [])].filter((element) => element.getBoundingClientRect().right > edge + 1).length,
         };
       },
       { tree, width, from: step },
     );
     step += 1;
-    const { subtitle, actions } = tree[1].body[2][0][1];
+    const named = said.title !== "" && said.title !== title ? said.title : null;
+    const drawn = named !== null || said.subtitle !== "" || said.actions.length > 0;
     const ok =
       !found.header &&
-      (subtitle === "" && actions.length === 0
-        ? found.said === null && found.buttons.length === 0
-        : found.said === subtitle && JSON.stringify(found.buttons) === JSON.stringify(actions.map(([, { label }]) => [label, "sm"])) && found.past === 0);
-    if (!ok) console.log(JSON.stringify({ width, subtitle, actions, ...found }));
+      (drawn
+        ? found.bar && found.named === named && found.said === said.subtitle && JSON.stringify(found.buttons) === JSON.stringify(said.actions.map(([, { label }]) => [label, "sm"])) && found.past === 0
+        : !found.bar);
+    if (!ok) console.log(JSON.stringify({ title, said, width, found }));
     return ok;
   });
   await dock.close();
