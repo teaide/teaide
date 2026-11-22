@@ -246,13 +246,14 @@ await check("a change inside one keyed item mutates only that item's elements", 
   console.log(`${ok ? "ok  " : "FAIL"}  one leaf of one widget changes: render work <= 1 ms — ${median(timings).toFixed(2)} ms`);
 }
 
-// A pack's dock: widgets made for pages drawn Dense (xs rows, empty states as text) in a .wb-view of any width from 16 rem
+// A pack's dock: widgets made for pages drawn Dense (xs rows, empty states as text, toolbars) in a .wb-view of any width from 16 rem
 // (a dock narrower than its 17 rem default) to 45 rem, with tables of up to three columns of paths, tags, links and row actions, with Carbon's kit and the shell's styles: every table row is drawn, nothing scrolls
-// sideways and no box or line of text reaches past the dock's edge (os.md 4.2, the container queries of the docks).
+// sideways, no box reaches past either edge of the dock and no line of text past its end (a path clipped at its start
+// keeps its end in view) (os.md 4.2, the container queries of the docks).
 {
   const dock = await browser.newPage();
   dock.on("pageerror", (error) => errors.push(String(error)));
-  await dock.setContent('<!doctype html><html><body style="margin:0"><div class="wb-view" id="dock" style="block-size:900px"><div id="main"></div></div></body></html>');
+  await dock.setContent('<!doctype html><html><body style="margin:0"><div class="wb" style="position:static;display:block"><div class="wb-view" id="dock" style="block-size:900px"><div id="main"></div></div></div></body></html>');
   for (const sheet of ["kit.css", "shell.css", "workbench.css"]) await dock.addStyleTag({ content: readFileSync(join(build, "shell/www", sheet), "utf8") });
   await dock.addScriptTag({ content: readFileSync(join(build, "shell/www/kit.js"), "utf8"), type: "module" });
   await dock.addScriptTag({ content: readFileSync(out, "utf8") });
@@ -278,6 +279,7 @@ await check("a change inside one keyed item mutates only that item's elements", 
     fc.array(cell, { minLength: 1, maxLength: 6 }).map((items) => ["Stack", "Row", items]),
     fc.tuple(text, text).map(([title, body]) => ["EmptyState", { kind: "NoData", title, text: body, actions: [] }]),
     fc.tuple(table, table).map(([master, detail]) => ["Grid", [{ span: 6, body: master }, { span: 10, body: detail }]]),
+    fc.array(fc.constantFrom("Acknowledge", "Resolve", "Open in Datadog", "Clone as draft"), { minLength: 1, maxLength: 6 }).map((labels) => ["Toolbar", labels.map((label) => ["Button", { label, tone: "Muted" }])]),
   );
   const docked = fc.array(part, { minLength: 1, maxLength: 4 }).map((parts) => ["Stack", "Column", parts]);
   const rowsOf = (node) =>
@@ -295,12 +297,12 @@ await check("a change inside one keyed item mutates only that item's elements", 
         view.style.inlineSize = `${width}px`;
         app.ports.trees.send({ step: from, patched: tree, fresh: null });
         await window.painted();
-        const edge = view.getBoundingClientRect().right;
+        const { left: start, right: edge } = view.getBoundingClientRect();
         const patched = document.getElementById("patched").firstElementChild.firstElementChild;
         const past = [];
         for (const element of patched.querySelectorAll("*")) {
           const box = element.getBoundingClientRect();
-          if (box.width > 0 && box.right > edge + 1) past.push(`${element.localName}.${String(element.className).split(" ")[0]} ends at ${Math.round(box.right)}`);
+          if (box.width > 0 && (box.right > edge + 1 || box.left < start - 1)) past.push(`${element.localName}.${String(element.className).split(" ")[0]} spans ${Math.round(box.left)} to ${Math.round(box.right)}`);
         }
         const walker = document.createTreeWalker(patched, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {

@@ -101,6 +101,11 @@
   .wb-view .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
 }
 
+/* A widget's toolbar narrower than its controls (a card in the gallery document, a dock): they wrap onto more lines,
+   still at the right, instead of running out of the card under its neighbour */
+.wb cds-table-toolbar { block-size: auto; }
+.wb cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
+
 /* An empty state in the IDE is text, as in a panel: no illustration (visual.md 2.16) */
 .w-empty { display: grid; gap: var(--cds-spacing-02); justify-items: start; padding-block: var(--cds-spacing-03); color: var(--cds-text-secondary); }
 .w-empty > p { margin: 0; }
@@ -165,8 +170,9 @@
 
 /* The surface layer (docs/os.md §4.5): views and editors live in one flat layer over the frame, each positioned over
    the empty slot of its key by layer.js; a surface whose slot is gone or hidden is hidden, not destroyed. Docked
-   surfaces sit under the sashes; floating panels over them, and floating views over their panels. */
-.wb-layer, .wb-floats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+   surfaces sit under the sashes; floating panels over them, and floating views over their panels. Each layer is
+   its own stacking context, so a widget's modal stays under the header: the review queue it may wait on opens. */
+.wb-layer, .wb-floats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; isolation: isolate; }
 .wb-surface { position: absolute; inset-block-start: 0; inset-inline-start: 0; pointer-events: auto; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 .wb-surface.wb-view { display: block; }
 .wb-surface.wb-view:has(> x-terminal), .wb-surface.wb-view:has(> .w-terminal) { display: flex; }
@@ -189,9 +195,9 @@
 .wb-drop-zone[data-drop-target] { background: var(--cds-highlight); box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
 .wb [data-view-drop][data-drop-target]:not(.wb-drop-zone) { box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
 
-/* A screen opened as a document: its page header becomes a 40 px bar (the tab names it; what it says at the left, its
-   actions as sm buttons at the right), its grid a set of panes split by hairlines, its cards panes with a 32 px header,
-   its KPI tiles a summary strip */
+/* A screen opened as a document: its page header becomes a 40 px bar (the tab names the screen; the header's own title
+   when it says more, what it says at the left, its actions as sm buttons at the right), its grid a set of panes split
+   by hairlines, its cards panes with a 32 px header, its KPI tiles a summary strip */
 .w-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
 .w-page-bar-title { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
