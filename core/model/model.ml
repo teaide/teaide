@@ -163,6 +163,10 @@ let turn t ~cue ~system history =
                          `String
                            (Option.fold ~none:"" ~some:(fun (message : Llm.message) -> message.text)
                               (List.find_opt (fun (message : Llm.message) -> message.role = User) history)) );
+                       ( "last",
+                         `String
+                           (Option.fold ~none:"" ~some:(fun (message : Llm.message) -> message.text)
+                              (List.find_opt (fun (message : Llm.message) -> message.role = User) (List.rev history))) );
                      ])
                ^ "\n"))
        with Sys_error _ -> ());

@@ -274,6 +274,73 @@
           ]
         }
       ]
+    },
+    {
+      "goal": "Add a deploys status item",
+      "planner": [
+        {
+          "reply": [
+            "Looking for how the project deploys first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    grep { pattern = \"deploy\", glob = \"*.json\" }",
+            "        |> map (\\found -> String.join \"\\n\" (List.unique (List.map .path found)))",
+            "```"
+          ],
+          "input": 2100,
+          "output": 110
+        },
+        {
+          "reply": [
+            "The status bar is the person's workspace, so the change is a layer proposed for their review, not a diff.",
+            "- Propose the deploys status item as a layer of the person's workspace"
+          ],
+          "input": 2300,
+          "output": 70
+        }
+      ],
+      "parts": [
+        {
+          "part": "Propose the deploys status item",
+          "turns": [
+            {
+              "reply": [
+                "Proposing a status item for the running deploys as a layer of your workspace; it waits in your review queue.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "import Os",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    Os.proposeLayer { scope = \"person\", source = \"module Personal exposing (layer)\\n\\nimport Action exposing (Action(..))\\nimport Desktop exposing (Side(..), StatusShows(..))\\nimport Layer\\nimport Widget\\n\\n\\nlayer : Layer.Layer msg\\nlayer =\\n    Layer.make \\\"Deploys\\\"\\n        (\\\\_ desktop ->\\n            Layer.addStatus\\n                { id = \\\"deploys\\\"\\n                , side = Leading\\n                , rank = 6\\n                , shows = Fact { icon = Just Widget.RunningIcon, text = \\\"Deploys: 2 running\\\", tip = \\\"Deploys of the project now running\\\", run = Just (Show \\\"output\\\") }\\n                }\\n                desktop\\n        )\\n\" }",
+                "        |> mapErr (\\_ -> \"The workspace layer did not build\")",
+                "        |> map (\\_ -> \"The workspace change waits in the review queue\")",
+                "```"
+              ],
+              "input": 3400,
+              "output": 420
+            },
+            {
+              "reply": [
+                "The deploys status item waits in the review queue as a workspace change; it shows once you accept it."
+              ],
+              "input": 3900,
+              "output": 40
+            }
+          ]
+        }
+      ]
     }
   ],
   "questions": [
