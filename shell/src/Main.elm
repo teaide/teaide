@@ -2692,7 +2692,7 @@ perform action model =
             acted (Widget.ToggleView "terminal") model
 
         ( Packed _, InFiles field ) ->
-            acted (Widget.ShowView "search") { model | overlay = Bare, focusing = Just { id = fieldId field, frames = 12 } }
+            acted (Widget.ShowView "search") { model | overlay = Bare, focusing = Just { id = fieldId field, frames = 60 } }
 
         ( Packed _, Zoom pane ) ->
             Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (Chrome.zooming pane current model.arranged) model) (sceneOf model))
@@ -3831,11 +3831,14 @@ view model =
                             [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (OpenQueue position) ] [ Html.text "Review" ] ]
                         )
                     )
-                    (case model.workspace of
-                        Builtin ->
+                    (case ( model.workspace, Maybe.map (\current -> Chrome.visible "agent" current model.arranged) (sceneOf model) ) of
+                        ( Builtin, _ ) ->
                             []
 
-                        Packed _ ->
+                        ( Packed _, Just Arrange.Shown ) ->
+                            []
+
+                        ( Packed _, _ ) ->
                             List.take 2
                                 (List.reverse
                                     (List.filterMap

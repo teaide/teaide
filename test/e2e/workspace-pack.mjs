@@ -261,16 +261,20 @@ const answer = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText:
 check("the agent's question comes with its options as the person's rulings", await answer.first().waitFor({ timeout: 60000 }).then(() => true, () => false));
 check("the status bar counts what waits, live", await settled(() => /^[1-9]\d* needs? you/.test(document.querySelector('[data-status="waiting"]')?.textContent ?? ""), null, 10000), await page.locator('[data-status="waiting"]').innerText());
 check("the token count in the status bar moves", await settled(() => !/^0 tokens/.test(document.querySelector('[data-status="tokens"]')?.textContent ?? "0 tokens"), null, 10000), await page.locator('[data-status="tokens"]').innerText());
-// a decision that cannot wait: an actionable toast at the editor area's bottom right, never over the agent pane or the editor tabs
+// a decision that cannot wait: while the agent pane shows it, nothing repeats it; out of sight, an actionable toast at the
+// editor area's bottom right, never over the docks or the editor tabs
 const decisionToast = '#notices cds-actionable-notification.wb-decision[data-pending^="decision:"]';
-check("a question that blocks an agent is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
+await page.waitForTimeout(1000);
+check("while the agent pane shows the question, no toast repeats it", await page.evaluate((selector) => !document.querySelector(selector), decisionToast));
+await page.locator('.wb-pane[data-pane="right"] .wb-dock-close').first().click();
+check("with the agent pane out of sight, a question that blocks an agent is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 const toastPlace = await page.evaluate((selector) => {
   const box = (element) => element?.getBoundingClientRect().toJSON();
-  return { toast: box(document.querySelector(selector)), pane: box(document.querySelector('.wb-pane[data-pane="right"]')), editors: box(document.querySelector(".wb-editors")), tabs: box(document.querySelector(".code-group #code-tabs")), toasts: document.querySelectorAll("#notices .wb-decision").length };
+  return { toast: box(document.querySelector(selector)), editors: box(document.querySelector(".wb-editors")), tabs: box(document.querySelector(".code-group #code-tabs")), toasts: document.querySelectorAll("#notices .wb-decision").length };
 }, decisionToast);
 check(
-  "the decision toast sits over the editor area, not over the agent pane or the editor tabs",
-  !!toastPlace.toast && !!toastPlace.pane && !!toastPlace.editors && toastPlace.toast.right <= toastPlace.pane.left + 1 && toastPlace.toast.left >= toastPlace.editors.left - 1 && toastPlace.toast.top >= toastPlace.editors.top - 1 && toastPlace.toast.bottom <= toastPlace.editors.bottom + 1 && (!toastPlace.tabs || toastPlace.toast.top >= toastPlace.tabs.bottom),
+  "the decision toast sits over the editor area, not over the docks or the editor tabs",
+  !!toastPlace.toast && !!toastPlace.editors && toastPlace.toast.right <= toastPlace.editors.right + 1 && toastPlace.toast.left >= toastPlace.editors.left - 1 && toastPlace.toast.top >= toastPlace.editors.top - 1 && toastPlace.toast.bottom <= toastPlace.editors.bottom + 1 && (!toastPlace.tabs || toastPlace.toast.top >= toastPlace.tabs.bottom),
   JSON.stringify(toastPlace),
 );
 check("at most two decision toasts show", toastPlace.toasts <= 2, String(toastPlace.toasts));
@@ -281,9 +285,11 @@ check("the toast's Review opens the queue on the question", await settled(() => 
 await page.keyboard.press("Escape");
 await page.locator(`${decisionToast} .cds--actionable-notification__close-button`).first().click();
 check(
-  "Not now puts the toast away while the question still waits in the agent pane",
-  await settled((selector) => !document.querySelector(selector), decisionToast, 5000) && (await answer.count()) > 0,
+  "Not now puts the toast away while the question still waits",
+  await settled((selector) => !document.querySelector(selector), decisionToast, 5000) && /^[1-9]\d* needs? you/.test((await page.locator('[data-status="waiting"]').textContent()) ?? ""),
 );
+await page.locator('[data-status="running"]').click();
+await answer.first().waitFor({ timeout: 10000 });
 await answer.first().click();
 check("answering in the agent pane answers the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 50; tries++) {

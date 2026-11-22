@@ -1,4 +1,4 @@
-module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Said(..), Scene, Shows(..), View, decoder, floating, hiding, layered, moving, opening, placedViews, saved, scene, showing, toggling, view, zooming)
+module Chrome exposing (Desktop, Handlers, Indicator(..), Layout, Link(..), Parts, Said(..), Scene, Shows(..), View, decoder, floating, hiding, layered, moving, opening, placedViews, saved, scene, showing, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -468,28 +468,50 @@ hiding viewId current =
     Maybe.withDefault [] (Maybe.map (\place -> [ Toggled place.dock Hidden ]) (placeOf viewId current))
 
 
+dockVisibility : Scene -> Arrangement -> String -> Visibility
+dockVisibility current arrangement dockName =
+    let
+        layout =
+            current.layout
+    in
+    Maybe.withDefault
+        (case dockName of
+            "left" ->
+                layout.frame.left.shown
+
+            "right" ->
+                layout.frame.right.shown
+
+            _ ->
+                layout.frame.bottom.shown
+        )
+        (Arrange.visibility layout.name dockName arrangement)
+
+
+visible : String -> Scene -> Arrangement -> Visibility
+visible viewId current arrangement =
+    Maybe.withDefault Hidden
+        (Maybe.map
+            (\place ->
+                case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
+                    ( Shown, True ) ->
+                        Shown
+
+                    _ ->
+                        Hidden
+            )
+            (placeOf viewId current)
+        )
+
+
 toggling : String -> Scene -> Arrangement -> List Change
 toggling key current arrangement =
     let
         layout =
             current.layout
 
-        visibilityOf dockName =
-            Maybe.withDefault
-                (case dockName of
-                    "left" ->
-                        layout.frame.left.shown
-
-                    "right" ->
-                        layout.frame.right.shown
-
-                    _ ->
-                        layout.frame.bottom.shown
-                )
-                (Arrange.visibility layout.name dockName arrangement)
-
         flipped dockName =
-            case visibilityOf dockName of
+            case dockVisibility current arrangement dockName of
                 Shown ->
                     [ Toggled dockName Hidden ]
 
@@ -503,7 +525,7 @@ toggling key current arrangement =
         Maybe.withDefault []
             (Maybe.map
                 (\place ->
-                    case ( visibilityOf place.dock, Maybe.withDefault place.default (Arrange.picked layout.name place.stack arrangement) == key ) of
+                    case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked layout.name place.stack arrangement) == key ) of
                         ( Shown, True ) ->
                             [ Toggled place.dock Hidden ]
 
