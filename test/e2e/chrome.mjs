@@ -106,14 +106,14 @@ export const composer = async (page) => {
 
 export const composerSelector = packed ? "#pack-composer textarea" : "#command-line input";
 
-// What the shell last said: a toast's subtitle on the built-in screens; in a pack the status bar's message beside the
+// What the shell said: its toasts' subtitles on the built-in screens; in a pack the status bar's message beside the
 // bell, else an error toast.
 export const said = (page) =>
   page.evaluate(
     (packed) =>
       packed
         ? (document.querySelector(".wb-status .wb-status-message")?.getAttribute("title") ?? document.querySelector("#notices cds-toast-notification")?.getAttribute("subtitle") ?? "")
-        : ([...document.querySelectorAll("#notices cds-toast-notification")].at(-1)?.getAttribute("subtitle") ?? ""),
+        : [...document.querySelectorAll("#notices cds-toast-notification")].map((toast) => toast.getAttribute("subtitle") ?? "").join(" | "),
     packed,
   );
 
