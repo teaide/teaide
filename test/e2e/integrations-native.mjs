@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start, stop } from "./harness.mjs";
+import * as chrome from "./chrome.mjs";
 
 // Native integrations: each product's widgets on the taxonomy demo world, one block per integration, and for each a
 // changing call on the same integration switched to live, which must wait on the consent card.
@@ -134,7 +135,9 @@ const errors = [];
 const foreign = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("request", (r) => !r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:") && foreign.push(r.url()));
-await page.goto(url);
+await page.goto(chrome.address(url));
+await chrome.drawn(page);
+console.log(`workspace: ${chrome.mode}`);
 
 // Helpers shared by the blocks.
 const until = async (probe, timeout = 30000) => {
@@ -149,9 +152,9 @@ const until = async (probe, timeout = 30000) => {
 const widget = (name) => page.locator(`#w-${name}`);
 const text = (name) => page.evaluate((id) => (document.getElementById(id)?.innerText ?? "").replaceAll("\u200E", ""), `w-${name}`);
 const shows = (name, pattern, timeout = 30000) => until(async () => (pattern.test(await text(name)) ? true : null), timeout);
-// Opens a screen widget from the side nav; its page is drawn in #screen.
+// Opens a screen widget from the side nav, or the pack's palette as a document; its page is drawn in #screen.
 const screen = async (title) => {
-  await page.locator("cds-side-nav-link", { hasText: new RegExp(`^\\s*${title}\\s*$`) }).first().click();
+  await chrome.go(page, title);
   await page.waitForSelector("#screen", { timeout: 10000 });
 };
 const screenText = () => page.evaluate(() => (document.getElementById("screen")?.innerText ?? "").replaceAll("\u200E", ""));
@@ -171,9 +174,6 @@ const pagedShows = async (scope, pattern) => {
     if (!turned) return false;
   }
   return false;
-};
-const cards = async () => {
-  await page.locator("cds-side-nav-link", { hasText: "Widgets" }).first().click();
 };
 const reveal = async (name) => {
   await until(async () => ((await widget(name).count()) > 0 ? true : null), 60000);
@@ -240,7 +240,7 @@ const use = async (integration, mode, reading, args = {}) => {
   const switched = await until(async () => {
     if ((await linkOf(integration)) === `${mode} ready`) return true;
     if (!(await linkOf(integration)).startsWith(mode)) {
-      await cards();
+      await chrome.go(page, "Widgets");
       await reveal("Modes");
       const field = page.locator("#w-Modes cds-text-input input, #w-Modes input").first();
       await field.fill(`${integration} ${mode}`, { timeout: 5000 });
@@ -249,7 +249,7 @@ const use = async (integration, mode, reading, args = {}) => {
     return (await until(async () => ((await linkOf(integration)) === `${mode} ready` ? true : null), 60000)) ? true : null;
   }, 180000);
   await rebuilt();
-  await cards().catch(() => {});
+  await chrome.go(page, "Widgets").catch(() => {});
   return switched && until(async () => ((await result(integration, reading, args)) ? true : null), 30000);
 };
 const queueHeading = () => page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "");
@@ -338,7 +338,7 @@ block("jira", async () => {
   check("Jira: the create form makes an issue and opens it", !!(await screenShows(/Created TAX-145[\s\S]*Alert on Prisma client and schema drift/)), (await screenText()).slice(0, 300));
   check("Jira: the new issue is a bug in the active sprint", (await fieldOf("TAX-145", (f) => `${f.issuetype?.name} ${f.customfield_10020?.[0]?.name}`)) === "Bug TAX Sprint 22");
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const name of ["JiraBoard", "JiraBacklog", "JiraIssue", "JiraCreate"]) await reveal(name);
   check("Jira: the board stands alone as a widget", !!(await shows("JiraBoard", /In Review[\s\S]*TAX-128/)));
   check("Jira: the backlog stands alone as a widget", !!(await shows("JiraBacklog", /TAX Sprint 22 · active[\s\S]*TAX Sprint 23 · planned[\s\S]*Backlog/)), (await text("JiraBacklog")).slice(0, 200));
@@ -421,7 +421,7 @@ block("linear", async () => {
   check("Linear: the new issue form creates an issue and opens it", !!(await screenShows(/Created UI-21[\s\S]*Saved label next to Draft/)), (await screenText()).slice(0, 300));
   check("Linear: the new issue has the chosen priority", (await issue("UI-21"))?.priority?.value === 3);
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const name of ["LinearIssues", "LinearCycles", "LinearProjects", "LinearIssue"]) await reveal(name);
   check("Linear: my and team issues stand alone as a widget", !!(await shows("LinearIssues", /My issues[\s\S]*UI-12/)));
   check("Linear: cycles stand alone as a widget", !!(await shows("LinearCycles", /Cycle 7 · current/)));
@@ -505,7 +505,7 @@ block("slack", async () => {
   check("slack: search understands from: and in:", !!(await screenShows(/Clicking Upgrade to PRO twice/)) && !/PrismaClientKnownRequestError/.test(await screenText()), await screenText());
   await press("#screen", "Back to channels");
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["SlackChannels", /#taxonomy-dev[\s\S]*3 new/],
     ["SlackChannel", /Taxonomy development[\s\S]*Standup moved to 11:30/],
@@ -553,7 +553,7 @@ block("sentry", async () => {
   const button = (name, label) => widget(name).locator("cds-button", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
   const tab = (scope, label) => scope.locator("cds-tab", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
   const status = async (id) => (await result("sentry", "get_issue_details", { organizationSlug: "taxonomy", issueId: id }))?.issue?.status;
-  await cards();
+  await chrome.go(page, "Widgets");
 
   await reveal("SentryIssues");
   check("SentryIssues lists the unresolved issues", !!(await shows("SentryIssues", /TAXONOMY-4F[\s\S]*TAXONOMY-3K/)), await text("SentryIssues"));
@@ -588,9 +588,9 @@ block("sentry", async () => {
   await frame.click();
   check(
     "a stack frame opens its file in Code",
-    !!(await until(async () => ((await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value"))) === "app/api/posts/route.ts" ? true : null), 15000)),
+    !!(await until(async () => ((await page.evaluate(() => (document.querySelector(".code-group-focused #code-tabs") ?? document.querySelector("#code-tabs"))?.getAttribute("value"))) === "app/api/posts/route.ts" ? true : null), 15000)),
   );
-  await cards();
+  await chrome.go(page, "Widgets");
 
   await reveal("SentryReleases");
   check("SentryReleases lists the releases", !!(await shows("SentryReleases", /taxonomy@1\.4\.0-rc2[\s\S]*taxonomy@1\.3\.2/)), await text("SentryReleases"));
@@ -600,7 +600,7 @@ block("sentry", async () => {
   check("a release shows its commits", !!(await shows("SentryReleases", /keep \?from= on the login redirect/)));
   await shoot("SentryReleases");
 
-  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Sentry\s*$/ }).count()) > 0 ? true : null), 120000);
+  await until(async () => ((await chrome.offers(page, "Sentry")) ? true : null), 120000);
   await screen("Sentry");
   check("the Sentry screen lists the issues", !!(await screenShows(/TAXONOMY-2X[\s\S]*TAXONOMY-4F/)), await screenText());
   await page.locator("#screen cds-link", { hasText: /^\s*TAXONOMY-4G\s*$/ }).first().click();
@@ -617,7 +617,7 @@ block("sentry", async () => {
   check("the Releases tab embeds the releases", !!(await screenShows(/taxonomy@1\.4\.0-rc2/)));
 
   // Switching to live rebuilds every widget with a fresh model: a filter typed before the switch is gone once SentryIssues is rebuilt.
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("SentryIssues");
   await widget("SentryIssues").locator("cds-search input").first().fill("prisma");
   await until(async () => (!/TAXONOMY-3K/.test(await text("SentryIssues")) ? true : null));
@@ -701,7 +701,7 @@ block("notion", async () => {
     await page.evaluate(() => [...document.querySelectorAll("#screen cds-tree-node")].map((n) => n.getAttribute("label")).join(", ")),
   );
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["NotionSearch", /Notion search/],
     ["NotionPage", /Edited/],
@@ -772,7 +772,7 @@ block("confluence", async () => {
   await page.locator("#screen cds-dropdown[title-text=Space]").first().evaluate((element) => element.dispatchEvent(new CustomEvent("cds-dropdown-selected", { detail: { item: { value: "Support" } }, bubbles: true })));
   check("Confluence: the space dropdown switches spaces", !!(await screenShows(/Support home[\s\S]*Macros for the most common tickets/)) && !!(await until(async () => ((await page.locator('#screen [data-branch="106"]').count()) > 0 ? true : null))));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const name of ["ConfluenceSpaces", "ConfluenceTree", "ConfluencePage", "ConfluenceSearch"]) await reveal(name);
   check("Confluence: spaces stand alone as a widget", !!(await shows("ConfluenceSpaces", /TAX[\s\S]*Taxonomy[\s\S]*SUP[\s\S]*Support/)));
   check("Confluence: the page tree stands alone as a widget", !!(await shows("ConfluenceTree", /Taxonomy home[\s\S]*Release 1\.4 ships Friday/)) && (await page.locator('#w-ConfluenceTree [data-branch="105"]').count()) > 0);
@@ -926,7 +926,7 @@ block("vercel", async () => {
   await inScreen("cds-breadcrumb-link", /^\s*taxonomy\s*$/).click();
   check("vercel: the breadcrumb leads back to the project", !!(await screenShows(/Production Deployment[\s\S]*dpl_5Ft8iP/)));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["VercelProjects", /taxonomy-storybook[\s\S]*ui\.taxonomy\.dev/],
     ["VercelDeployments", /dpl_9Kx2mT[\s\S]*Release 1\.4\.0-rc2/],
@@ -942,7 +942,7 @@ block("vercel", async () => {
   check("vercel: the Deploys screen lists Vercel deployments", await pagedShows("#screen", /taxonomy: Release 1\.4\.0-rc2/), (await screenText()).slice(0, 600));
 
   check("vercel: live switch answers", !!(await use("vercel", "live", "list_teams")));
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("VercelDeployments");
   await shows("VercelDeployments", /dpl_9Kx2mT/);
   check(
@@ -960,7 +960,7 @@ block("datadog", async () => {
   const tab = (scope, label) => scope.locator("cds-tab", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
   const big = (scope, label, value) => until(async () => ((await scope.locator(`cds-big-number[label="${label}"][value="${value}"]`).count()) > 0 ? true : null));
   const drafts = async () => (await result("datadog", "search_datadog_monitors", { query: "draft:true" }))?.monitors ?? [];
-  await cards();
+  await chrome.go(page, "Widgets");
 
   await reveal("DatadogMonitors");
   check("DatadogMonitors lists the monitors with status, priority and tags", !!(await shows("DatadogMonitors", /Alert[\s\S]*P1[\s\S]*api: 5xx on \/api\/posts > 5%[\s\S]*service:api[\s\S]*Muted[\s\S]*web: LCP/)), await text("DatadogMonitors"));
@@ -992,7 +992,7 @@ block("datadog", async () => {
   check("its widgets are charts", !!(await until(async () => ((await widget("DatadogDashboard").locator("x-chart").count()) >= 4 ? true : null))));
   await shoot("DatadogDashboard");
 
-  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Datadog\s*$/ }).count()) > 0 ? true : null), 120000);
+  await until(async () => ((await chrome.offers(page, "Datadog")) ? true : null), 120000);
   await screen("Datadog");
   check("the Datadog screen names the alerting monitors", !!(await screenShows(/3 monitors alerting[\s\S]*api: Prisma P2022 errors/)), await screenText());
   check("the Monitors tab embeds the monitors", !!(await screenShows(/Clone as draft/)));
@@ -1002,14 +1002,14 @@ block("datadog", async () => {
   check("the Dashboards tab embeds a dashboard", !!(await screenShows(/Open in Datadog/)));
   if (shots) await page.screenshot({ path: join(shots, "native-DatadogApp.png") });
 
-  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Metrics\s*$/ }).count()) > 0 ? true : null), 120000);
+  await until(async () => ((await chrome.offers(page, "Metrics")) ? true : null), 120000);
   await screen("Metrics");
   check("Metrics reads Datadog series by the real tool", !!(await screenShows(/Datadog: error rate[\s\S]*trace\.next\.request\.errors/)), await screenText());
-  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Incident\s*$/ }).count()) > 0 ? true : null), 120000);
+  await until(async () => ((await chrome.offers(page, "Incident")) ? true : null), 120000);
   await screen("Incident");
   check("Incident reads PagerDuty, Sentry and Datadog in the aligned shapes", !!(await screenShows(/api: 5xx on \/api\/posts[\s\S]*TAXONOMY-4F[\s\S]*app\/api\/posts\/route\.ts:23/)), await screenText());
 
-  await cards();
+  await chrome.go(page, "Widgets");
   check("the live Datadog answers", !!((await use("datadog", "live", "search_datadog_monitors", {})) || (await until(async () => ((await result("datadog", "search_datadog_monitors", {})) ? true : null), 120000))));
   await reveal("DatadogMonitors");
   check("DatadogMonitors is rebuilt on the live Datadog", !!(await shows("DatadogMonitors", /api: 5xx/, 120000)));
@@ -1033,7 +1033,7 @@ block("pagerduty", async () => {
     await scope.locator("cds-dropdown").first().click();
     await scope.locator("cds-dropdown-item", { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first().evaluate((item) => item.click());
   };
-  await cards();
+  await chrome.go(page, "Widgets");
 
   await reveal("PagerdutyIncidents");
   check("PagerdutyIncidents lists the open incidents", !!(await shows("PagerdutyIncidents", /Q3TAX8P1[\s\S]*Q3TAX4V9/)), await text("PagerdutyIncidents"));
@@ -1070,7 +1070,7 @@ block("pagerduty", async () => {
   check("a service without open incidents is active", /webhooks[\s\S]*Active[\s\S]*No open incidents/.test(await text("PagerdutyServices")));
   await shoot("PagerdutyServices");
 
-  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*PagerDuty\s*$/ }).count()) > 0 ? true : null), 120000);
+  await until(async () => ((await chrome.offers(page, "PagerDuty")) ? true : null), 120000);
   await screen("PagerDuty");
   check("the PagerDuty screen lists the incidents", !!(await screenShows(/#417[\s\S]*pgbouncer[\s\S]*#414/)), await screenText());
   await page.locator("#screen cds-link", { hasText: /^\s*#414\s*$/ }).first().click();
@@ -1086,7 +1086,7 @@ block("pagerduty", async () => {
   await tab(page.locator("#screen"), "Services").click();
   check("the Services tab embeds the services", !!(await screenShows(/Stripe checkout and the billing page/)));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("PagerdutyIncidents");
   await pick(widget("PagerdutyIncidents"), "Resolved");
   await shows("PagerdutyIncidents", /Q3TAX3W1/);
@@ -1108,7 +1108,7 @@ block("grafana", async () => {
   // A metric is a Carbon big number: its label and value are attributes.
   const big = (scope, label, value) => until(async () => ((await scope.locator(`cds-big-number[label="${label}"][value="${value}"]`).count()) > 0 ? true : null));
   const silences = async () => ((await tool("grafana", "alerting_silences_read", { operation: "list" })).payload?.result ?? []).filter((s) => s.status.state === "active");
-  await cards();
+  await chrome.go(page, "Widgets");
 
   await reveal("GrafanaDashboards");
   check("GrafanaDashboards lists the dashboards with folder and tags", !!(await shows("GrafanaDashboards", /API: RED metrics[\s\S]*Taxonomy[\s\S]*sre[\s\S]*Release 1\.4: rollout/)), await text("GrafanaDashboards"));
@@ -1144,7 +1144,7 @@ block("grafana", async () => {
   check("a typed PromQL expression is queried", !!(await shows("GrafanaExplore", /code=~"5\.\."[\s\S]*33\.9/)), await text("GrafanaExplore"));
   await shoot("GrafanaExplore");
 
-  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Grafana\s*$/ }).count()) > 0 ? true : null), 120000);
+  await until(async () => ((await chrome.offers(page, "Grafana")) ? true : null), 120000);
   await screen("Grafana");
   check("the Grafana screen browses dashboards by folder", !!(await screenShows(/Taxonomy[\s\S]*API: RED metrics[\s\S]*Infrastructure[\s\S]*Postgres and pgbouncer[\s\S]*Starred/)), await screenText());
   await page.locator("#screen cds-link", { hasText: "API: RED metrics" }).first().click();
@@ -1158,11 +1158,11 @@ block("grafana", async () => {
   await tab(page.locator("#screen"), "Explore").click();
   check("the Explore tab embeds Explore", !!(await screenShows(/Metrics[\s\S]*http_requests_total/)), await screenText());
 
-  await until(async () => ((await page.locator("cds-side-nav-link", { hasText: /^\s*Metrics\s*$/ }).count()) > 0 ? true : null), 120000);
+  await until(async () => ((await chrome.offers(page, "Metrics")) ? true : null), 120000);
   await screen("Metrics");
   check("Metrics reads the starred Grafana dashboard's first panel", !!(await screenShows(/Grafana: Posts created per minute/)), await screenText());
 
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("GrafanaAlerts");
   const state = widget("GrafanaAlerts").locator("cds-dropdown").first();
   await state.click();
@@ -1227,7 +1227,7 @@ block("stripe", async () => {
     return /Grace Wu has 2/.test(shown) && !/Rita Patel has 2/.test(shown) ? true : null;
   })));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["StripeOverview", /Recent payments[\s\S]*Failed payments/],
     ["StripePayments", /Failure reason/],
@@ -1241,7 +1241,7 @@ block("stripe", async () => {
 
   await screen("Payments");
   check("the Payments screen reads the same Stripe tools", !!(await screenShows(/Stripe: payments[\s\S]*Sam Lee/)), (await screenText()).slice(0, 300));
-  await cards();
+  await chrome.go(page, "Widgets");
 
   check("stripe switches to live", !!(await use("stripe", "live", "list_available_accounts_or_orgs", {})));
   await reveal("StripeSubscriptions");
@@ -1296,7 +1296,7 @@ block("postgres", async () => {
   check("postgres: list_tables answers the toolbox shape", Array.isArray(published) && published[0]?.object_details?.columns?.length === 7, JSON.stringify(published)?.slice(0, 200));
   if (shots) await page.screenshot({ path: join(shots, "native-postgres-editor.png") });
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["PostgresSchema", /_prisma_migrations[\s\S]*posts/],
     ["PostgresTable", /Our 2027 writing roadmap|Release notes for Lumen 3\.2/],
@@ -1311,7 +1311,7 @@ block("postgres", async () => {
   check("postgres: the Payments screen groups a table by its categorical column", !!(await screenShows(/posts by published/)), (await screenText()).slice(-400));
 
   check("postgres: live switch answers", !!(await use("postgres", "live", "list_tables")));
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("PostgresQuery");
   const live = page.locator("#w-PostgresQuery cds-textarea textarea").first();
   check(
@@ -1376,7 +1376,7 @@ block("kubernetes", async () => {
   const scale = await result("kubernetes", "resources_scale", { apiVersion: "apps/v1", kind: "Deployment", name: "og-cache", namespace: "taxonomy-prod" });
   check("kubernetes: resources_scale without a scale reads it", scale?.spec?.replicas === 3, JSON.stringify(scale));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["KubernetesPods", /stripe-sync-7f6e5d4c3[\s\S]*CrashLoopBackOff/],
     ["KubernetesPod", /Namespace\s*taxonomy-prod[\s\S]*Image[\s\S]*Logs/],
@@ -1390,7 +1390,7 @@ block("kubernetes", async () => {
   check("kubernetes: the Cloud screen lists deployments", !!(await screenShows(/og-cache[\s\S]*taxonomy-prod/)), (await screenText()).slice(0, 400));
 
   check("kubernetes: live switch answers", !!(await use("kubernetes", "live", "namespaces_list")));
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("KubernetesWorkloads");
   await shows("KubernetesWorkloads", /og-cache/);
   check(
@@ -1431,7 +1431,7 @@ block("docker", async () => {
   await inScreen("cds-button", /^\s*Stop\s*$/).click();
   check("docker: stop exits it", !!(await screenShows(/Start\s*Remove[\s\S]*Stop taxonomy-web\s*Docker did it/)));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["DockerContainers", /taxonomy-web[\s\S]*exited[\s\S]*mailpit/],
     ["DockerLogs", /Invalid environment variables|webhook signing secret/],
@@ -1488,7 +1488,7 @@ block("aws", async () => {
   await inScreen("cds-tab", /^\s*S3\s*$/).click();
   check("aws: S3 lists buckets", !!(await screenShows(/taxonomy-db-backups/)));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["AwsInstances", /taxonomy-ci-runner[\s\S]*c6i\.xlarge/],
     ["AwsAlarms", /taxonomy-prod-rds-cpu[\s\S]*ALARM/],
@@ -1503,7 +1503,7 @@ block("aws", async () => {
   check("aws: live switch answers", !!(await use("aws", "live", "aws___list_regions")));
   check("aws: on a live account even the inventory script waits for consent", await consent("aws", "aws___run_script", "Deny"));
   await quietLive("aws");
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("AwsInstances");
   check("aws: a denied script shows the refusal", !!(await shows("AwsInstances", /script was refused/)), (await text("AwsInstances")).slice(0, 300));
   await quietLive("aws");
@@ -1546,7 +1546,7 @@ block("launchdarkly", async () => {
   await confirm("#screen");
   check("Turn targeting on turns it back on", !!(await until(async () => ((await flag())?.on === true ? true : null))));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["LaunchdarklyFlags", /Editor: autosave drafts/],
     ["LaunchdarklyFlag", /Default rule/],
@@ -1558,7 +1558,7 @@ block("launchdarkly", async () => {
 
   await screen("Flags");
   check("the Flags screen reads the hosted LaunchDarkly tools", !!(await screenShows(/Editor: autosave drafts[\s\S]*TAX-128/)), (await screenText()).slice(0, 300));
-  await cards();
+  await chrome.go(page, "Widgets");
 
   check("launchdarkly switches to live", !!(await use("launchdarkly", "live", "get-projects", {})));
   await reveal("LaunchdarklyFlag");
@@ -1601,7 +1601,7 @@ block("posthog", async () => {
   check("Disable turns a flag off in PostHog", !!(await until(async () => ((await flags()).find((f) => f.id === before.id)?.active === false ? true : null))));
   check("the flag shows as disabled", !!(await screenShows(/Disabled[\s\S]*Enable/)));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const [name, pattern] of [
     ["PosthogInsights", /Signup to first post/],
     ["PosthogInsight", /Last modified/],
@@ -1613,7 +1613,7 @@ block("posthog", async () => {
   }
   await screen("Metrics");
   check("the Metrics screen reads the funnel through insight-query", !!(await screenShows(/PostHog: Signup to first post/)), (await screenText()).slice(0, 300));
-  await cards();
+  await chrome.go(page, "Widgets");
 
   check("posthog switches to live", !!(await use("posthog", "live", "insights-list", {})));
   await reveal("PosthogFlags");
@@ -1700,7 +1700,7 @@ block("gitlab", async () => {
   await body.locator("textarea").press("Meta+Enter");
   check("GitLab: the new issue form creates an issue and opens it", !!(await screenShows(/Created #19[\s\S]*Alert when a production build fails/)), (await screenText()).slice(0, 300));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   for (const name of ["GitlabMergeRequests", "GitlabMergeRequest", "GitlabPipelines", "GitlabIssues"]) await reveal(name);
   check("GitLab: merge requests stand alone as a widget", !!(await shows("GitlabMergeRequests", /!31[\s\S]*!26/)));
   check("GitLab: a merge request stands alone with its changes and discussion", !!(await shows("GitlabMergeRequest", /!31 Terraform[\s\S]*Approved by Oleg[\s\S]*Changes[\s\S]*Discussion/)), (await text("GitlabMergeRequest")).slice(0, 200));
@@ -1755,7 +1755,7 @@ block("google", async () => {
   const search = (scope, placeholder, value) => page.locator(`${scope} cds-search[placeholder="${placeholder}"] input`).first().fill(value);
   const hides = (name, pattern) => until(async () => (!pattern.test(await text(name)) ? true : null));
 
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("GoogleDrive");
   check("drive: My Drive lists folders and files", !!(await shows("GoogleDrive", /My Drive[\s\S]*Release 1\.4[\s\S]*Taxonomy — signup funnel/)), await text("GoogleDrive"));
   check("drive: files inside folders stay out of the root", !/TAX-131: posts API logs/.test(await text("GoogleDrive")));
@@ -1824,7 +1824,7 @@ block("google", async () => {
 
   await screen("Google");
   check("google: the product screen holds Drive, Gmail and Calendar", !!(await screenShows(/Google Workspace[\s\S]*Drive[\s\S]*Gmail[\s\S]*Calendar[\s\S]*My Drive/)), await screenText());
-  await cards();
+  await chrome.go(page, "Widgets");
 
   const installs = () => {
     try {
@@ -1875,7 +1875,7 @@ block("zoom-discord", async () => {
     await input.press("Enter");
   };
 
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("ZoomMeetings");
   check("zoom: meetings list upcoming and recorded ones", !!(await shows("ZoomMeetings", /Release 1\.4 go\/no-go[\s\S]*upcoming[\s\S]*Editor UX review[\s\S]*recorded/)), await text("ZoomMeetings"));
   check("zoom: the widget says scheduling has no tool", /only read meetings/.test(await text("ZoomMeetings")));
@@ -1894,7 +1894,7 @@ block("zoom-discord", async () => {
   await screen("Zoom");
   check("zoom: the product screen holds meetings and recordings", !!(await screenShows(/Meetings[\s\S]*Recordings[\s\S]*Taxonomy standup/)), await screenText());
 
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("DiscordChannels");
   check("discord: the server, its channels and the first channel's messages", !!(await shows("DiscordChannels", /Taxonomy community[\s\S]*7 members[\s\S]*#bugs[\s\S]*1\.4 ships on Friday[\s\S]*🎉 14/)), await text("DiscordChannels"));
   await click("#w-DiscordChannels", "cds-link", "#bugs");
@@ -1917,7 +1917,7 @@ block("zoom-discord", async () => {
   check("discord: members carry their roles", !!(await shows("DiscordMembers", /Anya \(Taxonomy\)[\s\S]*admin[\s\S]*sam_writes[\s\S]*pro/)), await text("DiscordMembers"));
   await screen("Discord");
   check("discord: the product screen holds channels and members", !!(await screenShows(/Channels[\s\S]*Members[\s\S]*Taxonomy community/)), await screenText());
-  await cards();
+  await chrome.go(page, "Widgets");
 
   const installs = () => {
     try {
@@ -1954,7 +1954,7 @@ block("cross", async () => {
       await widget("IssueTrail").scrollIntoViewIfNeeded().catch(() => {});
       return pattern.test(await text("IssueTrail")) ? true : null;
     }, timeout);
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("IssueTrail");
   check(
     "IssueTrail joins the newest Sentry issue that links a ticket, the Jira ticket and the Slack thread that names it",
@@ -1977,9 +1977,9 @@ block("cross", async () => {
   await widget("IssueTrail").locator("cds-link", { hasText: /route\.ts:\d+/ }).first().click();
   check(
     "IssueTrail opens the crashing frame in Code",
-    !!(await until(async () => (/^app\/api\/posts\/.*route\.ts$/.test((await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value"))) ?? "") ? true : null), 15000)),
+    !!(await until(async () => (/^app\/api\/posts\/.*route\.ts$/.test((await page.evaluate(() => (document.querySelector(".code-group-focused #code-tabs") ?? document.querySelector("#code-tabs"))?.getAttribute("value"))) ?? "") ? true : null), 15000)),
   );
-  await cards();
+  await chrome.go(page, "Widgets");
   await reveal("IssueTrail");
   await seen(/Resolve/);
   await widget("IssueTrail").locator("cds-button", { hasText: /^\s*Resolve\s*$/ }).first().click();
@@ -2014,6 +2014,8 @@ for (const { name, run } of blocks) {
     await run();
   } catch (error) {
     check(`${name}: the block ran to its end`, false, String(error?.stack ?? error));
+    console.error(String(error?.stack ?? error));
+    if (shots) await page.screenshot({ path: join(shots, `native-stopped-${name}.png`) }).catch(() => {});
   }
   const mine = results.slice(before);
   console.log(`${mine.every((r) => r.ok) ? "ok   " : "FAIL "} block ${name}: ${mine.filter((r) => r.ok).length}/${mine.length}`);
