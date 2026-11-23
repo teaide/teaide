@@ -18,6 +18,10 @@ type arrangement =
   | Close_tile
   | Spawn of string
   | New_tile of string
+  | Show_start
+  | Switch_app of int
+  | Pin_app
+  | All_apps
 
 type action =
   | Show of string
@@ -87,6 +91,10 @@ let of_wire json =
     | `String "ToggleMonocle" -> Ok Toggle_monocle
     | `String "TurnTiles" -> Ok Turn_tiles
     | `String "CloseTile" -> Ok Close_tile
+    | `String "ShowStart" -> Ok Show_start
+    | `List [ `String "SwitchApp"; by ] -> Result.map (fun by -> Switch_app by) (number by)
+    | `String "PinApp" -> Ok Pin_app
+    | `String "AllApps" -> Ok All_apps
     | other -> misshaped "an arrangement" other
   in
   let action = function

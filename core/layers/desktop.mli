@@ -10,7 +10,7 @@ type chord = { key : string; modifiers : modifier list }
 
 type toward = Leftward | Rightward | Upward | Downward
 
-(** What the person does to the tiles of a tiled centre ([Action.Arrangement]). *)
+(** What the person does to the tiles of a tiled centre or a start screen ([Action.Arrangement]). *)
 type arrangement =
   | Focus_tile of toward
   | Swap_tile of toward
@@ -26,6 +26,10 @@ type arrangement =
   | Close_tile
   | Spawn of string  (** A view, in a new tile. *)
   | New_tile of string
+  | Show_start  (** Back to the start screen of a start centre. *)
+  | Switch_app of int  (** Step through the recent apps by this many. *)
+  | Pin_app  (** Pin the app on screen to the start screen, or unpin it. *)
+  | All_apps  (** Everything that can be pinned. *)
 
 (** What a command, a binding, a rule, a status item or a header menu runs ([Action.Action]). *)
 type action =
