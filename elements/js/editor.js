@@ -8,6 +8,7 @@ import {
   drawSelection,
   dropCursor,
   rectangularSelection,
+  tooltips,
 } from "@codemirror/view";
 import { EditorState, Compartment, StateEffect } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentWithTab, addCursorAbove, addCursorBelow, cursorMatchingBracket } from "@codemirror/commands";
@@ -188,6 +189,7 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
     rectangularSelection({ eventFilter: (event) => event.altKey && event.shiftKey }),
     highlightActiveLine(),
     highlightSelectionMatches(),
+    tooltips({ tooltipSpace: (view) => view.scrollDOM.getBoundingClientRect() }),
     search({ top: true, createPanel: finder }),
     syntaxHighlighting(carbon),
     look,
