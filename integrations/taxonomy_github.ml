@@ -626,180 +626,6 @@ let github =
     pulls =
       [
         {
-          number = 106;
-          title = "Auth: fall back to the sign-in template in preview deployments";
-          author = "devin-ai-integration[bot]";
-          state = Ready;
-          head = "devin/1763459120-magic-link-preview";
-          base = "main";
-          labels = [ "bug"; "auth" ];
-          assignees = [];
-          requested = [ "igor"; "anya" ];
-          milestone = Some "1.4";
-          created = "2026-11-18T10:12:00Z";
-          body =
-            lines
-              [
-                "Fixes #97.";
-                "";
-                "Preview deployments have no `POSTMARK_ACTIVATION_TEMPLATE`, so the magic link for a new account threw `Missing template id`. The activation template is now optional and falls back to the sign-in one.";
-                "";
-                "- `lib/auth.ts`: fall back to `POSTMARK_SIGN_IN_TEMPLATE`";
-                "- `env.mjs`: `POSTMARK_ACTIVATION_TEMPLATE` is optional";
-                "";
-                "Link to Devin run: https://app.devin.ai/sessions/4f0c2b7e9d1a4e6f8b3c5a7d9e1f2a4b";
-                "Requested by: Igor (@igor)";
-              ];
-          commits =
-            [
-              commit "pr106-1" "Auth: fall back to the sign-in template when the activation one is missing" "devin-ai-integration[bot]" "2026-11-18T10:09:00Z" [ "lib/auth.ts" ];
-              commit "pr106-2" "env: POSTMARK_ACTIVATION_TEMPLATE is optional" "devin-ai-integration[bot]" "2026-11-18T10:11:00Z" [ "env.mjs" ];
-            ];
-          files = [ { path = "lib/auth.ts"; change = Modified; patch = template_patch }; { path = "env.mjs"; change = Modified; patch = env_patch } ];
-          reviews = [];
-          threads = [];
-          comments = [];
-        };
-        {
-          number = 105;
-          title = "ModeToggle: render the icon only after mount";
-          author = "Copilot";
-          state = Ready;
-          head = "copilot/fix-80";
-          base = "main";
-          labels = [ "bug"; "ui" ];
-          assignees = [ "lena"; "Copilot" ];
-          requested = [ "lena" ];
-          milestone = Some "1.4";
-          created = "2026-11-18T10:05:00Z";
-          body =
-            lines
-              [
-                "Fixes #80.";
-                "";
-                "`ModeToggle` read the theme during the server render, so the first client render disagreed with the server's HTML. It now renders a placeholder of the same size until it has mounted.";
-                "";
-                "💡 You can make Copilot smarter by setting up custom instructions, customizing its development environment and configuring Model Context Protocol (MCP) servers. Learn more in [Copilot coding agent tips](https://gh.io/copilot-coding-agent-tips) in the docs.";
-              ];
-          commits =
-            [
-              commit "pr105-1" "Initial plan" "copilot-swe-agent[bot]" "2026-11-18T09:58:00Z" [];
-              commit "pr105-2" "ModeToggle: render the icon only after mount\n\nCo-authored-by: lena <lena@users.noreply.github.com>" "copilot-swe-agent[bot]" "2026-11-18T10:04:00Z" [ "components/mode-toggle.tsx" ];
-            ];
-          files = [ { path = "components/mode-toggle.tsx"; change = Modified; patch = mounted_patch } ];
-          reviews = [];
-          threads = [];
-          comments = [ comment 1050001 "Copilot" "2026-11-18T10:05:00Z" "I've fixed the hydration warning in `ModeToggle`; `pnpm lint` and `pnpm typecheck` pass." ];
-        };
-        {
-          number = 104;
-          title = "Dashboard: a clearer empty state with a Create post call to action";
-          author = "oleg";
-          state = Ready;
-          head = "cursor/empty-dashboard-cta-7f3a";
-          base = "main";
-          labels = [ "enhancement"; "ui" ];
-          assignees = [ "oleg" ];
-          requested = [ "anya" ];
-          milestone = Some "1.5";
-          created = "2026-11-18T09:55:00Z";
-          body =
-            lines
-              [
-                "Closes #79.";
-                "";
-                "## Prompt";
-                "Make the empty dashboard invite the first post: a primary Create post button, and say that drafts save on their own.";
-                "";
-                "## Changes";
-                "- The empty state's title and description speak to a first post";
-                "- `PostCreateButton` is the primary button there";
-                "";
-                "[Open in Cursor](https://cursor.com/background-agent?bcId=bc-5d1e3c2a-7a43-4f0e-9a0c-2b8d6e4f1a90) · [Open in Web](https://cursor.com/agents?id=bc-5d1e3c2a-7a43-4f0e-9a0c-2b8d6e4f1a90)";
-              ];
-          commits =
-            [
-              commit "pr104-1" "Dashboard: empty state invites the first post\n\nCo-authored-by: Cursor Agent <cursoragent@cursor.com>" "oleg" "2026-11-18T09:54:00Z" [ "app/(dashboard)/dashboard/page.tsx" ];
-            ];
-          files = [ { path = "app/(dashboard)/dashboard/page.tsx"; change = Modified; patch = empty_patch } ];
-          reviews = [];
-          threads = [];
-          comments = [];
-        };
-        {
-          number = 103;
-          title = "OG: dark variant for blog post images";
-          author = "lena";
-          state = Ready;
-          head = "codex/og-dark-variant";
-          base = "main";
-          labels = [ "enhancement"; "codex" ];
-          assignees = [ "lena" ];
-          requested = [ "anya" ];
-          milestone = Some "1.5";
-          created = "2026-11-18T09:40:00Z";
-          body =
-            lines
-              [
-                "Closes #98.";
-                "";
-                "## Summary";
-                "- `mode=dark` paints the OG image on a dark background with a light heading";
-                "- a unit test for the schema's `mode`";
-                "";
-                "## Testing";
-                "- ✅ `pnpm lint`";
-                "- ✅ `pnpm test`";
-                "";
-                "------";
-                "https://chatgpt.com/codex/tasks/task_e_6740b2f1c8a48332a91d1d2e0f4b7a9c";
-              ];
-          commits = [ commit "pr103-1" "OG: dark variant for blog post images" "lena" "2026-11-18T09:38:00Z" [ "app/api/og/route.tsx"; "__tests__/og.test.ts" ] ];
-          files = [ { path = "app/api/og/route.tsx"; change = Modified; patch = og_patch }; { path = "__tests__/og.test.ts"; change = Added; patch = og_test_patch } ];
-          reviews = [];
-          threads = [];
-          comments = [];
-        };
-        {
-          number = 102;
-          title = "Editor: mount Editor.js once and keep the first block";
-          author = "misha";
-          state = Ready;
-          head = "misha/editor-mount-once";
-          base = "main";
-          labels = [ "bug"; "editor" ];
-          assignees = [ "misha" ];
-          requested = [ "anya" ];
-          milestone = Some "1.4";
-          created = "2026-11-18T09:30:00Z";
-          body =
-            lines
-              [
-                "Fixes #95.";
-                "";
-                "React 18's strict mode ran `initializeEditor` twice, so two Editor.js instances raced for `#editor` and the second dropped the first block. A ref now guards the mount and is cleared on unmount.";
-                "";
-                "🤖 Generated with [Claude Code](https://claude.com/claude-code)";
-              ];
-          commits =
-            [
-              commit "pr102-1" "Editor: mount Editor.js once and keep the first block\n\nCo-Authored-By: Claude <noreply@anthropic.com>" "misha" "2026-11-18T09:28:00Z" [ "components/editor.tsx" ];
-            ];
-          files = [ { path = "components/editor.tsx"; change = Modified; patch = mount_patch } ];
-          reviews = [];
-          threads =
-            [
-              {
-                path = "components/editor.tsx";
-                line = 48;
-                side = Right;
-                resolution = Unresolved;
-                replies = [ comment 1020001 "igor" "2026-11-18T09:44:00Z" "Does the guard survive Fast Refresh? The ref resets there." ];
-              };
-            ];
-          comments = [];
-        };
-        {
           number = 91;
           title = "Editor: autosave drafts every 10 seconds";
           author = "misha";
@@ -1041,6 +867,180 @@ let github =
           files = [];
           reviews = [ { reviewer = "igor"; verdict = Approved; at = "2026-11-17T10:00:00Z"; body = "" } ];
           threads = [];
+          comments = [];
+        };
+        {
+          number = 106;
+          title = "Auth: fall back to the sign-in template in preview deployments";
+          author = "devin-ai-integration[bot]";
+          state = Ready;
+          head = "devin/1763459120-magic-link-preview";
+          base = "main";
+          labels = [ "bug"; "auth" ];
+          assignees = [];
+          requested = [ "igor"; "anya" ];
+          milestone = Some "1.4";
+          created = "2026-11-18T10:12:00Z";
+          body =
+            lines
+              [
+                "Fixes #97.";
+                "";
+                "Preview deployments have no `POSTMARK_ACTIVATION_TEMPLATE`, so the magic link for a new account threw `Missing template id`. The activation template is now optional and falls back to the sign-in one.";
+                "";
+                "- `lib/auth.ts`: fall back to `POSTMARK_SIGN_IN_TEMPLATE`";
+                "- `env.mjs`: `POSTMARK_ACTIVATION_TEMPLATE` is optional";
+                "";
+                "Link to Devin run: https://app.devin.ai/sessions/4f0c2b7e9d1a4e6f8b3c5a7d9e1f2a4b";
+                "Requested by: Igor (@igor)";
+              ];
+          commits =
+            [
+              commit "pr106-1" "Auth: fall back to the sign-in template when the activation one is missing" "devin-ai-integration[bot]" "2026-11-18T10:09:00Z" [ "lib/auth.ts" ];
+              commit "pr106-2" "env: POSTMARK_ACTIVATION_TEMPLATE is optional" "devin-ai-integration[bot]" "2026-11-18T10:11:00Z" [ "env.mjs" ];
+            ];
+          files = [ { path = "lib/auth.ts"; change = Modified; patch = template_patch }; { path = "env.mjs"; change = Modified; patch = env_patch } ];
+          reviews = [];
+          threads = [];
+          comments = [];
+        };
+        {
+          number = 105;
+          title = "ModeToggle: render the icon only after mount";
+          author = "Copilot";
+          state = Ready;
+          head = "copilot/fix-80";
+          base = "main";
+          labels = [ "bug"; "ui" ];
+          assignees = [ "lena"; "Copilot" ];
+          requested = [ "lena" ];
+          milestone = Some "1.4";
+          created = "2026-11-18T10:05:00Z";
+          body =
+            lines
+              [
+                "Fixes #80.";
+                "";
+                "`ModeToggle` read the theme during the server render, so the first client render disagreed with the server's HTML. It now renders a placeholder of the same size until it has mounted.";
+                "";
+                "💡 You can make Copilot smarter by setting up custom instructions, customizing its development environment and configuring Model Context Protocol (MCP) servers. Learn more in [Copilot coding agent tips](https://gh.io/copilot-coding-agent-tips) in the docs.";
+              ];
+          commits =
+            [
+              commit "pr105-1" "Initial plan" "copilot-swe-agent[bot]" "2026-11-18T09:58:00Z" [];
+              commit "pr105-2" "ModeToggle: render the icon only after mount\n\nCo-authored-by: lena <lena@users.noreply.github.com>" "copilot-swe-agent[bot]" "2026-11-18T10:04:00Z" [ "components/mode-toggle.tsx" ];
+            ];
+          files = [ { path = "components/mode-toggle.tsx"; change = Modified; patch = mounted_patch } ];
+          reviews = [];
+          threads = [];
+          comments = [ comment 1050001 "Copilot" "2026-11-18T10:05:00Z" "I've fixed the hydration warning in `ModeToggle`; `pnpm lint` and `pnpm typecheck` pass." ];
+        };
+        {
+          number = 104;
+          title = "Dashboard: a clearer empty state with a Create post call to action";
+          author = "oleg";
+          state = Ready;
+          head = "cursor/empty-dashboard-cta-7f3a";
+          base = "main";
+          labels = [ "enhancement"; "ui" ];
+          assignees = [ "oleg" ];
+          requested = [ "anya" ];
+          milestone = Some "1.5";
+          created = "2026-11-18T09:55:00Z";
+          body =
+            lines
+              [
+                "Closes #79.";
+                "";
+                "## Prompt";
+                "Make the empty dashboard invite the first post: a primary Create post button, and say that drafts save on their own.";
+                "";
+                "## Changes";
+                "- The empty state's title and description speak to a first post";
+                "- `PostCreateButton` is the primary button there";
+                "";
+                "[Open in Cursor](https://cursor.com/background-agent?bcId=bc-5d1e3c2a-7a43-4f0e-9a0c-2b8d6e4f1a90) · [Open in Web](https://cursor.com/agents?id=bc-5d1e3c2a-7a43-4f0e-9a0c-2b8d6e4f1a90)";
+              ];
+          commits =
+            [
+              commit "pr104-1" "Dashboard: empty state invites the first post\n\nCo-authored-by: Cursor Agent <cursoragent@cursor.com>" "oleg" "2026-11-18T09:54:00Z" [ "app/(dashboard)/dashboard/page.tsx" ];
+            ];
+          files = [ { path = "app/(dashboard)/dashboard/page.tsx"; change = Modified; patch = empty_patch } ];
+          reviews = [];
+          threads = [];
+          comments = [];
+        };
+        {
+          number = 103;
+          title = "OG: dark variant for blog post images";
+          author = "lena";
+          state = Ready;
+          head = "codex/og-dark-variant";
+          base = "main";
+          labels = [ "enhancement"; "codex" ];
+          assignees = [ "lena" ];
+          requested = [ "anya" ];
+          milestone = Some "1.5";
+          created = "2026-11-18T09:40:00Z";
+          body =
+            lines
+              [
+                "Closes #98.";
+                "";
+                "## Summary";
+                "- `mode=dark` paints the OG image on a dark background with a light heading";
+                "- a unit test for the schema's `mode`";
+                "";
+                "## Testing";
+                "- ✅ `pnpm lint`";
+                "- ✅ `pnpm test`";
+                "";
+                "------";
+                "https://chatgpt.com/codex/tasks/task_e_6740b2f1c8a48332a91d1d2e0f4b7a9c";
+              ];
+          commits = [ commit "pr103-1" "OG: dark variant for blog post images" "lena" "2026-11-18T09:38:00Z" [ "app/api/og/route.tsx"; "__tests__/og.test.ts" ] ];
+          files = [ { path = "app/api/og/route.tsx"; change = Modified; patch = og_patch }; { path = "__tests__/og.test.ts"; change = Added; patch = og_test_patch } ];
+          reviews = [];
+          threads = [];
+          comments = [];
+        };
+        {
+          number = 102;
+          title = "Editor: mount Editor.js once and keep the first block";
+          author = "misha";
+          state = Ready;
+          head = "misha/editor-mount-once";
+          base = "main";
+          labels = [ "bug"; "editor" ];
+          assignees = [ "misha" ];
+          requested = [ "anya" ];
+          milestone = Some "1.4";
+          created = "2026-11-18T09:30:00Z";
+          body =
+            lines
+              [
+                "Fixes #95.";
+                "";
+                "React 18's strict mode ran `initializeEditor` twice, so two Editor.js instances raced for `#editor` and the second dropped the first block. A ref now guards the mount and is cleared on unmount.";
+                "";
+                "🤖 Generated with [Claude Code](https://claude.com/claude-code)";
+              ];
+          commits =
+            [
+              commit "pr102-1" "Editor: mount Editor.js once and keep the first block\n\nCo-Authored-By: Claude <noreply@anthropic.com>" "misha" "2026-11-18T09:28:00Z" [ "components/editor.tsx" ];
+            ];
+          files = [ { path = "components/editor.tsx"; change = Modified; patch = mount_patch } ];
+          reviews = [];
+          threads =
+            [
+              {
+                path = "components/editor.tsx";
+                line = 48;
+                side = Right;
+                resolution = Unresolved;
+                replies = [ comment 1020001 "igor" "2026-11-18T09:44:00Z" "Does the guard survive Fast Refresh? The ref resets there." ];
+              };
+            ];
           comments = [];
         };
       ];
