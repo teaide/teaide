@@ -1,8 +1,8 @@
 {
   "members": [
-    { "handle": "maya-chen", "name": "Maya Chen", "email": "maya@dream.dev", "team": "web", "title": "Team lead, owns the server" },
-    { "handle": "ravi-patel", "name": "Ravi Patel", "email": "ravi@dream.dev", "team": "web", "title": "Forms, CSRF and sessions" },
-    { "handle": "lena-fischer", "name": "Lena Fischer", "email": "lena@dream.dev", "team": "platform", "title": "HTTP adapters and deploys" },
-    { "handle": "sam-okafor", "name": "Sam Okafor", "email": "sam@dream.dev", "team": "web", "title": "Backend engineer, joined this week" }
+    {"handle": "maya-chen", "name": "Maya Chen", "email": "maya@dream.dev", "team": "web", "title": "Team lead, owns the server", "seat": "full", "role": "approver", "layer": "Lead"},
+    {"handle": "ravi-patel", "name": "Ravi Patel", "email": "ravi@dream.dev", "team": "web", "title": "Forms, CSRF and sessions", "seat": "full", "role": "approver", "layer": "Backend"},
+    {"handle": "lena-fischer", "name": "Lena Fischer", "email": "lena@dream.dev", "team": "platform", "title": "HTTP adapters and deploys", "seat": "full", "role": "approver"},
+    {"handle": "sam-okafor", "name": "Sam Okafor", "email": "sam@dream.dev", "team": "web", "title": "Backend engineer, joined this week", "seat": "full", "role": "builder", "layer": "Backend"}
   ]
 }

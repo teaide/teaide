@@ -1,0 +1,25 @@
+[
+  {
+    "email": "maya@dream.dev",
+    "name": "Maya Chen",
+    "groups": [
+      "dream-approvers",
+      "dream-staff"
+    ]
+  },
+  {
+    "email": "sam@dream.dev",
+    "name": "Sam Okafor",
+    "groups": [
+      "dream-builders",
+      "dream-staff"
+    ]
+  },
+  {
+    "email": "visitor@elsewhere.dev",
+    "name": "A Visitor",
+    "groups": [
+      "partners"
+    ]
+  }
+]
