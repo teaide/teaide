@@ -1,6 +1,6 @@
-module Action exposing (Action(..), Ref(..))
+module Action exposing (Action(..), Arrangement(..), Ref(..), Tiler(..), Toward(..))
 
-{-| What the shell does at once when the person presses something a program placed, with no round trip to the core: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, choose an item under a key (the person's own choice, which `Widget.choice` shows; a program never sees it); or tell the program that placed it a message.
+{-| What the shell does at once when the person presses something a program placed, with no round trip to the core: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, choose an item under a key (the person's own choice, which `Widget.choice` shows; a program never sees it), wait for the next key of a leader sequence (`Lead`: the bindings whose chord holds `Desktop.Leader`), arrange the tiles of a tiled centre; or tell the program that placed it a message.
 -}
 
 
@@ -12,15 +12,52 @@ type Action msg
     | Palette String
     | Switch String
     | Choose String String
+    | Lead
+    | Arrange Arrangement
     | Tell msg
 
 
-{-| Something the shell can open as a document: a file, a line of a file, the review of a staged diff, a widget in a tab of its own, or one of the shell's own places: the agents board, the gallery of every widget as a card, the projects and hosts.
+{-| What the person does to the tiles of a tiled centre (`Desktop.Tiles`): move the focus, swap the focused tile with a neighbour, move its edge, show a workspace, send the focused tile to one, make it the master, step through the tiles in order, lay the workspace out (a layout, the next one, one tile at a time, the other axis), close the focused tile, open a view in a new tile (a terminal is a new terminal each time), or open the next document in a new tile instead of the focused one (the palette opens on the prefix).
+-}
+type Arrangement
+    = FocusTile Toward
+    | SwapTile Toward
+    | ResizeTile Toward
+    | ShowSpace Int
+    | SendToSpace Int
+    | PromoteTile
+    | StepTile Int
+    | Lay Tiler
+    | NextLayout
+    | ToggleMonocle
+    | TurnTiles
+    | CloseTile
+    | Spawn String
+    | NewTile String
+
+
+type Toward
+    = Leftward
+    | Rightward
+    | Upward
+    | Downward
+
+
+{-| How a tiled layout turns the order of the tiles into splits: halving what is left at each step, one master and a stack of the rest, or equal parts.
+-}
+type Tiler
+    = Dwindle
+    | Master
+    | Even
+
+
+{-| Something the shell can open as a document: a file, a line of a file, the review of a staged diff, the review of the newest change waiting, a widget in a tab of its own, or one of the shell's own places: the agents board, the gallery of every widget as a card, the projects and hosts.
 -}
 type Ref
     = File String
     | Line String Int
     | Review String
+    | NewestReview
     | Hosted String
     | AgentsBoard
     | Gallery

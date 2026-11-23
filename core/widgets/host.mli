@@ -6,9 +6,10 @@
 
 type t
 
-(** The workspace program (docs/os.md §2): the pack whose desktop module is the starter, the person's TeaIDE folder
-    where their layers and the organization's live, and whether every layer runs or the starter alone. *)
-type workspace = { pack : string; config : string; mode : Protocol.stack_mode }
+(** The workspace program (docs/os.md §2): the packs whose desktop modules are starters, each with a stack of its own
+    (the first is the default, which proposals change), the person's TeaIDE folder where their layers and the
+    organization's live, and whether every layer runs or the starter alone. *)
+type workspace = { starters : string list; config : string; mode : Protocol.stack_mode }
 
 (** What a proposed layer changes: the desktop's parts, the status bar before and after, and what the layer may now
     do that it could not before. *)

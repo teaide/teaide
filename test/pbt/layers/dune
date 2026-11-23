@@ -26,3 +26,14 @@
  (action
   (run %{test} ../../../packs/classic-ide/ClassicIde.elm))
  (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_coverage_tiled)
+ (modules pbt_coverage_tiled)
+ (deps ../../../packs/tiled/Tiled.elm)
+ (action
+  (run %{test} ../../../packs/tiled/Tiled.elm))
+ (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(rule
+ (copy pbt_coverage.ml pbt_coverage_tiled.ml))

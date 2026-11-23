@@ -217,13 +217,37 @@ viewPlaceDecoder =
         (Decode.field "view" Decode.string)
         (Decode.field "place" layoutPlaceDecoder)
 
+type alias TileSpace =
+    { space : Int, tiler : Tiler, axis : TileAxis, zoom : TileZoom, tiles : List String, focus : Int }
+
+tileSpaceDecoder : Decode.Decoder TileSpace
+tileSpaceDecoder =
+    Decode.map6
+        (\space tiler axis zoom tiles focus ->  { space = space, tiler = tiler, axis = axis, zoom = zoom, tiles = tiles, focus = focus })
+        (Decode.field "space" Decode.int)
+        (Decode.field "tiler" tilerDecoder)
+        (Decode.field "axis" tileAxisDecoder)
+        (Decode.field "zoom" tileZoomDecoder)
+        (Decode.field "tiles" (Decode.list Decode.string))
+        (Decode.field "focus" Decode.int)
+
+type alias TileTiling =
+    { spaces : List TileSpace, current : Int }
+
+tileTilingDecoder : Decode.Decoder TileTiling
+tileTilingDecoder =
+    Decode.map2
+        (\spaces current ->  { spaces = spaces, current = current })
+        (Decode.field "spaces" (Decode.list tileSpaceDecoder))
+        (Decode.field "current" Decode.int)
+
 type alias LayoutSheet =
-    { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane }
+    { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling }
 
 layoutSheetDecoder : Decode.Decoder LayoutSheet
 layoutSheetDecoder =
-    Decode.map7
-        (\name sizes shown picks marks placed maximized ->  { name = name, sizes = sizes, shown = shown, picks = picks, marks = marks, placed = placed, maximized = maximized })
+    Decode.map8
+        (\name sizes shown picks marks placed maximized tiled ->  { name = name, sizes = sizes, shown = shown, picks = picks, marks = marks, placed = placed, maximized = maximized, tiled = tiled })
         (Decode.field "name" Decode.string)
         (Decode.field "sizes" (Decode.list splitSizesDecoder))
         (Decode.field "shown" (Decode.list paneShownDecoder))
@@ -231,6 +255,7 @@ layoutSheetDecoder =
         (Decode.field "marks" (Decode.list reviewMarksDecoder))
         (Decode.field "placed" (Decode.list viewPlaceDecoder))
         (Decode.field "maximized" (Decode.nullable framePaneDecoder))
+        (Decode.field "tiled" (Decode.nullable tileTilingDecoder))
 
 type alias TabDocuments =
     { groups : List TabGroup, focused : Int }
@@ -1990,6 +2015,70 @@ layoutPlaceDecoder =
                         Decode.fail ("unknown layout_place " ++ tag)
             )
 
+type Tiler
+    = TiledDwindle
+    | TiledMaster
+    | TiledEven
+
+tilerDecoder : Decode.Decoder Tiler
+tilerDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "dwindle" ->
+                        Decode.succeed TiledDwindle
+
+                    "master" ->
+                        Decode.succeed TiledMaster
+
+                    "even" ->
+                        Decode.succeed TiledEven
+
+                    _ ->
+                        Decode.fail ("unknown tiler " ++ tag)
+            )
+
+type TileAxis
+    = TilesAcross
+    | TilesDown
+
+tileAxisDecoder : Decode.Decoder TileAxis
+tileAxisDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "across" ->
+                        Decode.succeed TilesAcross
+
+                    "down" ->
+                        Decode.succeed TilesDown
+
+                    _ ->
+                        Decode.fail ("unknown tile_axis " ++ tag)
+            )
+
+type TileZoom
+    = TilesLaid
+    | TilesMonocle
+
+tileZoomDecoder : Decode.Decoder TileZoom
+tileZoomDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "tiled" ->
+                        Decode.succeed TilesLaid
+
+                    "monocle" ->
+                        Decode.succeed TilesMonocle
+
+                    _ ->
+                        Decode.fail ("unknown tile_zoom " ++ tag)
+            )
+
 type ViewedMark
     = FileViewed
     | FileUnviewed
@@ -2019,6 +2108,7 @@ type LayoutChange
     | LayoutPlaced { view : String, place : LayoutPlace }
     | LayoutUnplaced { view : String }
     | LayoutMaximized { pane : FramePane }
+    | LayoutTiled { spaces : List TileSpace, current : Int }
     | LayoutRestored
     | LayoutReset
 
@@ -2074,6 +2164,12 @@ layoutChangeDecoder =
                         Decode.map
                             (\pane -> LayoutMaximized { pane = pane })
                             (Decode.field "pane" framePaneDecoder)
+
+                    "tiled" ->
+                        Decode.map2
+                            (\spaces current -> LayoutTiled { spaces = spaces, current = current })
+                            (Decode.field "spaces" (Decode.list tileSpaceDecoder))
+                            (Decode.field "current" Decode.int)
 
                     "restored" ->
                         Decode.succeed LayoutRestored
@@ -2431,6 +2527,39 @@ encodeLayoutPlace value =
             Encode.object [ ( "tag", Encode.string "floating" ), ( "x", Encode.int fields.x ), ( "y", Encode.int fields.y ), ( "width", Encode.int fields.width ), ( "height", Encode.int fields.height ) ]
 
 
+encodeTiler : Tiler -> Encode.Value
+encodeTiler value =
+    case value of
+        TiledDwindle ->
+            Encode.object [ ( "tag", Encode.string "dwindle" ) ]
+
+        TiledMaster ->
+            Encode.object [ ( "tag", Encode.string "master" ) ]
+
+        TiledEven ->
+            Encode.object [ ( "tag", Encode.string "even" ) ]
+
+
+encodeTileAxis : TileAxis -> Encode.Value
+encodeTileAxis value =
+    case value of
+        TilesAcross ->
+            Encode.object [ ( "tag", Encode.string "across" ) ]
+
+        TilesDown ->
+            Encode.object [ ( "tag", Encode.string "down" ) ]
+
+
+encodeTileZoom : TileZoom -> Encode.Value
+encodeTileZoom value =
+    case value of
+        TilesLaid ->
+            Encode.object [ ( "tag", Encode.string "tiled" ) ]
+
+        TilesMonocle ->
+            Encode.object [ ( "tag", Encode.string "monocle" ) ]
+
+
 encodeViewedMark : ViewedMark -> Encode.Value
 encodeViewedMark value =
     case value of
@@ -2467,6 +2596,9 @@ encodeLayoutChange value =
 
         LayoutMaximized fields ->
             Encode.object [ ( "tag", Encode.string "maximized" ), ( "pane", (encodeFramePane fields.pane) ) ]
+
+        LayoutTiled fields ->
+            Encode.object [ ( "tag", Encode.string "tiled" ), ( "spaces", (Encode.list (\item -> (encodeTileSpace item)) fields.spaces) ), ( "current", Encode.int fields.current ) ]
 
         LayoutRestored ->
             Encode.object [ ( "tag", Encode.string "restored" ) ]
@@ -2510,6 +2642,10 @@ encodePaneSize value =
 encodeTabGroup : TabGroup -> Encode.Value
 encodeTabGroup value =
     Encode.object [ ( "tabs", (Encode.list (\item -> Encode.string item) value.tabs) ), ( "active", Encode.string value.active ) ]
+
+encodeTileSpace : TileSpace -> Encode.Value
+encodeTileSpace value =
+    Encode.object [ ( "space", Encode.int value.space ), ( "tiler", (encodeTiler value.tiler) ), ( "axis", (encodeTileAxis value.axis) ), ( "zoom", (encodeTileZoom value.zoom) ), ( "tiles", (Encode.list (\item -> Encode.string item) value.tiles) ), ( "focus", Encode.int value.focus ) ]
 
 encodeHeld : Held -> Encode.Value
 encodeHeld value =

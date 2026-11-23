@@ -1,7 +1,8 @@
 (** A person's arrangement of a workspace pack: the data the shell keeps over the program's defaults. The sheets follow
     the person on every device of one form (desktop, tablet, phone): per named layout, each split's pane sizes, which
     panes and docks show, which item each stack or rail shows, the files marked as viewed in each review, where views
-    were placed (another stack, or floating), and the maximized pane. The documents open in the centre and their groups
+    were placed (another stack, or floating), the maximized pane, and a tiled centre's workspaces (each one's layout, its
+    tiles in order and the focused one, every tile on one workspace once). The documents open in the centre and their groups
     belong to one device. A key the program no longer has stays, dormant, and applies again if it comes back. *)
 
 (** Every named layout's sheet of one person on one form of device. *)

@@ -5,8 +5,27 @@
     that say a fact. [actions] is every action the desktop runs (commands, bindings, rules, status items, header
     menus); [dangling] those that name a view or a layout the desktop does not declare. *)
 
-type modifier = Mod | Shift | Alt
+type modifier = Mod | Shift | Alt | Leader
 type chord = { key : string; modifiers : modifier list }
+
+type toward = Leftward | Rightward | Upward | Downward
+
+(** What the person does to the tiles of a tiled centre ([Action.Arrangement]). *)
+type arrangement =
+  | Focus_tile of toward
+  | Swap_tile of toward
+  | Resize_tile of toward
+  | Show_space of int
+  | Send_to_space of int
+  | Promote_tile
+  | Step_tile of int
+  | Lay of Layout.Frame.tiler
+  | Next_layout
+  | Toggle_monocle
+  | Turn_tiles
+  | Close_tile
+  | Spawn of string  (** A view, in a new tile. *)
+  | New_tile of string
 
 (** What a command, a binding, a rule, a status item or a header menu runs ([Action.Action]). *)
 type action =
@@ -17,6 +36,8 @@ type action =
   | Palette of string
   | Switch of string
   | Choose of { host : string; item : string }
+  | Lead  (** Wait for the next key: the bindings with [Leader]. *)
+  | Arrange of arrangement
   | Tell  (** A message to the program. *)
 
 type shows = Drawn | Widget_named of string | System of string | Opens of Layout.Frame.ref_
@@ -30,7 +51,7 @@ type status = { id : string; says : says; run : action option }
 type header = { item : string; actions : action list }
 type command = { id : string; title : string; run : action }
 type binding = { chord : chord; run : action }
-type trigger = Started | Entered of string
+type trigger = Started | Entered of string | Change_staged
 type rule = { on : trigger; run : action }
 
 type t = {

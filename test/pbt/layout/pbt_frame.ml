@@ -30,8 +30,23 @@ let reference =
         map2 (fun path line -> Layout.Frame.Line (path, line)) text (int_range 1 400);
         map (fun diff -> Layout.Frame.Review diff) text;
         map (fun name -> Layout.Frame.Hosted name) text;
-        oneof_list [ Layout.Frame.Agents_board; Gallery; Projects ];
+        oneof_list [ Layout.Frame.Agents_board; Gallery; Projects; Newest_review ];
       ])
+
+let space =
+  Gen.(
+    map4
+      (fun name tiling tiles takes -> { Layout.Frame.name; tiling; tiles; takes })
+      text
+      (map3
+         (fun zoomed tiler axis -> if zoomed then Layout.Frame.Monocle (tiler, axis) else Layout.Frame.Tiled (tiler, axis))
+         bool
+         (oneof_list [ Layout.Frame.Dwindle; Master; Even ])
+         (oneof_list [ Layout.Frame.Across; Down ]))
+      (list_size (int_range 0 4) (oneof [ map (fun view -> Layout.Frame.View_tile view) text; map (fun ref_ -> Layout.Frame.Document_tile ref_) reference ]))
+      (list_size (int_range 0 3) (oneof_list [ Layout.Frame.Files; Reviews; Screens; Places ])))
+
+let center = Gen.(oneof [ map (fun refs -> Layout.Frame.Documents refs) (list_size (int_range 0 3) reference); map (fun spaces -> Layout.Frame.Tiles spaces) (list_size (int_range 0 4) space) ])
 
 let frame =
   Gen.(
@@ -39,7 +54,7 @@ let frame =
       (fun (rail, foot) (left, right, bottom) center -> { Layout.Frame.rail; foot; left; right; bottom; center })
       (pair (list_size (int_range 0 5) text) (list_size (int_range 0 2) text))
       (triple dock dock dock)
-      (list_size (int_range 0 3) reference))
+      center)
 
 let print frame = Yojson.Safe.to_string (Layout.Frame.to_wire frame)
 
@@ -85,7 +100,7 @@ let () =
         Gen.(pair (oneof [ oneof_list [ "classic-ide"; "../escape"; "a/b"; ""; ".."; "Pack"; "my-pack2" ]; Pbt.utf8 ]) text)
         (fun (pack, name) ->
           let folder = Filename.temp_dir "teaide-layer-" "" in
-          let frame = { Layout.Frame.rail = []; foot = []; left = { grid = None; size = 1; shown = Hidden }; right = { grid = None; size = 1; shown = Hidden }; bottom = { grid = None; size = 1; shown = Hidden }; center = [] } in
+          let frame = { Layout.Frame.rail = []; foot = []; left = { grid = None; size = 1; shown = Hidden }; right = { grid = None; size = 1; shown = Hidden }; bottom = { grid = None; size = 1; shown = Hidden }; center = Documents [] } in
           let written = Layout.Layer.save ~folder ~pack ~name (Layout.Frame.to_wire frame) in
           ignore (Sys.command ("rm -rf " ^ Filename.quote folder));
           match written with

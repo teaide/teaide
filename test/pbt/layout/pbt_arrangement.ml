@@ -14,6 +14,18 @@ let place =
         map4 (fun x y width height -> Protocol.Placed_floating { x; y; width; height }) (int_range 0 900) (int_range 0 700) (int_range (-5) 900) (int_range (-5) 700);
       ])
 
+let tiled =
+  Gen.(
+    map2
+      (fun spaces current -> Protocol.Layout_tiled { spaces; current })
+      (list_size (int_range 0 11)
+         (map3
+            (fun (space, tiler, axis) (zoom, tiles) focus : Protocol.tile_space -> { space; tiler; axis; zoom; tiles; focus })
+            (triple (int_range (-1) 11) (oneof_list [ Protocol.Tiled_dwindle; Tiled_master; Tiled_even ]) (oneof_list [ Protocol.Tiles_across; Tiles_down ]))
+            (pair (oneof_list [ Protocol.Tiles_laid; Tiles_monocle ]) (list_size (int_range 0 5) (oneof [ view; tab ])))
+            (int_range (-2) 6)))
+      (int_range (-2) 12))
+
 let change =
   Gen.(
     oneof
@@ -30,6 +42,7 @@ let change =
         map (fun pane -> Protocol.Layout_maximized { pane }) pane;
         return Protocol.Layout_restored;
         return Protocol.Layout_reset;
+        tiled;
         map2
           (fun groups focused ->
             Protocol.Layout_arranged { groups = List.map (fun (tabs, active) : Protocol.tab_group -> { tabs; active }) groups; focused })
@@ -171,9 +184,36 @@ let () =
           List.for_all (fun (other : Protocol.layout_sheet) -> other.name = layout || sheet other.name after = Some other) (fst (parts before))
           && Option.fold ~none:true
                ~some:(fun (reset : Protocol.layout_sheet) ->
-                 reset.sizes = [] && reset.shown = [] && reset.picks = [] && reset.placed = [] && reset.maximized = None
+                 reset.sizes = [] && reset.shown = [] && reset.picks = [] && reset.placed = [] && reset.maximized = None && reset.tiled = None
                  && reset.marks = Option.fold ~none:[] ~some:(fun (kept : Protocol.layout_sheet) -> kept.marks) (sheet layout before))
                (sheet layout after));
+      Test.make ~name:"a tiled centre keeps the latest tiling, each workspace once within 1 to 9, every tile on one workspace once, the focus among its tiles"
+        ~count:(Pbt.count 500) ~print Gen.(list_size (int_range 1 12) (map2 (fun layout changes -> Gesture ({ person = owner; device = "v1"; form = Desktop_form }, layout, changes)) (return "Tiles") (list_size (int_range 1 3) (oneof [ tiled; change ]))))
+        (fun steps ->
+          let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
+          let _, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          ran store steps;
+          let latest =
+            List.fold_left
+              (fun found step ->
+                match step with
+                | Gesture (_, _, changes) -> List.fold_left (fun found change -> match change with Protocol.Layout_tiled _ -> Some change | Protocol.Layout_reset -> None | _ -> found) found changes
+                | Compaction -> found)
+              None steps
+          in
+          match (latest, Option.bind (sheet "Tiles" (Layout.Store.arrangement store viewer)) (fun (sheet : Protocol.layout_sheet) -> sheet.tiled)) with
+          | None, None -> true
+          | Some (Protocol.Layout_tiled { spaces = given; current }), Some kept ->
+              let tiles = List.concat_map (fun (space : Protocol.tile_space) -> space.tiles) kept.spaces in
+              let numbers = List.map (fun (space : Protocol.tile_space) -> space.space) kept.spaces in
+              kept.current = max 1 (min 9 current)
+              && List.for_all (fun number -> number >= 1 && number <= 9) numbers
+              && List.length numbers = List.length (List.sort_uniq compare numbers)
+              && List.length tiles = List.length (List.sort_uniq compare tiles)
+              && List.for_all (fun (space : Protocol.tile_space) -> space.tiles = [] || (space.focus >= 0 && space.focus < List.length space.tiles)) kept.spaces
+              && List.for_all (fun tile -> List.exists (fun (space : Protocol.tile_space) -> List.mem tile space.tiles) given) tiles
+          | _ -> false);
       Test.make ~name:"a view is placed once: its latest placement wins, unplacing drops it, and floating sizes stay positive" ~count:(Pbt.count 500)
         ~print Gen.(list_size (int_range 1 20) (map3 (fun viewer layout changes -> Gesture (viewer, layout, changes)) viewer (return "Code") (list_size (int_range 1 3) change)))
         (fun steps ->

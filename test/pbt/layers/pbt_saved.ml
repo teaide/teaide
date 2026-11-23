@@ -143,7 +143,7 @@ let libraries =
 
 let reloaded ~name docks =
   let dock key = { Layout.Frame.grid = Option.map frame_grid (List.assoc_opt key docks); size = 272; shown = Shown } in
-  let frame = { Layout.Frame.rail = []; foot = []; left = dock "left"; right = dock "right"; bottom = dock "bottom"; center = [] } in
+  let frame = { Layout.Frame.rail = []; foot = []; left = dock "left"; right = dock "right"; bottom = dock "bottom"; center = Documents [] } in
   let layer_module = Layout.Frame.module_name ~pack:"classic-ide" ~name in
   let base =
     String.concat "\n"

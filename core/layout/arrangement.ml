@@ -9,6 +9,7 @@ type sheet = {
   marks : Files.t Names.t;  (** The files marked as viewed, by review. *)
   placed : Protocol.layout_place Names.t;  (** Where the person put a view, by its id. *)
   maximized : Protocol.frame_pane option;
+  tiled : Protocol.tile_tiling option;  (** A tiled centre's workspaces. *)
 }
 
 type sheets = sheet Names.t
@@ -17,7 +18,7 @@ type routed = Sheets of (sheets -> sheets) | Documents of documents
 
 let no_sheets = Names.empty
 let route ~layout (change : Protocol.layout_change) =
-  let blank = { sizes = Names.empty; shown = Names.empty; picks = Names.empty; marks = Names.empty; placed = Names.empty; maximized = None } in
+  let blank = { sizes = Names.empty; shown = Names.empty; picks = Names.empty; marks = Names.empty; placed = Names.empty; maximized = None; tiled = None } in
   let changed change = Sheets (Names.update layout (fun sheet -> Some (change (Option.value ~default:blank sheet)))) in
   match change with
   | Layout_resized { split; sizes } ->
@@ -51,6 +52,19 @@ let route ~layout (change : Protocol.layout_change) =
   | Layout_maximized { pane } -> changed (fun sheet -> { sheet with maximized = Some pane })
   | Layout_restored -> changed (fun sheet -> { sheet with maximized = None })
   | Layout_reset -> changed (fun sheet -> { blank with marks = sheet.marks })
+  | Layout_tiled { spaces; current } ->
+      let spaces =
+        List.rev
+          (snd
+             (List.fold_left
+                (fun (seen, kept) (space : Protocol.tile_space) ->
+                  if space.space < 1 || space.space > 9 || List.exists (fun (other : Protocol.tile_space) -> other.space = space.space) kept then (seen, kept)
+                  else
+                    let tiles = List.rev (List.fold_left (fun tiles tile -> if List.mem tile seen || List.mem tile tiles then tiles else tile :: tiles) [] space.tiles) in
+                    (seen @ tiles, { space with tiles; focus = max 0 (min space.focus (List.length tiles - 1)) } :: kept))
+                ([], []) spaces))
+      in
+      changed (fun sheet -> { sheet with tiled = Some { spaces; current = max 1 (min 9 current) } })
   | Layout_arranged { groups; focused } ->
       let once tabs = List.rev (List.fold_left (fun kept tab -> if List.mem tab kept then kept else tab :: kept) [] tabs) in
       let groups =
@@ -78,6 +92,7 @@ let protocol_of_sheets sheets =
         marks = List.map (fun (review, files) : Protocol.review_marks -> { review; files = Files.elements files }) (Names.bindings sheet.marks);
         placed = List.map (fun (view, place) : Protocol.view_place -> { view; place }) (Names.bindings sheet.placed);
         maximized = sheet.maximized;
+        tiled = sheet.tiled;
       })
     (Names.bindings sheets)
 
@@ -104,6 +119,7 @@ let sheets_of_json json =
         marks = List.fold_left (fun found (marks : Protocol.review_marks) -> Names.add marks.review (Files.of_list marks.files) found) Names.empty sheet.marks;
         placed = List.fold_left (fun found (place : Protocol.view_place) -> Names.add place.view place.place found) Names.empty sheet.placed;
         maximized = sheet.maximized;
+        tiled = sheet.tiled;
       } )
   in
   match json with
@@ -131,4 +147,5 @@ let equal_sheets =
       && Names.equal String.equal a.picks b.picks
       && Names.equal Files.equal a.marks b.marks
       && Names.equal ( = ) a.placed b.placed
-      && a.maximized = b.maximized)
+      && a.maximized = b.maximized
+      && a.tiled = b.tiled)

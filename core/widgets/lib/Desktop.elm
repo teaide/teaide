@@ -9,6 +9,7 @@ module Desktop exposing
     , Grid(..)
     , HeaderItem(..)
     , Indicator(..)
+    , Kind(..)
     , Layout
     , Mark(..)
     , Modifier(..)
@@ -16,9 +17,12 @@ module Desktop exposing
     , Shown(..)
     , Shows(..)
     , Side(..)
+    , Space
     , StatusItem
     , StatusShows(..)
     , System(..)
+    , Tile(..)
+    , Tiling(..)
     , Trigger(..)
     , View
     , When(..)
@@ -43,7 +47,7 @@ module Desktop exposing
 
 -}
 
-import Action exposing (Action, Ref)
+import Action exposing (Action, Ref, Tiler)
 import Widget exposing (Axis, Icon, Widget)
 
 
@@ -70,7 +74,7 @@ type alias Binding msg =
     { chord : Chord, run : Action msg, when : When }
 
 
-{-| A key and the modifiers held with it; `Mod` is ⌘ on a Mac and Ctrl elsewhere.
+{-| A key and the modifiers held with it; `Mod` is ⌘ on a Mac and Ctrl elsewhere. `Leader` means the key comes after the desktop's leader, the binding whose action is `Action.Lead` (⌘; then H, as tmux's prefix), so a tiled preset's keys never take a key from the editor or the terminal.
 -}
 type alias Chord =
     { key : String, modifiers : List Modifier }
@@ -82,6 +86,7 @@ type Modifier
     = Mod
     | Shift
     | Alt
+    | Leader
 
 
 {-| When a command or a binding is offered: always, in a named layout, or a combination.
@@ -100,11 +105,12 @@ type alias Rule msg =
     { on : Trigger, run : Action msg }
 
 
-{-| What a rule waits for: the desktop came up for the person, or the person entered a named layout.
+{-| What a rule waits for: the desktop came up for the person, the person entered a named layout, or an agent's change became ready for review (once per change; `Action.NewestReview` is that change's review).
 -}
 type Trigger
     = Started
     | Entered String
+    | ChangeStaged
 
 
 {-| Something a layout places: its id (the person's arrangement keys it by this), its title, its rail icon and mark, and what it shows.
@@ -130,7 +136,7 @@ type Shows msg
     | Opens Ref
 
 
-{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, the Ask threads, the active editor's outline, and the problems the language servers found in the open files.
+{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, the Ask threads, the active editor's outline, the problems the language servers found in the open files, and the hints: the desktop's keys and the ways to open something (an empty editor's watermark; a file opened from it takes its tile over).
 -}
 type System
     = Evidence
@@ -138,6 +144,7 @@ type System
     | Threads
     | Outline
     | Problems
+    | Hints
 
 
 {-| A named arrangement of the views.
@@ -165,10 +172,40 @@ type Shown
     | Hidden
 
 
-{-| What the centre opens the first time the person comes; the last one is in front.
+{-| The centre: the documents it opens the first time the person comes (the last one in front), or tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them.
 -}
 type Center
     = Documents (List Ref)
+    | Tiles (List Space)
+
+
+{-| A workspace of a tiled centre, numbered by its place (the first is 1, at most 9): its name, its layout, the tiles it starts with in order (the first is the master), and the kinds of document that open on it wherever the person is (i3's assign): a review opened while the person works on another workspace lands there and marks it.
+-}
+type alias Space =
+    { name : String, tiling : Tiling, tiles : List Tile, takes : List Kind }
+
+
+{-| How a workspace lays its tiles out: tiled by a layout along an axis, or one tile at a time with a switcher (monocle), coming back to that layout.
+-}
+type Tiling
+    = Tiled Tiler Axis
+    | Monocle Tiler Axis
+
+
+{-| A tile: a view of the desktop, or a document.
+-}
+type Tile
+    = ViewTile String
+    | DocumentTile Ref
+
+
+{-| A kind of document a workspace takes: files, reviews, screens (widgets in a tab of their own), and the shell's places (the board, the gallery, the projects).
+-}
+type Kind
+    = Files
+    | Reviews
+    | Screens
+    | Places
 
 
 {-| A dock's arrangement: a split of two or more weighted parts, or a stack that shows one of its views (the rail picks it in the left dock, tabs elsewhere).
@@ -198,7 +235,7 @@ type StatusShows msg
     | Indicator Indicator
 
 
-{-| A fact only the shell knows: the editor's cursor, indentation, encoding and language, the open files' problems, the connection to the core, and the notification bell.
+{-| A fact only the shell knows: the editor's cursor, indentation, encoding and language, the open files' problems, the connection to the core, the notification bell, and for a tiled centre the workspaces (a tag each, the current one and the marked ones), the current workspace's layout (a menu), the focused tile's title, the review queue with what waits, and the command centre (it opens the palette) for a desktop with no header.
 -}
 type Indicator
     = CursorPosition
@@ -208,9 +245,14 @@ type Indicator
     | OpenProblems
     | CoreConnection
     | NoticeBell
+    | Workspaces
+    | TileLayout
+    | TileTitle
+    | QueueCount
+    | Commands
 
 
-{-| What the header holds after TeaIDE's name: a menu the program fills, and the shell's own parts: the command centre (it opens the palette), the layout menu, the review queue with its count, the notification panel, and the people here.
+{-| What the header holds after TeaIDE's name: a menu the program fills, and the shell's own parts: the command centre (it opens the palette), the layout menu, the review queue with its count, the notification panel, and the people here. A desktop with no header items has no header: its status bar is its only bar.
 -}
 type HeaderItem msg
     = Menu { id : String, icon : Icon, text : String, items : List ( String, Action msg ) }

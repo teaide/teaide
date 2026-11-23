@@ -24,7 +24,7 @@ type course = Still | Moved
 (** Where a widget file comes from: the project's [widgets/], or a workspace pack, by the pack's name. *)
 type origin = Project | Pack of string
 
-type workspace = { pack : string; config : string; mode : Protocol.stack_mode }
+type workspace = { starters : string list; config : string; mode : Protocol.stack_mode }
 
 type preview = {
   path : string;
@@ -75,7 +75,7 @@ type t = {
   rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
   workspace : workspace;
-  stacked : stacked ref;
+  stacked : (string * stacked ref) list;  (** Each starter pack's stack, the default first. *)
   poked : unit Lwt_condition.t;  (** Signalled when a layer's file changed through the core. *)
   woken : unit Lwt_condition.t;  (** Signalled when what [workspace.context] says changed. *)
 }
@@ -86,24 +86,31 @@ type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id }
 
+let last_good_file (workspace : workspace) pack =
+  if Some pack = List.nth_opt workspace.starters 0 then "stack.json" else "stack-" ^ pack ^ ".json"
+
 let create log ~hub ~project ~session ~packs ~display ~workspace =
   {
     workspace;
     stacked =
-      ref
-        {
-          found = None;
-          standing = Partial;
-          states = [];
-          context = `Null;
-          generation = -1;
-          last_good =
-            Option.bind
-              (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "os"; "last-good"; "stack.json" ]) In_channel.input_all with
-              | text -> ( match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
-              | exception Sys_error _ -> None)
-              Layers.Stack.of_json;
-        };
+      List.map
+        (fun pack ->
+          ( pack,
+            ref
+              {
+                found = None;
+                standing = Partial;
+                states = [];
+                context = `Null;
+                generation = -1;
+                last_good =
+                  Option.bind
+                    (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "os"; "last-good"; last_good_file workspace pack ]) In_channel.input_all with
+                    | text -> ( match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
+                    | exception Sys_error _ -> None)
+                    Layers.Stack.of_json;
+              } ))
+        workspace.starters;
     poked = Lwt_condition.create ();
     woken = Lwt_condition.create ();
     log;
@@ -223,7 +230,13 @@ let bus (t : t) name = { rows = rows t; host = t; audience = Nobody; widget = Pr
 let data bus source =
   match List.assoc_opt source bus.rows with
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
-  | _ when source = "workspace.context" -> Some !(bus.host.stacked).context
+  | _ when source = "workspace.context" ->
+      let (Protocol.Widget_id name) = bus.widget in
+      Option.map
+        (fun stacked -> !stacked.context)
+        (Option.fold ~none:(List.nth_opt bus.host.stacked 0) ~some:(fun pack -> List.find_opt (fun (starter, _) -> starter = pack) bus.host.stacked)
+           (Hashtbl.find_opt bus.host.packed name)
+        |> Option.map snd)
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
@@ -512,7 +525,7 @@ let candidate (t : t) name modules =
     ~some:(fun chord -> Lwt.return_error (Protocol.Layer_binds_system_key { chord = Layers.Desktop.chord_text chord }))
     (Layers.Desktop.system_binding desktop)
 
-let restack (t : t) =
+let restack_pack (t : t) (pack, stacked) =
   let open Lwt.Syntax in
   let report : Protocol.layer_failure -> string = function
     | Layer_broken { failure = Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Misshaped { report } } -> report
@@ -520,22 +533,22 @@ let restack (t : t) =
     | Layer_binds_system_key { chord } -> "It binds " ^ chord ^ ", a key of the system's: the palette, Escape and Space stay the system's."
     | Layer_not_a_desktop { report } -> "It does not draw a desktop: " ^ report
   in
-  let module_name = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' t.workspace.pack)) in
+  let module_name = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' pack)) in
   let discovered =
     Option.map
-      (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack = t.workspace.pack; starter })
-      (List.find_opt Sys.file_exists (List.map (fun packs -> List.fold_left Filename.concat packs [ t.workspace.pack; module_name ^ ".elm" ]) t.packs))
+      (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack; starter })
+      (List.find_opt Sys.file_exists (List.map (fun packs -> List.fold_left Filename.concat packs [ pack; module_name ^ ".elm" ]) t.packs))
   in
   match discovered with
   | None | Some (Error (`Stack _)) -> Lwt.return_unit
   | Some (Ok stack) -> (
-      let known = !(t.stacked) in
+      let known = !stacked in
       let generation = Integration.Hub.generation t.hub in
       match known.found with
       | Some found when Digest.equal (Layers.Stack.digest found) (Layers.Stack.digest stack) && (known.standing = Whole || known.generation = generation) ->
           let context = Layers.Stack.context stack t.workspace.mode known.states in
           if context <> known.context then begin
-            t.stacked := { known with found = Some stack; context };
+            stacked := { known with found = Some stack; context };
             Lwt_condition.broadcast t.woken ()
           end;
           Lwt.return_unit
@@ -557,7 +570,7 @@ let restack (t : t) =
               ~blamed:(function Layer_broken { failure = Compile_failed { report } } -> Layers.Stack.named stack report | _ -> None)
           in
           let states = Layers.Stack.states stack mode outcome ~report in
-          t.stacked :=
+          stacked :=
             {
               found = Some stack;
               states;
@@ -583,7 +596,7 @@ let restack (t : t) =
                   in
                   try
                     made folder;
-                    Out_channel.with_open_bin (Filename.concat folder "stack.json") (fun channel ->
+                    Out_channel.with_open_bin (Filename.concat folder (last_good_file t.workspace pack)) (fun channel ->
                         Out_channel.output_string channel (Yojson.Safe.to_string (Layers.Stack.to_json stack)))
                   with Sys_error report -> Telemetry.Log.write Error "workspace.last_good_unsaved" [ ("teaide.report", `String report) ]))
           | Kept_last_good { culprit; failure; _ } ->
@@ -594,9 +607,9 @@ let restack (t : t) =
               append t (Workspace_fell_back { fallback = To_prefix; stack = Layers.Stack.entries stack prefix })
           | Unbuilt failure -> failed stack.starter failure);
           let installed ((chosen : candidate), _) =
-            if Hashtbl.find_opt t.packed name <> Some t.workspace.pack then begin
-              Hashtbl.replace t.packed name t.workspace.pack;
-              append t (Pack_installed { widget = Widget_id name; pack = t.workspace.pack })
+            if Hashtbl.find_opt t.packed name <> Some pack then begin
+              Hashtbl.replace t.packed name pack;
+              append t (Pack_installed { widget = Widget_id name; pack })
             end;
             let previous =
               Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
@@ -804,7 +817,7 @@ let run (t : t) =
     Lwt.bind (Lwt.pick [ Lwt_unix.sleep 0.1; Lwt_condition.wait t.poked ]) (fun () ->
         Lwt.bind
           (Lwt.catch
-             (fun () -> Lwt_mutex.with_lock t.lock (fun () -> restack t))
+             (fun () -> Lwt_mutex.with_lock t.lock (fun () -> Lwt_list.iter_s (restack_pack t) t.stacked))
              (fun exn ->
                Telemetry.Log.write Error "workspace.restack_failed" [ ("teaide.report", `String (Printexc.to_string exn)) ];
                Lwt.return_unit))
@@ -921,10 +934,10 @@ let poke t = Lwt_condition.broadcast t.poked ()
 
 let preview (t : t) ~scope ~source =
   Lwt_mutex.with_lock t.lock (fun () ->
-      match !(t.stacked).found with
+      match Option.bind (List.nth_opt t.stacked 0) (fun (_, stacked) -> !stacked.found) with
       | None -> Lwt.return_error (`Preview No_stack)
       | Some stack -> (
-          match Layers.Stack.target { config = t.workspace.config; project = t.project; pack = t.workspace.pack; starter = stack.starter.path } scope with
+          match Layers.Stack.target { config = t.workspace.config; project = t.project; pack = stack.pack; starter = stack.starter.path } scope with
           | Error (`Stack (Layers.Stack.Not_proposable scope)) -> Lwt.return_error (`Preview (Unproposable scope))
           | Error (`Stack (Layers.Stack.Starter_unreadable _ | Layers.Stack.Unsettled _)) -> Lwt.return_error (`Preview No_stack)
           | Ok path ->

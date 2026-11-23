@@ -1,10 +1,11 @@
-(* The coverage check's second table (docs/os.md §11.3): every palette command and every key binding of the starter
-   (packs/classic-ide/ClassicIde.elm, interpreted by teagent) runs an Action, whatever the context the core tells it:
+(* The coverage check's second table (docs/os.md §11.3): every palette command and every key binding of a starter
+   (packs/classic-ide/ClassicIde.elm, packs/tiled/Tiled.elm, interpreted by teagent) runs an Action, whatever the context the core tells it:
    each names a view or a layout the desktop declares, none is a message to the program, and none binds a key that
    stays the system's. The status bar says a layer is off exactly when one is. *)
 open QCheck2
 
 let starter = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
+let pack = Filename.remove_extension (Filename.basename Sys.argv.(1))
 
 let git =
   {elm|module Git exposing (gitRemotesFeed, gitStatusFeed)
@@ -60,12 +61,12 @@ let desktop (mode, stack) =
       [
         "module Coverage exposing (desktop)";
         "";
-        "import ClassicIde";
+        "import " ^ pack ^ "";
         "import Layer";
         "";
         "";
         "desktop =";
-        "    ClassicIde.starter.desktop";
+        "    " ^ pack ^ ".starter.desktop";
         "        { agents = { running = 0, needYou = 0 }";
         "        , branch = Nothing";
         "        , mode = " ^ (match mode with `Full -> "Layer.Full" | `Safe -> "Layer.Safe");
@@ -73,12 +74,12 @@ let desktop (mode, stack) =
         "        , applied = [ " ^ String.concat ", " (List.concat (List.mapi (fun index told -> match told.applied with `Applied -> [ path index ] | `Not_applied -> []) stack)) ^ " ]";
         "        , settings = []";
         "        }";
-        "        (Tuple.first ClassicIde.starter.init)";
+        "        (Tuple.first " ^ pack ^ ".starter.init)";
         "";
       ]
   in
   let entry = { Value.module_name = "Coverage"; name = "desktop" } in
-  match Lang.compile_modules Lang.Calls.pure (libraries @ [ ("ClassicIde", starter); ("Coverage", harness) ]) ~entries:[ entry ] with
+  match Lang.compile_modules Lang.Calls.pure (libraries @ [ (pack, starter); ("Coverage", harness) ]) ~entries:[ entry ] with
   | Error report -> Error report
   | Ok modules -> (
       match Interp.lookup (Interp.load ~budget:(Each 10_000_000) modules) entry with
@@ -96,7 +97,7 @@ let () =
           | Ok desktop ->
               let runs = List.map (fun (command : Layers.Desktop.command) -> command.run) desktop.commands @ List.map (fun (binding : Layers.Desktop.binding) -> binding.run) desktop.keys in
               desktop.commands <> [] && desktop.keys <> []
-              && List.for_all (function Layers.Desktop.Tell -> false | Show _ | Hide _ | Toggle _ | Open _ | Palette _ | Switch _ | Choose _ -> true) runs
+              && List.for_all (function Layers.Desktop.Tell -> false | Show _ | Hide _ | Toggle _ | Open _ | Palette _ | Switch _ | Choose _ | Lead | Arrange _ -> true) runs
               && Layers.Desktop.dangling desktop = []
               && Layers.Desktop.system_binding desktop = None
               && List.length (List.sort_uniq compare (List.map (fun (command : Layers.Desktop.command) -> command.id) desktop.commands)) = List.length desktop.commands);

@@ -6,7 +6,7 @@
     Where they live, until packs and org workspaces come from git (OS-6): the organization's workspace checkout is
     [<config>/org/] ([Org.elm], [teams/*.elm], [roles/<Role>.elm] for the role named in [<config>/profile.json]),
     the project's [.teaide/workspace/] ([Project.elm] first), the person's [<config>/workspace/] ([Personal.elm]
-    first, then saved layouts), the person's in this project [<config>/projects/<project>/] ([PersonalHere.elm]
+    first, then saved layouts: a layout saved over another starter pack, [<OtherPack>Layout…], is left out), the person's in this project [<config>/projects/<project>/] ([PersonalHere.elm]
     first). [<config>] is [$TEAIDE_CONFIG], else [$XDG_CONFIG_HOME/teaide], else [~/.config/teaide]. A module of
     those folders that does not expose [layer] is a helper its scope's layers may import. Each folder's
     [settings.json] holds that scope's settings (the starter's beside it in its pack), and [<config>/org/policy.json]

@@ -43,11 +43,36 @@ let rec refers : Schema.ty -> bool = function
   | Option inner | List inner -> refers inner
   | String | Int | Float | Id _ | Json -> false
 
-let plain (schema : Schema.t) =
-  List.filter (fun (record : Schema.record) -> not (List.exists (fun (field : Schema.field) -> refers field.ty) record.fields)) schema.records
+(** A record or a variant of the schema, emitted once every type it names is. *)
+type declared = Declared_record of Schema.record | Declared_variant of Schema.variant
 
-let composite (schema : Schema.t) =
-  List.filter (fun (record : Schema.record) -> List.exists (fun (field : Schema.field) -> refers field.ty) record.fields) schema.records
+let ordered (schema : Schema.t) =
+  let rec named : Schema.ty -> string list = function
+    | Record name | Variant name -> [ name ]
+    | Option inner | List inner -> named inner
+    | String | Int | Float | Id _ | Json -> []
+  in
+  let needs = function
+    | Declared_record record -> List.concat_map (fun (field : Schema.field) -> named field.ty) record.fields
+    | Declared_variant variant ->
+        List.concat_map
+          (fun (case : Schema.case) ->
+            match case.carries with
+            | Bare -> []
+            | Value carried -> named carried
+            | Fields (first, rest) -> List.concat_map (fun (field : Schema.field) -> named field.ty) (first :: rest))
+          variant.cases
+  in
+  let name = function Declared_record record -> record.name | Declared_variant variant -> variant.name in
+  let rec emit done_ = function
+    | [] -> List.rev done_
+    | waiting -> (
+        let known = List.map name done_ in
+        match List.partition (fun item -> List.for_all (fun needed -> List.mem needed known) (needs item)) waiting with
+        | [], stuck -> failwith ("the schema's types refer to each other: " ^ String.concat ", " (List.map name stuck))
+        | ready, rest -> emit (List.rev_append ready done_) rest)
+  in
+  emit [] (List.map (fun record -> Declared_record record) schema.records @ List.map (fun variant -> Declared_variant variant) schema.variants)
 
 let types (schema : Schema.t) =
   String.concat "\n"
@@ -57,10 +82,9 @@ let types (schema : Schema.t) =
            (Names.ocaml_id_constructor id))
        schema.ids
     @ List.map
-        (fun (record : Schema.record) -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields))
-        (plain schema)
-    @ List.map
-        (fun (variant : Schema.variant) ->
+        (function
+          | Declared_record record -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields)
+          | Declared_variant variant ->
           Printf.sprintf "\ntype %s = %s" variant.name
             (String.concat " | "
                (List.map
@@ -71,10 +95,7 @@ let types (schema : Schema.t) =
                     | Fields (first, rest) ->
                         Printf.sprintf "%s of { %s }" (case_constructor case) (fields_type (first :: rest)))
                   variant.cases)))
-        schema.variants
-    @ List.map
-        (fun (record : Schema.record) -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields))
-        (composite schema)
+        (ordered schema)
     @ [
         "";
         "type body =";
@@ -232,9 +253,7 @@ let list decode = function
         items (Ok [])
   | json -> mismatch "list" json
 |};
-      String.concat "\n" (List.map record_codecs (plain schema));
-      String.concat "\n" (List.map variant_codecs schema.Schema.variants);
-      String.concat "\n" (List.map record_codecs (composite schema));
+      String.concat "\n" (List.map (function Declared_record record -> record_codecs record | Declared_variant variant -> variant_codecs variant) (ordered schema));
       to_json "body_to_json" schema.events;
       to_json "command_body_to_json" schema.commands;
       to_json "reply_to_json" schema.replies;

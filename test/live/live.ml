@@ -34,7 +34,7 @@ let () =
             Widgets.Host.create log
               ~hub:(Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name))
               ~project ~session ~packs:[ folder ] ~display
-              ~workspace:{ pack = "classic-ide"; config = Filename.concat project ".teaide"; mode = Full_stack })
+              ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config = Filename.concat project ".teaide"; mode = Full_stack })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run

@@ -114,7 +114,22 @@ let discover places =
       role
   in
   let project_layers, project_helpers = scoped (project_folder places) ~main:"Project" Project_scope in
-  let person_layers, person_helpers = scoped (person ~config:places.config) ~main:"Personal" Person_scope in
+  let person_layers, person_helpers =
+    let layers, helpers = scoped (person ~config:places.config) ~main:"Personal" Person_scope in
+    let starter_module = Filename.remove_extension (Filename.basename places.starter) in
+    let saved = "saved from your arrangement as code" in
+    let mentions text =
+      let length = String.length saved in
+      let rec from at = at + length <= String.length text && (String.sub text at length = saved || from (at + 1)) in
+      from 0
+    in
+    ( List.filter
+        (fun found ->
+          (not (mentions found.source))
+          || String.starts_with ~prefix:(starter_module ^ "Layout") found.module_name)
+        layers,
+      helpers )
+  in
   let here_layers, here_helpers = scoped (here places) ~main:"PersonalHere" Person_here_scope in
   let settings =
     List.fold_left

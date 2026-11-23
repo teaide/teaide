@@ -2,8 +2,14 @@ type axis = Across | Down
 type grid = Split of axis * (int * grid) * (int * grid) * (int * grid) list | Stack of string list * string * string list
 type shown = Shown | Hidden
 type dock = { grid : grid option; size : int; shown : shown }
-type ref_ = File of string | Line of string * int | Review of string | Hosted of string | Agents_board | Gallery | Projects
-type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : ref_ list }
+type ref_ = File of string | Line of string * int | Review of string | Newest_review | Hosted of string | Agents_board | Gallery | Projects
+type tiler = Dwindle | Master | Even
+type tiling = Tiled of tiler * axis | Monocle of tiler * axis
+type tile = View_tile of string | Document_tile of ref_
+type kind = Files | Reviews | Screens | Places
+type space = { name : string; tiling : tiling; tiles : tile list; takes : kind list }
+type center = Documents of ref_ list | Tiles of space list
+type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : center }
 type error = Misshaped of { part : string; found : string }
 
 let ref_of_wire json =
@@ -14,6 +20,7 @@ let ref_of_wire json =
   | `List [ `String "Line"; path; `Int line ] -> Result.map (fun path -> Line (path, line)) (text "a file" path)
   | `List [ `String "Review"; diff ] -> Result.map (fun diff -> Review diff) (text "a review" diff)
   | `List [ `String "Hosted"; name ] -> Result.map (fun name -> Hosted name) (text "a widget" name)
+  | `String "NewestReview" -> Ok Newest_review
   | `String "AgentsBoard" -> Ok Agents_board
   | `String "Gallery" -> Ok Gallery
   | `String "Projects" -> Ok Projects
@@ -55,6 +62,35 @@ let of_wire json =
               (match member "shown" json with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other)))
   in
   let reference = ref_of_wire in
+  let axis_of = function `String "Across" -> Ok Across | `String "Down" -> Ok Down | other -> misshaped "an axis" other in
+  let tiler = function `String "Dwindle" -> Ok Dwindle | `String "Master" -> Ok Master | `String "Even" -> Ok Even | other -> misshaped "a tiler" other in
+  let space json =
+    Result.bind (text "a workspace's name" (member "name" json)) (fun name ->
+        Result.bind
+          (match member "tiling" json with
+          | `List [ `String "Tiled"; laid; axis ] -> Result.bind (tiler laid) (fun laid -> Result.map (fun axis -> Tiled (laid, axis)) (axis_of axis))
+          | `List [ `String "Monocle"; laid; axis ] -> Result.bind (tiler laid) (fun laid -> Result.map (fun axis -> Monocle (laid, axis)) (axis_of axis))
+          | other -> misshaped "a workspace's tiling" other)
+          (fun tiling ->
+            Result.bind
+              (listed "a workspace's tiles"
+                 (function
+                   | `List [ `String "ViewTile"; `String view ] -> Ok (View_tile view)
+                   | `List [ `String "DocumentTile"; ref_ ] -> Result.map (fun ref_ -> Document_tile ref_) (reference ref_)
+                   | other -> misshaped "a tile" other)
+                 (member "tiles" json))
+              (fun tiles ->
+                Result.map
+                  (fun takes -> { name; tiling; tiles; takes })
+                  (listed "what a workspace takes"
+                     (function
+                       | `String "Files" -> Ok Files
+                       | `String "Reviews" -> Ok Reviews
+                       | `String "Screens" -> Ok Screens
+                       | `String "Places" -> Ok Places
+                       | other -> misshaped "a kind" other)
+                     (member "takes" json)))))
+  in
   Result.bind (listed "the rail" (text "a view") (member "rail" json)) (fun rail ->
       Result.bind (listed "the rail's foot" (text "a view") (member "foot" json)) (fun foot ->
           Result.bind (dock (member "left" json)) (fun left ->
@@ -63,7 +99,8 @@ let of_wire json =
                       Result.map
                         (fun center -> { rail; foot; left; right; bottom; center })
                         (match member "center" json with
-                        | `List [ `String "Documents"; refs ] -> listed "the documents" reference refs
+                        | `List [ `String "Documents"; refs ] -> Result.map (fun refs -> Documents refs) (listed "the documents" reference refs)
+                        | `List [ `String "Tiles"; spaces ] -> Result.map (fun spaces -> Tiles spaces) (listed "the workspaces" space spaces)
                         | other -> misshaped "the centre" other))))))
 
 let to_wire t =
@@ -73,6 +110,30 @@ let to_wire t =
     | Split (axis, first, second, rest) ->
         let part (weight, inner) = `List [ `Int weight; grid inner ] in
         `List [ `String "Split"; `String (match axis with Across -> "Across" | Down -> "Down"); part first; part second; `List (List.map part rest) ]
+  in
+  let reference = function
+    | File path -> `List [ `String "File"; `String path ]
+    | Line (path, line) -> `List [ `String "Line"; `String path; `Int line ]
+    | Review diff -> `List [ `String "Review"; `String diff ]
+    | Newest_review -> `String "NewestReview"
+    | Hosted name -> `List [ `String "Hosted"; `String name ]
+    | Agents_board -> `String "AgentsBoard"
+    | Gallery -> `String "Gallery"
+    | Projects -> `String "Projects"
+  in
+  let axis = function Across -> `String "Across" | Down -> `String "Down" in
+  let tiler = function Dwindle -> `String "Dwindle" | Master -> `String "Master" | Even -> `String "Even" in
+  let space space =
+    `Assoc
+      [
+        ("name", `String space.name);
+        ("takes", `List (List.map (fun kind -> `String (match kind with Files -> "Files" | Reviews -> "Reviews" | Screens -> "Screens" | Places -> "Places")) space.takes));
+        ("tiles", `List (List.map (function View_tile view -> `List [ `String "ViewTile"; `String view ] | Document_tile ref_ -> `List [ `String "DocumentTile"; reference ref_ ]) space.tiles));
+        ( "tiling",
+          match space.tiling with
+          | Tiled (laid, along) -> `List [ `String "Tiled"; tiler laid; axis along ]
+          | Monocle (laid, along) -> `List [ `String "Monocle"; tiler laid; axis along ] );
+      ]
   in
   let dock (dock : dock) =
     `Assoc
@@ -86,21 +147,9 @@ let to_wire t =
     [
       ("bottom", dock t.bottom);
       ( "center",
-        `List
-          [
-            `String "Documents";
-            `List
-              (List.map
-                 (function
-                   | File path -> `List [ `String "File"; `String path ]
-                   | Line (path, line) -> `List [ `String "Line"; `String path; `Int line ]
-                   | Review diff -> `List [ `String "Review"; `String diff ]
-                   | Hosted name -> `List [ `String "Hosted"; `String name ]
-                   | Agents_board -> `String "AgentsBoard"
-                   | Gallery -> `String "Gallery"
-                   | Projects -> `String "Projects")
-                 t.center);
-          ] );
+        match t.center with
+        | Documents refs -> `List [ `String "Documents"; `List (List.map reference refs) ]
+        | Tiles spaces -> `List [ `String "Tiles"; `List (List.map space spaces) ] );
       ("foot", strings t.foot);
       ("left", dock t.left);
       ("rail", strings t.rail);
@@ -154,10 +203,25 @@ let to_elm ~pack ~name t =
     | File path -> "File " ^ quoted path
     | Line (path, line) -> Printf.sprintf "Line %s %s" (quoted path) (number line)
     | Review diff -> "Review " ^ quoted diff
+    | Newest_review -> "NewestReview"
     | Hosted widget -> "Hosted " ^ quoted widget
     | Agents_board -> "AgentsBoard"
     | Gallery -> "Gallery"
     | Projects -> "Projects"
+  in
+  let listed items = match items with [] -> "[]" | items -> "[ " ^ String.concat ", " items ^ " ]" in
+  let center =
+    match t.center with
+    | Documents refs -> "Documents " ^ listed (List.map reference refs)
+    | Tiles spaces ->
+        let tiler = function Dwindle -> "Dwindle" | Master -> "Master" | Even -> "Even" in
+        let axis = function Across -> "Widget.Across" | Down -> "Widget.Down" in
+        "Tiles\n            "
+        ^ (match spaces with [] -> "[]" | _ -> "[ " ^ String.concat "\n            , " (List.map (fun space ->
+              Printf.sprintf "{ name = %s, tiling = %s, tiles = %s, takes = %s }" (quoted space.name)
+                (match space.tiling with Tiled (laid, along) -> Printf.sprintf "Tiled %s %s" (tiler laid) (axis along) | Monocle (laid, along) -> Printf.sprintf "Monocle %s %s" (tiler laid) (axis along))
+                (listed (List.map (function View_tile view -> "ViewTile " ^ quoted view | Document_tile ref_ -> "DocumentTile (" ^ reference ref_ ^ ")") space.tiles))
+                (listed (List.map (function Files -> "Files" | Reviews -> "Reviews" | Screens -> "Screens" | Places -> "Places") space.takes))) spaces) ^ "\n            ]")
   in
   String.concat "\n"
     [
@@ -168,8 +232,8 @@ let to_elm ~pack ~name t =
       "one back.";
       "-}";
       "";
-      "import Action exposing (Ref(..))";
-      "import Desktop exposing (Center(..), Grid(..), Shown(..))";
+      "import Action exposing (Ref(..), Tiler(..))";
+      "import Desktop exposing (Center(..), Grid(..), Kind(..), Shown(..), Tile(..), Tiling(..))";
       "import Layer";
       "import Widget";
       "";
@@ -188,7 +252,7 @@ let to_elm ~pack ~name t =
       Printf.sprintf "        , left = %s" (dock t.left);
       Printf.sprintf "        , right = %s" (dock t.right);
       Printf.sprintf "        , bottom = %s" (dock t.bottom);
-      Printf.sprintf "        , center = Documents %s" (match t.center with [] -> "[]" | refs -> "[ " ^ String.concat ", " (List.map reference refs) ^ " ]");
+      Printf.sprintf "        , center = %s" center;
       "        }";
       "    }";
       "";

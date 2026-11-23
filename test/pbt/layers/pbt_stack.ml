@@ -169,6 +169,31 @@ let () =
               && List.nth states (first + 1) <> On
               && List.for_all (fun state -> match state with Layers.Stack.Above _ -> true | _ -> false) (List.filteri (fun index _ -> index > first + 1) states)
           | _ -> false);
+      Test.make ~name:"discovery: a layout saved as code over one starter pack applies over that pack's starter only"
+        ~count:(Pbt.count 30) ~print:Print.(list (pair string string))
+        Gen.(list_size (int_range 0 4) (pair (oneof_list [ "classic-ide"; "tiled"; "start" ]) (oneof_list [ "Code"; "Tiles"; "My focus" ])))
+        (fun saved ->
+          let project = Filename.temp_dir "teaide-saved-" "" in
+          let config = Filename.concat project "config" in
+          let person = Layers.Stack.person ~config in
+          List.iter (fun dir -> Sys.mkdir dir 0o755) [ config; person ];
+          let starter_path = Filename.concat project "Start.elm" in
+          Out_channel.with_open_bin starter_path (fun channel -> output_string channel starter);
+          let frame : Layout.Frame.t =
+            let dock : Layout.Frame.dock = { grid = None; size = 1; shown = Hidden } in
+            { rail = []; foot = []; left = dock; right = dock; bottom = dock; center = Documents [] }
+          in
+          List.iter (fun (pack, name) -> ignore (Layout.Layer.save ~folder:person ~pack ~name (Layout.Frame.to_wire frame))) saved;
+          Out_channel.with_open_bin (Filename.concat person "Alpha.elm") (fun channel -> output_string channel (layer_source "Alpha" Good));
+          let found = Layers.Stack.discover { config; project; pack = "start"; starter = starter_path } in
+          ignore (Sys.command ("rm -rf " ^ Filename.quote project));
+          match found with
+          | Error _ -> false
+          | Ok stack ->
+              let names = List.map (fun (layer : Layers.Stack.layer) -> layer.module_name) stack.layers in
+              let own = List.sort_uniq compare (List.filter_map (fun (pack, name) -> if pack = "start" then Some (Layout.Frame.module_name ~pack ~name) else None) saved) in
+              List.mem "Alpha" names
+              && List.sort compare (List.filter (fun name -> name <> "Alpha") names) = own);
       Test.make ~name:"discovery: the person's main layer first, then the others by name; helpers are not layers; a replaced layer keeps its place"
         ~count:(Pbt.count 50) ~print:Print.(list string) Gen.(list_size (int_range 0 4) (oneof_list [ "Alpha"; "Beta"; "Gamma"; "Personal"; "Helper" ]))
         (fun names ->

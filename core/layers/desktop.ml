@@ -1,5 +1,23 @@
-type modifier = Mod | Shift | Alt
+type modifier = Mod | Shift | Alt | Leader
 type chord = { key : string; modifiers : modifier list }
+
+type toward = Leftward | Rightward | Upward | Downward
+
+type arrangement =
+  | Focus_tile of toward
+  | Swap_tile of toward
+  | Resize_tile of toward
+  | Show_space of int
+  | Send_to_space of int
+  | Promote_tile
+  | Step_tile of int
+  | Lay of Layout.Frame.tiler
+  | Next_layout
+  | Toggle_monocle
+  | Turn_tiles
+  | Close_tile
+  | Spawn of string
+  | New_tile of string
 
 type action =
   | Show of string
@@ -9,6 +27,8 @@ type action =
   | Palette of string
   | Switch of string
   | Choose of { host : string; item : string }
+  | Lead
+  | Arrange of arrangement
   | Tell
 
 type shows = Drawn | Widget_named of string | System of string | Opens of Layout.Frame.ref_
@@ -18,7 +38,7 @@ type status = { id : string; says : says; run : action option }
 type header = { item : string; actions : action list }
 type command = { id : string; title : string; run : action }
 type binding = { chord : chord; run : action }
-type trigger = Started | Entered of string
+type trigger = Started | Entered of string | Change_staged
 type rule = { on : trigger; run : action }
 
 type t = {
@@ -42,6 +62,33 @@ let of_wire json =
     | other -> misshaped part other
   in
   let reference json = Result.map_error (fun (`Frame (Layout.Frame.Misshaped { part; found })) -> `Desktop (Misshaped { part; found })) (Layout.Frame.ref_of_wire json) in
+  let toward = function
+    | `String "Leftward" -> Ok Leftward
+    | `String "Rightward" -> Ok Rightward
+    | `String "Upward" -> Ok Upward
+    | `String "Downward" -> Ok Downward
+    | other -> misshaped "a direction" other
+  in
+  let number = function `Int value -> Ok value | `Float value when Float.is_integer value -> Ok (Float.to_int value) | other -> misshaped "a number" other in
+  let arranged = function
+    | `List [ `String "FocusTile"; way ] -> Result.map (fun way -> Focus_tile way) (toward way)
+    | `List [ `String "SwapTile"; way ] -> Result.map (fun way -> Swap_tile way) (toward way)
+    | `List [ `String "ResizeTile"; way ] -> Result.map (fun way -> Resize_tile way) (toward way)
+    | `List [ `String "ShowSpace"; at ] -> Result.map (fun at -> Show_space at) (number at)
+    | `List [ `String "SendToSpace"; at ] -> Result.map (fun at -> Send_to_space at) (number at)
+    | `List [ `String "StepTile"; by ] -> Result.map (fun by -> Step_tile by) (number by)
+    | `List [ `String "Lay"; `String "Dwindle" ] -> Ok (Lay Layout.Frame.Dwindle)
+    | `List [ `String "Lay"; `String "Master" ] -> Ok (Lay Layout.Frame.Master)
+    | `List [ `String "Lay"; `String "Even" ] -> Ok (Lay Layout.Frame.Even)
+    | `List [ `String "Spawn"; `String view ] -> Ok (Spawn view)
+    | `List [ `String "NewTile"; `String prefix ] -> Ok (New_tile prefix)
+    | `String "PromoteTile" -> Ok Promote_tile
+    | `String "NextLayout" -> Ok Next_layout
+    | `String "ToggleMonocle" -> Ok Toggle_monocle
+    | `String "TurnTiles" -> Ok Turn_tiles
+    | `String "CloseTile" -> Ok Close_tile
+    | other -> misshaped "an arrangement" other
+  in
   let action = function
     | `List [ `String "Show"; `String view ] -> Ok (Show view)
     | `List [ `String "Hide"; `String view ] -> Ok (Hide view)
@@ -51,6 +98,8 @@ let of_wire json =
     | `List [ `String "Switch"; `String layout ] -> Ok (Switch layout)
     | `List [ `String "Choose"; `String host; `String item ] -> Ok (Choose { host; item })
     | `List (`String "Tell" :: _) -> Ok Tell
+    | `String "Lead" -> Ok Lead
+    | `List [ `String "Arrange"; arrangement ] -> Result.map (fun arrangement -> Arrange arrangement) (arranged arrangement)
     | other -> misshaped "an action" other
   in
   let maybe read = function `String "Nothing" -> Ok None | `List [ `String "Just"; inner ] -> Result.map Option.some (read inner) | other -> misshaped "a Maybe" other in
@@ -94,6 +143,7 @@ let of_wire json =
     | `String "Mod" -> Ok Mod
     | `String "Shift" -> Ok Shift
     | `String "Alt" -> Ok Alt
+    | `String "Leader" -> Ok Leader
     | other -> misshaped "a modifier" other
   in
   let command json =
@@ -111,6 +161,7 @@ let of_wire json =
       (match member "on" json with
       | `String "Started" -> Ok Started
       | `List [ `String "Entered"; `String layout ] -> Ok (Entered layout)
+      | `String "ChangeStaged" -> Ok Change_staged
       | other -> misshaped "a trigger" other)
       (fun on -> Result.map (fun run -> { on; run }) (action (member "run" json)))
   in
@@ -125,7 +176,7 @@ let of_wire json =
 
 let chord_text chord =
   String.concat "+"
-    (List.map (function Mod -> "Mod" | Shift -> "Shift" | Alt -> "Alt") chord.modifiers
+    (List.map (function Mod -> "Mod" | Shift -> "Shift" | Alt -> "Alt" | Leader -> "Leader") chord.modifiers
     @ [ (match chord.key with " " -> "Space" | key -> key) ])
 
 let system_binding t =
@@ -148,7 +199,7 @@ let changes ~before ~after =
       keys
   in
   let fingerprint value = Digest.string (Marshal.to_string value []) in
-  let trigger = function Started -> "when the desktop comes up" | Entered layout -> "on entering " ^ layout in
+  let trigger = function Started -> "when the desktop comes up" | Entered layout -> "on entering " ^ layout | Change_staged -> "when a change waits for review" in
   compared Protocol.Part_status (fun t -> List.map (fun (item : status) -> (item.id, (match item.says with Fact text | Indicator text -> text), fingerprint (item.says, item.run))) t.status)
   @ compared Protocol.Part_view (fun t -> List.map (fun (view : view) -> (view.id, view.title, fingerprint (view.title, view.shows))) t.views)
   @ compared Protocol.Part_layout (fun t -> List.map (fun (name, frame) -> (name, name, fingerprint frame)) t.layouts)
@@ -175,8 +226,8 @@ let dangling t =
   let view id = List.exists (fun (view : view) -> view.id = id) t.views in
   List.filter
     (function
-      | Show id | Hide id -> not (view id)
+      | Show id | Hide id | Arrange (Spawn id) -> not (view id)
       | Toggle id -> not (view id || List.mem id [ "left"; "right"; "bottom" ])
       | Switch layout -> not (List.mem_assoc layout t.layouts)
-      | Open _ | Palette _ | Choose _ | Tell -> false)
+      | Open _ | Palette _ | Choose _ | Lead | Arrange _ | Tell -> false)
     (actions t)

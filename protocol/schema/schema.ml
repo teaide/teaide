@@ -75,6 +75,19 @@ let protocol =
         { name = "review_marks"; fields = [ field "review" String; field "files" (List String) ] };
         { name = "view_place"; fields = [ field "view" String; field "place" (Variant "layout_place") ] };
         {
+          name = "tile_space";
+          fields =
+            [
+              field "space" Int;
+              field "tiler" (Variant "tiler");
+              field "axis" (Variant "tile_axis");
+              field "zoom" (Variant "tile_zoom");
+              field "tiles" (List String);
+              field "focus" Int;
+            ];
+        };
+        { name = "tile_tiling"; fields = [ field "spaces" (List (Record "tile_space")); field "current" Int ] };
+        {
           name = "layout_sheet";
           fields =
             [
@@ -85,6 +98,7 @@ let protocol =
               field "marks" (List (Record "review_marks"));
               field "placed" (List (Record "view_place"));
               field "maximized" (Option (Variant "frame_pane"));
+              field "tiled" (Option (Record "tile_tiling"));
             ];
         };
         { name = "tab_documents"; fields = [ field "groups" (List (Record "tab_group")); field "focused" Int ] };
@@ -431,6 +445,9 @@ let protocol =
               named "floating" "placed_floating" [ field "x" Int; field "y" Int; field "width" Int; field "height" Int ];
             ];
         };
+        { name = "tiler"; cases = [ named "dwindle" "tiled_dwindle" []; named "master" "tiled_master" []; named "even" "tiled_even" [] ] };
+        { name = "tile_axis"; cases = [ named "across" "tiles_across" []; named "down" "tiles_down" [] ] };
+        { name = "tile_zoom"; cases = [ named "tiled" "tiles_laid" []; named "monocle" "tiles_monocle" [] ] };
         { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
         {
           name = "layout_change";
@@ -444,6 +461,7 @@ let protocol =
               named "placed" "layout_placed" [ field "view" String; field "place" (Variant "layout_place") ];
               named "unplaced" "layout_unplaced" [ field "view" String ];
               named "maximized" "layout_maximized" [ field "pane" (Variant "frame_pane") ];
+              named "tiled" "layout_tiled" [ field "spaces" (List (Record "tile_space")); field "current" Int ];
               named "restored" "layout_restored" [];
               named "reset" "layout_reset" [];
             ];
