@@ -157,6 +157,7 @@ budget("first render: navigation to the start screen's tiles", tilesDrawn, 1000)
 budget("first render: navigation to a widget's live face", facesDrawn, 1000);
 
 // resize from the tile's menu: one commit, the others flow around it
+const total = keysOf(await groups()).length;
 let before = sent.length;
 await menuOn("view:explorer", "Wide", "Resize");
 check("Resize → Wide makes the Explorer tile wide", await settled(() => document.querySelector('.st-tile[data-tile="view:explorer"]')?.dataset.size === "wide", null, 5000), JSON.stringify(await groups()));
@@ -167,7 +168,7 @@ before = sent.length;
 await menuOn("view:explorer", "Large", "Resize");
 await settled(() => document.querySelector('.st-tile[data-tile="view:explorer"]')?.dataset.size === "large", null, 5000);
 await page.waitForTimeout(400);
-check("a large tile that does not fit where it was reflows the group without losing a tile", (await apart()) && keysOf(await groups()).length === 19, JSON.stringify(await groups()));
+check("a large tile that does not fit where it was reflows the group without losing a tile", (await apart()) && keysOf(await groups()).length === total, JSON.stringify(await groups()));
 await shoot("sizes-1440");
 await menuOn("view:explorer", "Medium", "Resize");
 await settled(() => document.querySelector('.st-tile[data-tile="view:explorer"]')?.dataset.size === "medium", null, 5000);
@@ -239,7 +240,7 @@ await page.mouse.up();
 await page.waitForTimeout(800);
 let found = await groups();
 check("dropped there, the tile makes a new group of its own", found.length === 4 && found[3].tiles.length === 1 && found[3].tiles[0].startsWith("view:problems"), JSON.stringify(found));
-check("every pinned tile is still on the start screen once", keysOf(found).length === 19 && new Set(keysOf(found)).size === 19, `${keysOf(found).length}`);
+check("every pinned tile is still on the start screen once", keysOf(found).length === total && new Set(keysOf(found)).size === total, `${keysOf(found).length} of ${total}`);
 
 // groups: name the new one, remove it (its tiles join the group before)
 await page.locator('.st-group-name[data-group-name="3"]').click();
