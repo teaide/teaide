@@ -33,6 +33,7 @@ type size = Small | Medium | Wide | Large
 (** What a live tile is pinned to ([Desktop.Pin]): a view, a document, a command, an agent's goal, a thread, an integration. *)
 type pin = View_pin of string | Document_pin of ref_ | Command_pin of string | Agent_pin of string | Thread_pin of string | Integration_pin of string
 
+(** A live tile: what it is pinned to, and its size. *)
 type pinned = { pin : pin; size : size }
 
 (** A group of live tiles on a start screen: its name and its tiles in order. *)
