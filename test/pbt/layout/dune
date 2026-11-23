@@ -18,3 +18,11 @@
  (action
   (run %{test} ../../../shell/src/Tiling.elm))
  (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_mosaic)
+ (modules pbt_mosaic)
+ (deps ../../../shell/src/Mosaic.elm)
+ (action
+  (run %{test} ../../../shell/src/Mosaic.elm))
+ (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
