@@ -41,28 +41,25 @@ type alias Item =
 -}
 widgets : String -> List String
 widgets source =
-    List.foldl
-        (\line found ->
-            case String.words (String.trim line) of
-                [ "```widget", name ] ->
-                    if List.member name found then
+    if String.contains "```widget" source then
+        List.foldl
+            (\line found ->
+                case String.words (String.trim line) of
+                    "```widget" :: name :: _ ->
+                        if List.member name found then
+                            found
+
+                        else
+                            found ++ [ name ]
+
+                    _ ->
                         found
+            )
+            []
+            (String.lines source)
 
-                    else
-                        found ++ [ name ]
-
-                "```widget" :: name :: _ ->
-                    if List.member name found then
-                        found
-
-                    else
-                        found ++ [ name ]
-
-                _ ->
-                    found
-        )
+    else
         []
-        (String.lines source)
 
 
 view : (String -> Maybe (Html msg)) -> String -> Html msg
