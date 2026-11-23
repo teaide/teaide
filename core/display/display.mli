@@ -25,6 +25,7 @@ type session
 
 val create : unit -> t
 val publish : t -> Protocol.widget_id -> Yojson.Safe.t -> unit
+val behind : t -> Protocol.widget_id -> unit
 val shown : t -> Protocol.widget_id -> Protocol.visibility
 val sighted : t -> unit Lwt.t
 val attach : t -> send:(Protocol.reply -> unit Lwt.t) -> session

@@ -86,6 +86,7 @@ let steps =
            (1, map2 (fun surface offset -> `Stale (surface, offset)) (int_bound (surfaces - 1)) (int_range (-3) 3));
            (2, map (fun surface -> `Show surface) (int_bound (surfaces - 1)));
            (1, map (fun surface -> `Hide surface) (int_bound (surfaces - 1)));
+           (1, map (fun surface -> `Behind surface) (int_bound (surfaces - 1)));
            (1, pure `Reconnect);
          ]))
 
@@ -100,13 +101,18 @@ let print (plan, seed) =
             | `Stale (s, offset) -> Printf.sprintf "stale%d(%+d)" s offset
             | `Show s -> Printf.sprintf "show%d" s
             | `Hide s -> Printf.sprintf "hide%d" s
+            | `Behind s -> Printf.sprintf "behind%d" s
             | `Reconnect -> "reconnect")
           plan))
+
+(** Whether a surface's latest frame shows its model, or the model moved on and the host has yet to draw it. *)
+type drawing = Drawn | Behind
 
 (** The kernel's display and the compositor the test plays on one socket. *)
 type world = {
   display : Display.t;
   latest : Yojson.Safe.t option array;
+  drawing : drawing array;
   held : (int * Yojson.Safe.t) option array;
   sight : Protocol.visibility array;
   wire : Protocol.reply Queue.t;
@@ -163,6 +169,7 @@ let played (plan, seed) =
     {
       display;
       latest = Array.make surfaces None;
+      drawing = Array.make surfaces Drawn;
       held = Array.make surfaces None;
       sight = Array.make surfaces Protocol.Hidden;
       wire;
@@ -176,6 +183,7 @@ let played (plan, seed) =
       | `Publish s ->
           let tree = Gen.generate1 ~rand:random (mutant (Option.value ~default:(Gen.generate1 ~rand:random start) world.latest.(s))) in
           world.latest.(s) <- Some tree;
+          world.drawing.(s) <- Drawn;
           sending world (fun () -> Display.publish display (name s) tree)
       | `Deliver -> delivered world
       | `Paint s -> Option.iter (fun (version, _) -> acknowledged world s version) world.held.(s)
@@ -188,6 +196,9 @@ let played (plan, seed) =
       | `Hide s ->
           world.sight.(s) <- Hidden;
           sending world (fun () -> Display.seen world.session (name s) Hidden)
+      | `Behind s ->
+          world.drawing.(s) <- Behind;
+          sending world (fun () -> Display.behind display (name s))
       | `Reconnect ->
           Display.detach world.session;
           Queue.clear wire;
@@ -209,17 +220,18 @@ let () =
     [
       Test.make ~name:"no surface ever has two frames unacknowledged, whatever acks arrive and in whatever order" ~count ~print plans (fun plan ->
           untroubled (played plan));
-      Test.make ~name:"once acks come back, every shown surface holds its latest tree" ~count ~print plans (fun plan ->
+      Test.make ~name:"once acks come back, every shown surface drawn from its model holds its latest tree" ~count ~print plans (fun plan ->
           let world = played plan in
           drained world;
           List.for_all
             (fun s ->
-              match (world.sight.(s), world.latest.(s), world.held.(s)) with
-              | Protocol.Shown, Some tree, Some (_, held) ->
+              match (world.drawing.(s), world.sight.(s), world.latest.(s), world.held.(s)) with
+              | Behind, _, _, _ -> true
+              | Drawn, Protocol.Shown, Some tree, Some (_, held) ->
                   Yojson.Safe.equal tree held
                   || Test.fail_reportf "w%d holds %s, its latest is %s" s (Yojson.Safe.to_string held) (Yojson.Safe.to_string tree)
-              | Shown, Some _, None -> Test.fail_reportf "w%d is shown and was never sent its tree" s
-              | Shown, None, _ | Hidden, _, _ -> true)
+              | Drawn, Shown, Some _, None -> Test.fail_reportf "w%d is shown and was never sent its tree" s
+              | Drawn, Shown, None, _ | Drawn, Hidden, _, _ -> true)
             (List.init surfaces Fun.id)
           && untroubled world);
       Test.make ~name:"a hidden surface is sent nothing" ~count ~print plans (fun plan ->
@@ -241,6 +253,29 @@ let () =
               Option.fold ~none:false ~some:(fun (_, held) -> Yojson.Safe.equal held tree) world.held.(1))
           || Test.fail_reportf "showing w1 sent %d frames, and it holds %s" (Queue.length world.wire - before)
                (Option.fold ~none:"nothing" ~some:(fun (_, held) -> Yojson.Safe.to_string held) world.held.(1)));
+      Test.make ~name:"a surface whose model moved on is sent nothing when shown until it is drawn again, then its new tree once"
+        ~count
+        ~print:(fun (plan, redrawn) -> Printf.sprintf "%s, %s" (print plan) (match redrawn with `Same -> "drawn the same" | `Changed -> "drawn anew"))
+        (Gen.pair plans (Gen.oneof_list [ `Same; `Changed ]))
+        (fun (plan, redrawn) ->
+          let world = played plan in
+          drained world;
+          sending world (fun () -> Display.seen world.session (name 2) Hidden);
+          let old = `List [ `String "Text"; `String "before" ] in
+          Display.publish world.display (name 2) old;
+          Display.behind world.display (name 2);
+          let before = Queue.length world.wire in
+          sending world (fun () -> Display.seen world.session (name 2) Shown);
+          let withheld = Queue.length world.wire - before in
+          let tree = match redrawn with `Same -> old | `Changed -> `List [ `String "Text"; `String (print plan) ] in
+          sending world (fun () -> Display.publish world.display (name 2) tree);
+          let sent = Queue.length world.wire - before in
+          while not (Queue.is_empty world.wire) do
+            delivered world
+          done;
+          (withheld = 0 && sent = 1 && Option.fold ~none:false ~some:(fun (_, held) -> Yojson.Safe.equal held tree) world.held.(2) && untroubled world)
+          || Test.fail_reportf "%d frames while behind, %d once drawn, and it holds %s" withheld sent
+               (Option.fold ~none:"nothing" ~some:(fun (_, held) -> Yojson.Safe.to_string held) world.held.(2)));
       Test.make ~name:"a lane sends nothing while a frame is on its way, and a stale ack keeps it on its way" ~count
         ~print:(fun (versions, stale) -> Printf.sprintf "versions %s, stale %d" (String.concat "," (List.map string_of_int versions)) stale)
         Gen.(pair (list_size (int_range 1 8) (int_range 1 50)) (int_range 0 60))
