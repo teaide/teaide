@@ -573,8 +573,8 @@ view widget =
                 Code value ->
                     worded value
 
-                Tag _ ->
-                    Fits
+                Tag tag ->
+                    worded tag.label
 
                 Indicator _ ->
                     Fits

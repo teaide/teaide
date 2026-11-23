@@ -98,7 +98,7 @@
 @container (max-width: 30rem) {
   :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; overflow-wrap: anywhere; }
   :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
-  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell):not(:first-child) { min-inline-size: 20cqi; }
+  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell, .cds--structured-list-td, .cds--structured-list-th):not(:first-child) { min-inline-size: 20cqi; }
   :is(.wb-view, .wb-gallery) .w-table .w-clip { max-inline-size: 25cqi; }
   :is(.wb-view, .wb-gallery) .w-table cds-code-snippet[type="inline"] { white-space: normal; }
   :is(.wb-view, .wb-gallery) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
