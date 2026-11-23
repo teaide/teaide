@@ -16,6 +16,7 @@ module Board exposing
     , Ruled
     , Hosted
     , Resolution(..)
+    , Reviewed
     , Shown(..)
     , agentsOf
     , apply
@@ -23,12 +24,13 @@ module Board exposing
     , empty
     , pendingFor
     , queue
+    , review
     , widgets
     )
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -103,7 +105,13 @@ type alias Ruled =
 {-| A pull request in the review queue: its newest snapshot from GitHub, the rulings on it, and whether it was merged or closed.
 -}
 type alias Pull =
-    { snapshot : PullSnapshot, rulings : List Ruled, ending : Maybe PullEnding, resolution : Resolution }
+    { snapshot : PullSnapshot, rulings : List Ruled, ending : Maybe PullEnding, review : Maybe ReviewStanding, resolution : Resolution }
+
+
+{-| What the shared queue holds about one item: each person's latest ruling, and its standing under the policy.
+-}
+type alias Reviewed =
+    { rulings : List { by : String, name : String, role : TeamRole, verdict : Verdict }, standing : Maybe ReviewStanding }
 
 
 type Pending
@@ -148,6 +156,7 @@ type alias Board =
     , proposals : Dict String Proposal
     , accesses : Dict String Access
     , pulls : Dict String Pull
+    , reviews : Dict String Reviewed
     , order : List Pending
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
@@ -157,7 +166,7 @@ type alias Board =
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
 
 
 apply : Event -> Board -> Board
@@ -370,7 +379,7 @@ settle body board =
                     pullIdToString landed.snapshot.pull
 
                 pull =
-                    standing (Maybe.withDefault { snapshot = landed.snapshot, rulings = [], ending = Nothing, resolution = Open } (Maybe.map (\known -> { known | snapshot = landed.snapshot }) (Dict.get key board.pulls)))
+                    standing (Maybe.withDefault { snapshot = landed.snapshot, rulings = [], ending = Nothing, review = Nothing, resolution = Open } (Maybe.map (\known -> { known | snapshot = landed.snapshot }) (Dict.get key board.pulls)))
             in
             { board
                 | pulls = Dict.insert key pull board.pulls
@@ -387,6 +396,62 @@ settle body board =
 
         PullEnded ended ->
             { board | pulls = Dict.update (pullIdToString ended.pull) (Maybe.map (\p -> standing { p | ending = Just ended.ending })) board.pulls }
+
+        ReviewRuled ruled ->
+            let
+                entry =
+                    { by = ruled.by, name = ruled.name, role = ruled.role, verdict = ruled.verdict }
+
+                known =
+                    Maybe.withDefault { rulings = [], standing = Nothing } (Dict.get (reviewKey ruled.item) board.reviews)
+            in
+            { board | reviews = Dict.insert (reviewKey ruled.item) { known | rulings = List.filter (\r -> r.by /= ruled.by) known.rulings ++ [ entry ] } board.reviews }
+
+        ReviewStood stood ->
+            let
+                known =
+                    Maybe.withDefault { rulings = [], standing = Nothing } (Dict.get (reviewKey stood.item) board.reviews)
+
+                reviewed =
+                    { board | reviews = Dict.insert (reviewKey stood.item) { known | standing = Just stood.standing } board.reviews }
+            in
+            case stood.item of
+                ItemPull item ->
+                    { reviewed
+                        | pulls =
+                            Dict.update (pullIdToString item.pull)
+                                (Maybe.map
+                                    (\p ->
+                                        if p.snapshot.revision == item.revision then
+                                            standing { p | review = Just stood.standing }
+
+                                        else
+                                            p
+                                    )
+                                )
+                                reviewed.pulls
+                    }
+
+                _ ->
+                    reviewed
+
+        GoalAsked _ ->
+            board
+
+        InviteIssued _ ->
+            board
+
+        InviteRevoked _ ->
+            board
+
+        MemberSignedIn _ ->
+            board
+
+        MemberDeparted _ ->
+            board
+
+        GithubConnected _ ->
+            board
 
         WorkspaceBuilt _ ->
             board
@@ -727,16 +792,53 @@ standing pull =
     in
     { pull
         | resolution =
-            case ( pull.ending, List.head (List.reverse verdicts) ) of
-                ( Just _, _ ) ->
+            case ( pull.ending, pull.review, List.head (List.reverse verdicts) ) of
+                ( Just _, _, _ ) ->
                     Withdrawn
 
-                ( Nothing, Just verdict ) ->
+                ( Nothing, Just (StandingWaiting _), _ ) ->
+                    Open
+
+                ( Nothing, Just (StandingApproved _), _ ) ->
+                    Accepted
+
+                ( Nothing, Just (StandingChanges _), Just verdict ) ->
                     verdict
 
-                ( Nothing, Nothing ) ->
+                ( Nothing, Just (StandingChanges _), Nothing ) ->
+                    Returned ""
+
+                ( Nothing, Nothing, Just verdict ) ->
+                    verdict
+
+                ( Nothing, Nothing, Nothing ) ->
                     Open
     }
+
+
+{-| The key of a ruled item: its kind and id, and a pull request's revision.
+-}
+reviewKey : ReviewItem -> String
+reviewKey item =
+    case item of
+        ItemDiff it ->
+            "diff:" ++ diffIdToString it.diff
+
+        ItemLayer it ->
+            "layer:" ++ proposalIdToString it.proposal
+
+        ItemAccess it ->
+            "access:" ++ accessIdToString it.access
+
+        ItemPull it ->
+            "pull:" ++ pullIdToString it.pull ++ "@" ++ it.revision
+
+
+{-| What the shared queue holds about an item, when anyone ruled on it.
+-}
+review : Board -> ReviewItem -> Maybe Reviewed
+review board item =
+    Dict.get (reviewKey item) board.reviews
 
 
 openOnly : Resolution -> Pending -> Maybe Pending

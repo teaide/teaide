@@ -20,6 +20,8 @@ export const hex = (colour) =>
 
 export const session = {
   me: null,
+  member: null,
+  invites: new Map(),
   people: new Map(),
   threads: new Map(),
   minted: null,
@@ -65,6 +67,13 @@ const connect = (backoff, standing) => {
   const fold = (event) => {
     const { kind, payload } = event;
     if (kind === "person.invited") session.people.set(payload.person, payload);
+    if (kind === "invite.issued") session.invites.set(payload.invite, { ...payload, revoked: null });
+    if (kind === "invite.revoked") {
+      const invite = session.invites.get(payload.invite);
+      if (invite) invite.revoked = payload.by;
+    }
+    if (kind === "member.departed")
+      for (const invite of session.invites.values()) if (invite.person === payload.person && invite.revoked === null) invite.revoked = payload.by;
     if (kind === "comment.added") {
       const comment = { id: payload.comment, author: payload.author, text: payload.text };
       if (payload.thread === null)
@@ -88,6 +97,7 @@ const connect = (backoff, standing) => {
       }
     }
     if (kind === "invite.minted") session.minted = payload;
+    if (kind === "member.admitted") session.member = payload;
     if (kind === "problem") session.problems = [payload.problem, ...session.problems].slice(0, 3);
     if (kind === "conversation.started" || (kind === "problem" && conversational.has(payload.problem.tag)))
       window.dispatchEvent(new CustomEvent("teaide-feed-reply", { detail: { kind, payload } }));
@@ -95,6 +105,7 @@ const connect = (backoff, standing) => {
   socket.onopen = () => {
     session.people.clear();
     session.threads.clear();
+    session.invites.clear();
   };
   socket.onmessage = (message) => {
     const frame = JSON.parse(message.data);
@@ -138,7 +149,8 @@ export const comment = (target, text) => {
 
 export const reply = (thread, text) => send("comment.reply", { thread, text });
 export const resolve = (thread) => send("thread.resolve", { thread });
-export const invite = (name) => send("person.invite", { name });
+export const invite = (name, role, hours) => send("person.invite", { name, role: role ? { tag: role } : null, hours: hours ?? null });
+export const revokeInvite = (id) => send("invite.revoke", { invite: id });
 
 export const publish = (field, value) => {
   if (presence === null) return;

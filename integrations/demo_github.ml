@@ -19,6 +19,11 @@ let iso_of seconds =
 
 let tools ~root (world : World.Github.t) =
   let open World.Github in
+  let world =
+    match Sys.getenv_opt "GITHUB_PERSONAL_ACCESS_TOKEN" with
+    | Some token when String.starts_with ~prefix:"demo_" token && String.length token > 5 -> { world with me = String.sub token 5 (String.length token - 5) }
+    | Some _ | None -> world
+  in
   let full_name = world.repository in
   let owner_name, repo_name =
     match String.index_opt full_name '/' with

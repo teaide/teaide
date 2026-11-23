@@ -180,7 +180,7 @@ let () =
         Widgets.Host.create log ~hub ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
-          ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config = Filename.concat project ".teaide"; mode = Full_stack }
+          ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []) }
       in
       let agents = Agents.create log ~session ~project ~hub in
       Result.iter
@@ -231,7 +231,32 @@ let () =
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
-              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Filename.concat project ".teaide-layers"; settle = (fun proposal _ -> Error (Proposal_not_found { proposal })); answer = (fun access _ ~note:_ -> Error (Access_not_found { access })); rule = Inbox.Pulls.rule pulls ~by:(Person_id "owner") ~name:"Sandbox" })
+              {
+                handle = Kernel.handle kernel elsewhere;
+                watch = Widgets.Host.watch host;
+                display;
+                layouts;
+                team =
+                  (let door =
+                     Team.Door.create log ~session ~project ~org:(List.fold_left Filename.concat project [ ".teaide"; "team" ])
+                       ~owner:{ handle = Team.Handle.of_name "Sandbox"; name = "Sandbox"; email = ""; team = ""; title = ""; layer = None; github = None }
+                   in
+                   Organization.team log ~session ~project ~config:(Filename.concat project ".teaide-config") ~door hub ~pulls
+                     {
+                       diff =
+                         (fun command ->
+                           let refused = ref None in
+                           Lwt.map
+                             (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
+                             (Kernel.handle kernel elsewhere command ~reply:(function
+                               | Protocol.Problem { problem } ->
+                                   refused := Some problem;
+                                   Lwt.return_unit
+                               | _ -> Lwt.return_unit)));
+                       layer = (fun proposal _ -> Error (Proposal_not_found { proposal }));
+                       access = (fun ~by:_ access _ ~note:_ -> Error (Access_not_found { access }));
+                     });
+              })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
              Integration.Hub.serving hub ~origin:started.origin;

@@ -34,7 +34,7 @@ let () =
             Widgets.Host.create log
               ~hub:(Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name))
               ~project ~session ~packs:[ folder ] ~display
-              ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config = Filename.concat project ".teaide"; mode = Full_stack })
+              ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []) })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run
@@ -45,10 +45,17 @@ let () =
                 watch = Option.fold ~none:(fun ~sources:_ ~reply:_ -> Lwt.return_unit) ~some:Widgets.Host.watch host;
                 display;
                 layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;
-                layers = Filename.concat project ".teaide-layers";
-                settle = (fun proposal _ -> Error (Proposal_not_found { proposal }));
-                answer = (fun access _ ~note:_ -> Error (Access_not_found { access }));
-                rule = (fun pull _ -> Lwt.return_error (Protocol.Pull_not_found { pull }));
+                team =
+                  {
+                    door =
+                      Team.Door.create log ~session ~project ~org:(List.fold_left Filename.concat project [ ".teaide"; "team" ])
+                        ~owner:{ handle = Team.Handle.of_name "owner"; name = "owner"; email = ""; team = ""; title = ""; layer = None; github = None };
+                    judge = (fun _ _ -> Lwt.return_error (Protocol.Wrong_channel { kind = "ruling" }));
+                    github = (fun _ ~token:_ -> Lwt.return_error Protocol.Github_token_empty);
+                    layers = (fun _ -> Filename.concat project ".teaide-layers");
+                    surface = (fun _ name -> name);
+                    web = (fun ~origin:_ _ -> Lwt.return_none);
+                  };
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

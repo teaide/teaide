@@ -1,23 +1,35 @@
 (** The core's only listener: shell files over HTTP and the event log over WebSocket, on 127.0.0.1 (and on one private
     LAN address when the owner opts in). *)
 
-(** What the core does with a command other than [log.since]; [reply] reaches only the sender. *)
+(** An HTTP request the organization's endpoints read. *)
+type call = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
+
+(** Their answer. *)
+type page = { status : string; headers : (string * string) list; body : string }
+
+(** The organization's layer: who comes in ([door]); carrying out a ruling by a person holding the right to rule
+    ([judge]: diffs, layer proposals, access requests, pull requests); connecting a person's own GitHub (answers their
+    login); where Save layout as code writes a person's layers; the sign-in ([/sso/*]) and deprovisioning ([/scim/*])
+    endpoints; which surface a person's compositor is shown for one it asks (their own desktop). *)
+type team = {
+  door : Team.Door.t;
+  judge : Team.Permit.t -> Protocol.command -> (Protocol.info, Protocol.problem) result Lwt.t;
+  github : Team.Member.t -> token:string -> (string, Protocol.problem) result Lwt.t;
+  layers : Team.Member.t -> string;
+  surface : Team.Member.t -> string -> string;  (** The surface a person's compositor is shown for one it asks: their own desktop. *)
+  web : origin:string -> call -> page option Lwt.t;
+}
+
+(** What the core does with a command other than [log.since]; [reply] reaches only the sender. Every command is
+    checked against the sender's role first ([not_permitted]). *)
 type commands = {
   handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs until the sender's next [source.watch] or until its socket closes. *)
   display : Display.t;  (** Each socket attaches to it as one compositor. *)
   layouts : Layout.Store.t;  (** Arrangements, keyed by the socket's person and the device it names. *)
-  layers : string;  (** The person's layers of the workspace program, where Save layout as code writes. *)
-  settle : Protocol.proposal_id -> verdict -> (unit, Protocol.problem) result;  (** A proposed layer, accepted or declined by the owner. *)
-  answer : Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result;
-      (** An access request the owner approves, allowed or denied. *)
-  rule : Protocol.pull_id -> Protocol.pull_ruling -> (unit, Protocol.problem) result Lwt.t;
-      (** The owner's ruling on a pull request in the review queue; runs in the background, so its consent card can be answered on the same socket. *)
+  team : team;
 }
-
-(** What the person decides about a proposed layer. *)
-and verdict = Accepted | Declined
 
 (** What the core does for a paired device's push notifications. *)
 type notifier = {

@@ -81,5 +81,9 @@ val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
 val secrets : t -> string list Lwt.t
 val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
+
+(** As [call], as another person: through a connection of its own made with their secret, the variable set in the
+    environment of a server the core starts, or the bearer token of a remote one. *)
+val call_as : t -> integration:string -> secret:string * string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
 val problem : integration:string -> tool:string -> error -> Protocol.problem
 val json_of_error : error -> Yojson.Safe.t

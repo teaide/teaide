@@ -229,6 +229,7 @@ type alias Model =
     , draft : String
     , note : String
     , queueFilter : External.Filter
+    , me : Maybe { person : String, name : String, role : Protocol.TeamRole }
     , ruledPull : Maybe PullId
     , overlay : Overlay
     , place : Place
@@ -571,6 +572,7 @@ main =
                   , draft = ""
                   , note = ""
                   , queueFilter = External.Everything
+                  , me = Nothing
                   , ruledPull = Nothing
                   , overlay = Bare
                   , place = OnBoard
@@ -1030,6 +1032,9 @@ update msg model =
 
         FromSocket (Received (Replied (InviteMinted _))) ->
             ( model, Cmd.none )
+
+        FromSocket (Received (Replied (MemberAdmitted admitted))) ->
+            ( { model | me = Just { person = admitted.person, name = admitted.name, role = admitted.role } }, Cmd.none )
 
         FromSocket (Received (Replied (PairingMinted minted))) ->
             case model.overlay of
@@ -4135,6 +4140,30 @@ problemText problem =
         Protocol.PullUnwritten p ->
             "GitHub did not take the review on " ++ Protocol.pullIdToString p.pull ++ ": " ++ p.report
 
+        Protocol.NotPermitted p ->
+            "Your role (" ++ Queue.roleName p.role ++ ") does not allow this: it needs the right to " ++ String.replace "_" " " p.right ++ "."
+
+        Protocol.AlreadyRuled _ ->
+            "You already gave this ruling on this item."
+
+        Protocol.GithubNotConnected _ ->
+            "Connect your own GitHub first (the palette: Connect my GitHub). A ruling goes to GitHub under your identity, never someone else's."
+
+        Protocol.GithubTokenEmpty ->
+            "Paste a GitHub token to connect your GitHub."
+
+        Protocol.SecretUnsaved p ->
+            "The token was not saved: " ++ p.report
+
+        Protocol.InviteUnknown p ->
+            "There is no such invite: " ++ p.invite
+
+        Protocol.InviteRoleUnknown p ->
+            "There is no role named " ++ p.role ++ "."
+
+        Protocol.RosterUnwritten p ->
+            "The organization's roster was not written to " ++ p.path ++ ": " ++ p.report
+
 
 infoText : Protocol.Info -> String
 infoText info =
@@ -4165,6 +4194,12 @@ infoText info =
 
         Protocol.RulingWritten p ->
             "Done: your review of " ++ Protocol.pullIdToString p.pull ++ " is on GitHub."
+
+        Protocol.RulingRecorded p ->
+            Queue.standingText p.standing
+
+        Protocol.GithubSaved p ->
+            "Your GitHub is connected as " ++ p.login ++ "."
 
 
 failureText : Protocol.WidgetFailure -> String
@@ -4808,7 +4843,7 @@ view model =
                             , ignored = Focused
                             , noted = Noted
                             }
-                            { position = position, note = model.note, filter = model.queueFilter }
+                            { position = position, note = model.note, filter = model.queueFilter, me = model.me }
                             model.arguments
                             model.board
                         ]

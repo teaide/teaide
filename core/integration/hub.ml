@@ -462,6 +462,33 @@ let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
   | Some { link = Needs_secrets variables; _ } -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
   | Some { link = Ready { service = Rest _; _ } | Off | Starting | Failed _; _ } -> Lwt.return_error (`Hub (Unavailable integration))
 
+let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
+  match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
+  | None -> Lwt.return_error (`Hub (Unknown_integration integration))
+  | Some entry -> (
+      let endpoint =
+        match entry.config.use with
+        | Demo (Ok (Stdio { command; args; env })) | Live (Ok (Stdio { command; args; env })) ->
+            Some (Client.Process { command; args; env = (variable, value) :: List.remove_assoc variable env; cwd = t.project; path = t.path })
+        | Demo (Ok (Http { url; _ })) | Live (Ok (Http { url; _ })) -> Some (Client.Streamable { url; bearer = Some value })
+        | Demo (Ok (Sse { url; _ })) | Live (Ok (Sse { url; _ })) -> Some (Client.Events { url; bearer = Some value })
+        | Demo (Ok (Openapi _) | Error _) | Live (Ok (Openapi _) | Error _) | Off -> None
+      in
+      match endpoint with
+      | None -> Lwt.return_error (`Hub (Unavailable integration))
+      | Some endpoint ->
+          Lwt.bind (Client.connect endpoint) (function
+            | Error error -> Lwt.return_error (error :> error)
+            | Ok (client, _) ->
+                Lwt.finalize
+                  (fun () ->
+                    Lwt.map
+                      (fun result ->
+                        stirred t integration;
+                        result)
+                      (called client ~integration ~tool ~cause:"call_as" arguments))
+                  (fun () -> Client.close client)))
+
 let start ~project ~path =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   Lwt_preemptive.set_bounds (0, 32);

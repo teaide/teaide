@@ -5,7 +5,8 @@
     person's progress and the team's time to a first merged change, the people, access requests); and keeps the
     organization's access requests and this core's journal in step: a request this person may approve becomes
     [access.asked] in their review queue, a grant or a refusal reaches the requester's journal, and a grant turns
-    the capability's integration on for them. Only this core's owner answers a request ([answer]). *)
+    the capability's integration on for them. [answer] answers a request as a person of the roster, who must be one
+    of the capability's approvers. *)
 
 type t
 
@@ -18,4 +19,4 @@ val start :
   (t, [> `Profile of Profile.error | `Hub of Integration.Hub.problem ]) result
 
 val run : t -> unit Lwt.t
-val answer : t -> access:Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result
+val answer : t -> by:string -> access:Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result

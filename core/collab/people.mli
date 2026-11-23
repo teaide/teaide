@@ -8,3 +8,4 @@ val holder : t -> string -> Person.t option
 val owner : t -> Person.t
 val invite : t -> Person.Name.t -> Person.t * string
 val enlist : t -> Person.t -> unit
+val welcome : t -> Person.Name.t -> Person.t

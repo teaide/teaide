@@ -15,6 +15,14 @@ and conversations = {
 }
 
 type settings = { owner : Person.Name.t; remote : Origin.t option }
+
+type door = {
+  may : Protocol.command -> (unit, Protocol.problem) result;
+  invite : name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> (Protocol.reply, Protocol.problem) result;
+  revoke : string -> (unit, Protocol.problem) result;
+  admitted : Protocol.reply;
+}
+
 type request = { path : string; query : (string * string) list; headers : (string * string) list }
 
 let create ~log ~session ~dir ?conversations { owner; remote } =
@@ -38,9 +46,10 @@ let origin (t : t) ~local sent =
   else Option.map Origin.to_string (Option.bind t.remote (fun remote -> Origin.matches remote sent))
 
 let person t token = People.holder t.people token
+let welcome t name = People.welcome t.people name
 let remote (t : t) = t.remote
 
-let serve (t : t) ~local ?vouched { path; query; headers } input output =
+let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
   let decoded text =
     let rec from at found =
       match String.index_from_opt text at '%' with
@@ -74,7 +83,13 @@ let serve (t : t) ~local ?vouched { path; query; headers } input output =
       | Error (`Thread Threads.Resolved_thread) -> problem (Thread_closed { thread })
     in
     let execute = function
-      | Feed.Invite name -> (
+      | Feed.Invite { name; role; hours } when Option.is_some door ->
+          Option.fold ~none:Lwt.return_unit
+            ~some:(fun door -> Result.fold ~ok:(fun reply -> say (Protocol.Replied reply)) ~error:problem (door.invite ~name ~role ~hours))
+            door
+      | Feed.Revoke invite ->
+          Option.fold ~none:(problem Owner_only) ~some:(fun door -> Result.fold ~ok:Lwt.return ~error:problem (door.revoke invite)) door
+      | Feed.Invite { name; _ } -> (
           match person.role with
           | Protocol.Owner ->
               let guest, token = People.invite t.people name in
@@ -86,6 +101,9 @@ let serve (t : t) ~local ?vouched { path; query; headers } input output =
                         name = Person.Name.to_string guest.name;
                         link =
                           Printf.sprintf "%s/?token=%s" (Option.fold ~none:local ~some:Origin.to_string t.remote) token;
+                        invite = "";
+                        role = Role_approver;
+                        expires = 0;
                       }))
           | Protocol.Guest -> problem Owner_only)
       | Feed.Start { target; text } ->
@@ -113,7 +131,12 @@ let serve (t : t) ~local ?vouched { path; query; headers } input output =
         | None -> Lwt.return_unit
         | Some (Socket.Binary _) -> listen ()
         | Some (Socket.Text frame) ->
-            Lwt.bind (Result.fold ~ok:execute ~error:problem (Feed.parse t.project frame)) listen)
+            Lwt.bind
+              (Result.fold
+                 ~ok:(fun (command, parsed) ->
+                   Result.fold ~ok:(fun () -> execute parsed) ~error:problem (Option.fold ~none:(Ok ()) ~some:(fun door -> door.may command) door))
+                 ~error:problem (Feed.parse t.project frame))
+              listen)
     in
     let admitted =
       Protocol.Person_admitted
@@ -124,7 +147,9 @@ let serve (t : t) ~local ?vouched { path; query; headers } input output =
           role = person.role;
         }
     in
-    Lwt.bind (say (Protocol.Replied admitted)) (fun () ->
+    Lwt.bind
+      (Lwt.bind (say (Protocol.Replied admitted)) (fun () -> Option.fold ~none:Lwt.return_unit ~some:(fun door -> say (Protocol.Replied door.admitted)) door))
+      (fun () ->
         let forwarding = Lwt.catch (fun () -> forward 0) (fun _ -> Lwt.return_unit) in
         let rec told seen conversations =
           Lwt.bind (conversations.recorded seen) (fun (seen, replies) ->

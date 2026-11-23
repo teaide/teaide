@@ -191,7 +191,7 @@ let () =
   Out_channel.with_open_bin (Filename.concat dir "a.ml") (fun channel -> output_string channel "x");
   let project = Workspace.at dir in
   let room = "file:a.ml@" ^ Workspace.version "x" in
-  let parsed frame = Collab.Feed.parse project frame in
+  let parsed frame = Result.map snd (Collab.Feed.parse project frame) in
   expect "a comment on a node parses" true
     (match parsed {|{"kind":"comment.on_node","payload":{"node":"canvas/g-1","text":" hi "}}|} with
     | Ok (Start { target = On_node { node = "canvas/g-1" }; _ }) -> true

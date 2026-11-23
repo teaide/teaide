@@ -1,4 +1,4 @@
-module Queue exposing (Actions, view)
+module Queue exposing (Actions, roleName, standingText, view)
 
 import Board exposing (Board, Pending(..))
 import Dict
@@ -9,7 +9,7 @@ import Html.Events
 import Modal
 import Json.Decode as Decode
 import Json.Encode
-import Protocol exposing (AccessAnswer(..), AccessId, Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), NoteState(..), ProposalId, PullId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessAnswer(..), AccessId, ReviewItem(..), ReviewStanding(..), TeamRole(..), Verdict(..), Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), NoteState(..), ProposalId, PullId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 import Widget exposing (Direction(..), Tone(..), Widget(..))
 
 
@@ -33,9 +33,109 @@ type alias Actions msg =
     }
 
 
-view : Actions msg -> { position : Int, note : String, filter : External.Filter } -> Dict.Dict String Decode.Value -> Board -> Html msg
+{-| A role as people read it.
+-}
+roleName : TeamRole -> String
+roleName role =
+    case role of
+        RoleGuest ->
+            "guest"
+
+        RoleMember ->
+            "member"
+
+        RoleBuilder ->
+            "builder"
+
+        RoleApprover ->
+            "approver"
+
+
+{-| Where an item stands under the review policy, in a sentence.
+-}
+standingText : ReviewStanding -> String
+standingText standing =
+    case standing of
+        StandingApproved p ->
+            "Approved by " ++ String.join ", " p.by ++ "."
+
+        StandingChanges p ->
+            "Changes asked by " ++ String.join ", " p.by ++ "."
+
+        StandingWaiting p ->
+            "Approvals "
+                ++ String.fromInt (List.length p.have)
+                ++ " of "
+                ++ String.fromInt p.need
+                ++ (case p.owners of
+                        [] ->
+                            ""
+
+                        owners ->
+                            "; needs an approval from " ++ String.join ", " owners
+                   )
+                ++ "."
+
+
+view : Actions msg -> { position : Int, note : String, filter : External.Filter, me : Maybe { person : String, name : String, role : TeamRole } } -> Dict.Dict String Decode.Value -> Board -> Html msg
 view actions at drawn board =
     let
+        reviewLine item =
+            case Board.review board item of
+                Nothing ->
+                    Html.text ""
+
+                Just reviewed ->
+                    Html.div [ class "queue-review cds--stack-vertical cds--stack-scale-2", attribute "data-standing" (Maybe.withDefault "" (Maybe.map standingText reviewed.standing)) ]
+                        (Html.p [ class "cds--type-heading-compact-01 queue-standing" ] [ Html.text (Maybe.withDefault "Rulings" (Maybe.map standingText reviewed.standing)) ]
+                            :: List.map
+                                (\ruled ->
+                                    Html.p [ class "cds--type-body-compact-01 queue-ruling", attribute "data-by" ruled.by ]
+                                        [ Html.text
+                                            (ruled.name
+                                                ++ " ("
+                                                ++ roleName ruled.role
+                                                ++ (if Maybe.map .person at.me == Just ruled.by then
+                                                        ", you"
+
+                                                    else
+                                                        ""
+                                                   )
+                                                ++ ") "
+                                                ++ (case ruled.verdict of
+                                                        VerdictApprove ->
+                                                            "approved"
+
+                                                        VerdictChanges asked ->
+                                                            "asked for changes" ++ (if asked.note == "" then "" else ": " ++ asked.note)
+                                                   )
+                                            )
+                                        ]
+                                )
+                                reviewed.rulings
+                        )
+
+        ruling buttons =
+            case Maybe.map .role at.me of
+                Just RoleApprover ->
+                    buttons
+
+                Nothing ->
+                    buttons
+
+                Just _ ->
+                    []
+
+        readOnly =
+            case Maybe.map .role at.me of
+                Just RoleApprover ->
+                    Html.text ""
+
+                Nothing ->
+                    Html.text ""
+
+                Just role ->
+                    Html.p [ class "cds--type-helper-text-01 tone-muted queue-read-only" ] [ Html.text ("Your role (" ++ roleName role ++ ") reads the queue; approvers rule on it.") ]
         pending =
             List.filter (External.keep at.filter) (Board.queue board)
 
@@ -392,15 +492,19 @@ view actions at drawn board =
                     , hint "A to accept · R to decline · J / K to move through the queue · Esc to close"
                     ]
                 ]
-                [ footerButton "secondary" "Decline" (actions.declineLayer proposal.id)
-                , footerButton "primary" "Accept" (actions.acceptLayer proposal.id)
-                ]
+                (ruling
+                    [ footerButton "secondary" "Decline" (actions.declineLayer proposal.id)
+                    , footerButton "primary" "Accept" (actions.acceptLayer proposal.id)
+                    ]
+                )
 
         Just (Requested access) ->
             modal { name = "queue", label = place, heading = access.name ++ " asks for access to " ++ access.capability, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 queue-access" ]
                     [ Widget.view (Text Muted ("You approve " ++ access.capability ++ " for the organization. Allow writes the grant into the organization's policy, and " ++ access.name ++ "'s workspace turns " ++ access.capability ++ " on."))
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("access:" ++ accessIdToString access.id)) ] []
+                    , reviewLine (ItemAccess { access = access.id })
+                    , readOnly
                     , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Why" ]
                     , Html.p [ class "cds--type-body-01 queue-access-reason" ] [ Html.text access.reason ]
                     , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Who" ]
@@ -408,9 +512,11 @@ view actions at drawn board =
                     , hint "A to allow · R to deny · J / K to move through the queue · Esc to close"
                     ]
                 ]
-                [ footerButton "secondary" "Deny" (actions.answerAccess access.id DenyAccess)
-                , footerButton "primary" "Allow" (actions.answerAccess access.id AllowAccess)
-                ]
+                (ruling
+                    [ footerButton "secondary" "Deny" (actions.answerAccess access.id DenyAccess)
+                    , footerButton "primary" "Allow" (actions.answerAccess access.id AllowAccess)
+                    ]
+                )
 
         Just (External pull) ->
             let
@@ -440,6 +546,8 @@ view actions at drawn board =
                         , Html.span [ class "cds--type-body-compact-01 queue-signal" ] [ Html.text ("Detected from " ++ External.signalText attribution.signal) ]
                         ]
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("pull:" ++ key)) ] []
+                    , reviewLine (ItemPull { pull = snapshot.pull, revision = snapshot.revision })
+                    , readOnly
                     , Html.div [ class "queue-facts" ]
                         [ fact "Asked by" (Html.text (Maybe.withDefault "Not stated" snapshot.askedBy))
                         , fact "Task" (Html.text (Maybe.withDefault "Not stated" snapshot.task))
@@ -511,8 +619,9 @@ view actions at drawn board =
                     ]
                 ]
                 (List.map (\open -> footerButton "ghost" "Open the review" (open key)) (Maybe.withDefault [] (Maybe.map List.singleton actions.openReview))
-                    ++ [ footerButton "secondary" "Ask for changes" (actions.askPull snapshot.pull)
-                       , footerButton "primary" "Approve" (actions.acceptPull snapshot.pull)
+                    ++ ruling
+                        [ footerButton "secondary" "Ask for changes" (actions.askPull snapshot.pull)
+                        , footerButton "primary" "Approve" (actions.acceptPull snapshot.pull)
                        ]
                 )
 
@@ -530,6 +639,8 @@ view actions at drawn board =
                             )
                         )
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("diff:" ++ diffIdToString diff.id)) ] []
+                        :: reviewLine (ItemDiff { diff = diff.id })
+                        :: readOnly
                         :: List.map (\hunk -> Widget.view (Diff { file = hunk.file, language = "", before = hunk.before, after = hunk.after })) diff.hunks
                         ++ [ Widget.view
                                 (Input
@@ -544,6 +655,8 @@ view actions at drawn board =
                            ]
                     )
                 ]
-                [ footerButton "secondary" "Return" (actions.return diff.id)
-                , footerButton "primary" "Accept" (actions.accept diff.id)
-                ]
+                (ruling
+                    [ footerButton "secondary" "Return" (actions.return diff.id)
+                    , footerButton "primary" "Accept" (actions.accept diff.id)
+                    ]
+                )
