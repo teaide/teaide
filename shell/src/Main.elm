@@ -2203,6 +2203,18 @@ acted act model =
         Widget.OpenPalette prefix ->
             summoned prefix model
 
+        Widget.InOrder acts ->
+            List.foldl
+                (\each ( done, commands ) ->
+                    let
+                        ( next, more ) =
+                            acted each done
+                    in
+                    ( next, Cmd.batch [ commands, more ] )
+                )
+                ( model, Cmd.none )
+                acts
+
         Widget.Choose host item ->
             rearranged "" [ Arrange.Picked host item ] model
 
@@ -3493,6 +3505,18 @@ problemText problem =
 
         Protocol.LayerUnwritten p ->
             "The layer was not written to " ++ p.path ++ ": " ++ p.report
+
+        Protocol.AccessNotFound _ ->
+            "There is no such access request in the organization's workspace."
+
+        Protocol.AccessSettled _ ->
+            "This access request is already answered."
+
+        Protocol.NotAnApprover p ->
+            "You do not approve access to " ++ p.capability ++ " in this organization."
+
+        Protocol.AccessUnwritten p ->
+            "The answer was not written to " ++ p.path ++ ": " ++ p.report
 
 
 infoText : Protocol.Info -> String

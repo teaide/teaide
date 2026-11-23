@@ -1,6 +1,6 @@
-module Markdown exposing (view)
+module Markdown exposing (view, widgets)
 
-{-| GitHub-flavoured Markdown drawn with Carbon type and list classes: headings, paragraphs, lists with task boxes, quotes, tables, fenced code (a `suggestion` fence is a suggested change), rules, inline code, emphasis, strikethrough and links. Raw HTML stays text; an image shows its alt text, so nothing is fetched.
+{-| GitHub-flavoured Markdown drawn with Carbon type and list classes: headings, paragraphs, lists with task boxes, quotes, tables, fenced code (a `suggestion` fence is a suggested change, a `widget Name` fence draws that widget in place, live, when the caller can), rules, inline code, emphasis, strikethrough and links. Raw HTML stays text; an image shows its alt text, so nothing is fetched.
 -}
 
 import Html exposing (Html)
@@ -37,8 +37,36 @@ type alias Item =
     { box : Box, text : String, nested : List Block }
 
 
-view : String -> Html msg
-view source =
+{-| The widgets a document's `widget Name` fences name, in order, each once.
+-}
+widgets : String -> List String
+widgets source =
+    List.foldl
+        (\line found ->
+            case String.words (String.trim line) of
+                [ "```widget", name ] ->
+                    if List.member name found then
+                        found
+
+                    else
+                        found ++ [ name ]
+
+                "```widget" :: name :: _ ->
+                    if List.member name found then
+                        found
+
+                    else
+                        found ++ [ name ]
+
+                _ ->
+                    found
+        )
+        []
+        (String.lines source)
+
+
+view : (String -> Maybe (Html msg)) -> String -> Html msg
+view embedded source =
     let
         indent line =
             String.length line - String.length (String.trimLeft line)
@@ -418,14 +446,12 @@ view source =
                     Html.p [ class "cds--type-body-01" ] (inline text)
 
                 Fence info lines ->
-                    if info == "suggestion" then
-                        Html.div [ class "w-md-suggestion" ]
-                            [ Html.div [ class "cds--type-label-01 w-md-suggestion-title" ] [ Html.text "Suggested change" ]
-                            , Html.pre [ class "w-md-pre" ] (List.map (\l -> Html.div [ class "w-md-added" ] [ Html.text ("+ " ++ l) ]) lines)
-                            ]
+                    case Maybe.andThen embedded (widgetNamed info) of
+                        Just drawn ->
+                            Html.div [ class "w-md-widget", attribute "data-fence" info ] [ drawn ]
 
-                    else
-                        Html.pre [ class "w-md-pre", attribute "data-language" info ] [ Html.code [] [ Html.text (String.join "\n" lines) ] ]
+                        Nothing ->
+                            fenced info lines
 
                 Quote inner ->
                     Html.blockquote [ class "w-md-quote" ] (List.map render inner)
@@ -456,14 +482,35 @@ view source =
                             Html.ol [ class "cds--list--ordered" ] (List.map entry items)
 
                 Table header rows ->
-                    Html.div [ class "w-md-table" ]
-                        [ Html.table [ class "cds--data-table cds--data-table--sm" ]
-                            [ Html.thead [] [ Html.tr [] (List.map (\cell -> Html.th [] [ Html.div [ class "cds--table-header-label" ] (inline cell) ]) header) ]
-                            , Html.tbody [] (List.map (\row -> Html.tr [] (List.map (\cell -> Html.td [] (inline cell)) row)) rows)
-                            ]
-                        ]
+                    tabled header rows
 
                 Rule ->
                     Html.hr [ class "w-md-rule" ] []
+
+        widgetNamed info =
+            case String.words info of
+                "widget" :: name :: _ ->
+                    Just name
+
+                _ ->
+                    Nothing
+
+        fenced info lines =
+            if info == "suggestion" then
+                Html.div [ class "w-md-suggestion" ]
+                    [ Html.div [ class "cds--type-label-01 w-md-suggestion-title" ] [ Html.text "Suggested change" ]
+                    , Html.pre [ class "w-md-pre" ] (List.map (\l -> Html.div [ class "w-md-added" ] [ Html.text ("+ " ++ l) ]) lines)
+                    ]
+
+            else
+                Html.pre [ class "w-md-pre", attribute "data-language" info ] [ Html.code [] [ Html.text (String.join "\n" lines) ] ]
+
+        tabled header rows =
+            Html.div [ class "w-md-table" ]
+                [ Html.table [ class "cds--data-table cds--data-table--sm" ]
+                    [ Html.thead [] [ Html.tr [] (List.map (\cell -> Html.th [] [ Html.div [ class "cds--table-header-label" ] (inline cell) ]) header) ]
+                    , Html.tbody [] (List.map (\row -> Html.tr [] (List.map (\cell -> Html.td [] (inline cell)) row)) rows)
+                    ]
+                ]
     in
     Html.div [ class "w-markdown" ] (List.map render (blocks (String.lines source)))

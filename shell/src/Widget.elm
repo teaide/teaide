@@ -279,6 +279,7 @@ type Act
     | OpenPalette String
     | SwitchLayout String
     | Choose String String
+    | InOrder (List Act)
 
 
 {-| Something the shell can open as a document: a file, a line, a review, a widget, or one of the shell's places.
@@ -404,7 +405,7 @@ type Widget msg
     | FindInFiles { placeholder : String, onInput : String -> msg }
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
     | Copy { label : String, text : String }
-    | Markdown String
+    | Markdown { source : String, embeds : List ( String, Widget msg ) }
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
     | Split { key : String, axis : Axis, panes : List { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }, kept : Encode.Value, resized : Maybe (String -> msg) }
@@ -1794,8 +1795,12 @@ view widget =
         Copy copy ->
             Html.node "cds-copy-button" [ attribute "data-copy" copy.text, attribute "size" "sm", attribute "feedback" "Copied" ] [ Html.text copy.label ]
 
-        Markdown source ->
-            Markdown.view source
+        Markdown markdown ->
+            Markdown.view
+                (\name ->
+                    List.head (List.filterMap (\( embedded, body ) -> if embedded == name then Just (view (Embedded { name = name, body = body })) else Nothing) markdown.embeds)
+                )
+                markdown.source
 
         ReviewDiff review ->
             Patch.view
@@ -2831,7 +2836,7 @@ decoded depth wiring path =
                         at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))
 
                     "Markdown" ->
-                        Decode.map Markdown (at 1 Decode.string)
+                        Decode.map (\source -> Markdown { source = source, embeds = List.map (\name -> ( name, hooks.embedded wiring scoped name )) (Markdown.widgets source) }) (at 1 Decode.string)
 
                     "ReviewDiff" ->
                         at 1
@@ -3151,8 +3156,50 @@ actionOf wiring path =
                         Decode.index 1 refOf
                             |> Decode.andThen (\ref -> local (OpenRef ref))
 
+                    "Steps" ->
+                        Decode.index 1 (Decode.list (Decode.maybe stepOf)) |> Decode.andThen (\acts -> local (InOrder (List.filterMap identity acts)))
+
                     _ ->
                         Decode.fail ("unknown action " ++ tag)
+            )
+
+
+stepOf : Decode.Decoder Act
+stepOf =
+    let
+        named make =
+            Decode.map make (Decode.index 1 Decode.string)
+    in
+    Decode.index 0 Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "Show" ->
+                        named ShowView
+
+                    "Hide" ->
+                        named HideView
+
+                    "Toggle" ->
+                        named ToggleView
+
+                    "Palette" ->
+                        named OpenPalette
+
+                    "Switch" ->
+                        named SwitchLayout
+
+                    "Choose" ->
+                        Decode.map2 Choose (Decode.index 1 Decode.string) (Decode.index 2 Decode.string)
+
+                    "Open" ->
+                        Decode.map OpenRef (Decode.index 1 refOf)
+
+                    "Steps" ->
+                        Decode.map (\acts -> InOrder (List.filterMap identity acts)) (Decode.index 1 (Decode.list (Decode.maybe (Decode.lazy (\_ -> stepOf)))))
+
+                    _ ->
+                        Decode.fail ("not a step " ++ tag)
             )
 
 

@@ -1,6 +1,6 @@
 module Action exposing (Action(..), Ref(..))
 
-{-| What the shell does at once when the person presses something a program placed, with no round trip to the core: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, choose an item under a key (the person's own choice, which `Widget.choice` shows; a program never sees it); or tell the program that placed it a message.
+{-| What the shell does at once when the person presses something a program placed, with no round trip to the core: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, choose an item under a key (the person's own choice, which `Widget.choice` shows; a program never sees it), or several of these in order; or tell the program that placed it a message.
 -}
 
 
@@ -12,6 +12,7 @@ type Action msg
     | Palette String
     | Switch String
     | Choose String String
+    | Steps (List (Action msg))  -- run in order in the shell; a Tell among them is left out
     | Tell msg
 
 

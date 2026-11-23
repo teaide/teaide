@@ -343,6 +343,9 @@ let drew t name live previous =
          let tree = Wire.json value in
          let rec parts found (json : Yojson.Safe.t) =
            match json with
+           | `List [ `String "Markdown"; `String source ] ->
+               let fenced = List.exists (fun line -> String.starts_with ~prefix:"```widget " (String.trim line)) (String.split_on_char '\n' source) in
+               if fenced && not (List.mem Protocol.Embeds found) then found @ [ Protocol.Embeds ] else found
            | `List (`String tag :: rest) ->
                List.fold_left parts
                  (Option.fold ~none:found
