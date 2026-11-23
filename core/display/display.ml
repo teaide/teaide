@@ -39,6 +39,8 @@ type standing = Attached | Detached
 
 type t = {
   surfaces : (string, kept list) Hashtbl.t;  (** Each surface's latest frames, newest first, at most four. *)
+  behind : (string, unit) Hashtbl.t;
+      (** The surfaces whose model moved on since their latest frame: withheld until drawn again, so a compositor that shows one is not sent the old frame and then the new. *)
   sessions : (int, session) Hashtbl.t;
   clock : int ref;  (** The last version given, seeded with the start time in microseconds. *)
   counter : int ref;
@@ -58,6 +60,7 @@ and session = {
 let create () =
   {
     surfaces = Hashtbl.create 64;
+    behind = Hashtbl.create 16;
     sessions = Hashtbl.create 4;
     clock = ref (int_of_float (Unix.gettimeofday () *. 1e6));
     counter = ref 0;
@@ -69,7 +72,11 @@ let lane session key = Option.value ~default:Lane.empty (Hashtbl.find_opt sessio
 let advanced session key =
   let lane, frame =
     Lane.next
-      ~latest:(Option.bind (Hashtbl.find_opt session.display.surfaces key) (function [] -> None | kept :: _ -> Some (kept.version, kept)))
+      ~latest:
+        (Option.fold
+           ~some:(fun () -> None)
+           ~none:(Option.bind (Hashtbl.find_opt session.display.surfaces key) (function [] -> None | kept :: _ -> Some (kept.version, kept)))
+           (Hashtbl.find_opt session.display.behind key))
       (lane session key)
   in
   Hashtbl.replace session.lanes key lane;
@@ -93,13 +100,16 @@ let advanced session key =
     frame
 
 let publish t (Protocol.Widget_id key) tree =
+  Hashtbl.remove t.behind key;
   match Hashtbl.find_opt t.surfaces key with
-  | Some (kept :: _) when Yojson.Safe.equal kept.tree tree -> ()
+  | Some (kept :: _) when Yojson.Safe.equal kept.tree tree -> Hashtbl.iter (fun _ session -> advanced session key) t.sessions
   | known ->
       incr t.clock;
       let kept = { version = !(t.clock); tree; length = lazy (String.length (Yojson.Safe.to_string tree)) } in
       Hashtbl.replace t.surfaces key (List.filteri (fun at _ -> at < 4) (kept :: Option.value ~default:[] known));
       Hashtbl.iter (fun _ session -> advanced session key) t.sessions
+
+let behind t (Protocol.Widget_id key) = Hashtbl.replace t.behind key ()
 
 let shown t (Protocol.Widget_id key) =
   if Hashtbl.fold (fun _ session found -> found || Lane.sight (lane session key) = Shown) t.sessions false then Protocol.Shown else Hidden

@@ -5,8 +5,9 @@ const observers = new WeakMap();
 let viewport = null;
 
 const scroller = (host) => {
+  for (let at = host.parentElement; at; at = at.parentElement) if (observers.has(at)) return at;
   for (let at = host.parentElement; at; at = at.parentElement)
-    if (observers.has(at) || (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) return at;
+    if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at;
   return null;
 };
 

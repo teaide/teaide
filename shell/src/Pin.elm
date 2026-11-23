@@ -1,4 +1,4 @@
-module Pin exposing (Msg, Pins, answered, asked, drawn, empty, ran, refused, undrawn, update, view)
+module Pin exposing (Msg, Pins, Shelf(..), answered, asked, drawn, empty, ran, refused, undrawn, update, view)
 
 {-| Tool results the shell shows, drawn by Auto, each with the action that pins it as a live widget.
 -}
@@ -166,8 +166,15 @@ update msg pins =
             ( { pins | shown = Hidden }, Nothing )
 
 
-view : Pins -> List (Html Msg)
-view pins =
+{-| Where a pinned widget shows up: the built-in Widgets page, or a pack's Widgets view and its gallery of cards.
+-}
+type Shelf
+    = WidgetsPage
+    | WidgetsView
+
+
+view : Shelf -> Pins -> List (Html Msg)
+view shelf pins =
     let
         snippet result =
             Html.node "cds-code-snippet" [ attribute "type" "multi", attribute "feedback" "Copied" ] [ Html.text (Encode.encode 2 result) ]
@@ -188,7 +195,17 @@ view pins =
                 { name = "pin", label = "Tool result · " ++ showing.call.integration, heading = showing.call.tool, size = Modal.Large, close = Close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     [ Html.p [ class "cds--type-body-01 tone-muted" ]
-                        [ Html.text "Pin it, and a live widget keeps calling this tool with the same arguments. It appears on the Widgets page." ]
+                        [ Html.text
+                            ("Pin it, and a live widget keeps calling this tool with the same arguments. "
+                                ++ (case shelf of
+                                        WidgetsPage ->
+                                            "It appears on the Widgets page."
+
+                                        WidgetsView ->
+                                            "It appears in the Widgets view and its gallery of cards."
+                                   )
+                            )
+                        ]
                     , Html.div [ class "pin-result cds--layer-two" ]
                         [ case showing.drawing of
                             Drawn tree ->

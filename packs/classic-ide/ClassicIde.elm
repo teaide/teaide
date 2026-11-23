@@ -308,6 +308,7 @@ desktop context model =
             , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] (hinted "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off."))
             , view "settings" "Settings" Widget.SettingsIcon (Drawn settings)
             , view "problems" "Problems" Widget.FailureIcon (System Problems)
+            , view "project-problems" "Project problems" Widget.FailureIcon (widgetOr [ "Problems", "Build" ] (hinted "Project problems" "Add demo/widgets/29-Problems.elm to check every source file, or the Build widget on an OCaml project."))
             , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
             , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "Tests" "Add a test widget, such as TestExplorer or TestRunner."))
@@ -338,8 +339,11 @@ desktop context model =
         outlined shown =
             { grid = Just (Split Widget.Down ( 3, sidebar shown ) ( 2, Stack [] "outline" [] ) []), size = 272, shown = Shown }
 
+        projectProblems =
+            Maybe.withDefault [] (Maybe.map (\_ -> [ "project-problems" ]) (firstOf [ "Problems", "Build" ]))
+
         bottom =
-            { grid = Just (Stack [ "problems" ] "terminal" [ "test-runs", "output", "timeline", "threads", "workspace" ]), size = 216, shown = Shown }
+            { grid = Just (Stack ("problems" :: projectProblems) "terminal" [ "test-runs", "output", "timeline", "threads", "workspace" ]), size = 216, shown = Shown }
 
         branchName =
             case model.branch of

@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -573,8 +573,8 @@ view widget =
                 Code value ->
                     worded value
 
-                Tag _ ->
-                    Fits
+                Tag tag ->
+                    worded tag.label
 
                 Indicator _ ->
                     Fits
@@ -2233,19 +2233,19 @@ type Depth
 
 peek : Widget msg -> Widget msg
 peek widget =
-    case opened widget of
+    case opened (Levels 1) widget of
         Stack direction (first :: rest) ->
-            Stack direction (opened first :: rest)
+            Stack direction (opened (Levels 2) first :: rest)
 
         decodedNode ->
             decodedNode
 
 
-opened : Widget msg -> Widget msg
-opened widget =
+opened : Depth -> Widget msg -> Widget msg
+opened depth widget =
     case widget of
         Wired wiring path json ->
-            Result.withDefault (Code ("This part of the widget does not decode: " ++ Encode.encode 0 json)) (Decode.decodeValue (decoded (Levels 2) wiring path) json)
+            Result.withDefault (Code ("This part of the widget does not decode: " ++ Encode.encode 0 json)) (Decode.decodeValue (decoded depth wiring path) json)
 
         _ ->
             widget
@@ -2253,7 +2253,32 @@ opened widget =
 
 wired : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
 wired hooks widget scope folds embeds compositor path json =
-    view (opened (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
+    view (opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
+
+
+afterFirst : Widget msg -> Widget msg
+afterFirst widget =
+    case widget of
+        Wired wiring path json ->
+            Native (Html.Lazy.lazy8 wiredAfterFirst wiring.hooks wiring.widget wiring.scope wiring.folds wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json)
+
+        _ ->
+            case peek widget of
+                Stack direction (_ :: rest) ->
+                    Stack direction rest
+
+                other ->
+                    other
+
+
+wiredAfterFirst : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
+wiredAfterFirst hooks widget scope folds embeds compositor path json =
+    case opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json) of
+        Stack direction (_ :: rest) ->
+            view (Stack direction rest)
+
+        other ->
+            view other
 
 
 decoded : Depth -> Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)

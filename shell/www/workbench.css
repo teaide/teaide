@@ -92,20 +92,22 @@
   .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, .w-date) { flex: 1 1 100%; }
 }
 
-/* A table in a narrow dock (os.md 4.2) keeps its columns but gives up their width: tighter
+/* A table in a narrow dock (os.md 4.2), or in a gallery card of a narrow editor area, keeps its columns but gives up their width: tighter
    cells whose words may break, the first column taking what is left, a row's controls kept on one line until the
    container is under 20 rem, where cells tighten again and controls may wrap */
 @container (max-width: 30rem) {
-  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; overflow-wrap: anywhere; }
-  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
-  .wb-view .w-table .w-clip { max-inline-size: 25cqi; }
-  .wb-view .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
-  .wb-view .w-table :is(.cds--structured-list-td, .cds--structured-list-th) { padding-inline: var(--cds-spacing-03); overflow-wrap: anywhere; }
+  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; overflow-wrap: anywhere; }
+  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
+  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell, .cds--structured-list-td, .cds--structured-list-th):not(:first-child) { min-inline-size: 20cqi; }
+  :is(.wb-view, .wb-gallery) .w-table .w-clip { max-inline-size: 25cqi; }
+  :is(.wb-view, .wb-gallery) .w-table cds-code-snippet[type="inline"] { white-space: normal; }
+  :is(.wb-view, .wb-gallery) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
+  :is(.wb-view, .wb-gallery) .w-table :is(.cds--structured-list-td, .cds--structured-list-th) { padding-inline: var(--cds-spacing-03); overflow-wrap: anywhere; }
 }
 @container (max-width: 20rem) {
-  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
-  .wb-view .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
-  .wb-view .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
+  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
+  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
 }
 
 /* A widget's toolbar narrower than its controls (a card in the gallery document, a dock): they wrap onto more lines,
@@ -321,7 +323,7 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
    bar over its surface's slot, split by the same 1 px hairlines; the focused tile has a 1 px $border-interactive edge
    and a 2 px one atop its bar, drawn over its surface. The status line is the only bar. */
 .wb.wb-headless { grid-template-rows: minmax(0, 1fr) var(--cds-spacing-06); }
-:root:has(.wb-headless) .wb-palette { inset-block-start: var(--cds-spacing-07); }
+.wb-headless ~ .wb-palette-layer .wb-palette { inset-block-start: var(--cds-spacing-07); }
 .wb-tiles { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-background); anchor-name: --wb-editors; }
 .wb-tiles > * { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
 .wb-tile-pane { background: var(--cds-layer-01); }

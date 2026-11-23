@@ -153,7 +153,7 @@ await check("a tree patched frame by frame draws the same DOM as the same tree d
 });
 
 await check(
-  "any widget tree, a screen with a page header included, draws node by node exactly as it draws whole",
+  "any widget tree, a screen with a page header included, draws node by node exactly as it draws whole, also lifted into a dock (peeked, without its first part)",
   fc.array(fc.oneof(widget, fc.tuple(word, word, fc.array(widget, { maxLength: 4 })).map(([title, subtitle, rest]) => ["Screen", { title, body: ["Stack", "Column", [["PageHeader", { title, subtitle, actions: [] }], ...rest]] }])), { minLength: 1, maxLength: 4 }),
   async (trees) => {
     const edits = diffs(trees.slice(1).map((tree, at) => [trees[at], tree]));
@@ -165,7 +165,10 @@ await check(
           if (at > 0) held = TeaideDisplay.patched(held, JSON.parse(JSON.stringify(edits[at - 1])));
           app.ports.trees.send({ step: from + at, patched: held, fresh: JSON.parse(JSON.stringify(trees[at])) });
           await window.painted();
-          found.push(document.getElementById("patched").innerHTML === document.getElementById("fresh").innerHTML);
+          found.push(
+            document.getElementById("patched").innerHTML === document.getElementById("fresh").innerHTML &&
+              document.getElementById("rooted").innerHTML === document.getElementById("rooted-whole").innerHTML,
+          );
         }
         return found;
       },

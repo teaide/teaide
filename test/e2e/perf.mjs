@@ -2,7 +2,7 @@ import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
-import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, cpSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,10 +83,27 @@ const showWidgets = chrome.packed
     }
   : async () => () => page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((item) => /Widgets/.test(item.innerText)).click());
 const pick = await showWidgets();
+// PERF_TRACE=<file> keeps a Chrome trace of the switch (the timeline with JavaScript stacks), for chrome://tracing or
+// the DevTools performance panel; the measure then includes the tracer's own cost.
+if (process.env.PERF_TRACE) await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.stack,v8.execute,disabled-by-default-v8.cpu_profiler", transferMode: "ReturnAsStream" });
 const switching = await measured(async () => {
   await pick();
   await page.waitForTimeout(600);
 });
+if (process.env.PERF_TRACE) {
+  const traced = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
+  await cdp.send("Tracing.end");
+  const { stream } = await traced;
+  let raw = "";
+  for (;;) {
+    const { data, eof } = await cdp.send("IO.read", { handle: stream });
+    raw += data;
+    if (eof) break;
+  }
+  await cdp.send("IO.close", { handle: stream });
+  writeFileSync(process.env.PERF_TRACE, raw);
+  console.log(`the switch's trace: ${process.env.PERF_TRACE}`);
+}
 await page.locator("#w-Counter").scrollIntoViewIfNeeded();
 await page.waitForSelector("#w-Counter cds-button", { timeout: 10000 });
 const { profile } = await cdp.send("Profiler.stop");
