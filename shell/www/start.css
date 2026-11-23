@@ -215,3 +215,4 @@ html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: g
 .st-frame span, .st-frame p { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .st-frame .cds--type-heading-compact-01 { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .st-frame .tone-muted, .st-frame .cds--type-label-01 { color: var(--cds-text-secondary); }
+.st-app-top { display: flex; align-items: center; flex: none; }

@@ -2646,73 +2646,89 @@ view handlers parts arrangement current desktop =
                     else
                         [ Html.span [ class "st-top-count cds--type-label-01" ] [ Html.text (String.fromInt count) ] ]
 
+                topOf head =
+                        case head of
+                            CommandCentre ->
+                                Just
+                                    (Html.div [ class "st-search-host" ]
+                                        [ Html.button [ class "wb-command-centre-field st-search", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
+                                            [ Widget.icon "search" [ class "wb-command-centre-icon" ]
+                                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
+                                            , chips "⌘P"
+                                            ]
+                                        ]
+                                    )
+
+                            ReviewQueue ->
+                                Just
+                                    (Html.button
+                                        [ class "st-top-action"
+                                        , attribute "type" "button"
+                                        , id "queue-action"
+                                        , attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting)
+                                        , attribute "title" ("Waiting for you: " ++ String.fromInt parts.waiting)
+                                        , Html.Events.onClick handlers.queue
+                                        ]
+                                        (Widget.icon "task" [] :: topCount parts.waiting)
+                                    )
+
+                            NoticePanel ->
+                                Just
+                                    (Html.button
+                                        [ class "st-top-action"
+                                        , attribute "type" "button"
+                                        , id "notifications-action"
+                                        , attribute "aria-label" ("Notifications: " ++ String.fromInt parts.unread ++ " unread")
+                                        , attribute "title" "Notifications"
+                                        , Html.Events.onClick handlers.notices
+                                        ]
+                                        (Widget.icon "notification" [] :: topCount parts.unread)
+                                    )
+
+                            People ->
+                                Just (Html.div [ class "wb-people" ] [ parts.people ])
+
+                            LayoutMenu ->
+                                let
+                                    entry label act extra =
+                                        Html.node "cds-menu-item" ([ attribute "label" label, Html.Events.onClick act ] ++ extra) []
+                                in
+                                Just
+                                    (Html.node "cds-menu-button"
+                                        [ attribute "label" "Layout", attribute "kind" "ghost", attribute "size" "sm", attribute "menu-alignment" "bottom-end", class "st-layout-menu", id "layout-menu" ]
+                                        [ Html.node "cds-menu"
+                                            []
+                                            ([ entry ("Reset " ++ layout.name) (arrange [ Reset ]) [ attribute "data-layout-action" "reset" ]
+                                             , entry ("Save " ++ layout.name ++ " as code") handlers.save [ attribute "data-layout-action" "save" ]
+                                             , Html.node "cds-menu-item-divider" [] []
+                                             ]
+                                                ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message [ attribute "data-workspace" title ]) handlers.workspaces
+                                            )
+                                        ]
+                                    )
+
+                            Menu _ ->
+                                Nothing
+
                 top =
-                    List.filterMap
-                        (\head ->
-                            case head of
-                                CommandCentre ->
-                                    Just
-                                        (Html.div [ class "st-search-host" ]
-                                            [ Html.button [ class "wb-command-centre-field st-search", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
-                                                [ Widget.icon "search" [ class "wb-command-centre-icon" ]
-                                                , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
-                                                , chips "⌘P"
-                                                ]
-                                            ]
-                                        )
+                    List.filterMap topOf desktop.header
 
-                                ReviewQueue ->
-                                    Just
-                                        (Html.button
-                                            [ class "st-top-action"
-                                            , attribute "type" "button"
-                                            , id "queue-action"
-                                            , attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting)
-                                            , attribute "title" ("Waiting for you: " ++ String.fromInt parts.waiting)
-                                            , Html.Events.onClick handlers.queue
-                                            ]
-                                            (Widget.icon "task" [] :: topCount parts.waiting)
-                                        )
+                appTop =
+                    List.filterMap topOf
+                        (List.filter
+                            (\head ->
+                                case head of
+                                    ReviewQueue ->
+                                        True
 
-                                NoticePanel ->
-                                    Just
-                                        (Html.button
-                                            [ class "st-top-action"
-                                            , attribute "type" "button"
-                                            , id "notifications-action"
-                                            , attribute "aria-label" ("Notifications: " ++ String.fromInt parts.unread ++ " unread")
-                                            , attribute "title" "Notifications"
-                                            , Html.Events.onClick handlers.notices
-                                            ]
-                                            (Widget.icon "notification" [] :: topCount parts.unread)
-                                        )
+                                    NoticePanel ->
+                                        True
 
-                                People ->
-                                    Just (Html.div [ class "wb-people" ] [ parts.people ])
-
-                                LayoutMenu ->
-                                    let
-                                        entry label act extra =
-                                            Html.node "cds-menu-item" ([ attribute "label" label, Html.Events.onClick act ] ++ extra) []
-                                    in
-                                    Just
-                                        (Html.node "cds-menu-button"
-                                            [ attribute "label" "Layout", attribute "kind" "ghost", attribute "size" "sm", attribute "menu-alignment" "bottom-end", class "st-layout-menu", id "layout-menu" ]
-                                            [ Html.node "cds-menu"
-                                                []
-                                                ([ entry ("Reset " ++ layout.name) (arrange [ Reset ]) [ attribute "data-layout-action" "reset" ]
-                                                 , entry ("Save " ++ layout.name ++ " as code") handlers.save [ attribute "data-layout-action" "save" ]
-                                                 , Html.node "cds-menu-item-divider" [] []
-                                                 ]
-                                                    ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message [ attribute "data-workspace" title ]) handlers.workspaces
-                                                )
-                                            ]
-                                        )
-
-                                Menu _ ->
-                                    Nothing
+                                    _ ->
+                                        False
+                            )
+                            desktop.header
                         )
-                        desktop.header
 
                 facts =
                     Html.div [ class "st-facts", attribute "role" "status", attribute "aria-label" "Status" ]
@@ -2785,6 +2801,7 @@ view handlers parts arrangement current desktop =
                     , face = found.face
                     , form = found.form
                     , top = top
+                    , appTop = appTop
                     , app = app
                     , sections = found.sections
                     , chords = chords

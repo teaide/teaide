@@ -179,7 +179,7 @@ preview session mosaic =
 
 view :
     { event : Event -> msg }
-    -> { mosaic : Mosaic, session : Session, face : String -> Mosaic.Size -> Face msg, form : Form, top : List (Html msg), app : Maybe (App msg), sections : List Section, chords : Encode.Value, said : Html msg }
+    -> { mosaic : Mosaic, session : Session, face : String -> Mosaic.Size -> Face msg, form : Form, top : List (Html msg), appTop : List (Html msg), app : Maybe (App msg), sections : List Section, chords : Encode.Value, said : Html msg }
     -> List (Html msg)
 view config drawn =
     let
@@ -471,6 +471,7 @@ view config drawn =
                 , Html.div [ class "st-app-actions" ] app.actions
                 , Html.span [ class "st-spacer" ] []
                 , drawn.said
+                , Html.div [ class "st-app-top" ] drawn.appTop
                 , case app.pinning of
                     Pinned ->
                         iconButton "pin--filled" "Unpin from Start" (event PinnedShown) [ attribute "data-start-pin" "pinned" ]
