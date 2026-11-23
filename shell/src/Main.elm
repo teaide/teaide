@@ -34,6 +34,8 @@ import Queue
 import Review
 import Task
 import Threads
+import Tiles
+import Tiling
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
 
 
@@ -263,6 +265,7 @@ type alias Model =
     , hosts : Hosts.Model
     , safety : Safety
     , ruled : Fired
+    , tiles : Tiles.Session
     }
 
 
@@ -299,6 +302,7 @@ type Msg
     | Pinned Pin.Msg
     | Followed { screen : String, file : Maybe String }
     | FromCode Code.Msg
+    | FromTiles Tiles.Event
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
     | ShowProblems
@@ -412,17 +416,50 @@ main =
                 ( arrangedNow, commits ) =
                     Maybe.withDefault ( restored, Cmd.none ) (Maybe.map (\change -> rearranged "" [ change ] restored) arranged)
 
+                ( placedNow, placing ) =
+                    case ( before.restoring, Code.revealed before.code == Code.revealed arrangedNow.code, Code.revealed arrangedNow.code ) of
+                        ( Restored, False, Just ( _, key ) ) ->
+                            placeTile ("tab:" ++ key) arrangedNow
+
+                        _ ->
+                            ( arrangedNow, Cmd.none )
+
+                fresh =
+                    List.filter (\diff -> not (List.member diff (pendingDiffs before))) (pendingDiffs placedNow)
+
+                ( stagedNow, staging ) =
+                    case ( before.restoring, fresh, Maybe.andThen (\name -> desktopOf name placedNow) (packName placedNow) ) of
+                        ( Restored, _ :: _, Just desktop ) ->
+                            List.foldl
+                                (\( trigger, run ) ( done, issued ) ->
+                                    case trigger of
+                                        Rules.ChangeStaged ->
+                                            let
+                                                ( next, more ) =
+                                                    update run done
+                                            in
+                                            ( next, Cmd.batch [ issued, more ] )
+
+                                        _ ->
+                                            ( done, issued )
+                                )
+                                ( placedNow, Cmd.none )
+                                desktop.rules
+
+                        _ ->
+                            ( placedNow, Cmd.none )
+
                 ( committed, firings ) =
-                    case arrangedNow.workspace of
+                    case stagedNow.workspace of
                         Packed name ->
-                            case ( Maybe.andThen .tree (Dict.get (deskId name arrangedNow) arrangedNow.board.hosted), arrangedNow.ruled.at == Just (layoutName arrangedNow) ) of
+                            case ( Maybe.andThen .tree (Dict.get (deskId name stagedNow) stagedNow.board.hosted), stagedNow.ruled.at == Just (layoutName stagedNow) ) of
                                 ( Just _, False ) ->
-                                    Maybe.withDefault ( arrangedNow, Cmd.none )
+                                    Maybe.withDefault ( stagedNow, Cmd.none )
                                         (Maybe.map
                                             (\desktop ->
                                                 let
                                                     ( seen, runs ) =
-                                                        Rules.fired (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (Chrome.scene (layoutName arrangedNow) arrangedNow.arranged desktop))) desktop.rules arrangedNow.ruled.seen
+                                                        Rules.fired (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (Chrome.scene (layoutName stagedNow) stagedNow.arranged desktop))) desktop.rules stagedNow.ruled.seen
                                                 in
                                                 List.foldl
                                                     (\run ( model, issued ) ->
@@ -432,20 +469,20 @@ main =
                                                         in
                                                         ( next, Cmd.batch [ issued, more ] )
                                                     )
-                                                    ( { arrangedNow | ruled = { seen = seen, at = Just (layoutName arrangedNow) } }, Cmd.none )
+                                                    ( { stagedNow | ruled = { seen = seen, at = Just (layoutName stagedNow) } }, Cmd.none )
                                                     runs
                                             )
-                                            (desktopOf name arrangedNow)
+                                            (desktopOf name stagedNow)
                                         )
 
                                 _ ->
-                                    ( arrangedNow, Cmd.none )
+                                    ( stagedNow, Cmd.none )
 
                         Builtin ->
-                            ( arrangedNow, Cmd.none )
+                            ( stagedNow, Cmd.none )
             in
             if active == Code.activePath before.code && List.isEmpty closed then
-                ( committed, Cmd.batch [ command, restoring, commits, firings ] )
+                ( committed, Cmd.batch [ command, restoring, commits, placing, staging, firings ] )
 
             else
                 ( { committed
@@ -454,7 +491,7 @@ main =
                         Maybe.withDefault after.recent
                             (Maybe.map (\path -> List.take 30 (("file:" ++ path) :: List.filter (\known -> known /= "file:" ++ path) after.recent)) active)
                   }
-                , Cmd.batch [ command, restoring, commits, firings, send (EditorFocused { path = active }) ]
+                , Cmd.batch [ command, restoring, commits, placing, staging, firings, send (EditorFocused { path = active }) ]
                 )
     in
     Browser.element
@@ -538,6 +575,7 @@ main =
                         else
                             Layered
                   , ruled = { seen = Rules.unseen, at = Nothing }
+                  , tiles = Tiles.idle
                   }
                 , Cmd.none
                 )
@@ -1519,6 +1557,9 @@ update msg model =
         Rearranged layout changes ->
             rearranged layout changes model
 
+        FromTiles event ->
+            tiledEvent event model
+
         SaveLayout ->
             case model.workspace of
                 Packed pack ->
@@ -2010,6 +2051,323 @@ composerKeys model =
             )
 
 
+packName : Model -> Maybe String
+packName model =
+    case model.workspace of
+        Packed name ->
+            Just name
+
+        Builtin ->
+            Nothing
+
+
+pendingDiffs : Model -> List String
+pendingDiffs model =
+    List.filterMap
+        (\pending ->
+            case pending of
+                Review diff ->
+                    Just (Protocol.diffIdToString diff.id)
+
+                _ ->
+                    Nothing
+        )
+        (Board.queue model.board)
+
+
+tiledNow : Model -> Maybe { scene : Chrome.Scene, tiling : Tiling.Tiling, spaces : List Tiles.Space, desktop : Chrome.Desktop Msg }
+tiledNow model =
+    Maybe.andThen
+        (\name ->
+            Maybe.andThen
+                (\desktop ->
+                    Maybe.andThen
+                        (\current ->
+                            case current.layout.frame.center of
+                                Chrome.Tiled spaces ->
+                                    Maybe.map (\tiling -> { scene = current, tiling = tiling, spaces = spaces, desktop = desktop })
+                                        (Chrome.tiling current model.arranged (List.map (\key -> "tab:" ++ key) (List.concatMap .tabs (Code.tabGroups model.code).groups)))
+
+                                Chrome.Opened _ ->
+                                    Nothing
+                        )
+                        (Chrome.scene (layoutName model) model.arranged desktop)
+                )
+                (desktopOf name model)
+        )
+        (packName model)
+
+
+retiled : Chrome.Scene -> Tiling.Tiling -> Tiling.Tiling -> Model -> ( Model, Cmd Msg )
+retiled current before after model =
+    let
+        saved =
+            Tiling.saved after
+
+        tiles =
+            model.tiles
+
+        synced =
+            { model
+                | code =
+                    Maybe.withDefault model.code
+                        (Maybe.map (\key -> Code.select (String.dropLeft 4 key) model.code)
+                            (Maybe.andThen
+                                (\key ->
+                                    if String.startsWith "tab:" key then
+                                        Just key
+
+                                    else
+                                        Nothing
+                                )
+                                (Tiling.focused after)
+                            )
+                        )
+                , tiles = { tiles | urgent = List.filter (\space -> space /= Tiling.number after) tiles.urgent }
+            }
+
+        ( committed, commit ) =
+            if Tiling.saved before == saved then
+                ( synced, Cmd.none )
+
+            else
+                rearranged current.layout.name [ Arrange.Tiled saved ] synced
+    in
+    ( committed
+    , Cmd.batch
+        [ commit
+        , if Tiling.focused before /= Tiling.focused after || Tiling.number before /= Tiling.number after then
+            Maybe.withDefault Cmd.none (Maybe.map (\key -> browser (Encode.object [ ( "action", Encode.string "focus-surface" ), ( "surface", Encode.string key ) ])) (Tiling.focused after))
+
+          else
+            Cmd.none
+        ]
+    )
+
+
+placeTile : String -> Model -> ( Model, Cmd Msg )
+placeTile key model =
+    Maybe.withDefault ( model, Cmd.none )
+        (Maybe.map
+            (\now ->
+                let
+                    tiles =
+                        model.tiles
+
+                    here =
+                        Tiling.current now.tiling
+
+                    replaceable found =
+                        Tiles.kindOf found == Just Tiles.Files || List.any (\each -> "view:" ++ each.id == found && hinting each.shows) now.desktop.views
+
+                    hinting shows =
+                        case shows of
+                            Chrome.HintsView ->
+                                True
+
+                            _ ->
+                                False
+
+                    target =
+                        case ( Tiles.kindOf key, Maybe.andThen (\found -> if replaceable found then Just found else Nothing) here.focused ) of
+                            ( Just Tiles.Files, Just focused ) ->
+                                Just focused
+
+                            ( Just Tiles.Files, Nothing ) ->
+                                List.head (List.filter replaceable here.tiles)
+
+                            _ ->
+                                Nothing
+                in
+                if Tiling.contains key now.tiling then
+                    retiled now.scene now.tiling (Tiling.focus key now.tiling) model
+
+                else
+                    case ( Maybe.andThen (\space -> if space /= here.number then Just space else Nothing) (Tiles.assigned now.spaces key), tiles.opening, target ) of
+                        ( Just space, _, _ ) ->
+                            retiled now.scene now.tiling (Tiling.place space key now.tiling) { model | tiles = { tiles | urgent = space :: List.filter (\other -> other /= space) tiles.urgent } }
+
+                        ( Nothing, Tiles.Spawning, _ ) ->
+                            retiled now.scene now.tiling (Tiling.insert key now.tiling) { model | tiles = { tiles | opening = Tiles.Reusing } }
+
+                        ( Nothing, Tiles.Reusing, Just old ) ->
+                            retiled now.scene now.tiling (Tiling.focus key (Tiling.replace old key now.tiling)) model
+
+                        ( Nothing, Tiles.Reusing, Nothing ) ->
+                            retiled now.scene now.tiling (Tiling.insert key now.tiling) model
+            )
+            (tiledNow model)
+        )
+
+
+tiledEvent : Tiles.Event -> Model -> ( Model, Cmd Msg )
+tiledEvent event model =
+    Maybe.withDefault ( model, Cmd.none )
+        (Maybe.map
+            (\now ->
+                let
+                    tiles =
+                        model.tiles
+
+                    again after =
+                        retiled now.scene now.tiling after model
+
+                    sizes split index =
+                        Arrange.size now.scene.layout.name split (String.fromInt index) model.arranged
+
+                    placed =
+                        Maybe.withDefault [] (Maybe.map (Tiling.rects { x = 0, y = 0, width = 1600, height = 1000 } sizes) (Tiling.tree now.tiling))
+
+                    moved way act =
+                        Maybe.withDefault ( model, Cmd.none ) (Maybe.andThen (\from -> Maybe.map (\to -> again (act to)) (Tiling.toward way placed from)) (Tiling.focused now.tiling))
+
+                    closed key =
+                        let
+                            ( shut, shutting ) =
+                                if String.startsWith "tab:" key then
+                                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\msg -> update (FromCode msg) model) (Code.closing (String.dropLeft 4 key) model.code))
+
+                                else
+                                    ( model, Cmd.none )
+
+                            ( done, more ) =
+                                retiled now.scene now.tiling (Tiling.close key now.tiling) shut
+                        in
+                        ( done, Cmd.batch [ shutting, more ] )
+                in
+                case event of
+                    Tiles.Focused key ->
+                        again (Tiling.focus key now.tiling)
+
+                    Tiles.Dropped dragged onto edge ->
+                        again
+                            (case edge of
+                                Tiles.Middle ->
+                                    Tiling.swap onto (Tiling.focus dragged now.tiling)
+
+                                Tiles.Before ->
+                                    Tiling.moveBeside dragged onto Tiling.Before now.tiling
+
+                                Tiles.After ->
+                                    Tiling.moveBeside dragged onto Tiling.After now.tiling
+                            )
+
+                    Tiles.Closed key ->
+                        closed key
+
+                    Tiles.Sent key space ->
+                        again (Tiling.send space (Tiling.focus key now.tiling))
+
+                    Tiles.LeaderPressed ->
+                        ( { model | tiles = { tiles | leading = Tiles.Armed } }, Cmd.none )
+
+                    Tiles.LeaderDone ->
+                        ( { model | tiles = { tiles | leading = Tiles.Idle } }, Cmd.none )
+
+                    Tiles.LeaderKey key modifiers ->
+                        let
+                            chord =
+                                { key = key
+                                , modifiers =
+                                    Chrome.Leader
+                                        :: List.filterMap
+                                            (\( name, modifier ) ->
+                                                if List.member name modifiers then
+                                                    Just modifier
+
+                                                else
+                                                    Nothing
+                                            )
+                                            [ ( "mod", Chrome.Mod ), ( "shift", Chrome.Shift ), ( "alt", Chrome.Alt ) ]
+                                }
+
+                            unled =
+                                { model | tiles = { tiles | leading = Tiles.Idle } }
+                        in
+                        Maybe.withDefault ( unled, Cmd.none ) (Maybe.map (\run -> update run unled) (Chrome.pressed chord now.scene.layout.name now.desktop))
+
+                    Tiles.Arranged op ->
+                        case op of
+                            Tiling.FocusTile way ->
+                                moved way (\to -> Tiling.focus to now.tiling)
+
+                            Tiling.SwapTile way ->
+                                moved way (\to -> Tiling.swap to now.tiling)
+
+                            Tiling.ResizeTile way ->
+                                ( model
+                                , Maybe.withDefault Cmd.none
+                                    (Maybe.andThen
+                                        (\from ->
+                                            Maybe.andThen
+                                                (\tree ->
+                                                    Maybe.map
+                                                        (\nudged -> browser (Encode.object [ ( "action", Encode.string "nudge" ), ( "split", Encode.string nudged.split ), ( "handle", Encode.int nudged.handle ), ( "by", Encode.int nudged.by ) ]))
+                                                        (Tiling.nudge way 32 tree from)
+                                                )
+                                                (Tiling.tree now.tiling)
+                                        )
+                                        (Tiling.focused now.tiling)
+                                    )
+                                )
+
+                            Tiling.ShowSpace space ->
+                                again (Tiling.show space now.tiling)
+
+                            Tiling.SendToSpace space ->
+                                again (Tiling.send space now.tiling)
+
+                            Tiling.PromoteTile ->
+                                again (Tiling.promote now.tiling)
+
+                            Tiling.StepTile by ->
+                                again (Tiling.step by now.tiling)
+
+                            Tiling.LayTiles tiler ->
+                                again (Tiling.lay tiler now.tiling)
+
+                            Tiling.NextLayout ->
+                                again (Tiling.nextLayout now.tiling)
+
+                            Tiling.ToggleMonocle ->
+                                again (Tiling.monocle now.tiling)
+
+                            Tiling.TurnTiles ->
+                                again (Tiling.turn now.tiling)
+
+                            Tiling.CloseTile ->
+                                Maybe.withDefault ( model, Cmd.none ) (Maybe.map closed (Tiling.focused now.tiling))
+
+                            Tiling.Spawn viewId ->
+                                let
+                                    taken =
+                                        List.concatMap .tiles (Tiling.spaces now.tiling)
+
+                                    instance =
+                                        List.head
+                                            (List.filter (\key -> not (List.member key taken))
+                                                (("view:" ++ viewId) :: List.map (\count -> "view:" ++ viewId ++ "~" ++ String.fromInt count) (List.range 2 99))
+                                            )
+                                in
+                                Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\key -> again (Tiling.insert key now.tiling)) instance)
+
+                            Tiling.NewTile prefix ->
+                                summoned prefix { model | tiles = { tiles | opening = Tiles.Spawning } }
+            )
+            (tiledNow model)
+        )
+
+
+centerRefs : Chrome.Center -> List Widget.Ref
+centerRefs center =
+    case center of
+        Chrome.Opened refs ->
+            refs
+
+        Chrome.Tiled spaces ->
+            List.concatMap .refs spaces
+
+
 packId : String -> String
 packId name =
     String.concat (List.map (\part -> String.toUpper (String.left 1 part) ++ String.dropLeft 1 part) (String.split "-" name))
@@ -2132,93 +2490,118 @@ reopened desktop model =
                     ( next, Cmd.batch [ commands, more ] )
                 )
                 ( { model | restoring = Restored }, Cmd.none )
-                (Maybe.withDefault [] (Maybe.map (\current -> current.layout.frame.center) (Chrome.scene (layoutName model) model.arranged desktop)))
+                (Maybe.withDefault [] (Maybe.map (\current -> centerRefs current.layout.frame.center) (Chrome.scene (layoutName model) model.arranged desktop)))
 
 
 acted : Widget.Act -> Model -> ( Model, Cmd Msg )
 acted act model =
-    let
-        arranging changesOf =
-            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (changesOf current) model) (sceneOf model))
-    in
-    case act of
-        Widget.ShowView viewId ->
-            Maybe.withDefault (arranging (Chrome.showing viewId))
-                (Maybe.map (\ref -> acted (Widget.OpenRef ref) model)
-                    (Maybe.andThen
-                        (\name -> Maybe.andThen (Chrome.opening viewId) (desktopOf name model))
-                        (case model.workspace of
-                            Packed name ->
-                                Just name
+    case ( act, tiledNow model ) of
+        ( Widget.ShowView viewId, Just now ) ->
+            Maybe.withDefault (retiled now.scene now.tiling (Tiling.insert ("view:" ++ viewId) now.tiling) model)
+                (Maybe.map (\ref -> acted (Widget.OpenRef ref) model) (Chrome.opening viewId now.desktop))
 
-                            Builtin ->
-                                Nothing
-                        )
-                    )
-                )
+        ( Widget.HideView viewId, Just now ) ->
+            retiled now.scene now.tiling (Tiling.close ("view:" ++ viewId) now.tiling) model
 
-        Widget.HideView viewId ->
-            arranging (Chrome.hiding viewId)
+        ( Widget.ToggleView key, Just now ) ->
+            if List.member ("view:" ++ key) (Tiling.current now.tiling).tiles then
+                retiled now.scene now.tiling (Tiling.close ("view:" ++ key) now.tiling) model
 
-        Widget.ToggleView key ->
-            arranging (\current -> Chrome.toggling key current model.arranged)
+            else
+                retiled now.scene now.tiling (Tiling.insert ("view:" ++ key) now.tiling) model
 
-        Widget.OpenRef ref ->
-            case ref of
-                Widget.FileRef path ->
-                    update (OpenFile path Nothing Nothing) model
-
-                Widget.LineRef path line ->
-                    update (OpenFile path (Just line) Nothing) model
-
-                Widget.ReviewRef diff ->
-                    ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
-
-                Widget.HostedRef name ->
-                    ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
-
-                Widget.BoardRef ->
-                    ( { model | code = Code.openDocument "board" model.code }, Cmd.none )
-
-                Widget.GalleryRef ->
-                    ( { model | code = Code.openDocument "gallery" model.code }, Cmd.none )
-
-                Widget.ProjectsRef ->
-                    let
-                        ( hosts, commands ) =
-                            Hosts.opened model.hosts
-                    in
-                    ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
-
-        Widget.OpenPalette prefix ->
-            summoned prefix model
-
-        Widget.Choose host item ->
-            rearranged "" [ Arrange.Picked host item ] model
-
-        Widget.SwitchLayout name ->
+        _ ->
             let
-                switched =
-                    rearranged "" [ Arrange.Picked "layout" name ] model
-
-                entered =
-                    case model.workspace of
-                        Packed pack ->
-                            Maybe.withDefault [] (Maybe.map (\current -> current.layout.frame.center) (Maybe.andThen (Chrome.scene name model.arranged) (desktopOf pack model)))
-
-                        Builtin ->
-                            []
+                arranging changesOf =
+                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (changesOf current) model) (sceneOf model))
             in
-            List.foldl
-                (\ref ( done, commands ) ->
+            case act of
+                Widget.ShowView viewId ->
+                    Maybe.withDefault (arranging (Chrome.showing viewId))
+                        (Maybe.map (\ref -> acted (Widget.OpenRef ref) model)
+                            (Maybe.andThen
+                                (\name -> Maybe.andThen (Chrome.opening viewId) (desktopOf name model))
+                                (case model.workspace of
+                                    Packed name ->
+                                        Just name
+
+                                    Builtin ->
+                                        Nothing
+                                )
+                            )
+                        )
+
+                Widget.HideView viewId ->
+                    arranging (Chrome.hiding viewId)
+
+                Widget.ToggleView key ->
+                    arranging (\current -> Chrome.toggling key current model.arranged)
+
+                Widget.OpenRef ref ->
+                    case ref of
+                        Widget.FileRef path ->
+                            update (OpenFile path Nothing Nothing) model
+
+                        Widget.LineRef path line ->
+                            update (OpenFile path (Just line) Nothing) model
+
+                        Widget.ReviewRef diff ->
+                            ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
+
+                        Widget.HostedRef name ->
+                            ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
+
+                        Widget.BoardRef ->
+                            ( { model | code = Code.openDocument "board" model.code }, Cmd.none )
+
+                        Widget.GalleryRef ->
+                            ( { model | code = Code.openDocument "gallery" model.code }, Cmd.none )
+
+                        Widget.NewestReviewRef ->
+                            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\diff -> acted (Widget.OpenRef (Widget.ReviewRef diff)) model) (List.head (List.reverse (pendingDiffs model))))
+
+                        Widget.ProjectsRef ->
+                            let
+                                ( hosts, commands ) =
+                                    Hosts.opened model.hosts
+                            in
+                            ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
+
+                Widget.OpenPalette prefix ->
+                    summoned prefix model
+
+                Widget.Lead ->
+                    ( model, Cmd.none )
+
+                Widget.Arranging op ->
+                    tiledEvent (Tiles.Arranged op) model
+
+                Widget.Choose host item ->
+                    rearranged "" [ Arrange.Picked host item ] model
+
+                Widget.SwitchLayout name ->
                     let
-                        ( next, more ) =
-                            acted (Widget.OpenRef ref) done
+                        switched =
+                            rearranged "" [ Arrange.Picked "layout" name ] model
+
+                        entered =
+                            case model.workspace of
+                                Packed pack ->
+                                    Maybe.withDefault [] (Maybe.map (\current -> centerRefs current.layout.frame.center) (Maybe.andThen (Chrome.scene name model.arranged) (desktopOf pack model)))
+
+                                Builtin ->
+                                    []
                     in
-                    ( next, Cmd.batch [ commands, more ] )
-                )
-                switched
-                entered
+                    List.foldl
+                        (\ref ( done, commands ) ->
+                            let
+                                ( next, more ) =
+                                    acted (Widget.OpenRef ref) done
+                            in
+                            ( next, Cmd.batch [ commands, more ] )
+                        )
+                        switched
+                        entered
 
 
 ruling : Board -> Widget.Ruling -> Html Msg
@@ -2447,6 +2830,17 @@ packView model name toasting =
                                 editing =
                                     Code.workbench FromCode documents model.code
 
+                                tiledCode =
+                                    Code.tiled FromCode documents model.code
+
+                                tiling =
+                                    case layout.frame.center of
+                                        Chrome.Tiled _ ->
+                                            Chrome.tiling current model.arranged (List.map (\key -> "tab:" ++ key) (List.concatMap .tabs (Code.tabGroups model.code).groups))
+
+                                        Chrome.Opened _ ->
+                                            Nothing
+
                                 docked =
                                     Code.docked FromCode model.code
                             in
@@ -2458,9 +2852,62 @@ packView model name toasting =
                                 , queue = OpenQueue 0
                                 , notices = Toggled
                                 , quieted = Quieted
+                                , tiles = FromTiles
+                                , workspaces =
+                                    List.filterMap
+                                        (\( title, workspace ) ->
+                                            if workspace == model.workspace then
+                                                Nothing
+
+                                            else
+                                                Just ( title, Pressing (Invoke (Workspaces workspace)) )
+                                        )
+                                        [ ( "Classic IDE", Packed "classic-ide" ), ( "Tiled", Packed "tiled" ), ( "Built-in screens", Builtin ) ]
                                 }
                                 { editors = editing.area
-                                , surfaces = editing.surfaces
+                                , surfaces =
+                                    case tiling of
+                                        Just _ ->
+                                            tiledCode.surfaces
+
+                                        Nothing ->
+                                            editing.surfaces
+                                , tiled =
+                                    Maybe.map
+                                        (\found ->
+                                            { tiling = found
+                                            , documents =
+                                                \key ->
+                                                    Maybe.map
+                                                        (\tab ->
+                                                            { title = tab.title
+                                                            , icon = tab.icon
+                                                            , detail = tab.detail
+                                                            , mark =
+                                                                case tab.shown of
+                                                                    Code.Plain ->
+                                                                        Tiles.Clean
+
+                                                                    Code.Unsaved ->
+                                                                        Tiles.Dirty
+
+                                                                    Code.Locked ->
+                                                                        Tiles.ReadOnly
+                                                            , actions = []
+                                                            }
+                                                        )
+                                                        (tiledCode.tiles key)
+                                            , session = model.tiles
+                                            , form =
+                                                case model.form of
+                                                    Protocol.PhoneForm ->
+                                                        Tiles.Narrow
+
+                                                    _ ->
+                                                        Tiles.Wide
+                                            }
+                                        )
+                                        tiling
                                 , evidence = Review.evidence model.board active
                                 , board = boardCanvas
                                 , threads = Threads.pane FromThreads model.threads
@@ -2772,6 +3219,17 @@ perform action model =
                 ]
             )
 
+        ( Packed _, Arranged grouping ) ->
+            case ( grouping, tiledNow model ) of
+                ( Code.FocusGroup space, Just _ ) ->
+                    tiledEvent (Tiles.Arranged (Tiling.ShowSpace space)) model
+
+                ( _, Just _ ) ->
+                    ( model, Cmd.none )
+
+                ( _, Nothing ) ->
+                    performed action model
+
         ( Packed _, Navigate (OnScreen widget) ) ->
             acted (Widget.OpenRef (Widget.HostedRef (widgetIdToString widget))) model
 
@@ -3063,6 +3521,7 @@ paletteContext model =
         , command "replace-in-files" "Replace in files" "" (InFiles ReplaceField)
         , command "reopen-editor" "Reopen closed editor" "⌘⇧T" Reopen
         , command "workspace-classic" "Switch workspace: Classic IDE pack" "" (Workspaces (Packed "classic-ide"))
+        , command "workspace-tiled" "Switch workspace: Tiled pack" "" (Workspaces (Packed "tiled"))
         , command "workspace-builtin" "Switch workspace: built-in screens" "" (Workspaces Builtin)
         , command "agents" "Show Agents" "" (Navigate OnBoard)
         , command "widgets" "Show Widgets" "" (Navigate OnWidgets)

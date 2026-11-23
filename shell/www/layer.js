@@ -5,6 +5,9 @@
 // keeps its state (undo, selection, scroll, language server, terminal session). A surface whose slot is gone or hidden
 // is hidden, not destroyed. Positions are written in the same frame: in the ResizeObserver's callback when a slot
 // resizes (a sash drag), and in a microtask after Elm adds, moves or hides slots.
+// A pointer or the focus entering a surface says `surface-focus` {surface} on the layer (a tiled centre focuses that
+// tile); `focus(key)` puts the keyboard's focus into a surface once it is placed: the editor's text, the terminal's
+// input, else the surface itself.
 // <x-float> is a view floating over the workbench: its header moves it and its grip resizes it at frame rate, and
 // letting go tells the shell once, with float-moved {x, y, width, height}.
 globalThis.TeaideLayer = (() => {
@@ -67,7 +70,21 @@ globalThis.TeaideLayer = (() => {
     if (slots.get(key)?.size === 0) slots.delete(key);
   };
 
-  return { placement, slots, layers, schedule, resizes, register, unregister, placeAll };
+  const focus = (key) =>
+    requestAnimationFrame(() => {
+      for (const layer of layers) {
+        const surface = [...layer.children].find((found) => found.dataset.surface === key);
+        if (!surface || surface.dataset.placed !== "here" || surface.contains(document.activeElement)) continue;
+        const inner = surface.querySelector(".cm-content, .xterm-helper-textarea, textarea, input");
+        if (inner) inner.focus({ preventScroll: true });
+        else {
+          if (!surface.hasAttribute("tabindex")) surface.setAttribute("tabindex", "-1");
+          surface.focus({ preventScroll: true });
+        }
+      }
+    });
+
+  return { placement, slots, layers, schedule, resizes, register, unregister, placeAll, focus };
 })();
 
 customElements.define(
@@ -75,6 +92,15 @@ customElements.define(
   class extends HTMLElement {
     connectedCallback() {
       globalThis.TeaideLayer.layers.add(this);
+      if (!this.telling) {
+        this.telling = (event) => {
+          const surface = event.target.closest?.("[data-surface]");
+          if (surface && surface.parentElement === this)
+            this.dispatchEvent(new CustomEvent("surface-focus", { detail: { surface: surface.dataset.surface }, bubbles: true }));
+        };
+        this.addEventListener("pointerdown", this.telling, true);
+        this.addEventListener("focusin", this.telling, true);
+      }
       this.watching ??= new MutationObserver(() => globalThis.TeaideLayer.schedule());
       this.watching.observe(this, { childList: true });
       globalThis.TeaideLayer.resizes?.observe(this);

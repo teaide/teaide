@@ -165,6 +165,11 @@ app.ports.browser.subscribe(async (order) => {
       tell({ tag: "notified", target: order.target });
       shown.close?.();
     };
+  } else if (order.action === "focus-surface") {
+    globalThis.TeaideLayer?.focus(order.surface);
+  } else if (order.action === "nudge") {
+    const split = [...document.querySelectorAll("x-split[data-split]")].find((found) => found.dataset.split === order.split);
+    split?.dispatchEvent(new CustomEvent("split-nudge", { detail: { handle: order.handle, by: order.by } }));
   } else if (order.action === "command") {
     const editor = document.querySelector(order.selector);
     if (editor !== null) editor.command = { stamp: Date.now(), name: order.name };

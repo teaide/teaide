@@ -314,3 +314,65 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 @keyframes wb-said { 0%, 98.6% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 /* On a narrower window the message takes the room of the widget and token counts while it shows */
 @media (max-width: 80rem) { .wb-status-trailing:has(.wb-status-message) > :is([data-status="widgets"], [data-status="tokens"]) { display: none; } }
+
+/* The tiled preset (Desktop.Tiles): no header and no rail; the centre is a tiling of equal tiles, each a 24 px title
+   bar over its surface's slot, split by the same 1 px hairlines; the focused tile has a 1 px $border-interactive edge
+   and a 2 px one atop its bar, drawn over its surface. The status line is the only bar. */
+.wb.wb-headless { grid-template-rows: minmax(0, 1fr) var(--cds-spacing-06); }
+:root:has(.wb-headless) .wb-palette { inset-block-start: var(--cds-spacing-07); }
+.wb-tiles { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-background); anchor-name: --wb-editors; }
+.wb-tiles > * { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
+.wb-tile-pane { background: var(--cds-layer-01); }
+.wb-tile { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; min-inline-size: 0; background: var(--cds-layer-01); }
+.wb-tile-bar { flex: none; display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--cds-spacing-06); padding-inline-start: var(--cds-spacing-04); background: var(--cds-background); border-block-end: 1px solid var(--wb-line); color: var(--cds-text-secondary); cursor: grab; user-select: none; min-inline-size: 0; }
+.wb-tile-focused > .wb-tile-bar { color: var(--cds-text-primary); box-shadow: inset 0 2px 0 var(--cds-border-interactive); }
+.wb-tile-icon { flex: none; color: var(--cds-icon-secondary); }
+.wb-tile-focused .wb-tile-icon { color: var(--cds-icon-primary); }
+.wb-tile-title { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-tile-dirty { flex: none; color: var(--cds-icon-secondary); }
+.wb-tile-detail { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-helper); }
+.wb-tile-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
+.wb-tile:not(.wb-tile-focused):not(:hover) .wb-tile-button { opacity: 0; }
+.wb-tile-button:focus-within { opacity: 1; }
+.wb-tile-edge { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.wb-tile-focused > .wb-tile-edge { box-shadow: inset 0 0 0 1px var(--cds-border-interactive); }
+/* Dropping a tile: zones over every tile while one is dragged, its middle swaps, its edges put it beside */
+.wb-tile-drops { position: absolute; inset: var(--cds-spacing-06) 0 0; z-index: 5; display: none; }
+:root[data-dragging="tile"] .wb-tile-drops { display: block; }
+.wb-tile-drop { position: absolute; }
+.wb-tile-drop-middle { inset: 25%; }
+.wb-tile-drop-left { inset-block: 0; inset-inline-start: 0; inline-size: 25%; }
+.wb-tile-drop-right { inset-block: 0; inset-inline-end: 0; inline-size: 25%; }
+.wb-tile-drop-top { inset-inline: 25%; inset-block-start: 0; block-size: 25%; }
+.wb-tile-drop-bottom { inset-inline: 25%; inset-block-end: 0; block-size: 25%; }
+.wb-tile-drop[data-drop-target] { background: var(--cds-highlight); box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
+/* Monocle and a phone: one tile at a time under a strip of the workspace's tiles */
+.wb-tiles-monocle { display: flex; flex-direction: column; min-block-size: 0; }
+.wb-tile-switcher { flex: none; overflow-x: auto; background: var(--cds-background); border-block-end: 1px solid var(--wb-line); }
+.wb-tiles-empty, .wb-view > .wb-hints { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cds-spacing-05); color: var(--cds-text-helper); }
+.wb-tiles-empty { background: var(--cds-layer-01); }
+.wb-tiles-empty > p { margin: 0; color: var(--cds-text-secondary); }
+.wb-view > .wb-hints { min-block-size: 100%; padding: var(--cds-spacing-05); box-sizing: border-box; }
+.wb-hints .wb-watermark-row { gap: var(--cds-spacing-09); }
+/* The status line's workspaces: a tag each, the current one selected, a dot on one something landed on */
+.wb-tags { display: flex; align-items: stretch; min-inline-size: 0; }
+.wb-tag { position: relative; }
+.wb-tag-number { font-family: var(--cds-code-01-font-family); }
+.wb-tag-name { color: var(--cds-text-secondary); }
+.wb-tag-current { background: var(--cds-background-selected); color: var(--cds-text-primary); box-shadow: inset 0 -2px 0 var(--cds-border-interactive); }
+.wb-tag-current .wb-tag-name { color: var(--cds-text-primary); }
+.wb-tag-empty:not(.wb-tag-current) { color: var(--cds-text-disabled); }
+.wb-tag-urgent { inline-size: var(--cds-spacing-03); block-size: var(--cds-spacing-03); border-radius: 50%; background: var(--cds-support-warning); }
+.wb-tag[data-drop-target] { box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
+.wb-tiling-menu { align-self: center; flex: none; }
+.wb-tile-focus { min-inline-size: 0; max-inline-size: 24rem; }
+.wb-tile-focus > span { overflow: hidden; text-overflow: ellipsis; }
+.wb-status-commands .wb-keys { margin-inline-start: var(--cds-spacing-02); }
+/* The leader's next keys (which-key), over the tiles' bottom, while the leader waits */
+.wb-which-key { position: absolute; inset-block-end: var(--cds-spacing-05); inset-inline-start: 50%; transform: translateX(-50%); z-index: 6; display: grid; grid-template-columns: repeat(3, minmax(0, auto)); gap: var(--cds-spacing-02) var(--cds-spacing-06); max-inline-size: calc(100% - 2 * var(--cds-spacing-05)); padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); color: var(--cds-text-primary); border: 1px solid var(--cds-border-subtle-01); box-shadow: 0 var(--cds-spacing-01) var(--cds-spacing-03) rgb(0 0 0 / 30%); }
+.wb-which-key-title { grid-column: 1 / -1; margin: 0; color: var(--cds-text-secondary); }
+.wb-which-key-row { display: flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; white-space: nowrap; }
+@media (max-width: 64rem) { .wb-which-key { grid-template-columns: repeat(2, minmax(0, auto)); } }
+@media (max-width: 40rem) { .wb-which-key { grid-template-columns: minmax(0, auto); } .wb-tag-name { display: none; } }
+.wb-hints .wb-watermark-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); column-gap: var(--cds-spacing-09); inline-size: min(100%, 44rem); }
+.wb-tiling-menu { --cds-link-primary: var(--cds-text-secondary); --cds-link-primary-hover: var(--cds-text-primary); }

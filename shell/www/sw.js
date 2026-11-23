@@ -9,7 +9,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(shell)
-      .then((cache) => cache.addAll(["./", "index.html", "main.js", "display.js", "layer.js", "connect.js", "kit.js", "kit.css", "shell.css", "mobile.css", "manifest.webmanifest", "icons/icon-192.png"]))
+      .then((cache) => cache.addAll(["./", "index.html", "main.js", "display.js", "layer.js", "leader.js", "connect.js", "kit.js", "kit.css", "shell.css", "mobile.css", "manifest.webmanifest", "icons/icon-192.png"]))
       .catch(() => null)
       .then(() => self.skipWaiting()),
   );

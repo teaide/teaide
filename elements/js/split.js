@@ -1,5 +1,5 @@
-// The DOM side of x-split: a shadow root of slots and sashes, pointer and key input on the sashes, and the box's
-// size. The sizes themselves come from elements/x_split.ml (Geometry.Split), so a drag never leaves the page.
+// The DOM side of x-split: a shadow root of slots and sashes, pointer and key input on the sashes, a `split-nudge`
+// {handle, by} event that moves a sash as a key on it would (a tiled centre's keyboard resize), and the box's size. The sizes themselves come from elements/x_split.ml (Geometry.Split), so a drag never leaves the page.
 
 const style = `
 :host { display: flex; min-inline-size: 0; min-block-size: 0; overflow: hidden; position: relative; }
@@ -127,9 +127,17 @@ export const watch = (host, resized, dragged) => {
   root.addEventListener("pointerup", close);
   root.addEventListener("pointercancel", close);
   root.addEventListener("keydown", key);
+  const nudge = (event) => {
+    const handle = Number(event.detail?.handle);
+    const by = Math.round(Number(event.detail?.by));
+    if (!Number.isFinite(handle) || !Number.isFinite(by) || handle < 0) return;
+    dragged(handle, 0, 0);
+    dragged(handle, by, 2);
+  };
+  host.addEventListener("split-nudge", nudge);
   const observer = new ResizeObserver(() => resized());
   observer.observe(host);
-  return { observer, open, move, close, key };
+  return { observer, open, move, close, key, nudge };
 };
 
 export const unwatch = (host, watching) => {
@@ -140,4 +148,5 @@ export const unwatch = (host, watching) => {
   root?.removeEventListener("pointerup", watching.close);
   root?.removeEventListener("pointercancel", watching.close);
   root?.removeEventListener("keydown", watching.key);
+  host.removeEventListener("split-nudge", watching.nudge);
 };

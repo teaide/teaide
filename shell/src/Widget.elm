@@ -11,6 +11,7 @@ import Board exposing (Hosted)
 import Dict exposing (Dict)
 import Markdown
 import Patch
+import Tiling
 
 
 type Direction
@@ -269,7 +270,7 @@ type alias Compositor msg =
     }
 
 
-{-| What the shell does at once when the person presses something: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout.
+{-| What the shell does at once when the person presses something: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, wait for a leader sequence's next key, arrange the tiles of a tiled centre.
 -}
 type Act
     = ShowView String
@@ -279,6 +280,8 @@ type Act
     | OpenPalette String
     | SwitchLayout String
     | Choose String String
+    | Lead
+    | Arranging Tiling.Op
 
 
 {-| Something the shell can open as a document: a file, a line, a review, a widget, or one of the shell's places.
@@ -287,6 +290,7 @@ type Ref
     = FileRef String
     | LineRef String Int
     | ReviewRef String
+    | NewestReviewRef
     | HostedRef String
     | BoardRef
     | GalleryRef
@@ -3121,11 +3125,118 @@ actionOf wiring path =
 
         named make =
             Decode.index 1 Decode.string |> Decode.andThen (\name -> local (make name))
+
+        toward =
+            Decode.string
+                |> Decode.andThen
+                    (\way ->
+                        case way of
+                            "Leftward" ->
+                                Decode.succeed Tiling.Leftward
+
+                            "Rightward" ->
+                                Decode.succeed Tiling.Rightward
+
+                            "Upward" ->
+                                Decode.succeed Tiling.Upward
+
+                            "Downward" ->
+                                Decode.succeed Tiling.Downward
+
+                            _ ->
+                                Decode.fail ("unknown direction " ++ way)
+                    )
+
+        arrangement =
+            Decode.oneOf
+                [ Decode.string
+                    |> Decode.andThen
+                        (\tag ->
+                            case tag of
+                                "PromoteTile" ->
+                                    Decode.succeed Tiling.PromoteTile
+
+                                "NextLayout" ->
+                                    Decode.succeed Tiling.NextLayout
+
+                                "ToggleMonocle" ->
+                                    Decode.succeed Tiling.ToggleMonocle
+
+                                "TurnTiles" ->
+                                    Decode.succeed Tiling.TurnTiles
+
+                                "CloseTile" ->
+                                    Decode.succeed Tiling.CloseTile
+
+                                _ ->
+                                    Decode.fail ("unknown arrangement " ++ tag)
+                        )
+                , Decode.index 0 Decode.string
+                    |> Decode.andThen
+                        (\tag ->
+                            case tag of
+                                "FocusTile" ->
+                                    Decode.map Tiling.FocusTile (Decode.index 1 toward)
+
+                                "SwapTile" ->
+                                    Decode.map Tiling.SwapTile (Decode.index 1 toward)
+
+                                "ResizeTile" ->
+                                    Decode.map Tiling.ResizeTile (Decode.index 1 toward)
+
+                                "ShowSpace" ->
+                                    Decode.map Tiling.ShowSpace (Decode.index 1 Decode.int)
+
+                                "SendToSpace" ->
+                                    Decode.map Tiling.SendToSpace (Decode.index 1 Decode.int)
+
+                                "StepTile" ->
+                                    Decode.map Tiling.StepTile (Decode.index 1 Decode.int)
+
+                                "Lay" ->
+                                    Decode.index 1 Decode.string
+                                        |> Decode.andThen
+                                            (\tiler ->
+                                                case tiler of
+                                                    "Dwindle" ->
+                                                        Decode.succeed (Tiling.LayTiles Tiling.Dwindle)
+
+                                                    "Master" ->
+                                                        Decode.succeed (Tiling.LayTiles Tiling.Master)
+
+                                                    _ ->
+                                                        Decode.succeed (Tiling.LayTiles Tiling.Even)
+                                            )
+
+                                "Spawn" ->
+                                    Decode.map Tiling.Spawn (Decode.index 1 Decode.string)
+
+                                "NewTile" ->
+                                    Decode.map Tiling.NewTile (Decode.index 1 Decode.string)
+
+                                _ ->
+                                    Decode.fail ("unknown arrangement " ++ tag)
+                        )
+                ]
     in
-    Decode.index 0 Decode.string
-        |> Decode.andThen
+    Decode.oneOf
+        [ Decode.string
+            |> Decode.andThen
+                (\tag ->
+                    case tag of
+                        "Lead" ->
+                            local Lead
+
+                        _ ->
+                            Decode.fail ("unknown action " ++ tag)
+                )
+        , Decode.index 0 Decode.string
+            |> Decode.andThen
             (\tag ->
                 case tag of
+                    "Arrange" ->
+                        Decode.index 1 arrangement |> Decode.andThen (\arranged -> local (Arranging arranged))
+
                     "Tell" ->
                         Decode.succeed (Just (hooks.press wiring.widget (path ++ [ Encode.int 1 ])))
 
@@ -3154,6 +3265,7 @@ actionOf wiring path =
                     _ ->
                         Decode.fail ("unknown action " ++ tag)
             )
+        ]
 
 
 refOf : Decode.Decoder Ref
@@ -3171,6 +3283,9 @@ refOf =
 
                         "Projects" ->
                             Decode.succeed ProjectsRef
+
+                        "NewestReview" ->
+                            Decode.succeed NewestReviewRef
 
                         _ ->
                             Decode.fail ("unknown place " ++ place)

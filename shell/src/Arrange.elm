@@ -1,12 +1,13 @@
-module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, picked, placed, placements, size, visibility)
+module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, picked, placed, placements, size, tiled, visibility)
 
-{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
+{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane, a tiled centre's workspaces) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
 -}
 
 import Dict exposing (Dict)
 import Json.Encode as Encode
 import Placement
-import Protocol exposing (Command(..), DeviceForm, FramePane, LayoutChange(..), LayoutFold(..), LayoutPlace(..), ViewedMark(..))
+import Protocol exposing (Command(..), DeviceForm, FramePane, LayoutChange(..), LayoutFold(..), LayoutPlace(..), TileAxis(..), TileZoom(..), Tiler(..), ViewedMark(..))
+import Tiling
 
 
 {-| Whether a dock or a pane shows.
@@ -30,6 +31,7 @@ type alias Sheet =
     , marks : Dict String (List String)
     , placed : Dict String Placement.Place
     , maximized : Maybe FramePane
+    , tiled : Maybe Tiling.Saved
     }
 
 
@@ -56,6 +58,7 @@ type Change
     | Maximized FramePane
     | Restored
     | Reset
+    | Tiled Tiling.Saved
 
 
 empty : Arrangement
@@ -67,7 +70,7 @@ apply : String -> Change -> Arrangement -> Arrangement
 apply layout change arrangement =
     let
         blank =
-            { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty, placed = Dict.empty, maximized = Nothing }
+            { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty, placed = Dict.empty, maximized = Nothing, tiled = Nothing }
 
         sheet edit =
             { arrangement | sheets = Dict.insert layout (edit (Maybe.withDefault blank (Dict.get layout arrangement.sheets))) arrangement.sheets }
@@ -117,6 +120,9 @@ apply layout change arrangement =
         Arranged arranged ->
             { arrangement | documents = Just arranged }
 
+        Tiled saved ->
+            sheet (\found -> { found | tiled = Just saved })
+
 
 kept : String -> String -> Arrangement -> Encode.Value
 kept layout split arrangement =
@@ -149,6 +155,11 @@ placements layout arrangement =
 placed : String -> String -> Arrangement -> Maybe Placement.Place
 placed layout view arrangement =
     Maybe.andThen (\found -> Dict.get view found.placed) (Dict.get layout arrangement.sheets)
+
+
+tiled : String -> Arrangement -> Maybe Tiling.Saved
+tiled layout arrangement =
+    Maybe.andThen .tiled (Dict.get layout arrangement.sheets)
 
 
 maximized : String -> Arrangement -> Maybe FramePane
@@ -209,6 +220,47 @@ commit at changes =
 
                         Reset ->
                             LayoutReset
+
+                        Tiled saved ->
+                            LayoutTiled
+                                { spaces =
+                                    List.map
+                                        (\space ->
+                                            let
+                                                ( tiler, axis, zoom ) =
+                                                    case space.layout of
+                                                        Tiling.Tiled laid along ->
+                                                            ( laid, along, TilesLaid )
+
+                                                        Tiling.Monocle laid along ->
+                                                            ( laid, along, TilesMonocle )
+                                            in
+                                            { space = space.space
+                                            , tiler =
+                                                case tiler of
+                                                    Tiling.Dwindle ->
+                                                        TiledDwindle
+
+                                                    Tiling.Master ->
+                                                        TiledMaster
+
+                                                    Tiling.Even ->
+                                                        TiledEven
+                                            , axis =
+                                                case axis of
+                                                    Tiling.Across ->
+                                                        TilesAcross
+
+                                                    Tiling.Down ->
+                                                        TilesDown
+                                            , zoom = zoom
+                                            , tiles = space.tiles
+                                            , focus = space.focus
+                                            }
+                                        )
+                                        saved.spaces
+                                , current = saved.current
+                                }
                 )
                 changes
         }
@@ -255,6 +307,49 @@ loaded arranged =
                                     sheet.placed
                                 )
                       , maximized = sheet.maximized
+                      , tiled =
+                            Maybe.map
+                                (\kept ->
+                                    { spaces =
+                                        List.map
+                                            (\space ->
+                                                let
+                                                    tiler =
+                                                        case space.tiler of
+                                                            TiledDwindle ->
+                                                                Tiling.Dwindle
+
+                                                            TiledMaster ->
+                                                                Tiling.Master
+
+                                                            TiledEven ->
+                                                                Tiling.Even
+
+                                                    axis =
+                                                        case space.axis of
+                                                            TilesAcross ->
+                                                                Tiling.Across
+
+                                                            TilesDown ->
+                                                                Tiling.Down
+                                                in
+                                                { space = space.space
+                                                , layout =
+                                                    case space.zoom of
+                                                        TilesLaid ->
+                                                            Tiling.Tiled tiler axis
+
+                                                        TilesMonocle ->
+                                                            Tiling.Monocle tiler axis
+                                                , tiles = space.tiles
+                                                , focus = space.focus
+                                                }
+                                            )
+                                            kept.spaces
+                                    , current = kept.current
+                                    }
+                                )
+                                sheet.tiled
                       }
                     )
                 )

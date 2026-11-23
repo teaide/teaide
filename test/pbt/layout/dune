@@ -10,3 +10,11 @@
  (action
   (run %{test} ../../../shell/src/Placement.elm))
  (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_tiling)
+ (modules pbt_tiling)
+ (deps ../../../shell/src/Tiling.elm)
+ (action
+  (run %{test} ../../../shell/src/Tiling.elm))
+ (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

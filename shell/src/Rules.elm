@@ -4,11 +4,12 @@ module Rules exposing (Seen, Trigger(..), fired, unseen)
 -}
 
 
-{-| What a rule waits for.
+{-| What a rule waits for; a change staged for review is the compositor's to watch, once per change, not this module's.
 -}
 type Trigger
     = Started
     | Entered String
+    | ChangeStaged
 
 
 {-| What the compositor saw last: nothing yet, or the person in a layout.

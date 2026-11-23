@@ -1,4 +1,4 @@
-module Chrome exposing (Binding, Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Modifier(..), Parts, Said(..), Scene, Shows(..), View, chordText, decoder, floating, hiding, moving, offered, opening, placedViews, pressed, saved, scene, showing, toggling, view, visible, zooming)
+module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Modifier(..), Parts, Said(..), Scene, Shows(..), TiledParts, View, chordText, decoder, floating, hiding, moving, offered, opening, placedViews, pressed, saved, scene, showing, tiling, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -9,6 +9,8 @@ import Arrange exposing (Arrangement, Change(..), Visibility(..))
 import Placement
 import Rules
 import Protocol exposing (FramePane(..))
+import Tiles
+import Tiling
 import Dict
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -27,6 +29,7 @@ type alias Desktop msg =
     , commands : List (Command msg)
     , keys : List (Binding msg)
     , rules : List ( Rules.Trigger, msg )
+    , leader : Maybe Chord
     }
 
 
@@ -44,10 +47,13 @@ type alias Chord =
     { key : String, modifiers : List Modifier }
 
 
+{-| A modifier; `Leader` is the desktop's leader pressed before the key.
+-}
 type Modifier
     = Mod
     | Shift
     | Alt
+    | Leader
 
 
 {-| When a command or a binding is offered.
@@ -80,6 +86,7 @@ type Shows msg
     | ThreadsView
     | OutlineView
     | ProblemsView
+    | HintsView
     | Opening Widget.Ref
 
 
@@ -88,7 +95,14 @@ type alias Layout =
 
 
 type alias Frame =
-    { rail : List String, foot : List String, left : Dock, right : Dock, bottom : Dock, center : List Widget.Ref }
+    { rail : List String, foot : List String, left : Dock, right : Dock, bottom : Dock, center : Center }
+
+
+{-| The centre: the documents it opens first, or a tiling of views and documents over workspaces.
+-}
+type Center
+    = Opened (List Widget.Ref)
+    | Tiled (List Tiles.Space)
 
 
 type alias Dock =
@@ -120,6 +134,11 @@ type Indicator
     | OpenProblems
     | CoreConnection
     | NoticeBell
+    | Workspaces
+    | TileLayout
+    | TileTitle
+    | QueueCount
+    | Commands
 
 
 {-| Whether the shell is connected to the core.
@@ -148,6 +167,8 @@ type alias Handlers msg =
     , queue : msg
     , notices : msg
     , quieted : Int -> msg
+    , tiles : Tiles.Event -> msg
+    , workspaces : List ( String, msg )
     }
 
 
@@ -179,7 +200,14 @@ type alias Parts msg =
     , problems : { errors : Int, warnings : Int }
     , cursor : Maybe Int
     , language : Maybe String
+    , tiled : Maybe (TiledParts msg)
     }
+
+
+{-| What only the shell knows of a tiled centre: the tiling as it stands (the person's, over the documents open), each document tile's title bar, the compositor's session and the form of the device.
+-}
+type alias TiledParts msg =
+    { tiling : Tiling.Tiling, documents : String -> Maybe (Tiles.Tile msg), session : Tiles.Session, form : Tiles.Form }
 
 
 decoder : Widget.Wiring msg -> Decode.Decoder (Desktop msg)
@@ -258,6 +286,9 @@ decoder wiring =
                                                 "Problems" ->
                                                     ProblemsView
 
+                                                "Hints" ->
+                                                    HintsView
+
                                                 _ ->
                                                     Evidence
                                         )
@@ -277,6 +308,106 @@ decoder wiring =
                 (Decode.field "size" Decode.int)
                 (Decode.field "shown" (Decode.map (\shown -> if shown == "Hidden" then Hidden else Shown) Decode.string))
 
+        tilerOf =
+            Decode.string
+                |> Decode.map
+                    (\tiler ->
+                        case tiler of
+                            "Dwindle" ->
+                                Tiling.Dwindle
+
+                            "Master" ->
+                                Tiling.Master
+
+                            _ ->
+                                Tiling.Even
+                    )
+
+        axisOf =
+            Decode.map (\axis -> if axis == "Down" then Tiling.Down else Tiling.Across) Decode.string
+
+        spaceOf =
+            Decode.map4
+                (\name layout tiles takes ->
+                    let
+                        instanced =
+                            List.foldl
+                                (\tile ( keys, refs ) ->
+                                    case tile of
+                                        Viewed viewId ->
+                                            let
+                                                count =
+                                                    List.length (List.filter (\key -> key == "view:" ++ viewId || String.startsWith ("view:" ++ viewId ++ "~") key) keys)
+                                            in
+                                            ( keys
+                                                ++ [ if count == 0 then
+                                                        "view:" ++ viewId
+
+                                                     else
+                                                        "view:" ++ viewId ++ "~" ++ String.fromInt (count + 1)
+                                                   ]
+                                            , refs
+                                            )
+
+                                        Documented ref ->
+                                            ( keys ++ Maybe.withDefault [] (Maybe.map List.singleton (Tiles.documentKey ref)), refs ++ [ ref ] )
+                                )
+                                ( [], [] )
+                                tiles
+                    in
+                    { name = name, layout = layout, tiles = Tuple.first instanced, refs = Tuple.second instanced, takes = takes }
+                )
+                (Decode.field "name" Decode.string)
+                (Decode.field "tiling"
+                    (Decode.map3
+                        (\zoom tiler axis ->
+                            if zoom == "Monocle" then
+                                Tiling.Monocle tiler axis
+
+                            else
+                                Tiling.Tiled tiler axis
+                        )
+                        (Decode.index 0 Decode.string)
+                        (Decode.index 1 tilerOf)
+                        (Decode.index 2 axisOf)
+                    )
+                )
+                (Decode.field "tiles"
+                    (Decode.list
+                        (Decode.index 0 Decode.string
+                            |> Decode.andThen
+                                (\tag ->
+                                    if tag == "ViewTile" then
+                                        Decode.map Viewed (Decode.index 1 Decode.string)
+
+                                    else
+                                        Decode.map Documented (Decode.index 1 Widget.refOf)
+                                )
+                        )
+                    )
+                )
+                (Decode.field "takes"
+                    (Decode.list
+                        (Decode.map
+                            (\kind ->
+                                case kind of
+                                    "Reviews" ->
+                                        Tiles.Reviews
+
+                                    "Screens" ->
+                                        Tiles.Screens
+
+                                    "Places" ->
+                                        Tiles.Places
+
+                                    _ ->
+                                        Tiles.Files
+                            )
+                            Decode.string
+                        )
+                    )
+                )
+
         frameOf =
             Decode.map6 Frame
                 (Decode.field "rail" (Decode.list Decode.string))
@@ -284,7 +415,18 @@ decoder wiring =
                 (Decode.field "left" dockOf)
                 (Decode.field "right" dockOf)
                 (Decode.field "bottom" dockOf)
-                (Decode.field "center" (Decode.index 1 (Decode.list Widget.refOf)))
+                (Decode.field "center"
+                    (Decode.index 0 Decode.string
+                        |> Decode.andThen
+                            (\tag ->
+                                if tag == "Tiles" then
+                                    Decode.map Tiled (Decode.index 1 (Decode.list spaceOf))
+
+                                else
+                                    Decode.map Opened (Decode.index 1 (Decode.list Widget.refOf))
+                            )
+                    )
+                )
 
         itemOf index =
             Decode.map4 Item
@@ -325,6 +467,21 @@ decoder wiring =
 
                                                             "CoreConnection" ->
                                                                 CoreConnection
+
+                                                            "Workspaces" ->
+                                                                Workspaces
+
+                                                            "TileLayout" ->
+                                                                TileLayout
+
+                                                            "TileTitle" ->
+                                                                TileTitle
+
+                                                            "QueueCount" ->
+                                                                QueueCount
+
+                                                            "Commands" ->
+                                                                Commands
 
                                                             _ ->
                                                                 NoticeBell
@@ -397,7 +554,7 @@ decoder wiring =
             Decode.map2 Chord
                 (Decode.field "key" (Decode.map String.toLower Decode.string))
                 (Decode.field "modifiers"
-                    (Decode.map (\given -> List.filter (\modifier -> List.member modifier given) [ Mod, Shift, Alt ])
+                    (Decode.map (\given -> List.filter (\modifier -> List.member modifier given) [ Leader, Mod, Shift, Alt ])
                         (Decode.list
                             (Decode.string
                                 |> Decode.andThen
@@ -411,6 +568,9 @@ decoder wiring =
 
                                             "Alt" ->
                                                 Decode.succeed Alt
+
+                                            "Leader" ->
+                                                Decode.succeed Leader
 
                                             _ ->
                                                 Decode.fail name
@@ -431,15 +591,36 @@ decoder wiring =
 
         named =
             Decode.oneOf
-                [ Decode.map2 (\tag argument -> tag ++ " " ++ argument) (Decode.index 0 Decode.string) (Decode.index 1 Decode.string)
-                , Decode.map2 (\tag argument -> tag ++ " " ++ argument) (Decode.index 0 Decode.string) (Decode.index 1 (Decode.oneOf [ Decode.index 0 Decode.string, Decode.string ]))
+                [ Decode.string
+                , Decode.map String.fromInt Decode.int
+                , Decode.map (String.join " ") (Decode.list (Decode.lazy (\_ -> named)))
                 , Decode.succeed ""
                 ]
 
         bound =
             optional "keys" (Decode.list (Decode.map2 Tuple.pair (Decode.field "run" named) (Decode.field "chord" chordOf)))
 
-        commandOf chords index =
+        leading =
+            Decode.map List.head
+                (optional "keys"
+                    (Decode.map (List.filterMap identity)
+                        (Decode.list
+                            (Decode.map2
+                                (\run chord ->
+                                    if run == "Lead" then
+                                        Just chord
+
+                                    else
+                                        Nothing
+                                )
+                                (Decode.field "run" (Decode.oneOf [ Decode.string, Decode.succeed "" ]))
+                                (Decode.field "chord" chordOf)
+                            )
+                        )
+                    )
+                )
+
+        commandOf leader chords index =
             Decode.map4
                 (\id title ( raw, run ) when ->
                     Maybe.map
@@ -449,7 +630,7 @@ decoder wiring =
                             , run = running
                             , keys =
                                 Maybe.withDefault ""
-                                    (List.head (List.filterMap (\( action, chord ) -> if action == raw && action /= "" then Just (chordText chord) else Nothing) chords))
+                                    (List.head (List.filterMap (\( action, chord ) -> if action == raw && action /= "" then Just (chordText leader chord) else Nothing) chords))
                             , when = when
                             }
                         )
@@ -470,6 +651,9 @@ decoder wiring =
                                     "Entered" ->
                                         Decode.map Rules.Entered (Decode.index 1 Decode.string)
 
+                                    "ChangeStaged" ->
+                                        Decode.succeed Rules.ChangeStaged
+
                                     _ ->
                                         Decode.succeed Rules.Started
                             )
@@ -477,19 +661,26 @@ decoder wiring =
                 )
                 (Decode.field "run" (Widget.actionOf wiring [ key "rules", int index, key "run" ]))
     in
-    Decode.map7 Desktop
+    Decode.map8 Desktop
         (Decode.field "views" (indexed viewOf))
         (Decode.field "layouts" (Decode.list (Decode.map2 Layout (Decode.field "name" Decode.string) (Decode.field "frame" frameOf))))
         (Decode.field "status" (indexed itemOf))
         (Decode.field "header" (indexed headOf))
-        (bound |> Decode.andThen (\chords -> optional "commands" (Decode.map (List.filterMap identity) (indexed (commandOf chords)))))
+        (Decode.map2 Tuple.pair leading bound |> Decode.andThen (\( leader, chords ) -> optional "commands" (Decode.map (List.filterMap identity) (indexed (commandOf leader chords)))))
         (optional "keys" (Decode.map (List.filterMap identity) (indexed bindingOf)))
         (optional "rules" (Decode.map (List.filterMap identity) (indexed ruleOf)))
+        leading
 
 
-chordText : Chord -> String
-chordText chord =
-    String.concat
+chordText : Maybe Chord -> Chord -> String
+chordText leader chord =
+    (if List.member Leader chord.modifiers then
+        Maybe.withDefault "" (Maybe.map (\led -> chordText Nothing led ++ " ") leader)
+
+     else
+        ""
+    )
+        ++ String.concat
         (List.map
             (\modifier ->
                 case modifier of
@@ -501,12 +692,33 @@ chordText chord =
 
                     Alt ->
                         "⌥"
+
+                    Leader ->
+                        ""
             )
             chord.modifiers
         )
         ++ (case chord.key of
                 " " ->
                     "Space"
+
+                "arrowleft" ->
+                    "←"
+
+                "arrowright" ->
+                    "→"
+
+                "arrowup" ->
+                    "↑"
+
+                "arrowdown" ->
+                    "↓"
+
+                "enter" ->
+                    "↵"
+
+                "tab" ->
+                    "Tab"
 
                 "`" ->
                     "`"
@@ -677,8 +889,54 @@ dockVisibility current arrangement dockName =
         (Arrange.visibility layout.name dockName arrangement)
 
 
+tiling : Scene -> Arrangement -> List String -> Maybe Tiling.Tiling
+tiling current arrangement documents =
+    case current.layout.frame.center of
+        Tiled spaces ->
+            Just
+                (Tiles.effective current.layout.name
+                    spaces
+                    arrangement
+                    (\key ->
+                        if String.startsWith "view:" key then
+                            List.any (\( id, _ ) -> List.head (String.split "~" (String.dropLeft 5 key)) == Just id) current.declared
+
+                        else
+                            List.member key documents
+                    )
+                )
+
+        Opened _ ->
+            Nothing
+
+
 visible : String -> Scene -> Arrangement -> Visibility
 visible viewId current arrangement =
+    case current.layout.frame.center of
+        Tiled _ ->
+            let
+                now =
+                    Maybe.map Tiling.current (tiling current arrangement [])
+
+                key =
+                    "view:" ++ viewId
+            in
+            case Maybe.map (\found -> ( found.layout, found.focused == Just key, List.member key found.tiles )) now of
+                Just ( Tiling.Monocle _ _, True, _ ) ->
+                    Shown
+
+                Just ( Tiling.Tiled _ _, _, True ) ->
+                    Shown
+
+                _ ->
+                    Hidden
+
+        Opened _ ->
+            docked viewId current arrangement
+
+
+docked : String -> Scene -> Arrangement -> Visibility
+docked viewId current arrangement =
     Maybe.withDefault Hidden
         (Maybe.map
             (\place ->
@@ -840,10 +1098,8 @@ saved current arrangement center =
         , ( "right", dock "right" "frame" frame.right placed.right )
         , ( "bottom", dock "bottom" "center" frame.bottom placed.bottom )
         , ( "center"
-          , Encode.list identity
-                [ Encode.string "Documents"
-                , Encode.list
-                    (\ref ->
+          , let
+                reference ref =
                         case ref of
                             Widget.FileRef path ->
                                 Encode.list identity [ Encode.string "File", Encode.string path ]
@@ -865,9 +1121,90 @@ saved current arrangement center =
 
                             Widget.ProjectsRef ->
                                 Encode.string "Projects"
-                    )
-                    center
-                ]
+
+                            Widget.NewestReviewRef ->
+                                Encode.string "NewestReview"
+            in
+            case frame.center of
+                Opened _ ->
+                    Encode.list identity [ Encode.string "Documents", Encode.list reference center ]
+
+                Tiled spaces ->
+                    Encode.list identity
+                        [ Encode.string "Tiles"
+                        , Encode.list identity
+                            (List.map2
+                                (\declared space ->
+                                    let
+                                        ( zoom, tiler, axis ) =
+                                            case space.layout of
+                                                Tiling.Tiled laid along ->
+                                                    ( "Tiled", laid, along )
+
+                                                Tiling.Monocle laid along ->
+                                                    ( "Monocle", laid, along )
+                                    in
+                                    Encode.object
+                                        [ ( "name", Encode.string declared.name )
+                                        , ( "tiling"
+                                          , Encode.list Encode.string
+                                                [ zoom
+                                                , case tiler of
+                                                    Tiling.Dwindle ->
+                                                        "Dwindle"
+
+                                                    Tiling.Master ->
+                                                        "Master"
+
+                                                    Tiling.Even ->
+                                                        "Even"
+                                                , case axis of
+                                                    Tiling.Across ->
+                                                        "Across"
+
+                                                    Tiling.Down ->
+                                                        "Down"
+                                                ]
+                                          )
+                                        , ( "tiles"
+                                          , Encode.list identity
+                                                (List.filterMap
+                                                    (\key ->
+                                                        if String.startsWith "view:" key then
+                                                            Maybe.map (\viewId -> Encode.list identity [ Encode.string "ViewTile", Encode.string viewId ]) (List.head (String.split "~" (String.dropLeft 5 key)))
+
+                                                        else
+                                                            Maybe.map (\ref -> Encode.list identity [ Encode.string "DocumentTile", reference ref ]) (Tiles.reference key)
+                                                    )
+                                                    space.tiles
+                                                )
+                                          )
+                                        , ( "takes"
+                                          , Encode.list
+                                                (\kind ->
+                                                    Encode.string
+                                                        (case kind of
+                                                            Tiles.Files ->
+                                                                "Files"
+
+                                                            Tiles.Reviews ->
+                                                                "Reviews"
+
+                                                            Tiles.Screens ->
+                                                                "Screens"
+
+                                                            Tiles.Places ->
+                                                                "Places"
+                                                        )
+                                                )
+                                                declared.takes
+                                          )
+                                        ]
+                                )
+                                (spaces ++ List.repeat (9 - List.length spaces) { name = "", layout = Tiling.Tiled Tiling.Dwindle Tiling.Across, tiles = [], refs = [], takes = [] })
+                                (Tiling.spaces (Tiles.effective name spaces arrangement (\_ -> True)))
+                            )
+                        ]
           )
         ]
 
@@ -971,8 +1308,244 @@ view handlers parts arrangement current desktop =
                 ProblemsView ->
                     ( [], Widget.Native parts.diagnostics )
 
+                HintsView ->
+                    ( [], Widget.Native hints )
+
                 Opening _ ->
                     ( [], Widget.Native (Html.text "") )
+
+        keyed =
+            List.filter (\command -> not (String.isEmpty command.keys)) (offered layout.name desktop).commands
+
+        led =
+            List.filter (\command -> Maybe.withDefault False (Maybe.map (\leader -> String.startsWith (chordText Nothing leader ++ " ") command.keys) desktop.leader)) keyed
+
+        chips keys =
+            Html.span [ class "wb-keys" ]
+                (List.concatMap
+                    (\chord ->
+                        let
+                            modifiers =
+                                List.filter (\glyph -> List.member glyph [ "⌘", "⇧", "⌥" ]) (List.map String.fromChar (String.toList chord))
+                        in
+                        List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ])
+                            (modifiers ++ List.filter (\rest -> not (String.isEmpty rest)) [ String.dropLeft (List.length modifiers) chord ])
+                    )
+                    (String.words keys)
+                )
+
+        hints =
+            Html.div [ class "wb-hints", attribute "data-hints" "" ]
+                [ Html.div [ class "wb-watermark-list" ]
+                    (List.map
+                        (\( name, keys ) ->
+                            Html.div [ class "wb-watermark-row" ] [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ], chips keys ])
+                        (( "Find a file", "Space ⌘P" )
+                            :: ( "Show all commands", "⇧⌘P" )
+                            :: List.foldl
+                                (\command found ->
+                                    let
+                                        words =
+                                            String.words command.title
+
+                                        last =
+                                            Maybe.withDefault "" (List.head (List.reverse words))
+
+                                        stem =
+                                            String.join " " (List.reverse (List.drop 1 (List.reverse words)))
+
+                                        family =
+                                            if String.toInt last /= Nothing then
+                                                Just ( stem ++ " 1–9", String.dropRight 1 command.keys ++ "1–9" )
+
+                                            else if List.member last [ "left", "down", "up", "right" ] then
+                                                Just ( stem, command.keys )
+
+                                            else
+                                                Nothing
+                                    in
+                                    case family of
+                                        Just ( title, keys ) ->
+                                            if List.any (\( known, _ ) -> known == title) found then
+                                                List.map
+                                                    (\( known, had ) ->
+                                                        if known == title && not (String.endsWith "1–9" keys) then
+                                                            ( known, had ++ " " ++ Maybe.withDefault "" (List.head (List.reverse (String.words keys))) )
+
+                                                        else
+                                                            ( known, had )
+                                                    )
+                                                    found
+
+                                            else
+                                                found ++ [ ( title, keys ) ]
+
+                                        Nothing ->
+                                            found ++ [ ( command.title, command.keys ) ]
+                                )
+                                []
+                                led
+                        )
+                    )
+                ]
+
+        tiledNow =
+            Maybe.andThen
+                (\found ->
+                    case frame.center of
+                        Tiled spaces ->
+                            Just ( found, spaces )
+
+                        Opened _ ->
+                            Nothing
+                )
+                parts.tiled
+
+        tileView key =
+            if String.startsWith "view:" key then
+                let
+                    named =
+                        String.split "~" (String.dropLeft 5 key)
+                in
+                Maybe.andThen
+                    (\viewId ->
+                        Maybe.map
+                            (\each ->
+                                { title = each.title ++ Maybe.withDefault "" (Maybe.map (\instance -> " " ++ instance) (List.head (List.drop 1 named)))
+                                , icon = Widget.iconName each.icon
+                                , detail = ""
+                                , mark = Tiles.Clean
+                                , actions = List.map Widget.view (Tuple.first (content each))
+                                }
+                            )
+                            (viewOf viewId)
+                    )
+                    (List.head named)
+
+            else
+                Maybe.andThen (\( found, _ ) -> found.documents key) tiledNow
+
+        tileSurfaces =
+            Maybe.withDefault []
+                (Maybe.map
+                    (\( found, _ ) ->
+                        let
+                            now =
+                                Tiling.current found.tiling
+
+                            shown =
+                                case ( found.form, now.layout ) of
+                                    ( Tiles.Wide, Tiling.Tiled _ _ ) ->
+                                        now.tiles
+
+                                    _ ->
+                                        Maybe.withDefault [] (Maybe.map List.singleton now.focused)
+                        in
+                        List.filterMap
+                            (\key ->
+                                Maybe.andThen
+                                    (\viewId ->
+                                        Maybe.map
+                                            (\each ->
+                                                ( key
+                                                , Html.div [ class "wb-view wb-surface wb-tile-surface", attribute "data-view" each.id, attribute "data-surface" key ]
+                                                    (if List.member key shown then
+                                                        body each
+
+                                                     else
+                                                        [ Widget.view (Tuple.second (content each)) ]
+                                                    )
+                                                )
+                                            )
+                                            (viewOf viewId)
+                                    )
+                                    (if String.startsWith "view:" key then
+                                        List.head (String.split "~" (String.dropLeft 5 key))
+
+                                     else
+                                        Nothing
+                                    )
+                            )
+                            (List.concatMap .tiles (Tiling.spaces found.tiling))
+                    )
+                    tiledNow
+                )
+
+        centre =
+            Maybe.withDefault parts.editors
+                (Maybe.map
+                    (\( found, spaces ) ->
+                        let
+                            now =
+                                Tiling.current found.tiling
+                        in
+                        Tiles.view { event = handlers.tiles, resized = \splitKey panes -> arrange [ Resized splitKey panes ] }
+                            { tiling = found.tiling
+                            , tile = tileView
+                            , kept = \splitKey -> Arrange.kept layout.name splitKey arrangement
+                            , form = found.form
+                            , name = layout.name
+                            , empty =
+                                Html.div [ class "wb-tiles-empty" ]
+                                    [ Html.p [ class "cds--type-heading-compact-01" ]
+                                        [ Html.text
+                                            ("Workspace "
+                                                ++ String.fromInt now.number
+                                                ++ Maybe.withDefault "" (Maybe.map (\space -> " · " ++ space.name) (List.head (List.drop (now.number - 1) spaces)))
+                                                ++ " is empty"
+                                            )
+                                        ]
+                                    , hints
+                                    ]
+                            }
+                    )
+                    tiledNow
+                )
+
+        whichKey =
+            case Maybe.map (\( found, _ ) -> found.session.leading) tiledNow of
+                Just Tiles.Armed ->
+                    Html.div [ class "wb-which-key", attribute "role" "dialog", attribute "aria-label" "Leader keys" ]
+                        (Html.p [ class "cds--type-label-01 wb-which-key-title" ] [ Html.text (Maybe.withDefault "" (Maybe.map (\leader -> chordText Nothing leader) desktop.leader) ++ " then") ]
+                            :: List.map
+                                (\command ->
+                                    Html.div [ class "wb-which-key-row" ]
+                                        [ chips (String.join " " (List.drop 1 (String.words command.keys))), Html.span [ class "cds--type-label-01" ] [ Html.text command.title ] ]
+                                )
+                                led
+                        )
+
+                _ ->
+                    Html.text ""
+
+        leaderElement =
+            Maybe.withDefault (Html.text "")
+                (Maybe.map
+                    (\leader ->
+                        let
+                            chordValue chord =
+                                Encode.object
+                                    [ ( "key", Encode.string chord.key )
+                                    , ( "mod", Encode.bool (List.member Mod chord.modifiers) )
+                                    , ( "shift", Encode.bool (List.member Shift chord.modifiers) )
+                                    , ( "alt", Encode.bool (List.member Alt chord.modifiers) )
+                                    ]
+                        in
+                        Html.node "x-leader"
+                            [ property "chord" (chordValue leader)
+                            , property "repeating" (Encode.list Encode.string [ "arrowleft", "arrowright", "arrowup", "arrowdown" ])
+                            , Html.Events.on "leader-armed" (Decode.succeed (handlers.tiles Tiles.LeaderPressed))
+                            , Html.Events.on "leader-done" (Decode.succeed (handlers.tiles Tiles.LeaderDone))
+                            , Html.Events.on "leader-key"
+                                (Decode.map2 (\key modifiers -> handlers.tiles (Tiles.LeaderKey key modifiers))
+                                    (Decode.at [ "detail", "key" ] Decode.string)
+                                    (Decode.at [ "detail", "modifiers" ] (Decode.list Decode.string))
+                                )
+                            ]
+                            []
+                    )
+                    desktop.leader
+                )
 
         sizes text =
             List.filterMap
@@ -1223,6 +1796,7 @@ view handlers parts arrangement current desktop =
                         (viewOf viewId)
                 )
                 (List.concatMap (\( _, tree ) -> Maybe.withDefault [] (Maybe.map chosenViews tree)) (docksOf current.placed) ++ List.map Tuple.first current.placed.floating)
+                ++ tileSurfaces
 
         floats =
             Html.Keyed.node "div"
@@ -1382,6 +1956,9 @@ view handlers parts arrangement current desktop =
                                                 ++ [ Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "reset", Html.Events.preventDefaultOn "click" (Decode.succeed ( arrange [ Reset ], True )) ] [ Html.text ("Reset " ++ layout.name) ]
                                                    , Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "save", Html.Events.preventDefaultOn "click" (Decode.succeed ( handlers.save, True )) ] [ Html.text ("Save " ++ layout.name ++ " as code") ]
                                                    ]
+                                                ++ List.map
+                                                    (\( title, message ) -> Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-workspace" title, Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ] [ Html.text ("Workspace: " ++ title) ])
+                                                    handlers.workspaces
                                             )
                                         ]
 
@@ -1484,6 +2061,164 @@ view handlers parts arrangement current desktop =
                                 Unlinked ->
                                     Html.span [ class "wb-status-item", attribute "title" "Connection to the core lost", attribute "data-status" item.id ] [ Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ], Html.span [] [ Html.text "Core lost" ] ]
 
+                        Workspaces ->
+                            Maybe.withDefault (Html.text "")
+                                (Maybe.map
+                                    (\( found, spaces ) ->
+                                        let
+                                            current_ =
+                                                Tiling.number found.tiling
+                                        in
+                                        Html.div
+                                            [ class "wb-tags"
+                                            , attribute "role" "tablist"
+                                            , attribute "aria-label" "Workspaces"
+                                            , attribute "data-status" item.id
+                                            , Html.Events.on "tile-send" (Decode.map2 (\tile space -> handlers.tiles (Tiles.Sent tile space)) (Decode.at [ "detail", "tile" ] Decode.string) (Decode.at [ "detail", "space" ] Decode.int))
+                                            ]
+                                            (List.filterMap
+                                                (\space ->
+                                                    let
+                                                        name =
+                                                            Maybe.withDefault "" (Maybe.map .name (List.head (List.drop (space.number - 1) spaces)))
+
+                                                        urgent =
+                                                            List.member space.number found.session.urgent
+                                                    in
+                                                    if List.isEmpty space.tiles && space.number /= current_ && String.isEmpty name then
+                                                        Nothing
+
+                                                    else
+                                                        Just
+                                                            (Html.button
+                                                                ([ class
+                                                                    ("wb-status-item wb-tag"
+                                                                        ++ (if space.number == current_ then
+                                                                                " wb-tag-current"
+
+                                                                            else
+                                                                                ""
+                                                                           )
+                                                                        ++ (if List.isEmpty space.tiles then
+                                                                                " wb-tag-empty"
+
+                                                                            else
+                                                                                ""
+                                                                           )
+                                                                    )
+                                                                 , attribute "type" "button"
+                                                                 , attribute "role" "tab"
+                                                                 , attribute "aria-selected"
+                                                                    (if space.number == current_ then
+                                                                        "true"
+
+                                                                     else
+                                                                        "false"
+                                                                    )
+                                                                 , attribute "title" ("Workspace " ++ String.fromInt space.number ++ " " ++ name ++ ": " ++ String.fromInt (List.length space.tiles) ++ " tiles")
+                                                                 , attribute "data-space" (String.fromInt space.number)
+                                                                 , attribute "data-tile-space" (String.fromInt space.number)
+                                                                 , Html.Events.onClick (handlers.tiles (Tiles.Arranged (Tiling.ShowSpace space.number)))
+                                                                 ]
+                                                                )
+                                                                ([ Html.span [ class "wb-tag-number" ] [ Html.text (String.fromInt space.number) ] ]
+                                                                    ++ (if String.isEmpty name then
+                                                                            []
+
+                                                                        else
+                                                                            [ Html.span [ class "wb-tag-name" ] [ Html.text name ] ]
+                                                                       )
+                                                                    ++ (if urgent then
+                                                                            [ Html.span [ class "wb-tag-urgent", attribute "aria-label" "Something landed here" ] [] ]
+
+                                                                        else
+                                                                            []
+                                                                       )
+                                                                )
+                                                            )
+                                                )
+                                                (Tiling.spaces found.tiling)
+                                            )
+                                    )
+                                    tiledNow
+                                )
+
+                        TileLayout ->
+                            Maybe.withDefault (Html.text "")
+                                (Maybe.map
+                                    (\( found, _ ) ->
+                                        let
+                                            now =
+                                                (Tiling.current found.tiling).layout
+
+                                            entry label act =
+                                                Html.node "cds-menu-item" [ attribute "label" label, attribute "data-tiling" label, Html.Events.onClick act ] []
+                                        in
+                                        Html.node "cds-menu-button"
+                                            [ attribute "label" (Tiling.named now), attribute "kind" "ghost", attribute "size" "xs", attribute "menu-alignment" "top-start", class "wb-tiling-menu", attribute "data-status" item.id ]
+                                            [ Html.node "cds-menu"
+                                                []
+                                                ([ entry "Dwindle" (handlers.tiles (Tiles.Arranged (Tiling.LayTiles Tiling.Dwindle)))
+                                                 , entry "Master" (handlers.tiles (Tiles.Arranged (Tiling.LayTiles Tiling.Master)))
+                                                 , entry "Columns and rows" (handlers.tiles (Tiles.Arranged (Tiling.LayTiles Tiling.Even)))
+                                                 , entry "Monocle" (handlers.tiles (Tiles.Arranged Tiling.ToggleMonocle))
+                                                 , entry "Turn the other way" (handlers.tiles (Tiles.Arranged Tiling.TurnTiles))
+                                                 , Html.node "cds-menu-item-divider" [] []
+                                                 , entry ("Reset " ++ layout.name) (arrange [ Reset ])
+                                                 , entry ("Save " ++ layout.name ++ " as code") handlers.save
+                                                 , Html.node "cds-menu-item-divider" [] []
+                                                 ]
+                                                    ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message) handlers.workspaces
+                                                )
+                                            ]
+                                    )
+                                    tiledNow
+                                )
+
+                        TileTitle ->
+                            Maybe.withDefault (Html.text "")
+                                (Maybe.andThen
+                                    (\( found, _ ) ->
+                                        Maybe.andThen
+                                            (\key ->
+                                                Maybe.map
+                                                    (\shown ->
+                                                        Html.span [ class "wb-status-item wb-tile-focus", attribute "data-status" item.id, attribute "title" (shown.title ++ " " ++ shown.detail) ]
+                                                            [ Widget.icon shown.icon [ class "wb-status-icon" ], Html.span [] [ Html.text shown.title ] ]
+                                                    )
+                                                    (tileView key)
+                                            )
+                                            (Tiling.focused found.tiling)
+                                    )
+                                    tiledNow
+                                )
+
+                        QueueCount ->
+                            Html.button
+                                [ class "wb-status-item"
+                                , attribute "type" "button"
+                                , id "queue-action"
+                                , attribute "title" ("Waiting for you: " ++ String.fromInt parts.waiting)
+                                , attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting)
+                                , attribute "data-status" item.id
+                                , Html.Events.onClick handlers.queue
+                                ]
+                                [ Widget.icon "task"
+                                    [ class
+                                        (if parts.waiting > 0 then
+                                            "wb-status-icon tone-caution"
+
+                                         else
+                                            "wb-status-icon"
+                                        )
+                                    ]
+                                , Html.span [] [ Html.text (String.fromInt parts.waiting) ]
+                                ]
+
+                        Commands ->
+                            Html.button [ class "wb-status-item wb-status-commands", attribute "type" "button", id "command-centre", attribute "title" "Search files, symbols and commands", attribute "data-status" item.id, Html.Events.onClick handlers.palette ]
+                                [ Widget.icon "search" [ class "wb-status-icon" ], chips "⌘P" ]
+
                         NoticeBell ->
                             Html.Keyed.node "span"
                                 [ class "wb-status-said" ]
@@ -1573,7 +2308,22 @@ view handlers parts arrangement current desktop =
                 tree
     in
     Html.div
-        [ class "wb cds--layout--size-sm cds--layout--density-condensed"
+        [ class
+            ("wb cds--layout--size-sm cds--layout--density-condensed"
+                ++ (if List.isEmpty desktop.header then
+                        " wb-headless"
+
+                    else
+                        ""
+                   )
+                ++ (case tiledNow of
+                        Just _ ->
+                            " wb-tiled"
+
+                        Nothing ->
+                            ""
+                   )
+            )
         , id "code"
         , attribute "data-layout" layout.name
         , attribute "data-maximized"
@@ -1599,12 +2349,20 @@ view handlers parts arrangement current desktop =
                 (Decode.at [ "detail", "stack" ] Decode.string)
             )
         ]
-        [ header
+        [ if List.isEmpty desktop.header then
+            Html.text ""
+
+          else
+            header
         , Html.div [ class "wb-body" ]
-            [ Html.nav [ class "wb-rail", attribute "aria-label" "Views" ]
-                [ Html.div [ class "wb-rail-top" ] (List.map railItem frame.rail)
-                , Html.div [ class "wb-rail-foot" ] (List.map railItem frame.foot)
-                ]
+            [ if List.isEmpty frame.rail && List.isEmpty frame.foot then
+                Html.text ""
+
+              else
+                Html.nav [ class "wb-rail", attribute "aria-label" "Views" ]
+                    [ Html.div [ class "wb-rail-top" ] (List.map railItem frame.rail)
+                    , Html.div [ class "wb-rail-foot" ] (List.map railItem frame.foot)
+                    ]
             , splitter "frame"
                 Widget.Across
                 (List.filterMap identity
@@ -1628,7 +2386,7 @@ view handlers parts arrangement current desktop =
                             splitter "center"
                                 Widget.Down
                                 (List.filterMap identity
-                                    [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = parts.editors }
+                                    [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = centre }
                                     , dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
                                     ]
                                 )
@@ -1638,7 +2396,19 @@ view handlers parts arrangement current desktop =
                 )
             , floats
             , zones
-            , Html.Keyed.node "x-layer" [ class "wb-layer" ] (List.sortBy Tuple.first (surfaces ++ parts.surfaces))
+            , Html.Keyed.node "x-layer"
+                (class "wb-layer"
+                    :: (case tiledNow of
+                            Just _ ->
+                                [ Html.Events.on "surface-focus" (Decode.map (\key -> handlers.tiles (Tiles.Focused key)) (Decode.at [ "detail", "surface" ] Decode.string)) ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+                (List.sortBy Tuple.first (surfaces ++ parts.surfaces))
+            , whichKey
+            , leaderElement
             ]
         , Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
             [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
@@ -1646,6 +2416,13 @@ view handlers parts arrangement current desktop =
             ]
         , parts.toasts
         ]
+
+
+{-| A tile as a program declares it: a view by its id, or a document.
+-}
+type Declared
+    = Viewed String
+    | Documented Widget.Ref
 
 
 {-| Whether a stack draws its views as tabs, or titles the one the rail picked.

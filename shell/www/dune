@@ -19,6 +19,7 @@
   connect.js
   display.js
   layer.js
+  leader.js
   sw.js
   manifest.webmanifest
   (source_tree icons)

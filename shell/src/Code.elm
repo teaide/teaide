@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, showProblems, step, tabGroups, Groups, docked, tally, toggleBlame, toggleLayout, unopenable, update, view, workbench)
+module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, Shown(..), activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, closing, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, revealed, select, showProblems, step, tabGroups, Groups, docked, tally, tiled, toggleBlame, toggleLayout, unopenable, update, view, workbench)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -282,7 +282,23 @@ type alias Model =
     , breakpoints : List Debugging.Breakpoint
     , blame : Blame
     , grabbed : Maybe { group : Int, key : String }
+    , revealed : Revealed
     }
+
+
+{-| The last tab something asked the editor area to show (an open, a jump, a document), by a serial that grows with each ask; a tiled centre places it.
+-}
+type Revealed
+    = Unrevealed
+    | Revealed Int String
+
+
+{-| How a tile of a tiled centre marks its document: nothing, unsaved changes, or read only.
+-}
+type Shown
+    = Plain
+    | Unsaved
+    | Locked
 
 
 type Msg
@@ -341,6 +357,7 @@ empty =
     , breakpoints = []
     , blame = Hidden
     , grabbed = Nothing
+    , revealed = Unrevealed
     }
 
 
@@ -628,10 +645,21 @@ fresh path showing =
 
 
 shown : Tab -> (Tab -> Tab) -> Model -> Model
-shown tab change model =
+shown tab change unrevealed =
     let
         key =
             tabKey tab
+
+        model =
+            { unrevealed
+                | revealed =
+                    case unrevealed.revealed of
+                        Unrevealed ->
+                            Revealed 1 key
+
+                        Revealed serial _ ->
+                            Revealed (serial + 1) key
+            }
     in
     case model.workbench of
         Blank ->
@@ -1821,11 +1849,12 @@ workbench wrap documents model =
     }
 
 
-{-| Whether a group draws its editors in place (the Code screen) or leaves slots for the compositor's surface layer (a workspace pack), where each tab's editor is a surface keyed by its tab (the first group that shows a tab owns its plain key), so a tab moved to another group keeps its editor.
+{-| Whether a group draws its editors in place (the Code screen) or leaves slots for the compositor's surface layer (a workspace pack), where each tab's editor is a surface keyed by its tab (the first group that shows a tab owns its plain key), so a tab moved to another group keeps its editor; in a tiled centre every tab is a surface a tile may show, none hidden by its group.
 -}
 type Editing
     = InPlace
     | Slotted
+    | Tiling
 
 
 groups : (Msg -> msg) -> Dict String (Document msg) -> Model -> Editing -> { arrangement : Arrangement, before : List Group, focused : Group, after : List Group } -> ( Html msg, List ( String, Html msg ) )
@@ -1844,11 +1873,15 @@ groups wrap documents model editing laid =
         tabBody group now tab =
             let
                 visible =
-                    if tabKey tab == tabKey now then
-                        Visible
+                    case ( editing, tabKey tab == tabKey now ) of
+                        ( Tiling, _ ) ->
+                            Visible
 
-                    else
-                        Concealed
+                        ( _, True ) ->
+                            Visible
+
+                        ( _, False ) ->
+                            Concealed
 
                 hiding =
                     case visible of
@@ -2072,6 +2105,9 @@ groups wrap documents model editing laid =
                                 InPlace ->
                                     tabBody group now tab
 
+                                Tiling ->
+                                    Html.text ""
+
                                 Slotted ->
                                     Html.node "x-slot"
                                         (attribute "surface" (surfaceOf group tab)
@@ -2122,7 +2158,98 @@ groups wrap documents model editing laid =
 
         Slotted ->
             surfaces
+
+        Tiling ->
+            surfaces
     )
+
+
+tiled : (Msg -> msg) -> Dict String (Document msg) -> Model -> { surfaces : List ( String, Html msg ), tiles : String -> Maybe { title : String, icon : String, detail : String, shown : Shown } }
+tiled wrap documents model =
+    let
+        tabs =
+            List.concatMap (\group -> tabList group.tabs) (groupList model)
+    in
+    { surfaces =
+        case model.workbench of
+            Blank ->
+                []
+
+            Laid laid ->
+                Tuple.second (groups wrap documents model Tiling laid)
+    , tiles =
+        \key ->
+            Maybe.map
+                (\tab ->
+                    let
+                        folders =
+                            String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" tab.path))))
+                    in
+                    case tab.showing of
+                        AsDocument ->
+                            { title = Maybe.withDefault tab.path (Maybe.map .title (Dict.get tab.path documents)), icon = Maybe.withDefault "document" (Maybe.map .icon (Dict.get tab.path documents)), detail = "", shown = Plain }
+
+                        _ ->
+                            { title =
+                                lastPart tab.path
+                                    ++ (case tab.showing of
+                                            AsChanges Head _ ->
+                                                " ↔ HEAD"
+
+                                            AsChanges Index _ ->
+                                                " ↔ Index"
+
+                                            AsCommit hash ->
+                                                " @ " ++ String.left 7 hash
+
+                                            _ ->
+                                                ""
+                                       )
+                            , icon = "document"
+                            , detail = folders
+                            , shown =
+                                case Dict.get tab.path model.buffers of
+                                    Just (Open contents) ->
+                                        case ( contents.access, contents.saving ) of
+                                            ( Protocol.ReadOnly, _ ) ->
+                                                Locked
+
+                                            ( Protocol.Writable, Clean ) ->
+                                                Plain
+
+                                            _ ->
+                                                Unsaved
+
+                                    _ ->
+                                        Plain
+                            }
+                )
+                (List.head (List.filter (\tab -> "tab:" ++ tabKey tab == key) tabs))
+    }
+
+
+revealed : Model -> Maybe ( Int, String )
+revealed model =
+    case model.revealed of
+        Unrevealed ->
+            Nothing
+
+        Revealed serial key ->
+            Just ( serial, key )
+
+
+select : String -> Model -> Model
+select key model =
+    Maybe.withDefault model
+        (Maybe.map
+            (\group -> focus group.id (mapGroups (\found -> if found.id == group.id then { found | tabs = Maybe.withDefault found.tabs (picked key found.tabs) } else found) model))
+            (List.head (List.filter (\group -> List.any (\tab -> tabKey tab == key) (tabList group.tabs)) (groupList model)))
+        )
+
+
+closing : String -> Model -> Maybe Msg
+closing key model =
+    Maybe.map (\group -> Closed group.id key) (List.head (List.filter (\group -> List.any (\tab -> tabKey tab == key) (tabList group.tabs)) (groupList model)))
 
 
 dialogs : Model -> Html Msg
