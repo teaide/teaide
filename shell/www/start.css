@@ -31,6 +31,13 @@
 .st-top-count { color: var(--cds-text-primary); }
 .st-layout-menu, .st-all { flex: none; }
 .st-said-host { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; flex: 0 1 auto; }
+.st-facts { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; }
+.st-facts:empty { display: none; }
+.st-fact { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--cds-spacing-02); max-inline-size: 16rem; overflow: hidden; white-space: nowrap; color: var(--cds-text-secondary); }
+.st-fact > span { overflow: hidden; text-overflow: ellipsis; }
+button.st-fact { cursor: pointer; }
+button.st-fact:hover { color: var(--cds-text-primary); }
+button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-said { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); max-inline-size: 28rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-secondary); }
 .st-said[role="status"] { animation: wb-said 8110ms linear forwards; }
 .st-appbar { padding-inline: var(--cds-spacing-02) var(--cds-spacing-02); }

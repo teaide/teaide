@@ -313,9 +313,6 @@ desktop context model =
             , { name = "Project", tiles = project }
             ]
 
-        fact id rank icon text tip run =
-            { id = id, side = Trailing, rank = rank, shows = Fact { icon = icon, text = text, tip = tip, run = run } }
-
         commands =
             List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always })
                 [ ( "start-show", "Go to Start", Arrange ShowStart )
@@ -340,9 +337,7 @@ desktop context model =
     { views = views
     , layouts = [ { name = "Start", frame = { rail = [], foot = [], left = empty, right = empty, bottom = empty, center = Start groups } } ]
     , status =
-        [ fact "running" 0 (Just Widget.RunningIcon) (plural model.budget.running "agent running" "agents running") "Agents at work" (Just (Show "agent"))
-        , fact "waiting" 1 (Just Widget.AttentionIcon) (String.fromInt waiting ++ " need you") "Questions, changes and calls waiting for you" (Just (Show "agents"))
-        , { id = "core", side = Trailing, rank = 2, shows = Indicator CoreConnection }
+        [ { id = "core", side = Trailing, rank = 2, shows = Indicator CoreConnection }
         , { id = "bell", side = Trailing, rank = 3, shows = Indicator NoticeBell }
         ]
             ++ List.map (\text -> { id = "layers", side = Leading, rank = 0, shows = Fact { icon = Just Widget.AttentionIcon, text = text, tip = "The workspace program's layers: which are off, and why", run = Nothing } }) layersFact

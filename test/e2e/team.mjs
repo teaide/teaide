@@ -153,7 +153,7 @@ const filterTo = async (page, key) => {
   await openQueue(page);
   await page.locator(`#queue cds-content-switcher-item[data-filter="${key}"]`).click({ timeout: 10000 });
 };
-const status = (page) => page.evaluate(() => document.querySelector(".wb-status")?.innerText ?? "");
+const status = (page) => page.evaluate(() => document.querySelector(".wb-status, .st-startbar")?.innerText ?? "");
 const said = (page) => chrome.said(page);
 const socket = (page, token, commands) =>
   page.evaluate(

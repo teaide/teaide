@@ -2714,6 +2714,32 @@ view handlers parts arrangement current desktop =
                         )
                         desktop.header
 
+                facts =
+                    Html.div [ class "st-facts", attribute "role" "status", attribute "aria-label" "Status" ]
+                        (List.filterMap
+                            (\item ->
+                                case item.shows of
+                                    Fact fact ->
+                                        let
+                                            inner =
+                                                Maybe.withDefault [] (Maybe.map (\shape -> [ Widget.icon (Widget.iconName shape) (class "wb-status-icon" :: iconTone shape) ]) fact.icon)
+                                                    ++ [ Html.span [] [ Html.text fact.text ] ]
+                                        in
+                                        Just
+                                            (case fact.run of
+                                                Just message ->
+                                                    Html.button [ class "st-fact cds--type-label-01", attribute "type" "button", attribute "title" fact.tip, attribute "data-status" item.id, Html.Events.onClick message ] inner
+
+                                                Nothing ->
+                                                    Html.span [ class "st-fact cds--type-label-01", attribute "title" fact.tip, attribute "data-status" item.id ] inner
+                                            )
+
+                                    Indicator _ ->
+                                        Nothing
+                            )
+                            (List.sortBy .rank desktop.status)
+                        )
+
                 said =
                     Maybe.withDefault (Html.text "")
                         (Maybe.map
@@ -2762,7 +2788,7 @@ view handlers parts arrangement current desktop =
                     , app = app
                     , sections = found.sections
                     , chords = chords
-                    , said = Html.span [ class "st-said-host" ] [ lost, said ]
+                    , said = Html.span [ class "st-said-host" ] [ facts, lost, said ]
                     }
                     ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] (List.sortBy Tuple.first (startSurfaces ++ parts.surfaces))
                        , parts.toasts
