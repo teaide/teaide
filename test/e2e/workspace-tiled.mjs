@@ -417,11 +417,26 @@ check("answering in the queue answers the agent", await settled(() => true, null
 }));
 await page.keyboard.press("Escape");
 await settled(() => !document.querySelector("#queue"), null, 5000);
-check("the agent's change lands on the Agents workspace as a review tile and marks its tag", await settled(() => !!document.querySelector('.wb-tag[data-space="2"] .wb-tag-urgent'), null, 120000), await page.locator('[data-status="spaces"]').innerText());
-check("the person stays where they were", (await state()).space === "1");
+check("the agent's change lands on the Agents workspace as a review tile beside the agent", await settled(() => true, null, 100).then(async () => {
+  for (let tries = 0; tries < 600; tries++) {
+    if (logged("arrangement.committed").some((line) => /"space":2,[^}]*"tiles":\["tab:doc:review:/.test(line))) return true;
+    await page.waitForTimeout(200);
+  }
+  return false;
+}));
+// a document of a kind another workspace takes lands there without moving the person, and marks its tag
+await page.locator("#command-centre").click();
+await page.waitForSelector("#finder", { timeout: 5000 });
+await page.locator("#file-search input").fill(">Show ");
+await settled(() => document.querySelectorAll('#finder [data-command^="screen:"]').length > 0, null, 10000);
+const screen = await page.evaluate(() => [...document.querySelectorAll('#finder [data-command^="screen:"]')].map((option) => option.dataset.command.slice(7)).find((id) => id !== "Search") ?? "");
+await page.locator(`#finder [data-command="screen:${screen}"]`).click();
+check(`a screen opened from workspace 1 (${screen}) lands on the Screens workspace and marks its tag; the person stays`, await settled(() => !!document.querySelector('.wb-tag[data-space="3"] .wb-tag-urgent') && document.querySelector(".wb-tiles")?.dataset.space === "1", null, 15000), `${await page.locator('[data-status="spaces"]').innerText()} / ${JSON.stringify(await state())}`);
 await shoot("urgent-1440");
+await lead("3");
+check("on the Screens workspace the screen is a tile and the mark is gone", await settled((screen) => !!document.querySelector(`.wb-tiles .wb-tile[data-tile="tab:doc:widget:${screen}"]`) && !document.querySelector(".wb-tag-urgent"), screen, 10000), JSON.stringify(await state()));
 await lead("2");
-check("on the Agents workspace the review is a tile beside the agent", await settled(() => [...document.querySelectorAll(".wb-tiles .wb-tile")].some((tile) => /^tab:doc:review:/.test(tile.dataset.tile)) && !document.querySelector(".wb-tag-urgent"), null, 10000), JSON.stringify(await state()));
+check("on the Agents workspace the review is a tile beside the agent", await settled(() => [...document.querySelectorAll(".wb-tiles .wb-tile")].some((tile) => /^tab:doc:review:/.test(tile.dataset.tile)), null, 10000), JSON.stringify(await state()));
 const reviewKey = (await state()).tiles.find((key) => key.startsWith("tab:doc:review:"));
 check("the review tile lists its files with their diffs", await settled((surface) => !!document.querySelector(`${surface} .wb-review-file x-diff .cm-content`), surfaceOf(reviewKey), 15000));
 await shoot("review-1440");
