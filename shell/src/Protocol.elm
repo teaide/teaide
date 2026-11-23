@@ -461,6 +461,177 @@ roleDecoder =
                         Decode.fail ("unknown role " ++ tag)
             )
 
+type TeamRole
+    = RoleGuest
+    | RoleMember
+    | RoleBuilder
+    | RoleApprover
+
+teamRoleDecoder : Decode.Decoder TeamRole
+teamRoleDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "guest" ->
+                        Decode.succeed RoleGuest
+
+                    "member" ->
+                        Decode.succeed RoleMember
+
+                    "builder" ->
+                        Decode.succeed RoleBuilder
+
+                    "approver" ->
+                        Decode.succeed RoleApprover
+
+                    _ ->
+                        Decode.fail ("unknown team_role " ++ tag)
+            )
+
+type Seat
+    = SeatFull
+    | SeatMember
+    | SeatGuest
+
+seatDecoder : Decode.Decoder Seat
+seatDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "full" ->
+                        Decode.succeed SeatFull
+
+                    "member" ->
+                        Decode.succeed SeatMember
+
+                    "guest" ->
+                        Decode.succeed SeatGuest
+
+                    _ ->
+                        Decode.fail ("unknown seat " ++ tag)
+            )
+
+type ReviewItem
+    = ItemDiff { diff : DiffId }
+    | ItemLayer { proposal : ProposalId }
+    | ItemAccess { access : AccessId }
+    | ItemPull { pull : PullId, revision : String }
+
+reviewItemDecoder : Decode.Decoder ReviewItem
+reviewItemDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "diff" ->
+                        Decode.map
+                            (\diff -> ItemDiff { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    "layer" ->
+                        Decode.map
+                            (\proposal -> ItemLayer { proposal = proposal })
+                            (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+
+                    "access" ->
+                        Decode.map
+                            (\access -> ItemAccess { access = access })
+                            (Decode.field "access" (Decode.map AccessId Decode.string))
+
+                    "pull" ->
+                        Decode.map2
+                            (\pull revision -> ItemPull { pull = pull, revision = revision })
+                            (Decode.field "pull" (Decode.map PullId Decode.string))
+                            (Decode.field "revision" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown review_item " ++ tag)
+            )
+
+type Verdict
+    = VerdictApprove
+    | VerdictChanges { note : String }
+
+verdictDecoder : Decode.Decoder Verdict
+verdictDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "approve" ->
+                        Decode.succeed VerdictApprove
+
+                    "ask_changes" ->
+                        Decode.map
+                            (\note -> VerdictChanges { note = note })
+                            (Decode.field "note" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown verdict " ++ tag)
+            )
+
+type ReviewStanding
+    = StandingApproved { by : List String }
+    | StandingChanges { by : List String }
+    | StandingWaiting { have : List String, need : Int, owners : List String }
+
+reviewStandingDecoder : Decode.Decoder ReviewStanding
+reviewStandingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "approved" ->
+                        Decode.map
+                            (\by -> StandingApproved { by = by })
+                            (Decode.field "by" (Decode.list Decode.string))
+
+                    "changes_asked" ->
+                        Decode.map
+                            (\by -> StandingChanges { by = by })
+                            (Decode.field "by" (Decode.list Decode.string))
+
+                    "waiting" ->
+                        Decode.map3
+                            (\have need owners -> StandingWaiting { have = have, need = need, owners = owners })
+                            (Decode.field "have" (Decode.list Decode.string))
+                            (Decode.field "need" Decode.int)
+                            (Decode.field "owners" (Decode.list Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown review_standing " ++ tag)
+            )
+
+type Entry
+    = EnteredLaunch
+    | EnteredInvite { invite : String }
+    | EnteredSso { issuer : String }
+
+entryDecoder : Decode.Decoder Entry
+entryDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "launch" ->
+                        Decode.succeed EnteredLaunch
+
+                    "invite" ->
+                        Decode.map
+                            (\invite -> EnteredInvite { invite = invite })
+                            (Decode.field "invite" Decode.string)
+
+                    "sso" ->
+                        Decode.map
+                            (\issuer -> EnteredSso { issuer = issuer })
+                            (Decode.field "issuer" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown entry " ++ tag)
+            )
+
 type AccessAnswer
     = AllowAccess
     | DenyAccess
@@ -1178,6 +1349,14 @@ type Problem
     | AccessSettled { access : AccessId }
     | NotAnApprover { capability : String }
     | AccessUnwritten { path : String, report : String }
+    | NotPermitted { right : String, role : TeamRole }
+    | AlreadyRuled { item : ReviewItem }
+    | GithubNotConnected { person : String }
+    | GithubTokenEmpty
+    | SecretUnsaved { report : String }
+    | InviteUnknown { invite : String }
+    | InviteRoleUnknown { role : String }
+    | RosterUnwritten { path : String, report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -1622,6 +1801,46 @@ problemDecoder =
                             (Decode.field "path" Decode.string)
                             (Decode.field "report" Decode.string)
 
+                    "not_permitted" ->
+                        Decode.map2
+                            (\right role -> NotPermitted { right = right, role = role })
+                            (Decode.field "right" Decode.string)
+                            (Decode.field "role" teamRoleDecoder)
+
+                    "already_ruled" ->
+                        Decode.map
+                            (\item -> AlreadyRuled { item = item })
+                            (Decode.field "item" reviewItemDecoder)
+
+                    "github_not_connected" ->
+                        Decode.map
+                            (\person -> GithubNotConnected { person = person })
+                            (Decode.field "person" Decode.string)
+
+                    "github_token_empty" ->
+                        Decode.succeed GithubTokenEmpty
+
+                    "secret_unsaved" ->
+                        Decode.map
+                            (\report -> SecretUnsaved { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "invite_unknown" ->
+                        Decode.map
+                            (\invite -> InviteUnknown { invite = invite })
+                            (Decode.field "invite" Decode.string)
+
+                    "invite_role_unknown" ->
+                        Decode.map
+                            (\role -> InviteRoleUnknown { role = role })
+                            (Decode.field "role" Decode.string)
+
+                    "roster_unwritten" ->
+                        Decode.map2
+                            (\path report -> RosterUnwritten { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -1636,6 +1855,8 @@ type Info
     | WidgetCreated { widget : WidgetId }
     | PushSent { device : DeviceId }
     | RulingWritten { pull : PullId }
+    | RulingRecorded { item : ReviewItem, standing : ReviewStanding }
+    | GithubSaved { login : String }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -1690,6 +1911,17 @@ infoDecoder =
                         Decode.map
                             (\pull -> RulingWritten { pull = pull })
                             (Decode.field "pull" (Decode.map PullId Decode.string))
+
+                    "ruling_recorded" ->
+                        Decode.map2
+                            (\item standing -> RulingRecorded { item = item, standing = standing })
+                            (Decode.field "item" reviewItemDecoder)
+                            (Decode.field "standing" reviewStandingDecoder)
+
+                    "github_saved" ->
+                        Decode.map
+                            (\login -> GithubSaved { login = login })
+                            (Decode.field "login" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown info " ++ tag)
@@ -2881,6 +3113,22 @@ capabilityDecoder =
                         Decode.fail ("unknown capability " ++ tag)
             )
 
+encodeTeamRole : TeamRole -> Encode.Value
+encodeTeamRole value =
+    case value of
+        RoleGuest ->
+            Encode.object [ ( "tag", Encode.string "guest" ) ]
+
+        RoleMember ->
+            Encode.object [ ( "tag", Encode.string "member" ) ]
+
+        RoleBuilder ->
+            Encode.object [ ( "tag", Encode.string "builder" ) ]
+
+        RoleApprover ->
+            Encode.object [ ( "tag", Encode.string "approver" ) ]
+
+
 encodeAccessAnswer : AccessAnswer -> Encode.Value
 encodeAccessAnswer value =
     case value of
@@ -3156,6 +3404,14 @@ type Body
     | AccessGranted { access : AccessId, by : String }
     | AccessDenied { access : AccessId, by : String, note : String }
     | WorkImported { source : String, path : String, objects : Int, links : Int }
+    | ReviewRuled { item : ReviewItem, by : String, name : String, role : TeamRole, verdict : Verdict, stamp : String }
+    | ReviewStood { item : ReviewItem, standing : ReviewStanding }
+    | GoalAsked { goal : GoalId, by : String, name : String }
+    | InviteIssued { invite : String, person : String, name : String, role : TeamRole, expires : Int, by : String }
+    | InviteRevoked { invite : String, by : String }
+    | MemberSignedIn { person : String, name : String, role : TeamRole, entry : Entry }
+    | MemberDeparted { person : String, by : String }
+    | GithubConnected { person : String, login : String }
     | Unknown String
 
 type Command
@@ -3177,7 +3433,9 @@ type Command
     | CommentOnNode { node : String, text : String }
     | CommentReply { thread : CommentId, text : String }
     | ThreadResolve { thread : CommentId }
-    | PersonInvite { name : String }
+    | PersonInvite { name : String, role : Maybe TeamRole, hours : Maybe Int }
+    | InviteRevoke { invite : String }
+    | GithubConnect { token : String }
     | DevicePair { replaces : Maybe String }
     | DeviceRevoke { device : DeviceId }
     | PushSubscribe { subscription : Decode.Value }
@@ -3214,7 +3472,8 @@ type Reply
     | ToolRefused { call : String, problem : Problem }
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
     | EditorOpen { path : String, line : Maybe Int, column : Maybe Int, changes : Maybe Baseline }
-    | InviteMinted { person : PersonId, name : String, link : String }
+    | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int }
+    | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String }
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
@@ -3599,6 +3858,57 @@ bodyDecoder kind =
                 (Decode.field "path" Decode.string)
                 (Decode.field "objects" Decode.int)
                 (Decode.field "links" Decode.int)
+        "review.ruled" ->
+            Decode.map6
+                (\item by name role verdict stamp -> ReviewRuled { item = item, by = by, name = name, role = role, verdict = verdict, stamp = stamp })
+                (Decode.field "item" reviewItemDecoder)
+                (Decode.field "by" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "role" teamRoleDecoder)
+                (Decode.field "verdict" verdictDecoder)
+                (Decode.field "stamp" Decode.string)
+        "review.stood" ->
+            Decode.map2
+                (\item standing -> ReviewStood { item = item, standing = standing })
+                (Decode.field "item" reviewItemDecoder)
+                (Decode.field "standing" reviewStandingDecoder)
+        "goal.asked" ->
+            Decode.map3
+                (\goal by name -> GoalAsked { goal = goal, by = by, name = name })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "by" Decode.string)
+                (Decode.field "name" Decode.string)
+        "invite.issued" ->
+            Decode.map6
+                (\invite person name role expires by -> InviteIssued { invite = invite, person = person, name = name, role = role, expires = expires, by = by })
+                (Decode.field "invite" Decode.string)
+                (Decode.field "person" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "role" teamRoleDecoder)
+                (Decode.field "expires" Decode.int)
+                (Decode.field "by" Decode.string)
+        "invite.revoked" ->
+            Decode.map2
+                (\invite by -> InviteRevoked { invite = invite, by = by })
+                (Decode.field "invite" Decode.string)
+                (Decode.field "by" Decode.string)
+        "member.signed_in" ->
+            Decode.map4
+                (\person name role entry -> MemberSignedIn { person = person, name = name, role = role, entry = entry })
+                (Decode.field "person" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "role" teamRoleDecoder)
+                (Decode.field "entry" entryDecoder)
+        "member.departed" ->
+            Decode.map2
+                (\person by -> MemberDeparted { person = person, by = by })
+                (Decode.field "person" Decode.string)
+                (Decode.field "by" Decode.string)
+        "github.connected" ->
+            Decode.map2
+                (\person login -> GithubConnected { person = person, login = login })
+                (Decode.field "person" Decode.string)
+                (Decode.field "login" Decode.string)
         _ ->
             Decode.succeed (Unknown kind)
 
@@ -3650,11 +3960,23 @@ replyDecoder kind =
                 (Decode.field "column" (Decode.nullable Decode.int))
                 (Decode.field "changes" (Decode.nullable baselineDecoder))
         "invite.minted" ->
-            Decode.map3
-                (\person name link -> InviteMinted { person = person, name = name, link = link })
+            Decode.map6
+                (\person name link invite role expires -> InviteMinted { person = person, name = name, link = link, invite = invite, role = role, expires = expires })
                 (Decode.field "person" (Decode.map PersonId Decode.string))
                 (Decode.field "name" Decode.string)
                 (Decode.field "link" Decode.string)
+                (Decode.field "invite" Decode.string)
+                (Decode.field "role" teamRoleDecoder)
+                (Decode.field "expires" Decode.int)
+        "member.admitted" ->
+            Decode.map6
+                (\person name role seat rights github -> MemberAdmitted { person = person, name = name, role = role, seat = seat, rights = rights, github = github })
+                (Decode.field "person" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "role" teamRoleDecoder)
+                (Decode.field "seat" seatDecoder)
+                (Decode.field "rights" (Decode.list Decode.string))
+                (Decode.field "github" (Decode.nullable Decode.string))
         "pairing.minted" ->
             Decode.map6
                 (\pairing code link qr lifetime reach -> PairingMinted { pairing = pairing, code = code, link = link, qr = qr, lifetime = lifetime, reach = reach })
@@ -3801,7 +4123,17 @@ encodeCommand command =
         PersonInvite payload ->
             Encode.object
                 [ ( "kind", Encode.string "person.invite" )
-                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ) ] )
+                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ), ( "role", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeTeamRole present)) payload.role)) ), ( "hours", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.hours)) ) ] )
+                ]
+        InviteRevoke payload ->
+            Encode.object
+                [ ( "kind", Encode.string "invite.revoke" )
+                , ( "payload", Encode.object [ ( "invite", Encode.string payload.invite ) ] )
+                ]
+        GithubConnect payload ->
+            Encode.object
+                [ ( "kind", Encode.string "github.connect" )
+                , ( "payload", Encode.object [ ( "token", Encode.string payload.token ) ] )
                 ]
         DevicePair payload ->
             Encode.object

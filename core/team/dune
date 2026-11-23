@@ -1,0 +1,6 @@
+(copy_files# ../../integrations/codeowners.{ml,mli})
+
+(library
+ (name team)
+ (public_name teaide.team)
+ (libraries protocol log chat integration teagent.api lwt lwt.unix unix yojson digestif.c eqaf base64))
