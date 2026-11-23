@@ -37,58 +37,64 @@ let review log = Review.of_list (rulings log)
 let create log ~session carry =
   { log; session; carry; clock = List.fold_left (fun clock (ruling : Review.ruling) -> Chat.Stamp.later clock ruling.stamp) Chat.Stamp.zero (rulings log); lock = Lwt_mutex.create () }
 
-let opened t (item : Review.Item.t) =
-  let events = Log.since t.log 0 in
-  let found opens closes =
-    List.fold_left
-      (fun state (event : Protocol.event) -> match (opens event.body, closes event.body) with true, _ -> `Open | _, true -> `Closed | false, false -> state)
-      `Missing events
+let rule t (permit : Permit.t) ~need ~stands_for item verdict =
+  let opened (item : Review.Item.t) =
+    let found classify =
+      List.fold_left
+        (fun state (event : Protocol.event) -> match classify event.body with `Opens -> `Open | `Closes -> `Closed | `Other -> state)
+        `Missing (Log.since t.log 0)
+    in
+    match item with
+    | Diff diff -> (
+        match
+          found (function
+            | Protocol.Diff_staged staged when staged.diff = diff -> `Opens
+            | Diff_accepted settled when settled.diff = diff -> `Closes
+            | Diff_returned settled when settled.diff = diff -> `Closes
+            | _ -> `Other)
+        with
+        | `Open -> Ok ()
+        | `Closed -> Error (Protocol.Diff_settled { diff })
+        | `Missing -> Error (Protocol.Diff_not_found { diff }))
+    | Layer proposal -> (
+        match
+          found (function
+            | Protocol.Layer_proposed proposed when proposed.proposal = proposal -> `Opens
+            | Layer_accepted settled when settled.proposal = proposal -> `Closes
+            | Layer_declined settled when settled.proposal = proposal -> `Closes
+            | _ -> `Other)
+        with
+        | `Open -> Ok ()
+        | `Closed -> Error (Protocol.Proposal_settled { proposal })
+        | `Missing -> Error (Protocol.Proposal_not_found { proposal }))
+    | Access access -> (
+        match
+          found (function
+            | Protocol.Access_asked asked when asked.access = access -> `Opens
+            | Access_granted settled when settled.access = access -> `Closes
+            | Access_denied settled when settled.access = access -> `Closes
+            | _ -> `Other)
+        with
+        | `Open -> Ok ()
+        | `Closed -> Error (Protocol.Access_settled { access })
+        | `Missing -> Error (Protocol.Access_not_found { access }))
+    | Pull { pull; _ } -> (
+        match
+          found (function
+            | Protocol.Pull_landed landed when landed.snapshot.pull = pull -> `Opens
+            | Pull_ended ended when ended.pull = pull -> `Closes
+            | _ -> `Other)
+        with
+        | `Open -> Ok ()
+        | `Closed -> Error (Protocol.Pull_settled { pull })
+        | `Missing -> Error (Protocol.Pull_not_found { pull }))
   in
-  match item with
-  | Diff diff -> (
-      match
-        found
-          (function Protocol.Diff_staged staged -> staged.diff = diff | _ -> false)
-          (function Protocol.Diff_accepted settled -> settled.diff = diff | Diff_returned settled -> settled.diff = diff | _ -> false)
-      with
-      | `Open -> Ok ()
-      | `Closed -> Error (Protocol.Diff_settled { diff })
-      | `Missing -> Error (Protocol.Diff_not_found { diff }))
-  | Layer proposal -> (
-      match
-        found
-          (function Protocol.Layer_proposed proposed -> proposed.proposal = proposal | _ -> false)
-          (function Protocol.Layer_accepted settled -> settled.proposal = proposal | Layer_declined settled -> settled.proposal = proposal | _ -> false)
-      with
-      | `Open -> Ok ()
-      | `Closed -> Error (Protocol.Proposal_settled { proposal })
-      | `Missing -> Error (Protocol.Proposal_not_found { proposal }))
-  | Access access -> (
-      match
-        found
-          (function Protocol.Access_asked asked -> asked.access = access | _ -> false)
-          (function Protocol.Access_granted settled -> settled.access = access | Access_denied settled -> settled.access = access | _ -> false)
-      with
-      | `Open -> Ok ()
-      | `Closed -> Error (Protocol.Access_settled { access })
-      | `Missing -> Error (Protocol.Access_not_found { access }))
-  | Pull { pull; _ } -> (
-      match
-        found
-          (function Protocol.Pull_landed landed -> landed.snapshot.pull = pull | _ -> false)
-          (function Protocol.Pull_ended ended -> ended.pull = pull | _ -> false)
-      with
-      | `Open -> Ok ()
-      | `Closed -> Error (Protocol.Pull_settled { pull })
-      | `Missing -> Error (Protocol.Pull_not_found { pull }))
-
-let rule t (permit : Permit.t) ~need ~owns item verdict =
   match permit with
   | { right = Rule; member } ->
       Lwt_mutex.with_lock t.lock (fun () ->
           let known = review t.log in
-          let before = Policy.stand need ~owns (Review.rulings known item) in
-          match opened t item with
+          let before = Policy.stand need ~stands_for (Review.rulings known item) in
+          match opened item with
           | Error problem -> Lwt.return_error problem
           | Ok () when List.exists (fun (ruling : Review.ruling) -> Handle.compare ruling.by member.profile.handle = 0 && ruling.verdict = verdict) (Review.rulings known item) ->
               Lwt.return_error (Protocol.Already_ruled { item = Review.Item.to_protocol item })
@@ -106,7 +112,7 @@ let rule t (permit : Permit.t) ~need ~owns item verdict =
                         verdict = (match verdict with Approve -> Verdict_approve | Ask_changes note -> Verdict_changes { note });
                         stamp = stamp_to_string ruling.stamp;
                       }));
-              let after = Policy.stand need ~owns (Review.rulings (Review.add known ruling) item) in
+              let after = Policy.stand need ~stands_for (Review.rulings (Review.add known ruling) item) in
               if after <> before then ignore (Log.append t.log ~session:t.session (Review_stood { item = Review.Item.to_protocol item; standing = Policy.to_protocol after }));
               let carried =
                 match (after, verdict) with

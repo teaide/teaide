@@ -21,5 +21,4 @@ val team :
   carry ->
   Server.team
 
-(** The people besides the owner whose own desktops the workspace program builds when they come in. *)
 val viewers : door:Team.Door.t -> unit -> Layers.Stack.viewer list

@@ -48,11 +48,9 @@ let role config groups =
         (List.assoc_opt group config.roles))
     None groups
 
-let unpadded text = Base64.decode ~pad:false ~alphabet:Base64.uri_safe_alphabet text |> Result.to_option
-let encoded bytes = Base64.encode_exn ~pad:false ~alphabet:Base64.uri_safe_alphabet bytes
-
 let verify config ~secret ~nonce ~now token =
-  let ( let* ) = Result.bind in
+  let unpadded text = Base64.decode ~pad:false ~alphabet:Base64.uri_safe_alphabet text |> Result.to_option in
+  let open Result.Syntax in
   let json text = match Yojson.Safe.from_string text with json -> Ok json | exception Yojson.Json_error _ -> Error (`Sso Malformed_token) in
   match String.split_on_char '.' token with
   | [ header; payload; signature ] ->
@@ -116,6 +114,7 @@ let discovered t config =
         (Integration.Http.request ~headers:[ "Accept: application/json" ] Api.Get (config.issuer ^ "/.well-known/openid-configuration"))
 
 let start t config ~redirect ~now ~entropy =
+  let encoded bytes = Base64.encode_exn ~pad:false ~alphabet:Base64.uri_safe_alphabet bytes in
   Lwt_result.map
     (fun (authorize, _) ->
       let hex text = String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq text))) in

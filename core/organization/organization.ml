@@ -22,31 +22,8 @@ let surface ~door member name =
   | Layers.Stack.Owner -> name
   | Member _ as viewer -> if String.ends_with ~suffix:"Workspace" name then name ^ Layers.Stack.suffix viewer else name
 
-let decoded text =
-  let buffer = Buffer.create (String.length text) in
-  let rec go at =
-    if at < String.length text then
-      match text.[at] with
-      | '%' when at + 2 < String.length text -> (
-          match int_of_string_opt ("0x" ^ String.sub text (at + 1) 2) with
-          | Some code ->
-              Buffer.add_char buffer (Char.chr code);
-              go (at + 3)
-          | None ->
-              Buffer.add_char buffer '%';
-              go (at + 1))
-      | '+' ->
-          Buffer.add_char buffer ' ';
-          go (at + 1)
-      | c ->
-          Buffer.add_char buffer c;
-          go (at + 1)
-  in
-  go 0;
-  Buffer.contents buffer
-
 let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
-  let ( let* ) = Lwt.bind in
+  let open Lwt.Syntax in
   let vault = Team.Door.vault door in
   let org = Team.Door.org door in
   let owners_of =
@@ -58,11 +35,11 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
       fun path ->
         Option.fold ~none:[] ~some:(fun (rule : Team.Codeowners.rule) -> List.map Team.Codeowners.Owner.to_string rule.owners) (Option.bind rules (fun rules -> Team.Codeowners.owners rules path))
   in
-  let owns handle owner =
-    Option.fold ~none:false
-      ~some:(function Team.Roster.Active member -> Team.Member.owns_as member owner | Departed _ -> false)
-      (Team.Roster.find (Team.Door.roster door) handle)
-    || (Team.Handle.compare handle (Team.Door.owner door).profile.handle = 0 && Team.Member.owns_as (Team.Door.owner door) owner)
+  let stands_for handle owners =
+    match (Team.Roster.find (Team.Door.roster door) handle, Team.Handle.compare handle (Team.Door.owner door).profile.handle) with
+    | Some (Team.Roster.Active member), _ -> Team.Member.stands_for member owners
+    | (Some (Departed _) | None), 0 -> Team.Member.stands_for (Team.Door.owner door) owners
+    | (Some (Departed _) | None), _ -> []
   in
   let facts (item : Team.Review.Item.t) : Team.Policy.facts =
     let events = Log.since log 0 in
@@ -112,7 +89,7 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
     let need = Team.Policy.need policy ~owners_of:(owners_of ()) (facts item) in
     Lwt.map
       (Result.map (fun standing -> Protocol.Ruling_recorded { item = Team.Review.Item.to_protocol item; standing = Team.Policy.to_protocol standing }))
-      (Team.Desk.rule desk permit ~need ~owns item verdict)
+      (Team.Desk.rule desk permit ~need ~stands_for item verdict)
   in
   let judge (permit : Team.Permit.t) (command : Protocol.command) =
     let member = permit.member in
@@ -173,6 +150,28 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
       (Printf.sprintf "<!doctype html><meta charset=utf-8><title>%s</title><body style=\"font-family:sans-serif;padding:2rem\"><h1>%s</h1><p>%s</p>" title title text)
   in
   let refused reason = html "Sign-in refused" reason in
+  let decoded text =
+    let buffer = Buffer.create (String.length text) in
+    let rec go at =
+      if at < String.length text then
+        match text.[at] with
+        | '%' when at + 2 < String.length text -> (
+            match int_of_string_opt ("0x" ^ String.sub text (at + 1) 2) with
+            | Some code ->
+                Buffer.add_char buffer (Char.chr code);
+                go (at + 3)
+            | None ->
+                Buffer.add_char buffer '%';
+                go (at + 1))
+        | '+' ->
+            Buffer.add_char buffer ' ';
+            go (at + 1)
+        | c ->
+            Buffer.add_char buffer c;
+            go (at + 1)
+    in
+    go 0;
+    Buffer.contents buffer in
   let web ~origin (call : Server.call) =
     let query name = Option.map decoded (List.assoc_opt name call.query) in
     match (call.meth, String.split_on_char '/' call.path) with
@@ -269,27 +268,27 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
             | "GET", [ id ] -> Lwt.return_some (Option.fold ~none:(json "404 Not Found" (`Assoc [ ("detail", `String "no such user") ])) ~some:(fun entry -> json "200 OK" (user entry)) (found id))
             | "DELETE", [ id ] -> gone id
             | "PATCH", [ id ] -> (
-                let deactivates =
+                let change =
                   match Yojson.Safe.from_string call.body with
                   | `Assoc fields -> (
                       match List.assoc_opt "Operations" fields with
                       | Some (`List operations) ->
-                          List.exists
+                          List.find_map
                             (function
                               | `Assoc operation -> (
                                   match (List.assoc_opt "path" operation, List.assoc_opt "value" operation) with
-                                  | Some (`String "active"), Some (`Bool false) -> true
-                                  | None, Some (`Assoc value) -> List.assoc_opt "active" value = Some (`Bool false)
-                                  | _ -> false)
-                              | _ -> false)
+                                  | Some (`String "active"), Some (`Bool false) -> Some `Deactivate
+                                  | None, Some (`Assoc value) when List.assoc_opt "active" value = Some (`Bool false) -> Some `Deactivate
+                                  | _ -> None)
+                              | _ -> None)
                             operations
-                      | _ -> false)
-                  | _ -> false
-                  | exception Yojson.Json_error _ -> false
+                      | _ -> None)
+                  | _ -> None
+                  | exception Yojson.Json_error _ -> None
                 in
-                match (deactivates, found id) with
-                | true, Some _ -> gone id
-                | false, Some entry -> Lwt.return_some (json "200 OK" (user entry))
+                match (change, found id) with
+                | Some `Deactivate, Some _ -> gone id
+                | None, Some entry -> Lwt.return_some (json "200 OK" (user entry))
                 | _, None -> Lwt.return_some (json "404 Not Found" (`Assoc [ ("detail", `String "no such user") ])))
             | _ -> Lwt.return_some (json "405 Method Not Allowed" `Null))
         | _ -> Lwt.return_some (json "401 Unauthorized" (`Assoc [ ("detail", `String "a bearer token is required") ])))

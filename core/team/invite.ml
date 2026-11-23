@@ -84,7 +84,7 @@ let of_json json =
     let text name = match member name json with `String value -> Ok value | _ -> Error ("no " ^ name) in
     let number name = match member name json with `Float value -> Ok value | `Int value -> Ok (float_of_int value) | _ -> Error ("no " ^ name) in
     let handle name = Result.bind (text name) (fun found -> Result.map_error (fun (`Handle (Handle.Malformed found)) -> "not a handle: " ^ found) (Handle.of_string found)) in
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* id = text "id" in
     let* hash = text "digest" in
     let* who = handle "handle" in

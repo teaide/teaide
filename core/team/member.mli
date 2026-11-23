@@ -17,8 +17,6 @@ type error = Seat_too_low of { seat : Seat.t; role : Role.t }
 
 val make : profile -> seat:Seat.t -> role:Role.t -> (t, [> `Member of error ]) result
 
-(** The same person in the cheapest seat that holds the role. *)
 val seated : profile -> Role.t -> t
 
-(** The names CODEOWNERS may use for them: [@handle], [@login], their email, and [@<org>/<team>] for any org. *)
-val owns_as : t -> string -> bool
+val stands_for : t -> string list -> string list

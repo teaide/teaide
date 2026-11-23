@@ -108,7 +108,8 @@ let policy =
           ]))
 
 let owners_of path = if String.starts_with ~prefix:"src/http" path then [ "@dream/web" ] else if String.starts_with ~prefix:"docs" path then [ "@maya-chen-gh" ] else [ "@dream/platform" ]
-let owns handle owner = List.exists (fun name -> Team.Handle.compare (Team.Handle.of_name name) handle = 0 && Team.Member.owns_as (Team.Member.seated (profile name) Approver) owner) people
+let stands_for handle owners =
+  List.concat_map (fun name -> if Team.Handle.compare (Team.Handle.of_name name) handle = 0 then Team.Member.stands_for (Team.Member.seated (profile name) Approver) owners else []) people
 
 let facts =
   Gen.map2
@@ -122,7 +123,7 @@ let policy_order =
       let item = Team.Review.Item.Diff (Diff_id "d1") in
       let need = Team.Policy.need policy ~owners_of facts in
       let need' = Team.Policy.need policy ~owners_of { facts with paths = shuffled seed (facts.paths @ facts.paths) } in
-      let stand rulings = Team.Policy.stand need ~owns (Team.Review.rulings (Team.Review.of_list rulings) item) in
+      let stand rulings = Team.Policy.stand need ~stands_for (Team.Review.rulings (Team.Review.of_list rulings) item) in
       need = need' && stand rulings = stand (shuffled seed (rulings @ rulings)))
 
 let policy_oracle =
@@ -143,10 +144,10 @@ let policy_oracle =
       let owners = List.filter_map (function Team.Policy.Owned { owner; _ } when touched owner -> Some owner | _ -> None) rules in
       let expected =
         if List.exists (fun (ruling : Team.Review.ruling) -> match ruling.verdict with Ask_changes _ -> true | Approve -> false) counted then `Changes
-        else if List.length approvers >= needed && List.for_all (fun owner -> List.exists (fun handle -> owns handle owner) approvers) owners then `Approved
+        else if List.length approvers >= needed && List.for_all (fun owner -> List.exists (fun handle -> stands_for handle [ owner ] <> []) approvers) owners then `Approved
         else `Waiting
       in
-      match (Team.Policy.stand (Team.Policy.need policy ~owners_of facts) ~owns latest, expected) with
+      match (Team.Policy.stand (Team.Policy.need policy ~owners_of facts) ~stands_for latest, expected) with
       | Approved _, `Approved | Changes_asked _, `Changes | Waiting _, `Waiting -> true
       | _ -> false)
 

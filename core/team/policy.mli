@@ -36,5 +36,5 @@ type standing =
   | Changes_asked of Handle.t list
   | Waiting of { have : Handle.t list; need : int; owners : string list  (** Owners none of the approvers stands for yet. *) }
 
-val stand : need -> owns:(Handle.t -> string -> bool) -> Review.ruling list -> standing
+val stand : need -> stands_for:(Handle.t -> string list -> string list) -> Review.ruling list -> standing
 val to_protocol : standing -> Protocol.review_standing

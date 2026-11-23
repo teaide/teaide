@@ -12,7 +12,7 @@ let of_json json =
   let text name fields = match List.assoc_opt name fields with Some (`String value) -> Some value | _ -> None in
   let read index = function
     | `Assoc fields -> (
-        let ( let* ) = Result.bind in
+        let open Result.Syntax in
         let reason = Result.map_error in
         let* handle =
           reason (fun (`Handle (Handle.Malformed found)) -> "not a handle: " ^ found) (Handle.of_string (Option.value ~default:"" (text "handle" fields)))

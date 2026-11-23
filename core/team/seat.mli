@@ -8,10 +8,8 @@ val all : t list
 val of_string : string -> (t, [> `Seat of error ]) result
 val to_string : t -> string
 
-(** The highest role the seat holds. *)
 val ceiling : t -> Role.t
 
-(** The cheapest seat that holds the role. *)
 val for_role : Role.t -> t
 
 val to_protocol : t -> Protocol.seat

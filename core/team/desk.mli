@@ -14,12 +14,16 @@ type carry = {
 
 val create : Log.t -> session:Protocol.session_id -> carry -> t
 
-(** The rulings the log holds. *)
 val review : Log.t -> Review.t
 
 val stamp_of_string : string -> Chat.Stamp.t option
 val stamp_to_string : Chat.Stamp.t -> string
 
-(** Records a ruling given with a [Rule] permit and carries the item out when its standing settles. *)
 val rule :
-  t -> Permit.t -> need:Policy.need -> owns:(Handle.t -> string -> bool) -> Review.Item.t -> Review.verdict -> (Policy.standing, Protocol.problem) result Lwt.t
+  t ->
+  Permit.t ->
+  need:Policy.need ->
+  stands_for:(Handle.t -> string list -> string list) ->
+  Review.Item.t ->
+  Review.verdict ->
+  (Policy.standing, Protocol.problem) result Lwt.t

@@ -25,10 +25,8 @@ val find : t -> Handle.t -> entry option
 val by_email : t -> string -> entry option
 val by_login : t -> string -> Member.t option
 
-(** The member behind a handle, when they may come in. *)
 val admit : t -> Handle.t -> (Member.t, [> `Roster of refusal ]) result
 
-(** Adds the person, or gives a known one this seat, role and profile (and brings a departed one back). *)
 val enrol : t -> Member.t -> t
 
 val depart : t -> Handle.t -> (t, [> `Roster of refusal ]) result

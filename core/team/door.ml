@@ -47,21 +47,21 @@ let owner t =
   | Some (Active member | Departed member) -> Member.seated member.profile Approver
   | None -> Member.seated t.profile Approver
 
-let welcome t key (member : Member.t) entry =
-  if not (Hashtbl.mem t.welcomed key) then begin
-    Hashtbl.replace t.welcomed key ();
-    append t (Member_signed_in { person = Handle.to_string member.profile.handle; name = member.profile.name; role = Role.to_protocol member.role; entry })
-  end
-
 let enter t token =
   let now = Unix.gettimeofday () in
+  let welcome key (member : Member.t) entry =
+    if not (Hashtbl.mem t.welcomed key) then begin
+      Hashtbl.replace t.welcomed key ();
+      append t (Member_signed_in { person = Handle.to_string member.profile.handle; name = member.profile.name; role = Role.to_protocol member.role; entry })
+    end
+  in
   match Invite.Code.of_string token with
   | Ok code -> (
       match Invite.admit t.book ~now code with
       | Ok invite ->
           Result.to_option (Roster.admit (roster t) invite.handle)
           |> Option.map (fun member ->
-                 welcome t ("invite:" ^ invite.id) member (Entered_invite { invite = invite.id });
+                 welcome ("invite:" ^ invite.id) member (Entered_invite { invite = invite.id });
                  (member, By_invite invite.id))
       | Error (`Invite _) -> None)
   | Error (`Code _) ->
@@ -83,7 +83,7 @@ let enrolled t (member : Member.t) =
 let invite t (permit : Permit.t) ~name ~role ~hours =
   match permit with
   | { right = Invite; member = by } ->
-      let ( let* ) = Result.bind in
+      let open Result.Syntax in
       (try Unix.mkdir (Filename.dirname t.invites) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
       let handle = Handle.of_name name in
       let profile =

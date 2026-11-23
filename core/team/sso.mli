@@ -30,10 +30,8 @@ type error =
 
 val read : folder:string -> (config option, [> `Sso of error ]) result
 
-(** The highest role the groups map to. *)
 val role : config -> string list -> Role.t option
 
-(** Checks an ID token: HS256 with the secret, the issuer, the audience, the expiry and the nonce. *)
 val verify : config -> secret:string -> nonce:string -> now:float -> string -> (claims, [> `Sso of error ]) result
 
 (** Sign-ins under way, by state. *)
@@ -41,8 +39,6 @@ type t
 
 val create : unit -> t
 
-(** The provider's authorization address to send the browser to; [entropy] is 64 random bytes. *)
 val start : t -> config -> redirect:string -> now:float -> entropy:string -> (string, [> `Sso of error ]) result Lwt.t
 
-(** The callback: exchanges the code for the ID token and verifies it. *)
 val finish : t -> config -> secret:string -> state:string -> code:string -> now:float -> (claims, [> `Sso of error ]) result Lwt.t

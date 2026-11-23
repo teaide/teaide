@@ -15,8 +15,6 @@ val all : t list
 val to_string : t -> string
 val least : t -> Role.t
 
-(** The rights a role holds. *)
 val held : Role.t -> t list
 
-(** The right a command needs. *)
 val needed : Protocol.command -> t

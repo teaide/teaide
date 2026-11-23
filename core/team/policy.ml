@@ -44,17 +44,19 @@ let need t ~owners_of facts =
 
 type standing = Approved of Handle.t list | Changes_asked of Handle.t list | Waiting of { have : Handle.t list; need : int; owners : string list }
 
-let stand need ~owns rulings =
+let stand need ~stands_for rulings =
   let counted =
     List.sort_uniq (fun (a : Review.ruling) b -> Handle.compare a.by b.by)
       (List.filter (fun (ruling : Review.ruling) -> Option.fold ~none:true ~some:(fun excluded -> Handle.compare excluded ruling.by <> 0) need.excluded) rulings)
   in
-  let by verdict = List.filter_map (fun (ruling : Review.ruling) -> if verdict ruling.verdict then Some ruling.by else None) counted in
-  match by (function Review.Ask_changes _ -> true | Approve -> false) with
-  | _ :: _ as asked -> Changes_asked asked
+  let asked, approvers =
+    List.partition_map (fun (ruling : Review.ruling) -> match ruling.verdict with Ask_changes _ -> Left ruling.by | Approve -> Right ruling.by) counted
+  in
+  match asked with
+  | _ :: _ -> Changes_asked asked
   | [] -> (
-      let approvers = by (function Review.Approve -> true | Ask_changes _ -> false) in
-      match List.filter (fun owner -> not (List.exists (fun handle -> owns handle owner) approvers)) need.owners with
+      let covered = List.concat_map (fun handle -> stands_for handle need.owners) approvers in
+      match List.filter (fun owner -> not (List.mem owner covered)) need.owners with
       | [] when List.length approvers >= need.approvals -> Approved approvers
       | owners -> Waiting { have = approvers; need = need.approvals; owners })
 

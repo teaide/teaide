@@ -24,7 +24,6 @@ val empty : t
 val add : t -> ruling -> t
 val of_list : ruling list -> t
 
-(** Each person's latest ruling on the item, ordered by handle. *)
 val rulings : t -> Item.t -> ruling list
 
 val equal : t -> t -> bool

@@ -1,6 +1,7 @@
 (** Invite links: each names a person, the role they come in with and when it stops admitting. The link carries a
-    code, an id and a secret; the book keeps only the secret's SHA-256, so a stolen book admits nobody, and is written
-    with mode 0600 ([.teaide/team/invites.json]). An expired or revoked invite never admits. *)
+    code, an id and a secret, minted from 40 random bytes; the book keeps only the secret's SHA-256, so a stolen book
+    admits nobody, and is written with mode 0600 ([.teaide/team/invites.json]). An expired or revoked invite never
+    admits; revoking a person revokes every live invite of theirs. *)
 
 (** What a link carries: [<id>.<secret>], 16 and 64 hex digits. *)
 module Code : sig
@@ -32,12 +33,10 @@ type book
 
 val empty : book
 
-(** [entropy] is 40 random bytes: the id's 8 and the secret's 32. *)
 val mint : book -> now:float -> lifetime:float -> by:Handle.t -> handle:Handle.t -> name:string -> role:Role.t -> entropy:string -> book * t * Code.t
 
 val revoke : book -> now:float -> by:Handle.t -> string -> (book * t, [> `Invite of refusal ]) result
 
-(** Revokes every live invite of a person. *)
 val revoke_person : book -> now:float -> by:Handle.t -> Handle.t -> book * t list
 
 val admit : book -> now:float -> Code.t -> (t, [> `Invite of refusal ]) result

@@ -16,12 +16,18 @@ let make profile ~seat ~role =
 
 let seated profile role = { profile; seat = Seat.for_role role; role }
 
-let owns_as t owner =
-  let owner = String.lowercase_ascii owner in
-  owner = "@" ^ Handle.to_string t.profile.handle
-  || Option.fold ~none:false ~some:(fun login -> owner = "@" ^ String.lowercase_ascii login) t.profile.github
-  || (t.profile.email <> "" && owner = String.lowercase_ascii t.profile.email)
-  ||
-  match String.index_opt owner '/' with
-  | Some slash when t.profile.team <> "" -> String.sub owner (slash + 1) (String.length owner - slash - 1) = String.lowercase_ascii t.profile.team
-  | Some _ | None -> false
+let stands_for t owners =
+  let names =
+    ("@" ^ Handle.to_string t.profile.handle)
+    :: (Option.to_list (Option.map (fun login -> "@" ^ String.lowercase_ascii login) t.profile.github)
+       @ List.filter (fun email -> email <> "") [ String.lowercase_ascii t.profile.email ])
+  in
+  List.filter
+    (fun owner ->
+      let owner = String.lowercase_ascii owner in
+      List.mem owner names
+      ||
+      match String.index_opt owner '/' with
+      | Some slash -> t.profile.team <> "" && String.sub owner (slash + 1) (String.length owner - slash - 1) = String.lowercase_ascii t.profile.team
+      | None -> false)
+    owners
