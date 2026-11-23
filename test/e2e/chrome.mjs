@@ -108,7 +108,8 @@ export const screens = async (page) => {
 // Where a goal or a question is typed: the header's command line, or the pack's agent pane composer (shown first).
 export const composer = async (page) => {
   if (packed) {
-    if (!(await page.locator("#pack-composer").isVisible().catch(() => false))) await page.locator('[data-status="running"]').click();
+    if (!(await page.locator("#pack-composer").isVisible().catch(() => false)))
+      await page.locator(tiles ? '.st-tile[data-tile="view:agent"]' : '[data-status="running"]').click();
     await page.locator("#pack-composer").waitFor({ state: "visible", timeout: 30000 });
     return page.locator("#pack-composer textarea");
   }
@@ -123,7 +124,7 @@ export const said = (page) =>
   page.evaluate(
     (packed) =>
       packed
-        ? (document.querySelector(".wb-status .wb-status-message")?.getAttribute("title") ?? document.querySelector("#notices cds-toast-notification")?.getAttribute("subtitle") ?? "")
+        ? (document.querySelector(".wb-status .wb-status-message, .st-startbar .st-said[role=status], .st-appbar .st-said[role=status]")?.getAttribute("title") ?? document.querySelector("#notices cds-toast-notification")?.getAttribute("subtitle") ?? "")
         : [...document.querySelectorAll("#notices cds-toast-notification")].map((toast) => toast.getAttribute("subtitle") ?? "").join(" | "),
     packed,
   );

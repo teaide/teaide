@@ -386,6 +386,10 @@ check("every tile pinned before the random operations is still pinned once", awa
   return now.length === new Set(now).size;
 })());
 await shoot("after-random-1440");
+await page.locator("#layout-menu").click();
+await page.locator('#layout-menu cds-menu-item[data-layout-action="reset"]').click();
+check("Reset Start brings the default start screen back", await settled(() => [...document.querySelectorAll(".st-group-name")].map((name) => name.textContent).join(",") === "Agents,Code,Project", null, 10000), JSON.stringify(await groups()));
+await page.waitForTimeout(500);
 
 // open apps: the Explorer, a file from it, the terminal; back to Start keeps their elements
 await page.locator(tileSel("view:explorer")).click();

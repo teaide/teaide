@@ -177,7 +177,7 @@
           const panes = surface ? [...surface.querySelectorAll(".w-terminal-pane")].filter((pane) => typeof pane.lastLines === "function") : [];
           const pane = panes.find((found) => !found.hidden) ?? panes[0];
           const lines = pane ? pane.lastLines(Number(this.getAttribute("lines")) || 6) : [];
-          const text = lines.length > 0 ? lines.join("\n") : "Open the terminal; its last lines show here.";
+          const text = lines.length > 0 ? lines.join("\n") : "The terminal's last lines show here.";
           if (this.textContent !== text) this.textContent = text;
           this.toggleAttribute("data-empty", lines.length === 0);
         };
