@@ -3,7 +3,8 @@
 // after it. The leader arms it and says `leader-armed`; the next key is taken the same way and said as `leader-key`
 // {key, modifiers} (letters and digits by their place on the keyboard, so ⌥ and ⇧ do not change them); Escape, a
 // click, or 3 s without a key disarm it with `leader-done`. A key in `repeating` keeps it armed for 700 ms more, as
-// tmux's repeatable keys do, so ⌘; then ←←← walks three tiles.
+// tmux's repeatable keys do, so ⌘; then ←←← walks three tiles. Elm may move or re-insert the element as the page
+// around it changes; it keeps whether it is armed.
 const named = (event) => {
   const code = event.code ?? "";
   if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
@@ -42,13 +43,15 @@ customElements.define(
         delete this.repeating;
         this.repeating = early;
       }
-      this.armed = false;
-      this.timer = 0;
+      this.armed ??= false;
+      this.timer ??= 0;
+      if (this.armed) this.arm(700);
       this.keyed = (event) => this.key(event);
       this.clicked = () => this.armed && this.done();
       window.addEventListener("keydown", this.keyed, true);
       window.addEventListener("pointerdown", this.clicked, true);
     }
+    connectedMoveCallback() {}
     disconnectedCallback() {
       window.removeEventListener("keydown", this.keyed, true);
       window.removeEventListener("pointerdown", this.clicked, true);

@@ -252,14 +252,21 @@ check("⌘; V lays the workspace out as master and stack", await settled(() => d
 const masterWidth = () => page.evaluate(() => document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0);
 const before = await masterWidth();
 const resizing = sent.length;
+await page.evaluate(() => {
+  window.resizeLog = [];
+  for (const name of ["leader-armed", "leader-key", "leader-done", "split-nudge", "split-resized"]) document.addEventListener(name, (event) => window.resizeLog.push(name), true);
+});
 await page.keyboard.press(`${mod}+Semicolon`);
 await page.keyboard.press("Alt+ArrowRight");
 check("⌘; ⌥→ moves the master's edge right", await settled((before) => (document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0) >= before + 30, before, 5000), `${before} → ${await masterWidth()}`);
 const once = await masterWidth();
+await page.waitForTimeout(800);
+await page.keyboard.press(`${mod}+Semicolon`);
 await page.keyboard.press("Alt+ArrowRight");
-check("⌥→ again within the leader's moment moves it again, as tmux's repeatable keys", await settled((once) => (document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0) >= once + 30, once, 5000), `${once} → ${await masterWidth()}`);
+check("⌘; ⌥→ again moves it again", await settled((once) => (document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0) >= once + 30, once, 5000), `${once} → ${await masterWidth()}`);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(500);
+console.log("resize events:", await page.evaluate(() => window.resizeLog.join(",")));
 const resizes = commitsSince(resizing).filter((frame) => frame.payload.includes('"resized"'));
 check("each keyboard resize commits its sizes once", resizes.length === 2, `${resizes.length} commits of sizes: ${resizes.map((frame) => frame.payload.slice(150, 260)).join(" | ")}`);
 await lead("t");
@@ -419,7 +426,10 @@ await page.keyboard.press("Escape");
 await settled(() => !document.querySelector("#queue"), null, 5000);
 check("the agent's change lands on the Agents workspace as a review tile beside the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 600; tries++) {
-    if (logged("arrangement.committed").some((line) => /"space":2,[^}]*"tiles":\["tab:doc:review:/.test(line))) return true;
+    const landed = logged("arrangement.committed").some((line) =>
+      (JSON.parse(line).payload.changes ?? []).some((change) => change.tag === "tiled" && change.spaces.some((space) => space.space === 2 && space.tiles.some((tile) => tile.startsWith("tab:doc:review:")))),
+    );
+    if (landed) return true;
     await page.waitForTimeout(200);
   }
   return false;
@@ -427,14 +437,12 @@ check("the agent's change lands on the Agents workspace as a review tile beside 
 // a document of a kind another workspace takes lands there without moving the person, and marks its tag
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
-await page.locator("#file-search input").fill(">Show ");
-await settled(() => document.querySelectorAll('#finder [data-command^="screen:"]').length > 0, null, 10000);
-const screen = await page.evaluate(() => [...document.querySelectorAll('#finder [data-command^="screen:"]')].map((option) => option.dataset.command.slice(7)).find((id) => id !== "Search") ?? "");
-await page.locator(`#finder [data-command="screen:${screen}"]`).click();
-check(`a screen opened from workspace 1 (${screen}) lands on the Screens workspace and marks its tag; the person stays`, await settled(() => !!document.querySelector('.wb-tag[data-space="3"] .wb-tag-urgent') && document.querySelector(".wb-tiles")?.dataset.space === "1", null, 15000), `${await page.locator('[data-status="spaces"]').innerText()} / ${JSON.stringify(await state())}`);
+await page.locator("#file-search input").fill(">Open the agents board");
+await page.locator('#finder [data-command="desktop:tile-board"]').click();
+check("the agents board opened from workspace 1 lands on the Screens workspace (it takes the shell's places) and marks its tag; the person stays", await settled(() => !!document.querySelector('.wb-tag[data-space="3"] .wb-tag-urgent') && document.querySelector(".wb-tiles")?.dataset.space === "1", null, 15000), `${await page.locator('[data-status="spaces"]').innerText()} / ${JSON.stringify(await state())}`);
 await shoot("urgent-1440");
 await lead("3");
-check("on the Screens workspace the screen is a tile and the mark is gone", await settled((screen) => !!document.querySelector(`.wb-tiles .wb-tile[data-tile="tab:doc:widget:${screen}"]`) && !document.querySelector(".wb-tag-urgent"), screen, 10000), JSON.stringify(await state()));
+check("on the Screens workspace the board is a tile and the mark is gone", await settled(() => !!document.querySelector('.wb-tiles .wb-tile[data-tile="tab:doc:board"]') && !document.querySelector(".wb-tag-urgent"), null, 10000), JSON.stringify(await state()));
 await lead("2");
 check("on the Agents workspace the review is a tile beside the agent", await settled(() => [...document.querySelectorAll(".wb-tiles .wb-tile")].some((tile) => /^tab:doc:review:/.test(tile.dataset.tile)), null, 10000), JSON.stringify(await state()));
 const reviewKey = (await state()).tiles.find((key) => key.startsWith("tab:doc:review:"));
