@@ -19,6 +19,7 @@ type alias Model =
     , budget : Bus.Budget
     , decisions : List Bus.Decision
     , staged : List Bus.Staged
+    , pulls : List Bus.Pull
     , branch : Branch
     , project : String
     , core : Layer.Core
@@ -37,6 +38,7 @@ type Msg
     | GotBudget Bus.Budget
     | GotDecisions (List Bus.Decision)
     | GotStaged (List Bus.Staged)
+    | GotPulls (List Bus.Pull)
     | GotStatus Decode.Value
     | GotRemotes Decode.Value
     | GotCore Layer.Core
@@ -49,7 +51,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], branch = Unread, project = "Project", core = Layer.unknown }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = "Project", core = Layer.unknown }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -71,6 +73,7 @@ starter =
                 , Bus.on Bus.budget GotBudget
                 , Bus.on Bus.decisions GotDecisions
                 , Bus.on Bus.staged GotStaged
+                , Bus.on Bus.pulls GotPulls
                 , Git.gitStatusFeed (Encode.object []) GotStatus
                 , Git.gitRemotesFeed (Encode.object []) GotRemotes
                 , Layer.listen GotCore
@@ -92,6 +95,9 @@ update msg model =
 
         GotStaged staged ->
             ( { model | staged = staged }, Cmd.none )
+
+        GotPulls pulls ->
+            ( { model | pulls = pulls }, Cmd.none )
 
         GotCore core ->
             ( { model | core = core }, Cmd.none )
@@ -365,7 +371,13 @@ desktop context model =
                 , left = left "agents"
                 , right = Desktop.dock 400 [ "evidence", "agent" ]
                 , bottom = Desktop.hidden bottom
-                , center = Documents (List.map (\change -> Review change.id) (List.take 1 (List.reverse pending)))
+                , center =
+                    Documents
+                        (List.take 1
+                            (List.map (\change -> Review change.id) (List.reverse pending)
+                                ++ List.map (\pull -> Review pull.pull) (List.filter (\pull -> pull.standing == "waiting") model.pulls)
+                            )
+                        )
                 }
           }
         , { name = "Screens"

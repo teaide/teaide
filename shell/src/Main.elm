@@ -15,6 +15,7 @@ import Conversation
 import Debugging
 import Devices
 import Dict exposing (Dict)
+import External
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
@@ -29,7 +30,7 @@ import Palette
 import Phone
 import Pin
 import Portal exposing (Edits(..), File(..), Portal)
-import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
+import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
 import Review
 import Task
@@ -225,6 +226,8 @@ type alias Model =
     { board : Board
     , draft : String
     , note : String
+    , queueFilter : External.Filter
+    , ruledPull : Maybe PullId
     , overlay : Overlay
     , place : Place
     , connection : Connection
@@ -280,6 +283,11 @@ type Msg
     | Resolve DiffId Side
     | AcceptLayer ProposalId
     | DeclineLayer ProposalId
+    | AcceptPull PullId
+    | AskPull PullId
+    | RulePull PullId Protocol.PullRuling
+    | ReviewPull String
+    | FilterQueue External.Filter
     | Noted String
     | Pressing Hotkey
     | Focused
@@ -467,6 +475,8 @@ main =
                 ( { board = Board.empty
                   , draft = ""
                   , note = ""
+                  , queueFilter = External.Everything
+                  , ruledPull = Nothing
                   , overlay = Bare
                   , place = OnBoard
                   , connection = Connecting
@@ -680,20 +690,58 @@ update msg model =
             ( { model | connection = Lost }, reconnect () )
 
         FromSocket (Received (Logged event)) ->
+            let
+                board =
+                    Board.apply event model.board
+
+                consentFor =
+                    case ( event.body, model.ruledPull ) of
+                        ( Protocol.ConsentAsked asked, Just mine ) ->
+                            if asked.asker == Protocol.ForReview mine then
+                                List.head
+                                    (List.filterMap
+                                        (\( index, pending ) ->
+                                            if pendingKey pending == "consent:" ++ Protocol.consentIdToString asked.consent then
+                                                Just index
+
+                                            else
+                                                Nothing
+                                        )
+                                        (List.indexedMap Tuple.pair (Board.queue board))
+                                    )
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+            in
             ( { model
-                | board = Board.apply event model.board
+                | board = board
                 , devices =
                     if event.seq > model.board.last then
                         Devices.apply event model.devices
 
                     else
                         model.devices
+                , ruledPull =
+                    case consentFor of
+                        Just _ ->
+                            Nothing
+
+                        Nothing ->
+                            model.ruledPull
+                , queueFilter =
+                    Maybe.withDefault model.queueFilter (Maybe.map (\_ -> External.Everything) consentFor)
                 , overlay =
-                    case model.overlay of
-                        Phones offer ->
+                    case ( consentFor, model.overlay ) of
+                        ( Just position, _ ) ->
+                            Reviewing position
+
+                        ( Nothing, Phones offer ) ->
                             Phones (Devices.offered event offer)
 
-                        _ ->
+                        ( Nothing, _ ) ->
                             model.overlay
                 , questions =
                     if event.seq > model.board.last then
@@ -1505,7 +1553,26 @@ update msg model =
             ( { model | pins = pins }, Maybe.withDefault Cmd.none (Maybe.map send command) )
 
         OpenQueue position ->
-            ( { model | overlay = Reviewing position, note = "" }, Cmd.none )
+            ( { model | overlay = Reviewing position, note = "", queueFilter = External.Everything }, Cmd.none )
+
+        FilterQueue filter ->
+            ( { model | overlay = Reviewing 0, note = "", queueFilter = filter }, Cmd.none )
+
+        AcceptPull pull ->
+            ( { model | ruledPull = Just pull }, send (PullRule { pull = pull, ruling = Protocol.ApprovePull }) )
+
+        RulePull pull ruling ->
+            ( { model | ruledPull = Just pull }, send (PullRule { pull = pull, ruling = ruling }) )
+
+        ReviewPull key ->
+            update (Acted (Widget.OpenRef (Widget.ReviewRef key))) { model | overlay = Bare }
+
+        AskPull pull ->
+            if String.isEmpty (String.trim model.note) then
+                ( notice Caution "To ask for changes, write the author a note first: it goes to GitHub as the review." model, focusNote )
+
+            else
+                ( { model | note = "", ruledPull = Just pull }, send (PullRule { pull = pull, ruling = Protocol.AskChanges { note = String.trim model.note } }) )
 
         CloseQueue ->
             ( { model | overlay = Bare }, Cmd.none )
@@ -1627,6 +1694,29 @@ update msg model =
                 Widget.TakeChange diff ->
                     update (Resolve (Protocol.DiffId diff) Protocol.Theirs) model
 
+                Widget.AcceptPull pull ->
+                    update (AcceptPull (Protocol.PullId pull)) model
+
+                Widget.ReturnPull pull ->
+                    update
+                        (OpenQueue
+                            (Maybe.withDefault 0
+                                (List.head
+                                    (List.filterMap
+                                        (\( index, pending ) ->
+                                            if pendingKey pending == "pull:" ++ pull then
+                                                Just index
+
+                                            else
+                                                Nothing
+                                        )
+                                        (List.indexedMap Tuple.pair (Board.queue model.board))
+                                    )
+                                )
+                            )
+                        )
+                        model
+
         Return diff ->
             if String.isEmpty (String.trim model.note) then
                 ( notice Caution "To return a diff, write the agent a note first." model, focusNote )
@@ -1688,16 +1778,26 @@ update msg model =
             ( browse -1 model, Cmd.none )
 
         Pressing AcceptCurrent ->
-            ( model
-            , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\diff -> send (DiffAccept { diff = diff })) (currentDiff model)))
-                (Maybe.map (\proposal -> send (LayerAccept { proposal = proposal })) (currentProposal model))
-            )
+            case currentPull model of
+                Just pull ->
+                    update (AcceptPull pull) model
+
+                Nothing ->
+                    ( model
+                    , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\diff -> send (DiffAccept { diff = diff })) (currentDiff model)))
+                        (Maybe.map (\proposal -> send (LayerAccept { proposal = proposal })) (currentProposal model))
+                    )
 
         Pressing ReturnCurrent ->
-            ( model
-            , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\_ -> focusNote) (currentDiff model)))
-                (Maybe.map (\proposal -> send (LayerDecline { proposal = proposal })) (currentProposal model))
-            )
+            case currentPull model of
+                Just _ ->
+                    ( model, focusNote )
+
+                Nothing ->
+                    ( model
+                    , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\_ -> focusNote) (currentDiff model)))
+                        (Maybe.map (\proposal -> send (LayerDecline { proposal = proposal })) (currentProposal model))
+                    )
 
         Pressing Leave ->
             case model.overlay of
@@ -1868,6 +1968,26 @@ update msg model =
 
         FromBoard (Agents.Reviewed position) ->
             update (OpenQueue position) model
+
+        FromBoard (Agents.Opened opened) ->
+            update
+                (OpenQueue
+                    (Maybe.withDefault 0
+                        (List.head
+                            (List.filterMap
+                                (\( index, pending ) ->
+                                    if pendingKey pending == pendingKey opened then
+                                        Just index
+
+                                    else
+                                        Nothing
+                                )
+                                (List.indexedMap Tuple.pair (Board.queue model.board))
+                            )
+                        )
+                    )
+                )
+                model
 
         FromBoard (Agents.Accepted diff) ->
             update (Accept diff) model
@@ -2296,6 +2416,22 @@ ruling board decision =
         Widget.TakeChange diff ->
             waitingConflict diff "primary" "Take the agent's change"
 
+        Widget.AcceptPull pull ->
+            case Maybe.map .resolution (Dict.get pull board.pulls) of
+                Just Board.Open ->
+                    pressed "primary" "Approve on GitHub"
+
+                _ ->
+                    Html.text ""
+
+        Widget.ReturnPull pull ->
+            case Maybe.map .resolution (Dict.get pull board.pulls) of
+                Just Board.Open ->
+                    pressed "secondary" "Ask for changes"
+
+                _ ->
+                    Html.text ""
+
 
 packView : Model -> String -> Html Msg -> List (Html Msg)
 packView model name toasting =
@@ -2704,6 +2840,9 @@ pendingKey pending =
 
         Board.Proposed proposal ->
             "proposal:" ++ Protocol.proposalIdToString proposal.id
+
+        Board.External pull ->
+            "pull:" ++ Protocol.pullIdToString pull.snapshot.pull
 
 
 
@@ -3129,7 +3268,7 @@ here model current =
                 Reviewing position ->
                     Maybe.withDefault Encode.null
                         (Maybe.map (\pending -> Encode.string (pendingKey pending))
-                            (List.head (List.drop (clamp 0 (max 0 (List.length (Board.queue model.board) - 1)) position) (Board.queue model.board)))
+                            (List.head (List.drop (clamp 0 (max 0 (List.length (visibleQueue model) - 1)) position) (visibleQueue model)))
                         )
 
                 Conversing (Conversation.Talking talked) ->
@@ -3481,6 +3620,21 @@ problemText problem =
         Protocol.LayerUnwritten p ->
             "The layer was not written to " ++ p.path ++ ": " ++ p.report
 
+        Protocol.PullNotFound p ->
+            "The pull request " ++ Protocol.pullIdToString p.pull ++ " is not in the review queue."
+
+        Protocol.PullSettled p ->
+            "The pull request " ++ Protocol.pullIdToString p.pull ++ " is already ruled on this revision, merged or closed."
+
+        Protocol.PullDeclined p ->
+            "Nothing was written to GitHub: you denied the review on " ++ Protocol.pullIdToString p.pull ++ "."
+
+        Protocol.PullNoteEmpty p ->
+            "Write a note first: it goes to GitHub as the review on " ++ Protocol.pullIdToString p.pull ++ "."
+
+        Protocol.PullUnwritten p ->
+            "GitHub did not take the review on " ++ Protocol.pullIdToString p.pull ++ ": " ++ p.report
+
 
 infoText : Protocol.Info -> String
 infoText info =
@@ -3508,6 +3662,9 @@ infoText info =
 
         Protocol.PushSent _ ->
             "The test notification is on its way."
+
+        Protocol.RulingWritten p ->
+            "Done: your review of " ++ Protocol.pullIdToString p.pull ++ " is on GitHub."
 
 
 failureText : Protocol.WidgetFailure -> String
@@ -3582,7 +3739,7 @@ browse : Int -> Model -> Model
 browse delta model =
     case model.overlay of
         Reviewing position ->
-            { model | overlay = Reviewing (clamp 0 (max 0 (List.length (Board.queue model.board) - 1)) (position + delta)), note = "" }
+            { model | overlay = Reviewing (clamp 0 (max 0 (List.length (visibleQueue model) - 1)) (position + delta)), note = "" }
 
         _ ->
             model
@@ -3593,11 +3750,31 @@ currentDiff model =
     Maybe.map .id (currentReview model)
 
 
+visibleQueue : Model -> List Pending
+visibleQueue model =
+    List.filter (External.keep model.queueFilter) (Board.queue model.board)
+
+
+currentPull : Model -> Maybe PullId
+currentPull model =
+    case model.overlay of
+        Reviewing position ->
+            case List.head (List.drop position (visibleQueue model)) of
+                Just (Board.External pull) ->
+                    Just pull.snapshot.pull
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
 currentProposal : Model -> Maybe ProposalId
 currentProposal model =
     case model.overlay of
         Reviewing position ->
-            case List.head (List.drop position (Board.queue model.board)) of
+            case List.head (List.drop position (visibleQueue model)) of
                 Just (Board.Proposed proposal) ->
                     Just proposal.id
 
@@ -3612,7 +3789,7 @@ currentReview : Model -> Maybe Diff
 currentReview model =
     case model.overlay of
         Reviewing position ->
-            case List.head (List.drop position (Board.queue model.board)) of
+            case List.head (List.drop position (visibleQueue model)) of
                 Just (Review diff) ->
                     Just diff
 
@@ -4075,6 +4252,9 @@ view model =
 
                                                     Board.Proposed _ ->
                                                         Nothing
+
+                                                    Board.External _ ->
+                                                        Nothing
                                                 )
                                         )
                                         (List.filter (\( _, pending ) -> not (List.member (pendingKey pending) model.hushed)) (List.indexedMap Tuple.pair (Board.queue model.board)))
@@ -4096,10 +4276,20 @@ view model =
                             , resolve = Resolve
                             , acceptLayer = AcceptLayer
                             , declineLayer = DeclineLayer
+                            , acceptPull = AcceptPull
+                            , askPull = AskPull
+                            , filtered = FilterQueue
+                            , openReview =
+                                case model.workspace of
+                                    Packed _ ->
+                                        Just ReviewPull
+
+                                    Builtin ->
+                                        Nothing
                             , ignored = Focused
                             , noted = Noted
                             }
-                            { position = position, note = model.note }
+                            { position = position, note = model.note, filter = model.queueFilter }
                             model.arguments
                             model.board
                         ]
@@ -4350,6 +4540,7 @@ view model =
                     , resolve = \diff side -> Then Mobile.Inbox (Resolve diff side)
                     , acceptLayer = \proposal -> Then Mobile.Inbox (AcceptLayer proposal)
                     , declineLayer = \proposal -> Then Mobile.Inbox (DeclineLayer proposal)
+                    , rulePull = \pull ruling -> Then Mobile.Inbox (RulePull pull ruling)
                     , drafted = Drafted
                     , submitted =
                         case model.composer.mode of

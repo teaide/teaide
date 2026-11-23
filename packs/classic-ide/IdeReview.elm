@@ -1,6 +1,6 @@
 module IdeReview exposing (main)
 
-{-| The Classic IDE's review navigator: the goal under review, the changes its agents staged (each file with its lines added and removed, opening the change's review), and what else waits for the person in it.
+{-| The Classic IDE's review navigator: the goal under review, the changes its agents staged (each file with its lines added and removed, opening the change's review), what else waits for the person in it, and the pull requests from GitHub that wait for review, whatever agent or person wrote them, filtered by agent (each person picks their own filter).
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -10,7 +10,7 @@ import Widget
 
 
 type alias Model =
-    { goals : List Bus.Goal, agents : List Bus.Agent, decisions : List Bus.Decision, staged : List Bus.Staged }
+    { goals : List Bus.Goal, agents : List Bus.Agent, decisions : List Bus.Decision, staged : List Bus.Staged, pulls : List Bus.Pull }
 
 
 type Msg
@@ -18,12 +18,13 @@ type Msg
     | GotAgents (List Bus.Agent)
     | GotDecisions (List Bus.Decision)
     | GotStaged (List Bus.Staged)
+    | GotPulls (List Bus.Pull)
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { goals = [], agents = [], decisions = [], staged = [] }, Cmd.none )
+        { init = ( { goals = [], agents = [], decisions = [], staged = [], pulls = [] }, Cmd.none )
         , update =
             \msg model ->
                 case msg of
@@ -38,6 +39,9 @@ main =
 
                     GotStaged staged ->
                         ( { model | staged = staged }, Cmd.none )
+
+                    GotPulls pulls ->
+                        ( { model | pulls = pulls }, Cmd.none )
         , view = view
         , subscriptions =
             \_ ->
@@ -46,17 +50,119 @@ main =
                     , Bus.on Bus.agents GotAgents
                     , Bus.on Bus.decisions GotDecisions
                     , Bus.on Bus.staged GotStaged
+                    , Bus.on Bus.pulls GotPulls
                     ]
         }
 
 
 view : Model -> Widget.Widget Msg
 view model =
-    case List.head (List.reverse model.goals) of
-        Nothing ->
-            Widget.column [ Widget.label "Nothing to review", Widget.muted "When an agent stages a change it shows here, file by file." ]
+    case ( List.head (List.reverse model.goals), fromGitHub model.pulls ) of
+        ( Nothing, [] ) ->
+            Widget.column [ Widget.label "Nothing to review", Widget.muted "When an agent stages a change, or an agent's pull request lands from GitHub, it shows here, file by file." ]
 
-        Just goal ->
+        ( Nothing, external ) ->
+            Widget.column external
+
+        ( Just goal, external ) ->
+            Widget.column (ours model goal ++ external)
+
+
+fromGitHub : List Bus.Pull -> List (Widget.Widget Msg)
+fromGitHub pulls =
+    let
+        waiting =
+            List.filter (\pull -> pull.standing == "waiting") pulls
+
+        decided =
+            List.filter (\pull -> pull.standing /= "waiting") pulls
+
+        pullRow pull =
+            Widget.row
+                { icon =
+                    Just
+                        (if pull.vendor == "human" then
+                            Widget.UserIcon
+
+                         else
+                            Widget.BotIcon
+                        )
+                , title = "#" ++ String.fromInt pull.number ++ " " ++ pull.title
+                , detail =
+                    pull.agent
+                        ++ (if String.isEmpty pull.askedBy then
+                                ""
+
+                            else
+                                " · asked by " ++ pull.askedBy
+                           )
+                        ++ (if pull.failed > 0 then
+                                " · " ++ String.fromInt pull.failed ++ " failed"
+
+                            else
+                                ""
+                           )
+                , meta = "+" ++ String.fromInt pull.additions ++ " −" ++ String.fromInt pull.deletions
+                , pick = Widget.Unpicked
+                , run = Just (Open (Review pull.pull))
+                }
+
+        agents =
+            List.foldl
+                (\pull found ->
+                    if List.member ( pull.vendor, pull.agent ) found then
+                        found
+
+                    else
+                        found ++ [ ( pull.vendor, pull.agent ) ]
+                )
+                []
+                waiting
+
+        panel ( vendor, agent ) =
+            let
+                theirs =
+                    List.filter (\pull -> pull.vendor == vendor) waiting
+            in
+            ( agent ++ " " ++ String.fromInt (List.length theirs), Widget.column (List.map pullRow theirs) )
+    in
+    if List.isEmpty pulls then
+        []
+
+    else
+        [ Widget.label ("From GitHub · " ++ String.fromInt (List.length waiting))
+        , if List.isEmpty waiting then
+            Widget.muted "No pull request waits for review."
+
+          else
+            Widget.switcher (( "All " ++ String.fromInt (List.length waiting), Widget.column (List.map pullRow waiting) ) :: List.map panel agents)
+        ]
+            ++ (if List.isEmpty decided then
+                    []
+
+                else
+                    [ Widget.label "Decided on GitHub"
+                    , Widget.column
+                        (List.map
+                            (\pull ->
+                                Widget.row
+                                    { icon = Just Widget.SuccessIcon
+                                    , title = "#" ++ String.fromInt pull.number ++ " " ++ pull.title
+                                    , detail = pull.agent ++ " · " ++ String.replace "_" " " pull.standing
+                                    , meta = ""
+                                    , pick = Widget.Unpicked
+                                    , run = Just (Open (Review pull.pull))
+                                    }
+                            )
+                            decided
+                        )
+                    ]
+               )
+
+
+ours : Model -> Bus.Goal -> List (Widget.Widget Msg)
+ours model goal =
+
             let
                 mine =
                     List.map .id (List.filter (\agent -> agent.goal == goal.id) model.agents)
@@ -111,8 +217,7 @@ view model =
                 agentTitle id =
                     Maybe.withDefault id (Maybe.map .task (List.head (List.filter (\agent -> agent.id == id) model.agents)))
             in
-            Widget.column
-                [ Widget.paneBar [ Widget.iconButton Widget.CodeIcon "Code layout" (Switch "Code") ]
+            [ Widget.paneBar [ Widget.iconButton Widget.CodeIcon "Code layout" (Switch "Code") ]
                 , Widget.column [ Widget.label goal.text, Widget.muted (goal.branch ++ " · " ++ String.fromInt goal.agents ++ " agents") ]
                 , Widget.label ("Changes · " ++ String.fromInt (List.length changes))
                 , if List.isEmpty changes then
@@ -145,4 +250,4 @@ view model =
                         (\change -> Widget.row { icon = Just Widget.SuccessIcon, title = change.claim, detail = verdict change, meta = "", pick = Widget.Unpicked, run = Just (Open (Review change.id)) })
                         done
                     )
-                ]
+            ]
