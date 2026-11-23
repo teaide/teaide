@@ -80,6 +80,34 @@ type alias Fired =
     { seen : Rules.Seen, at : Maybe String }
 
 
+{-| The compositor a pack's own programs are drawn with, kept with what it was made from while those stay the same, so the programs' lazy nodes skip a view (wrapped once here: a `Just` made in the view is a new value every time).
+-}
+type alias Composing =
+    { reads : Composition, compositor : Maybe (Widget.Compositor Msg) }
+
+
+{-| What the compositor reads: the person's arrangement, what waits for a ruling, and the agent pane's composer.
+-}
+type alias Composition =
+    { arranged : Arrange.Arrangement
+    , rulings : Rulings
+    , diagnoses : List Composer.Diagnosis
+    , composer : Composer.Composer
+    , draft : String
+    }
+
+
+{-| What a ruling's buttons read from the board: whether the diff, decision, consent, conflict or pull still waits.
+-}
+type alias Rulings =
+    { diffs : Dict String Board.Diff
+    , decisions : Dict String Board.Decision
+    , consents : Dict String Board.Consent
+    , conflicts : Dict String Board.Conflict
+    , pulls : Dict String Board.Pull
+    }
+
+
 type Restoring
     = Awaiting
     | Read
@@ -269,6 +297,7 @@ type alias Model =
     , safety : Safety
     , ruled : Fired
     , tiles : Tiles.Session
+    , composing : Composing
     }
 
 
@@ -433,23 +462,29 @@ main =
                         List.filter (\diff -> not (List.member diff (pendingDiffs before))) (pendingDiffs arrangedNow)
 
                 ( stagedNow, staging ) =
-                    case ( before.restoring, fresh, Maybe.andThen (\name -> desktopOf name arrangedNow) (packName arrangedNow) ) of
-                        ( Restored, _ :: _, Just desktop ) ->
-                            List.foldl
-                                (\( trigger, run ) ( done, issued ) ->
-                                    case trigger of
-                                        Rules.ChangeStaged ->
-                                            let
-                                                ( next, more ) =
-                                                    update run done
-                                            in
-                                            ( next, Cmd.batch [ issued, more ] )
+                    case ( before.restoring, fresh ) of
+                        ( Restored, _ :: _ ) ->
+                            Maybe.withDefault ( arrangedNow, Cmd.none )
+                                (Maybe.map
+                                    (\desktop ->
+                                        List.foldl
+                                            (\( trigger, run ) ( done, issued ) ->
+                                                case trigger of
+                                                    Rules.ChangeStaged ->
+                                                        let
+                                                            ( next, more ) =
+                                                                update run done
+                                                        in
+                                                        ( next, Cmd.batch [ issued, more ] )
 
-                                        _ ->
-                                            ( done, issued )
+                                                    _ ->
+                                                        ( done, issued )
+                                            )
+                                            ( arrangedNow, Cmd.none )
+                                            desktop.rules
+                                    )
+                                    (Maybe.andThen (\name -> desktopOf name arrangedNow) (packName arrangedNow))
                                 )
-                                ( arrangedNow, Cmd.none )
-                                desktop.rules
 
                         _ ->
                             ( arrangedNow, Cmd.none )
@@ -644,10 +679,11 @@ main =
                             Layered
                   , ruled = { seen = Rules.unseen, at = Nothing }
                   , tiles = Tiles.idle
+                  , composing = composing { arranged = Arrange.empty, rulings = rulings Board.empty, diagnoses = Code.diagnoses Code.empty, composer = Composer.empty, draft = "" }
                   }
                 , Cmd.none
                 )
-        , update = \msg model -> observed model (update msg model)
+        , update = \msg model -> Tuple.mapFirst recomposed (observed model (update msg model))
         , view = view
         , subscriptions = subscriptions
         }
@@ -2210,12 +2246,12 @@ following =
         (Decode.at [ "detail", "file" ] (Decode.nullable Decode.string))
 
 
-composerKeys : Model -> Decode.Decoder ( Msg, Bool )
-composerKeys model =
+composerKeys : List Composer.Diagnosis -> Composer.Composer -> Decode.Decoder ( Msg, Bool )
+composerKeys diagnoses composer =
     Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
         |> Decode.andThen
             (\( key, shift ) ->
-                case ( ( key, shift ), Composer.chosen (Code.diagnoses model.code) model.composer, Composer.mentioning model.composer ) of
+                case ( ( key, shift ), Composer.chosen diagnoses composer, Composer.mentioning composer ) of
                     ( ( "Enter", _ ), Just item, _ ) ->
                         Decode.succeed ( Composed (Composer.Picked item), True )
 
@@ -2523,12 +2559,40 @@ rearranged layout changes model =
         )
 
 
-compositor : Model -> Widget.Compositor Msg
-compositor model =
+rulings : Board -> Rulings
+rulings board =
+    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls }
+
+
+recomposed : Model -> Model
+recomposed model =
     let
-        composing placeholder =
+        reads =
+            { arranged = model.arranged
+            , rulings = rulings model.board
+            , diagnoses = Code.diagnoses model.code
+            , composer = model.composer
+            , draft = model.draft
+            }
+    in
+    if reads == model.composing.reads then
+        model
+
+    else
+        { model | composing = composing reads }
+
+
+composing : Composition -> Composing
+composing reads =
+    { reads = reads, compositor = Just (compositor reads) }
+
+
+compositor : Composition -> Widget.Compositor Msg
+compositor reads =
+    let
+        composer placeholder =
             Html.div [ class "wb-composer" ]
-                [ Composer.view (Code.diagnoses model.code) Composed model.composer
+                [ Composer.view reads.diagnoses Composed reads.composer
                 , Html.div [ class "wb-composer-box" ]
                     [ Html.node "cds-textarea"
                         [ attribute "id" "pack-composer"
@@ -2537,14 +2601,14 @@ compositor model =
                         , attribute "rows" "2"
                         , attribute "label-text" "Goal or question for the agents"
                         , attribute "hide-label" ""
-                        , property "value" (Encode.string model.draft)
+                        , property "value" (Encode.string reads.draft)
                         , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
-                        , Html.Events.preventDefaultOn "keydown" (composerKeys model)
+                        , Html.Events.preventDefaultOn "keydown" (composerKeys reads.diagnoses reads.composer)
                         ]
                         []
                     , Html.div [ class "wb-composer-bar" ]
                         [ Html.node "cds-icon-button"
-                            [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", Html.Events.onClick (Drafted (model.draft ++ "@")) ]
+                            [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
                             [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
                         , Html.span [ class "wb-spacer" ] []
                         , Html.node "cds-icon-button"
@@ -2554,12 +2618,12 @@ compositor model =
                     ]
                 ]
     in
-    { kept = \key -> Arrange.kept "" key model.arranged
-    , chosen = \host -> Arrange.picked "" host model.arranged
+    { kept = \key -> Arrange.kept "" key reads.arranged
+    , chosen = \host -> Arrange.picked "" host reads.arranged
     , resized = \key told text -> Resplit key text (Maybe.map (\program -> program text) told)
     , act = Acted
-    , ruled = ruling model.board
-    , composer = composing
+    , ruled = ruling reads.rulings
+    , composer = composer
     }
 
 
@@ -2571,7 +2635,7 @@ desktopOf name model =
                 (\tree ->
                     Result.toMaybe
                         (Decode.decodeValue
-                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model), hooks = denseHooks } ("w-" ++ widgetIdToString hosted.id) hosted))
+                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks } ("w-" ++ widgetIdToString hosted.id) hosted))
                             tree
                         )
                 )
@@ -2755,14 +2819,14 @@ acted act model =
                         entered
 
 
-ruling : Board -> Widget.Ruling -> Html Msg
-ruling board decision =
+ruling : Rulings -> Widget.Ruling -> Html Msg
+ruling pending decision =
     let
         pressed kind label =
             Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", class "wb-ruling", attribute "data-ruling" label, Html.Events.onClick (Ruled decision) ] [ Html.text label ]
 
         waitingDiff diff kind label =
-            case Maybe.map .resolution (Dict.get diff board.diffs) of
+            case Maybe.map .resolution (Dict.get diff pending.diffs) of
                 Just Board.Open ->
                     pressed kind label
 
@@ -2770,7 +2834,7 @@ ruling board decision =
                     Html.text ""
 
         waitingConsent consent kind label =
-            case Maybe.map .resolution (Dict.get consent board.consents) of
+            case Maybe.map .resolution (Dict.get consent pending.consents) of
                 Just Board.Open ->
                     pressed kind label
 
@@ -2778,7 +2842,7 @@ ruling board decision =
                     Html.text ""
 
         waitingConflict diff kind label =
-            case Maybe.map .resolution (Dict.get diff board.conflicts) of
+            case Maybe.map .resolution (Dict.get diff pending.conflicts) of
                 Just Board.Open ->
                     pressed kind label
 
@@ -2789,7 +2853,7 @@ ruling board decision =
         Widget.Accept diff ->
             let
                 files =
-                    List.length (List.foldl (\hunk found -> if List.member hunk.file found then found else hunk.file :: found) [] (Maybe.withDefault [] (Maybe.map .hunks (Dict.get diff board.diffs))))
+                    List.length (List.foldl (\hunk found -> if List.member hunk.file found then found else hunk.file :: found) [] (Maybe.withDefault [] (Maybe.map .hunks (Dict.get diff pending.diffs))))
             in
             waitingDiff diff
                 "primary"
@@ -2807,7 +2871,7 @@ ruling board decision =
             waitingDiff diff "secondary" "Ask for changes"
 
         Widget.Answer decisionId choice ->
-            case Dict.get decisionId board.decisions of
+            case Dict.get decisionId pending.decisions of
                 Just found ->
                     if found.resolution == Board.Open && List.member choice found.options then
                         pressed "tertiary" choice
@@ -2831,7 +2895,7 @@ ruling board decision =
             waitingConflict diff "primary" "Take the agent's change"
 
         Widget.AcceptPull pull ->
-            case Maybe.map .resolution (Dict.get pull board.pulls) of
+            case Maybe.map .resolution (Dict.get pull pending.pulls) of
                 Just Board.Open ->
                     pressed "primary" "Approve on GitHub"
 
@@ -2839,7 +2903,7 @@ ruling board decision =
                     Html.text ""
 
         Widget.ReturnPull pull ->
-            case Maybe.map .resolution (Dict.get pull board.pulls) of
+            case Maybe.map .resolution (Dict.get pull pending.pulls) of
                 Just Board.Open ->
                     pressed "secondary" "Ask for changes"
 
@@ -2905,7 +2969,7 @@ packView model name toasting =
         Just ( _, Just tree ) ->
             let
                 drawing =
-                    { folds = model.folds, all = model.board.hosted, compositor = Just (compositor model), hooks = denseHooks }
+                    { folds = model.folds, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks }
 
                 drawingFor hosted =
                     if Dict.member (widgetIdToString hosted.id) model.board.packs then
@@ -2915,11 +2979,7 @@ packView model name toasting =
                         { drawing | compositor = Nothing }
             in
             case Maybe.map (\hosted -> Decode.decodeValue (Chrome.decoder (wiring drawing ("w-" ++ id_) hosted)) tree) (Dict.get id_ model.board.hosted) of
-                Just (Ok own) ->
-                    let
-                        desktop =
-                            Maybe.withDefault own (desktopOf name model)
-                    in
+                Just (Ok desktop) ->
                     case Chrome.scene (layoutName model) model.arranged desktop of
                         Just current ->
                             let
@@ -2936,7 +2996,7 @@ packView model name toasting =
                                                         ( key
                                                         , { title = Review.title model.board (String.dropLeft 7 key)
                                                           , icon = "compare"
-                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling model.board } layout.name model.arranged model.board (String.dropLeft 7 key)
+                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board) } layout.name model.arranged model.board (String.dropLeft 7 key)
                                                           }
                                                         )
 
@@ -5180,7 +5240,7 @@ view model =
                                     , attribute "close-button-label-text" "Clear"
                                     , property "value" (Encode.string model.draft)
                                     , Html.Events.on "cds-search-input" (Decode.map Drafted (Decode.at [ "detail", "value" ] Decode.string))
-                                    , Html.Events.preventDefaultOn "keydown" (composerKeys model)
+                                    , Html.Events.preventDefaultOn "keydown" (composerKeys (Code.diagnoses model.code) model.composer)
                                     ]
                                     []
                                     :: (case ( String.isEmpty model.draft, model.composer.items, Composer.mentioning model.composer ) of
@@ -5444,7 +5504,7 @@ card folds all sight hosted =
                 ( Seen, _, _ ) ->
                     let
                         ( named, widget ) =
-                            case drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted of
+                            case Widget.peek (drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted) of
                                 Stack Column ((Label label) :: rest) ->
                                     ( label, Stack Column rest )
 
@@ -5484,12 +5544,7 @@ card folds all sight hosted =
 
 wired : Drawing -> String -> Hosted -> Decode.Value -> Widget Msg
 wired drawing scope hosted tree =
-    case Decode.decodeValue (Widget.fromWire (wiring drawing scope hosted) []) tree of
-        Ok widget ->
-            widget
-
-        Err error ->
-            Code (Decode.errorToString error)
+    Wired (wiring drawing scope hosted) [] tree
 
 
 screenBody : Dict String Widget.Fold -> Dict String Hosted -> WidgetId -> Html Msg
