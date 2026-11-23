@@ -2949,12 +2949,12 @@ packView model name toasting =
         StarterOnly ->
             []
     )
-        ++ (if id_ == packId name then
-                [ Widget.surface id_ ]
+        ++ [ if id_ == packId name then
+                Widget.surface id_
 
-            else
-                []
-           )
+             else
+                Html.text ""
+           ]
         ++ (case Maybe.map (\hosted -> ( hosted.shown, hosted.tree )) (Dict.get id_ model.board.hosted) of
         Just ( Broken failure, _ ) ->
             [ Html.div [ class "wb-waiting" ]
