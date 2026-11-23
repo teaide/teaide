@@ -9,18 +9,22 @@ let viewer ~door (member : Team.Member.t) =
   else Layers.Stack.Member { handle = Team.Handle.to_string member.profile.handle; layer = member.profile.layer }
 
 let viewers ~door () =
+  let owner = (Team.Door.owner door).profile.handle in
   List.filter_map
     (function
-      | Team.Roster.Active member -> ( match viewer ~door member with Layers.Stack.Owner -> None | Member _ as viewer -> Some viewer)
-      | Departed _ -> None)
+      | Team.Roster.Active (member : Team.Member.t) when Team.Handle.compare member.profile.handle owner <> 0 ->
+          Some (Layers.Stack.Member { handle = Team.Handle.to_string member.profile.handle; layer = member.profile.layer })
+      | Active _ | Departed _ -> None)
     (Team.Roster.entries (Team.Door.roster door))
 
 let layers ~config ~door member = Layers.Stack.folder ~config (viewer ~door member)
 
-let surface ~door member name =
+let surface ~door member =
   match viewer ~door member with
-  | Layers.Stack.Owner -> name
-  | Member _ as viewer -> if String.ends_with ~suffix:"Workspace" name then name ^ Layers.Stack.suffix viewer else name
+  | Layers.Stack.Owner -> Fun.id
+  | Member _ as viewer ->
+      let suffix = Layers.Stack.suffix viewer in
+      fun name -> if String.ends_with ~suffix:"Workspace" name then name ^ suffix else name
 
 let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
   let open Lwt.Syntax in

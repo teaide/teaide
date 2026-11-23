@@ -319,13 +319,13 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
         | (Launch | Phone _), _ -> serving
       in
       let who = function Launch | Phone _ -> Team.Door.owner commands.team.door | Member { member; _ } -> member in
-      let may principal command =
+      let permit member right =
         Result.map_error
           (fun (`Permit (Team.Permit.Lacks { role; right; _ })) -> Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol role })
-          (Team.Permit.grant (who principal) (Team.Right.needed command))
+          (Team.Permit.grant member right)
       in
-      let admission principal =
-        let (admitted : Team.Member.t) = who principal in
+      let may member command = permit member (Team.Right.needed command) in
+      let admission (admitted : Team.Member.t) =
         Protocol.Member_admitted
           {
             person = Team.Handle.to_string admitted.profile.handle;
@@ -337,15 +337,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
           }
       in
       let door principal local : Collab.Relay.door =
+        let member = who principal in
         {
-          admitted = admission principal;
-          may = (fun command -> Result.map (fun _ -> ()) (may principal command));
+          admitted = admission member;
+          may = (fun command -> Result.map (fun _ -> ()) (may member command));
           invite =
             (fun ~name ~role ~hours ->
               Result.bind
-                (Result.map_error
-                   (fun (`Permit (Team.Permit.Lacks { role; right; _ })) -> Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol role })
-                   (Team.Permit.grant (who principal) Team.Right.Invite))
+                (permit member Team.Right.Invite)
                 (fun permit ->
                   match
                     Team.Door.invite commands.team.door permit ~name:(Collab.Person.Name.to_string name)
@@ -367,13 +366,11 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                   | Error (`Door (Team.Door.Unwritable { path; report })) -> Error (Protocol.Roster_unwritten { path; report })
                   | Error (`Door (Team.Door.Unknown_invite invite)) -> Error (Protocol.Invite_unknown { invite })
                   | Error (`Door (Team.Door.Departed handle)) -> Error (Protocol.Invite_unknown { invite = Team.Handle.to_string handle })
-                  | Error (`Door (Team.Door.Not_permitted right)) -> Error (Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol (who principal).role })));
+                  | Error (`Door (Team.Door.Not_permitted right)) -> Error (Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol member.role })));
           revoke =
             (fun invite ->
               Result.bind
-                (Result.map_error
-                   (fun (`Permit (Team.Permit.Lacks { role; right; _ })) -> Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol role })
-                   (Team.Permit.grant (who principal) Team.Right.Invite))
+                (permit member Team.Right.Invite)
                 (fun permit ->
                   Result.map_error
                     (function
@@ -480,6 +477,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
         let say reply = inbound (Protocol.Replied reply) in
         let problem problem = say (Problem { problem }) in
         let socket = fresh () in
+        let member = who principal in
         let following = ref Lwt.return_unit in
         let viewing ~device ~form : Layout.Store.viewer =
           match principal with
@@ -539,7 +537,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
               Some (Lwt.return (Layout.Store.commit commands.layouts (viewing ~device ~form) ~by:socket ~layout changes))
           | Protocol.Layout_save { pack; name; frame }, _, _ ->
               Some
-                (match Layout.Layer.save ~folder:(commands.team.layers (who principal)) ~pack ~name frame with
+                (match Layout.Layer.save ~folder:(commands.team.layers member) ~pack ~name frame with
                 | Ok path -> say (Layout_saved { pack; name; path })
                 | Error (`Layer (Layout.Layer.Unreadable (Layout.Frame.Misshaped { part; found }))) -> problem (Layout_unreadable { report = part ^ ": " ^ found })
                 | Error (`Layer (Layout.Layer.Unnamed pack)) -> problem (Layout_unreadable { report = "not a pack: " ^ pack })
@@ -551,22 +549,18 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                      Lwt.async (fun () ->
                          Lwt.bind (commands.team.judge permit command) (Result.fold ~ok:(fun info -> say (Info { info })) ~error:problem));
                      Lwt.return_unit)
-                   ~error:problem
-                   (Result.map_error
-                      (fun (`Permit (Team.Permit.Lacks { role; right; _ })) -> Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol role })
-                      (Team.Permit.grant (who principal) Team.Right.Rule)))
+                   ~error:problem (permit member Team.Right.Rule))
           | Protocol.Github_connect { token }, _, _ ->
               Some
                 (Lwt.async (fun () ->
-                     Lwt.bind (commands.team.github (who principal) ~token) (Result.fold ~ok:(fun login -> say (Info { info = Github_saved { login } })) ~error:problem));
+                     Lwt.bind (commands.team.github member ~token) (Result.fold ~ok:(fun login -> say (Info { info = Github_saved { login } })) ~error:problem));
                  Lwt.return_unit)
           | Protocol.Input_submit _, _, _ ->
-              let (asker : Team.Member.t) = who principal in
               Some
                 (commands.handle command ~reply:(fun reply ->
                      (match reply with
                      | Protocol.Info { info = Goal_started { goal } } ->
-                         Team.Door.asked commands.team.door asker goal
+                         Team.Door.asked commands.team.door member goal
                      | _ -> ());
                      say reply))
           | _ -> None
@@ -577,8 +571,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                   feed (seq + List.length events)))
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
-        let compositor = Display.attach commands.display ~alias:(commands.team.surface (who principal)) ~send:say () in
-        let greeting () = say (admission principal) in
+        let compositor = Display.attach commands.display ~alias:(commands.team.surface member) ~send:say () in
+        let greeting () = say (admission member) in
         let rec listen () =
           Lwt.bind (Frame.read input) (function
             | Frame.Close -> Lwt.return_unit
@@ -611,7 +605,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                             ("command " ^ kind)
                             [ ("teaide.command", `String kind) ]
                             (fun _ ->
-                              match may principal command with
+                              match may member command with
                               | Error refused -> problem refused
                               | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~reply:say command))
                       | Error (`Protocol fault) -> problem (Command_unreadable { fault }))
