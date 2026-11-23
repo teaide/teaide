@@ -1,0 +1,3 @@
+(test
+ (name pbt_work)
+ (libraries pbt work chat yojson qcheck-core))
