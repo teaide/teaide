@@ -214,9 +214,6 @@ face context key size =
                         Board.Working _ ->
                             True
 
-                        Board.Spawned ->
-                            True
-
                         _ ->
                             False
                 )
