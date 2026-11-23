@@ -73,8 +73,8 @@ let json events notices =
       | Asked { decision = Decision_id id; agent; question } -> (target "decision" id, agent_json agent, owner agent, `String question)
       | Consent { consent = Consent_id id; asker; call } ->
           ( target "consent" id,
-            (match asker with For_agent agent -> agent_json agent | For_widget _ -> `Null),
-            (match asker with For_agent agent -> owner agent | For_widget _ -> `Null),
+            (match asker with For_agent agent -> agent_json agent | For_widget _ | For_review _ -> `Null),
+            (match asker with For_agent agent -> owner agent | For_widget _ | For_review _ -> `Null),
             match call with
             | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
             | Teagent_question { question } -> `String question )

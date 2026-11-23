@@ -47,6 +47,7 @@ let () =
                 layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;
                 layers = Filename.concat project ".teaide-layers";
                 settle = (fun proposal _ -> Error (Proposal_not_found { proposal }));
+                rule = (fun pull _ -> Lwt.return_error (Protocol.Pull_not_found { pull }));
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

@@ -1,0 +1,4 @@
+(library
+ (name inbox)
+ (public_name teaide.inbox)
+ (libraries protocol log consent integration lwt lwt.unix yojson unix teagent.device))

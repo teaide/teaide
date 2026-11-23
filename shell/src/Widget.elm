@@ -303,6 +303,8 @@ type Ruling
     | Deny String
     | KeepBranch String
     | TakeChange String
+    | AcceptPull String
+    | ReturnPull String
 
 
 {-| Which way a split lays its panes.
@@ -3003,6 +3005,12 @@ decoded depth wiring path =
 
                                             "TakeChange" ->
                                                 Decode.map TakeChange (at 1 Decode.string)
+
+                                            "AcceptPull" ->
+                                                Decode.map AcceptPull (at 1 Decode.string)
+
+                                            "ReturnPull" ->
+                                                Decode.map ReturnPull (at 1 Decode.string)
 
                                             _ ->
                                                 Decode.map Deny (at 1 Decode.string)

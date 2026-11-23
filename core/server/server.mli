@@ -10,6 +10,8 @@ type commands = {
   layouts : Layout.Store.t;  (** Arrangements, keyed by the socket's person and the device it names. *)
   layers : string;  (** The person's layers of the workspace program, where Save layout as code writes. *)
   settle : Protocol.proposal_id -> verdict -> (unit, Protocol.problem) result;  (** A proposed layer, accepted or declined by the owner. *)
+  rule : Protocol.pull_id -> Protocol.pull_ruling -> (unit, Protocol.problem) result Lwt.t;
+      (** The owner's ruling on a pull request in the review queue; runs in the background, so its consent card can be answered on the same socket. *)
 }
 
 (** What the person decides about a proposed layer. *)

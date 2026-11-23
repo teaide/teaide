@@ -71,6 +71,8 @@ case "$project" in
     node "$here/agents/threads.mjs" "$script" "$work"
     git -C "$work" add .teaide/threads
     git -C "$work" -c user.name="Maya Chen" -c user.email=maya@example.com commit -qm "Share the Ask thread on silent 500s in the API routes"
+    # The demo world's repository, so the review queue reads its pull requests (Claude Code, Codex, Cursor, Copilot, Devin)
+    git -C "$work" remote add github https://github.com/taxonomy-team/taxonomy.git
     export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-taxonomy}"
     ;;
   dream)

@@ -103,6 +103,13 @@ proposalIdToString : ProposalId -> String
 proposalIdToString (ProposalId value) =
     value
 
+type PullId
+    = PullId String
+
+pullIdToString : PullId -> String
+pullIdToString (PullId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -282,6 +289,105 @@ statusFactDecoder =
         (\id text ->  { id = id, text = text })
         (Decode.field "id" Decode.string)
         (Decode.field "text" Decode.string)
+
+type alias Attribution =
+    { vendor : Vendor, signal : Signal, also : List Signal }
+
+attributionDecoder : Decode.Decoder Attribution
+attributionDecoder =
+    Decode.map3
+        (\vendor signal also ->  { vendor = vendor, signal = signal, also = also })
+        (Decode.field "vendor" vendorDecoder)
+        (Decode.field "signal" signalDecoder)
+        (Decode.field "also" (Decode.list signalDecoder))
+
+type alias PullCheck =
+    { name : String, app : String, state : CheckState }
+
+pullCheckDecoder : Decode.Decoder PullCheck
+pullCheckDecoder =
+    Decode.map3
+        (\name app state ->  { name = name, app = app, state = state })
+        (Decode.field "name" Decode.string)
+        (Decode.field "app" Decode.string)
+        (Decode.field "state" checkStateDecoder)
+
+type alias LinkedIssue =
+    { number : Int, title : String }
+
+linkedIssueDecoder : Decode.Decoder LinkedIssue
+linkedIssueDecoder =
+    Decode.map2
+        (\number title ->  { number = number, title = title })
+        (Decode.field "number" Decode.int)
+        (Decode.field "title" Decode.string)
+
+type alias PullCommit =
+    { sha : String, headline : String, author : String }
+
+pullCommitDecoder : Decode.Decoder PullCommit
+pullCommitDecoder =
+    Decode.map3
+        (\sha headline author ->  { sha = sha, headline = headline, author = author })
+        (Decode.field "sha" Decode.string)
+        (Decode.field "headline" Decode.string)
+        (Decode.field "author" Decode.string)
+
+type alias PullFile =
+    { path : String, change : FileChange, additions : Int, deletions : Int, patch : String }
+
+pullFileDecoder : Decode.Decoder PullFile
+pullFileDecoder =
+    Decode.map5
+        (\path change additions deletions patch ->  { path = path, change = change, additions = additions, deletions = deletions, patch = patch })
+        (Decode.field "path" Decode.string)
+        (Decode.field "change" fileChangeDecoder)
+        (Decode.field "additions" Decode.int)
+        (Decode.field "deletions" Decode.int)
+        (Decode.field "patch" Decode.string)
+
+type alias PullNote =
+    { path : String, line : Maybe Int, author : String, text : String, state : NoteState }
+
+pullNoteDecoder : Decode.Decoder PullNote
+pullNoteDecoder =
+    Decode.map5
+        (\path line author text state ->  { path = path, line = line, author = author, text = text, state = state })
+        (Decode.field "path" Decode.string)
+        (Decode.field "line" (Decode.nullable Decode.int))
+        (Decode.field "author" Decode.string)
+        (Decode.field "text" Decode.string)
+        (Decode.field "state" noteStateDecoder)
+
+type alias PullSnapshot =
+    { pull : PullId, repository : String, number : Int, revision : String, updated : String, title : String, url : String, author : String, base : String, head : String, body : String, labels : List String, attribution : Attribution, askedBy : Maybe String, task : Maybe String, taskLink : Maybe String, checks : List PullCheck, issues : List LinkedIssue, commits : List PullCommit, files : List PullFile, notes : List PullNote }
+
+pullSnapshotDecoder : Decode.Decoder PullSnapshot
+pullSnapshotDecoder =
+    (Decode.succeed
+        (\pull repository number revision updated title url author base head body labels attribution askedBy task taskLink checks issues commits files notes ->  { pull = pull, repository = repository, number = number, revision = revision, updated = updated, title = title, url = url, author = author, base = base, head = head, body = body, labels = labels, attribution = attribution, askedBy = askedBy, task = task, taskLink = taskLink, checks = checks, issues = issues, commits = commits, files = files, notes = notes })
+        |> Decode.map2 (|>) (Decode.field "pull" (Decode.map PullId Decode.string))
+        |> Decode.map2 (|>) (Decode.field "repository" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "number" Decode.int)
+        |> Decode.map2 (|>) (Decode.field "revision" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "updated" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "title" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "url" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "author" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "base" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "head" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "body" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "labels" (Decode.list Decode.string))
+        |> Decode.map2 (|>) (Decode.field "attribution" attributionDecoder)
+        |> Decode.map2 (|>) (Decode.field "asked_by" (Decode.nullable Decode.string))
+        |> Decode.map2 (|>) (Decode.field "task" (Decode.nullable Decode.string))
+        |> Decode.map2 (|>) (Decode.field "task_link" (Decode.nullable Decode.string))
+        |> Decode.map2 (|>) (Decode.field "checks" (Decode.list pullCheckDecoder))
+        |> Decode.map2 (|>) (Decode.field "issues" (Decode.list linkedIssueDecoder))
+        |> Decode.map2 (|>) (Decode.field "commits" (Decode.list pullCommitDecoder))
+        |> Decode.map2 (|>) (Decode.field "files" (Decode.list pullFileDecoder))
+        |> Decode.map2 (|>) (Decode.field "notes" (Decode.list pullNoteDecoder))
+    )
 
 type Author
     = ByAgent AgentId
@@ -723,6 +829,7 @@ modelFaultDecoder =
 type Asker
     = ForAgent AgentId
     | ForWidget WidgetId
+    | ForReview PullId
 
 askerDecoder : Decode.Decoder Asker
 askerDecoder =
@@ -735,6 +842,9 @@ askerDecoder =
 
                     "widget" ->
                         Decode.map ForWidget (Decode.field "value" (Decode.map WidgetId Decode.string))
+
+                    "review" ->
+                        Decode.map ForReview (Decode.field "value" (Decode.map PullId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown asker " ++ tag)
@@ -1007,6 +1117,11 @@ type Problem
     | ProposalNotFound { proposal : ProposalId }
     | ProposalSettled { proposal : ProposalId }
     | LayerUnwritten { path : String, report : String }
+    | PullNotFound { pull : PullId }
+    | PullSettled { pull : PullId }
+    | PullDeclined { pull : PullId }
+    | PullNoteEmpty { pull : PullId }
+    | PullUnwritten { pull : PullId, report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -1404,6 +1519,32 @@ problemDecoder =
                             (Decode.field "path" Decode.string)
                             (Decode.field "report" Decode.string)
 
+                    "pull_not_found" ->
+                        Decode.map
+                            (\pull -> PullNotFound { pull = pull })
+                            (Decode.field "pull" (Decode.map PullId Decode.string))
+
+                    "pull_settled" ->
+                        Decode.map
+                            (\pull -> PullSettled { pull = pull })
+                            (Decode.field "pull" (Decode.map PullId Decode.string))
+
+                    "pull_declined" ->
+                        Decode.map
+                            (\pull -> PullDeclined { pull = pull })
+                            (Decode.field "pull" (Decode.map PullId Decode.string))
+
+                    "pull_note_empty" ->
+                        Decode.map
+                            (\pull -> PullNoteEmpty { pull = pull })
+                            (Decode.field "pull" (Decode.map PullId Decode.string))
+
+                    "pull_unwritten" ->
+                        Decode.map2
+                            (\pull report -> PullUnwritten { pull = pull, report = report })
+                            (Decode.field "pull" (Decode.map PullId Decode.string))
+                            (Decode.field "report" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -1417,6 +1558,7 @@ type Info
     | GoalStarted { goal : GoalId }
     | WidgetCreated { widget : WidgetId }
     | PushSent { device : DeviceId }
+    | RulingWritten { pull : PullId }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -1466,6 +1608,11 @@ infoDecoder =
                         Decode.map
                             (\device -> PushSent { device = device })
                             (Decode.field "device" (Decode.map DeviceId Decode.string))
+
+                    "ruling_written" ->
+                        Decode.map
+                            (\pull -> RulingWritten { pull = pull })
+                            (Decode.field "pull" (Decode.map PullId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown info " ++ tag)
@@ -2342,6 +2489,220 @@ layerChangeDecoder =
                         Decode.fail ("unknown layer_change " ++ tag)
             )
 
+type Vendor
+    = ClaudeCode
+    | Codex
+    | Cursor
+    | Copilot
+    | Devin
+    | OtherBot
+    | Human
+
+vendorDecoder : Decode.Decoder Vendor
+vendorDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "claude_code" ->
+                        Decode.succeed ClaudeCode
+
+                    "codex" ->
+                        Decode.succeed Codex
+
+                    "cursor" ->
+                        Decode.succeed Cursor
+
+                    "copilot" ->
+                        Decode.succeed Copilot
+
+                    "devin" ->
+                        Decode.succeed Devin
+
+                    "other_bot" ->
+                        Decode.succeed OtherBot
+
+                    "human" ->
+                        Decode.succeed Human
+
+                    _ ->
+                        Decode.fail ("unknown vendor " ++ tag)
+            )
+
+type Signal
+    = ByAuthor { login : String }
+    | ByTrailer { trailer : String }
+    | ByMarker { marker : String }
+    | ByCheck { app : String }
+    | ByLabel { label : String }
+    | ByBranch { branch : String }
+
+signalDecoder : Decode.Decoder Signal
+signalDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "author" ->
+                        Decode.map
+                            (\login -> ByAuthor { login = login })
+                            (Decode.field "login" Decode.string)
+
+                    "trailer" ->
+                        Decode.map
+                            (\trailer -> ByTrailer { trailer = trailer })
+                            (Decode.field "trailer" Decode.string)
+
+                    "marker" ->
+                        Decode.map
+                            (\marker -> ByMarker { marker = marker })
+                            (Decode.field "marker" Decode.string)
+
+                    "check" ->
+                        Decode.map
+                            (\app -> ByCheck { app = app })
+                            (Decode.field "app" Decode.string)
+
+                    "label" ->
+                        Decode.map
+                            (\label -> ByLabel { label = label })
+                            (Decode.field "label" Decode.string)
+
+                    "branch" ->
+                        Decode.map
+                            (\branch -> ByBranch { branch = branch })
+                            (Decode.field "branch" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown signal " ++ tag)
+            )
+
+type CheckState
+    = CheckPassed
+    | CheckFailed
+    | CheckPending
+    | CheckNeutral
+
+checkStateDecoder : Decode.Decoder CheckState
+checkStateDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "passed" ->
+                        Decode.succeed CheckPassed
+
+                    "failed" ->
+                        Decode.succeed CheckFailed
+
+                    "pending" ->
+                        Decode.succeed CheckPending
+
+                    "neutral" ->
+                        Decode.succeed CheckNeutral
+
+                    _ ->
+                        Decode.fail ("unknown check_state " ++ tag)
+            )
+
+type FileChange
+    = FileAdded
+    | FileModified
+    | FileRemoved
+    | FileRenamed { from : String }
+
+fileChangeDecoder : Decode.Decoder FileChange
+fileChangeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "added" ->
+                        Decode.succeed FileAdded
+
+                    "modified" ->
+                        Decode.succeed FileModified
+
+                    "removed" ->
+                        Decode.succeed FileRemoved
+
+                    "renamed" ->
+                        Decode.map
+                            (\from -> FileRenamed { from = from })
+                            (Decode.field "from" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown file_change " ++ tag)
+            )
+
+type NoteState
+    = NoteOpen
+    | NoteResolved
+
+noteStateDecoder : Decode.Decoder NoteState
+noteStateDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "open" ->
+                        Decode.succeed NoteOpen
+
+                    "resolved" ->
+                        Decode.succeed NoteResolved
+
+                    _ ->
+                        Decode.fail ("unknown note_state " ++ tag)
+            )
+
+type PullRuling
+    = ApprovePull
+    | AskChanges { note : String }
+    | CommentPull { note : String }
+
+pullRulingDecoder : Decode.Decoder PullRuling
+pullRulingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "approve" ->
+                        Decode.succeed ApprovePull
+
+                    "request_changes" ->
+                        Decode.map
+                            (\note -> AskChanges { note = note })
+                            (Decode.field "note" Decode.string)
+
+                    "comment" ->
+                        Decode.map
+                            (\note -> CommentPull { note = note })
+                            (Decode.field "note" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown pull_ruling " ++ tag)
+            )
+
+type PullEnding
+    = EndedMerged
+    | EndedClosed
+
+pullEndingDecoder : Decode.Decoder PullEnding
+pullEndingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "merged" ->
+                        Decode.succeed EndedMerged
+
+                    "closed" ->
+                        Decode.succeed EndedClosed
+
+                    _ ->
+                        Decode.fail ("unknown pull_ending " ++ tag)
+            )
+
 type Capability
     = MayCall { integration : String }
     | MayPlace { widget : String }
@@ -2503,6 +2864,19 @@ encodeConversationSetting value =
             Encode.object [ ( "tag", Encode.string "delete" ) ]
 
 
+encodePullRuling : PullRuling -> Encode.Value
+encodePullRuling value =
+    case value of
+        ApprovePull ->
+            Encode.object [ ( "tag", Encode.string "approve" ) ]
+
+        AskChanges fields ->
+            Encode.object [ ( "tag", Encode.string "request_changes" ), ( "note", Encode.string fields.note ) ]
+
+        CommentPull fields ->
+            Encode.object [ ( "tag", Encode.string "comment" ), ( "note", Encode.string fields.note ) ]
+
+
 encodePaneSize : PaneSize -> Encode.Value
 encodePaneSize value =
     Encode.object [ ( "pane", Encode.string value.pane ), ( "size", Encode.int value.size ) ]
@@ -2575,6 +2949,9 @@ type Body
     | LayerProposed { proposal : ProposalId, scope : LayerScope, path : String, source : String, changes : List LayerChange, before : List StatusFact, after : List StatusFact, capabilities : List Capability }
     | LayerAccepted { proposal : ProposalId, path : String }
     | LayerDeclined { proposal : ProposalId }
+    | PullLanded { snapshot : PullSnapshot }
+    | PullRuled { pull : PullId, revision : String, ruling : PullRuling, by : PersonId, name : String, review : String }
+    | PullEnded { pull : PullId, ending : PullEnding }
     | Unknown String
 
 type Command
@@ -2621,6 +2998,7 @@ type Command
     | LayoutSave { pack : String, name : String, frame : Decode.Value }
     | LayerAccept { proposal : ProposalId }
     | LayerDecline { proposal : ProposalId }
+    | PullRule { pull : PullId, ruling : PullRuling }
 
 type Reply
     = Problem { problem : Problem }
@@ -2958,6 +3336,24 @@ bodyDecoder kind =
             Decode.map
                 (\proposal -> LayerDeclined { proposal = proposal })
                 (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+        "pull.landed" ->
+            Decode.map
+                (\snapshot -> PullLanded { snapshot = snapshot })
+                (Decode.field "snapshot" pullSnapshotDecoder)
+        "pull.ruled" ->
+            Decode.map6
+                (\pull revision ruling by name review -> PullRuled { pull = pull, revision = revision, ruling = ruling, by = by, name = name, review = review })
+                (Decode.field "pull" (Decode.map PullId Decode.string))
+                (Decode.field "revision" Decode.string)
+                (Decode.field "ruling" pullRulingDecoder)
+                (Decode.field "by" (Decode.map PersonId Decode.string))
+                (Decode.field "name" Decode.string)
+                (Decode.field "review" Decode.string)
+        "pull.ended" ->
+            Decode.map2
+                (\pull ending -> PullEnded { pull = pull, ending = ending })
+                (Decode.field "pull" (Decode.map PullId Decode.string))
+                (Decode.field "ending" pullEndingDecoder)
         _ ->
             Decode.succeed (Unknown kind)
 
@@ -3281,4 +3677,9 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "layer.decline" )
                 , ( "payload", Encode.object [ ( "proposal", Encode.string (proposalIdToString payload.proposal) ) ] )
+                ]
+        PullRule payload ->
+            Encode.object
+                [ ( "kind", Encode.string "pull.rule" )
+                , ( "payload", Encode.object [ ( "pull", Encode.string (pullIdToString payload.pull) ), ( "ruling", (encodePullRuling payload.ruling) ) ] )
                 ]

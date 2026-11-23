@@ -492,7 +492,7 @@ type Pick
     | Unpicked
 
 
-{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change.
+{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes.
 -}
 type Ruling
     = Accept String
@@ -502,6 +502,8 @@ type Ruling
     | Deny String
     | KeepBranch String
     | TakeChange String
+    | AcceptPull String
+    | ReturnPull String
 
 
 type Widget msg

@@ -8,6 +8,7 @@ import Board exposing (Board, Pending(..))
 import Composer
 import Conversation
 import Dict exposing (Dict)
+import External
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
@@ -18,7 +19,7 @@ import Notices
 import Patch
 import Phone
 import Threads
-import Protocol exposing (Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, widgetIdToString)
+import Protocol exposing (Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), ProposalId, PullId, PullRuling(..), Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, pullIdToString, widgetIdToString)
 import Unified
 import Widget exposing (State(..), Tone(..))
 
@@ -72,6 +73,7 @@ type alias Actions msg =
     , resolve : DiffId -> Side -> msg
     , acceptLayer : ProposalId -> msg
     , declineLayer : ProposalId -> msg
+    , rulePull : PullId -> PullRuling -> msg
     , drafted : String -> msg
     , submitted : msg
     , composed : Composer.Msg -> msg
@@ -253,6 +255,9 @@ pendingKey pending =
 
         Proposed proposal ->
             "proposal:" ++ proposalIdToString proposal.id
+
+        External pull ->
+            "pull:" ++ pullIdToString pull.snapshot.pull
 
 
 view : Context msg -> Model -> Html msg
@@ -530,6 +535,9 @@ inbox ctx =
 
                                 ForWidget widget ->
                                     "Asked by the widget " ++ widgetIdToString widget
+
+                                ForReview _ ->
+                                    "Asked by your ruling on a pull request"
                             )
                             []
 
@@ -538,6 +546,12 @@ inbox ctx =
 
                     Proposed proposal ->
                         lines "Workspace" "A workspace change" proposal.path []
+
+                    External pull ->
+                        lines "Pull request"
+                            ("#" ++ String.fromInt pull.snapshot.number ++ " " ++ pull.snapshot.title)
+                            ("From " ++ External.vendorName pull.snapshot.attribution.vendor ++ " · " ++ pull.snapshot.repository)
+                            [ External.vendorTag pull.snapshot.attribution.vendor ]
                 )
     in
     [ top
@@ -625,13 +639,19 @@ item ctx model key =
                         ForWidget widget ->
                             "Asked by the widget " ++ widgetIdToString widget
 
+                        ForReview _ ->
+                            "Asked by your ruling on a pull request; it writes one review to GitHub"
+
                 always =
                     case consent.asker of
                         ForAgent _ ->
-                            "Always for this goal"
+                            Just "Always for this goal"
 
                         ForWidget _ ->
-                            "Always for this widget"
+                            Just "Always for this widget"
+
+                        ForReview _ ->
+                            Nothing
 
                 snippet text =
                     Html.node "cds-code-snippet" [ attribute "type" "multi", attribute "hide-copy-button" "", attribute "wrap-text" "" ] [ Html.text text ]
@@ -689,10 +709,10 @@ item ctx model key =
                 )
             , bar
                 [ Html.div [ class "mobile-bar-stack" ]
-                    [ button "primary" "Allow once" [ id "mobile-allow" ] (ctx.actions.consent consent.id Once)
-                    , button "secondary" always [ id "mobile-always" ] (ctx.actions.consent consent.id Always)
-                    , button "danger" "Deny" [ id "mobile-deny" ] (ctx.actions.consent consent.id Deny)
-                    ]
+                    (button "primary" "Allow once" [ id "mobile-allow" ] (ctx.actions.consent consent.id Once)
+                        :: List.map (\label -> button "secondary" label [ id "mobile-always" ] (ctx.actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton always))
+                        ++ [ button "danger" "Deny" [ id "mobile-deny" ] (ctx.actions.consent consent.id Deny) ]
+                    )
                 ]
             ]
 
@@ -712,6 +732,66 @@ item ctx model key =
                 [ Html.div [ class "mobile-bar-stack" ]
                     [ button "primary" "Take the agent's change" [ id "mobile-theirs" ] (ctx.actions.resolve conflict.diff Theirs)
                     , button "secondary" "Keep the goal branch" [ id "mobile-ours" ] (ctx.actions.resolve conflict.diff Ours)
+                    ]
+                ]
+            ]
+
+        Just (External pull) ->
+            let
+                snapshot =
+                    pull.snapshot
+
+                note =
+                    Maybe.withDefault "" (Dict.get key model.notes)
+            in
+            [ top
+                { back = back
+                , label = External.vendorName snapshot.attribution.vendor ++ " · pull request"
+                , title = "#" ++ String.fromInt snapshot.number ++ " " ++ snapshot.title
+                , description = "Detected from " ++ External.signalText snapshot.attribution.signal
+                , aside = [ External.vendorTag snapshot.attribution.vendor ]
+                }
+            , body
+                [ watchers
+                , field "Asked by" (Maybe.withDefault "Not stated" snapshot.askedBy)
+                , field "Task" (Maybe.withDefault "Not stated" snapshot.task)
+                , External.checksLine snapshot.checks
+                , list "mobile-files"
+                    "Files changed"
+                    (List.map
+                        (\changed ->
+                            row ("file:" ++ changed.path)
+                                (go (Item key))
+                                [ Html.span [ class "cds--type-body-compact-01 mobile-path" ] [ Html.text changed.path ]
+                                , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ] [ tag "green" ("+" ++ String.fromInt changed.additions), tag "red" ("−" ++ String.fromInt changed.deletions) ]
+                                ]
+                        )
+                        snapshot.files
+                    )
+                , Html.node "cds-textarea"
+                    [ attribute "data-name" "mobile-note"
+                    , attribute "label" "Note to the author"
+                    , attribute "helper-text" "Goes to GitHub as the review when you ask for changes."
+                    , attribute "rows" "3"
+                    , property "value" (Encode.string note)
+                    , Html.Events.on "input" (Decode.map (ctx.actions.wrap << Noted key) (Decode.at [ "target", "value" ] Decode.string))
+                    ]
+                    []
+                ]
+            , bar
+                [ Html.div [ class "mobile-bar-row" ]
+                    [ button "secondary"
+                        "Ask for changes"
+                        (id "mobile-return"
+                            :: (if String.isEmpty (String.trim note) then
+                                    [ attribute "disabled" "" ]
+
+                                else
+                                    []
+                               )
+                        )
+                        (ctx.actions.rulePull snapshot.pull (AskChanges { note = String.trim note }))
+                    , button "primary" "Approve" [ id "mobile-accept" ] (ctx.actions.rulePull snapshot.pull ApprovePull)
                     ]
                 ]
             ]

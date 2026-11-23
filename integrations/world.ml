@@ -171,6 +171,9 @@ module Github = struct
 
   type workflow = { id : int; name : string; path : string }
 
+  (** A check run a GitHub App reported on a pull request's head, outside the repository's own workflow runs. *)
+  type check = { pull : int; name : string; app : string; conclusion : conclusion }
+
   type artifact = { id : int; run : int; name : string; bytes : int }
 
   (** Whether a release is a draft, or published as a pre-release or a full one at a time. *)
@@ -214,6 +217,7 @@ module Github = struct
     workflows : workflow list;
     runs : run list;
     jobs : job list;
+    checks : check list;
     artifacts : artifact list;
     releases : release list;
     notifications : notification list;

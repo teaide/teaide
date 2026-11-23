@@ -634,7 +634,8 @@ if (await settled(() => !!document.querySelector('#palette-tool cds-text-input[d
 }
 await closeOverlays();
 
-// Agents with the replay goal: tiles, then each kind of card in the review queue.
+// Agents with the replay goal: tiles, then each kind of card in the review queue (a pull request from GitHub once,
+// then the TeaIDE agents' filter, so the agents' cards come next whatever else waits).
 await go("Agents");
 await page.locator(chrome.composerSelector).fill(demo.goal);
 await page.locator(chrome.composerSelector).press("Enter");
@@ -646,17 +647,32 @@ const kind = () =>
     const modal = document.querySelector("#queue");
     if (!modal) return "closed";
     const heading = modal.querySelector("cds-modal-heading")?.innerText ?? "";
+    if (modal.querySelector(".queue-pull")) return "pull";
     if (modal.querySelector("x-diff")) return "diff";
     if (/^Allow /.test(heading)) return "consent";
     if (/Merge conflict/.test(heading)) return "conflict";
     if (modal.querySelector("cds-modal-body cds-button")) return "question";
     return "empty";
   });
+let waitedForAgents = 0;
 for (let round = 0; round < 40 && seen.size < 4; round++) {
   if (!(await settled(() => Number(document.querySelector("#queue-action cds-badge-indicator")?.getAttribute("count") ?? "0") > 0, null, demo.wait))) break;
   if ((await kind()) === "closed") await page.click("#queue-action");
   await page.waitForSelector("#queue");
   await settled(() => !document.querySelector("#queue .cds--skeleton__text"), null, 5000);
+  if ((await kind()) === "pull") {
+    if (!states.includes("queue-pull")) await examine("queue-pull");
+    const ours = page.locator('#queue cds-content-switcher-item[data-filter="teaide"]');
+    if (await ours.count()) await ours.click();
+    else if (waitedForAgents < 60) {
+      waitedForAgents += 1;
+      round -= 1;
+      await closeOverlays();
+      await page.waitForTimeout(1000);
+      continue;
+    } else break;
+    await settled(() => !document.querySelector("#queue .queue-pull"), null, 5000);
+  }
   const now = await kind();
   if (!seen.has(now)) {
     seen.add(now);
