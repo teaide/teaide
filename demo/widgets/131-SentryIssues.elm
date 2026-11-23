@@ -333,7 +333,7 @@ view model =
 
         issueFrames per =
             List.filter (not << List.isEmpty) (List.map (\at -> List.take per (List.drop (per * at) open)) [ 0, 1, 2 ])
-                |> List.map (\chunk -> Widget.column (List.map (\one -> Widget.column [ Widget.text one.title, Widget.muted (one.culprit ++ " · " ++ String.fromInt one.events) ]) chunk))
+                |> List.map (\chunk -> Widget.column (List.map (\one -> Widget.column [ Widget.label one.title, Widget.muted (one.culprit ++ " · " ++ String.fromInt one.events ++ " events") ]) chunk))
     in
     Widget.liveTile
         { badge =
@@ -343,9 +343,10 @@ view model =
             else
                 Just (List.length open)
         , faces =
-            [ ( Widget.Medium, figures :: issueFrames 1 )
-            , ( Widget.Wide, figures :: issueFrames 2 )
-            , ( Widget.Large, figures :: issueFrames 4 )
+            [ ( Widget.Small, [ figures ] )
+            , ( Widget.Medium, [ figures ] )
+            , ( Widget.Wide, figures :: issueFrames 1 )
+            , ( Widget.Large, figures :: issueFrames 3 )
             ]
         }
     <|

@@ -270,13 +270,18 @@ view model =
 
         byVendor =
             Widget.column
-                (Widget.tonedStat Widget.Normal "waiting for review" (String.fromInt total)
-                    :: List.map (\( agent, count ) -> Widget.muted (agent ++ " · " ++ String.fromInt count)) (List.take 3 vendors)
+                (Widget.tonedStat Widget.Normal "to review" (String.fromInt total)
+                    :: (if List.isEmpty vendors then
+                            [ Widget.muted "Nothing waits" ]
+
+                        else
+                            List.map (\( agent, count ) -> Widget.muted (agent ++ " · " ++ String.fromInt count)) (List.take 3 vendors)
+                       )
                 )
 
         itemFrames per =
             List.filter (not << List.isEmpty) (List.map (\at -> List.take per (List.drop (per * at) items)) [ 0, 1, 2 ])
-                |> List.map (\chunk -> Widget.column (List.map Widget.text chunk))
+                |> List.map (\chunk -> Widget.column (List.map Widget.label chunk))
 
         tiled body =
             Widget.liveTile
@@ -287,8 +292,8 @@ view model =
                     else
                         Nothing
                 , faces =
-                    [ ( Widget.Medium, byVendor :: itemFrames 2 )
-                    , ( Widget.Wide, byVendor :: itemFrames 3 )
+                    [ ( Widget.Medium, byVendor :: itemFrames 1 )
+                    , ( Widget.Wide, byVendor :: itemFrames 2 )
                     , ( Widget.Large, [ Widget.column (byVendor :: List.map Widget.text (List.take 8 items)) ] )
                     ]
                 }

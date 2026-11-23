@@ -295,7 +295,58 @@ view model =
                   else
                     Widget.muted model.ran
                 ]
+        failingChecks =
+            List.length (List.filter (\( _, state ) -> state == "failure") (Feed.withDefault [] model.checks))
+
+        figures =
+            Widget.column
+                [ Widget.tonedStat Widget.Normal "open pull requests" (String.fromInt (List.length pulls))
+                , Widget.muted (Maybe.withDefault "None open" (Maybe.map label picked))
+                ]
+
+        crashFrame =
+            Widget.column
+                (Widget.label "Sentry issues it names"
+                    :: (if List.isEmpty crashes then
+                            [ Widget.muted "None" ]
+
+                        else
+                            List.map (\crash -> Widget.muted (crash.title ++ " · " ++ String.fromInt crash.events ++ " events")) (List.take 2 crashes)
+                       )
+                )
+
+        checksFrame =
+            Widget.column
+                [ Widget.tonedStat
+                    (if failingChecks > 0 then
+                        Widget.Danger
+
+                     else
+                        Widget.Good
+                    )
+                    "checks failing"
+                    (String.fromInt failingChecks)
+                , Widget.muted (String.fromInt (List.length (Feed.withDefault [] model.checks)) ++ " checks on the head commit")
+                ]
+
+        pullFrames =
+            List.map (\pull -> Widget.column [ Widget.label (label pull), Widget.muted pull.head ]) (List.take 3 pulls)
     in
+    Widget.liveTile
+        { badge =
+            if List.isEmpty pulls then
+                Nothing
+
+            else
+                Just (List.length pulls)
+        , faces =
+            [ ( Widget.Small, [ figures ] )
+            , ( Widget.Medium, [ figures, checksFrame ] )
+            , ( Widget.Wide, figures :: crashFrame :: checksFrame :: pullFrames )
+            , ( Widget.Large, [ Widget.column (figures :: crashFrame :: [ checksFrame ]) ] )
+            ]
+        }
+    <|
     Widget.panel "PR × Sentry × tests"
         [ case model.pulls of
             Waiting ->

@@ -2546,7 +2546,24 @@ view handlers parts arrangement current desktop =
                                 known ++ [ key ]
                         )
                         []
-                        (List.filterMap identity [ shownSurface ] ++ found.session.recent)
+                        (List.filterMap identity [ shownSurface ]
+                            ++ found.session.recent
+                            ++ List.filter
+                                (\key ->
+                                    case Maybe.map .shows (viewOf (String.dropLeft 5 key)) of
+                                        Just (Drawn widget) ->
+                                            case Widget.peek widget of
+                                                Widget.Terminal _ ->
+                                                    True
+
+                                                _ ->
+                                                    False
+
+                                        _ ->
+                                            False
+                                )
+                                (Mosaic.keys found.mosaic)
+                        )
 
                 startSurfaces =
                     List.filterMap

@@ -220,7 +220,7 @@ desktop context model =
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
             , { id = "agents"
-              , title = "Waiting for you"
+              , title = "Review queue"
               , icon = Widget.AttentionIcon
               , mark =
                     if waiting > 0 then
@@ -253,29 +253,61 @@ desktop context model =
         firstOf names =
             List.head (List.filter has names)
 
+        hosted names =
+            Maybe.map (\name -> DocumentPin (Hosted name)) (firstOf names)
+
+        overview =
+            hosted [ "Overview", "Home" ]
+
+        wides =
+            List.filterMap identity [ hosted [ "PullRequestTriage", "AgentPullRequests", "GitHubWorkspace" ], hosted [ "SentryIssues", "SentryApp" ] ]
+
+        real =
+            List.filterMap identity [ hosted [ "ActionsRuns" ], hosted [ "Welcome", "FirstTasks", "Onboarding" ] ]
+
+        mediums =
+            real ++ [ ViewPin "widgets", ViewPin "integrations", DocumentPin Gallery ]
+
+        beside =
+            case overview of
+                Just _ ->
+                    2
+
+                Nothing ->
+                    0
+
+        paired =
+            List.take (beside + List.length wides) mediums
+
+        left =
+            List.filter (\pin -> List.member pin real) (List.drop (beside + List.length wides) mediums)
+
+        trailing =
+            if List.isEmpty left then
+                []
+
+            else
+                List.take (3 * ((List.length left + 2) // 3)) (List.drop (beside + List.length wides) mediums)
+
         project =
-            List.filterMap identity
-                [ Maybe.map (\name -> tile (DocumentPin (Hosted name)) Large) (firstOf [ "Overview", "Home" ])
-                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Wide) (firstOf [ "PullRequestTriage", "AgentPullRequests", "GitHubWorkspace" ])
-                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Medium) (firstOf [ "SentryIssues", "SentryApp" ])
-                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Medium) (firstOf [ "ActionsRuns" ])
-                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Medium) (firstOf [ "Welcome", "FirstTasks", "Onboarding" ])
-                ]
-                ++ [ tile (ViewPin "widgets") Small, tile (ViewPin "integrations") Small, tile (DocumentPin Gallery) Small, tile (CommandPin "start-all-apps") Small ]
+            List.filterMap identity [ Maybe.map (\pin -> tile pin Large) overview ]
+                ++ List.map (\pin -> tile pin Medium) (List.take beside paired)
+                ++ List.concat (List.map2 (\wide pin -> [ tile wide Wide, tile pin Medium ]) wides (List.drop beside paired))
+                ++ List.map (\pin -> tile pin Medium) trailing
 
         groups =
             [ { name = "Agents"
-              , tiles = [ tile (ViewPin "agent") Wide, tile (ViewPin "agents") Medium, tile (ViewPin "board") Medium, tile (ViewPin "threads") Small, tile (ViewPin "evidence") Small ]
+              , tiles = [ tile (ViewPin "agent") Wide, tile (ViewPin "threads") Medium, tile (ViewPin "agents") Wide, tile (ViewPin "board") Medium ]
               }
             , { name = "Code"
               , tiles =
-                    [ tile (ViewPin "explorer") Medium
-                    , tile (ViewPin "git") Medium
+                    [ tile (ViewPin "git") Wide
+                    , tile (ViewPin "explorer") Medium
                     , tile (ViewPin "terminal") Wide
-                    , tile (ViewPin "search") Small
-                    , tile (ViewPin "problems") Small
-                    , tile (ViewPin "tests") Small
-                    , tile (CommandPin "start-palette") Small
+                    , tile (ViewPin "problems") Medium
+                    , tile (ViewPin "tests") Medium
+                    , tile (ViewPin "search") Medium
+                    , tile (CommandPin "start-palette") Medium
                     ]
               }
             , { name = "Project", tiles = project }
@@ -290,7 +322,7 @@ desktop context model =
                 , ( "start-switch", "Switch to the previous app", Arrange (SwitchApp 1) )
                 , ( "start-pin", "Pin the app to Start, or unpin it", Arrange PinApp )
                 , ( "start-all-apps", "All apps: everything that can be pinned", Arrange AllApps )
-                , ( "start-palette", "Find a file or a command", Palette "" )
+                , ( "start-palette", "Find anything", Palette "" )
                 , ( "start-explorer", "Open the Explorer", Show "explorer" )
                 , ( "start-agent", "Open the agents", Show "agent" )
                 , ( "start-waiting", "Open what waits for you", Show "agents" )

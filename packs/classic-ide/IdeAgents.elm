@@ -271,6 +271,11 @@ view model =
             Widget.column
                 [ Widget.tonedStat Widget.Normal "running" (String.fromInt (List.length running))
                 , Widget.tonedStat (if List.isEmpty asking then Widget.Normal else Widget.Attention) "need you" (String.fromInt (List.length asking))
+                , if List.isEmpty model.goals then
+                    Widget.muted "No goal yet: give the agents one"
+
+                  else
+                    Widget.none
                 ]
 
         latestFrames =

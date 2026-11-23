@@ -446,9 +446,108 @@ program config =
                         update config.calls msg state
                 in
                 ( Model next, command )
-        , view = \(Model state) -> view state
+        , view = \(Model state) -> tiled state (view state)
         , subscriptions = \(Model state) -> subscriptions config.calls state
         }
+
+
+tiled : State -> Widget Msg -> Widget Msg
+tiled model body =
+    let
+        framed per lines =
+            List.filter (not << List.isEmpty) (List.map (\at -> List.take per (List.drop (per * at) lines)) [ 0, 1, 2 ])
+                |> List.map Widget.column
+
+        faces ( brief, figures ) lines =
+            [ ( Widget.Small, [ brief ] )
+            , ( Widget.Medium, brief :: framed 1 lines )
+            , ( Widget.Wide, figures :: framed 2 lines )
+            , ( Widget.Large, [ Widget.column (figures :: List.take 4 lines) ] )
+            ]
+
+        counted count =
+            if count > 0 then
+                Just count
+
+            else
+                Nothing
+    in
+    case ( model.data.runs, model.data.pulls ) of
+        ( Ready runs, _ ) ->
+            let
+                recent =
+                    List.take 12 runs
+
+                failing =
+                    List.length (List.filter (\run -> run.conclusion == "failure") recent)
+
+                passing =
+                    List.length (List.filter (\run -> run.conclusion == "success") recent)
+
+                running =
+                    List.length (List.filter (\run -> run.status == "in_progress" || run.status == "queued") recent)
+
+                failed =
+                    Widget.tonedStat
+                        (if failing > 0 then
+                            Widget.Danger
+
+                         else
+                            Widget.Good
+                        )
+                        "failing"
+                        (String.fromInt failing)
+
+                figures =
+                    ( Widget.column [ failed, Widget.muted (String.fromInt passing ++ " passed") ]
+                    , Widget.column [ failed, Widget.muted (String.fromInt passing ++ " passed · " ++ String.fromInt running ++ " running") ]
+                    )
+
+                lines =
+                    List.map
+                        (\run ->
+                            Widget.column
+                                [ Widget.label (run.name ++ " #" ++ String.fromInt run.number)
+                                , Widget.muted
+                                    (run.branch
+                                        ++ " · "
+                                        ++ (if String.isEmpty run.conclusion then
+                                                run.status
+
+                                            else
+                                                run.conclusion
+                                           )
+                                    )
+                                ]
+                        )
+                        recent
+            in
+            Widget.liveTile { badge = counted failing, faces = faces figures lines } body
+
+        ( _, Ready pulls ) ->
+            let
+                open =
+                    List.filter (\pull -> pull.state == "open") pulls
+
+                stated =
+                    Widget.column
+                        [ Widget.tonedStat Widget.Normal "open pull requests" (String.fromInt (List.length open))
+                        , Widget.muted
+                            (if List.isEmpty open then
+                                "None open"
+
+                             else
+                                String.fromInt (List.length (List.filter .draft open)) ++ " drafts"
+                            )
+                        ]
+
+                lines =
+                    List.map (\pull -> Widget.column [ Widget.label ("#" ++ String.fromInt pull.number ++ " " ++ pull.title), Widget.muted (pull.author ++ " · +" ++ String.fromInt pull.additions ++ " −" ++ String.fromInt pull.deletions) ]) open
+            in
+            Widget.liveTile { badge = counted (List.length open), faces = faces ( stated, stated ) lines } body
+
+        _ ->
+            body
 
 
 initial : Scope -> Place -> State

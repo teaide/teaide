@@ -261,6 +261,8 @@ view config drawn =
                 , attribute "style" (placedStyle placed)
                 , attribute "data-tile" placed.key
                 , attribute "data-size" (sizeName placed.size)
+                , attribute "data-place" (String.join "," (List.map String.fromInt [ placed.x, placed.y, placed.width, placed.height ]))
+                , attribute "title" face.title
                 , attribute "role" "button"
                 , attribute "tabindex" "0"
                 , attribute "aria-label" face.title
@@ -424,7 +426,17 @@ view config drawn =
                     Html.text ""
 
         screen =
-            Html.div [ class "st-screen", attribute "data-start" "" ]
+            Html.div
+                [ class
+                    (case session.drag of
+                        Lifted _ ->
+                            "st-screen st-moving"
+
+                        Still ->
+                            "st-screen"
+                    )
+                , attribute "data-start" ""
+                ]
                 [ Html.Keyed.node "div"
                     [ class "st-groups" ]
                     (List.indexedMap groupView shown

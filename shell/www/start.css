@@ -51,11 +51,14 @@
 .st-group-name:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-group-unnamed { color: var(--cds-text-placeholder); }
 .st-group-input { inline-size: 100%; block-size: var(--cds-spacing-07); }
-.st-grid { position: relative; inline-size: calc(var(--across) * var(--st-pitch) - var(--st-gap)); block-size: calc(var(--rows) * var(--st-pitch) - var(--st-gap)); transition: block-size var(--st-move) var(--st-ease); }
+.st-grid { position: relative; inline-size: calc(var(--across) * var(--st-pitch) - var(--st-gap)); block-size: calc(var(--rows) * var(--st-pitch) - var(--st-gap)); }
+.st-moving .st-grid { transition: block-size var(--st-move) var(--st-ease); }
 .st-grid-new { outline: 1px dashed var(--cds-border-strong-01); outline-offset: -1px; }
 .st-app { position: relative; display: flex; block-size: 100%; background: var(--cds-layer-01); }
 .st-app-slot { flex: 1 1 0; }
 .st-layer > .wb-surface { background: var(--cds-layer-01); }
+/* A terminal pinned to Start runs before its app first opens: away, it keeps a real size so its lines do not wrap */
+.st-layer > .wb-surface[data-placed="away"]:has(x-terminal) { content-visibility: visible; inline-size: 60rem; block-size: 30rem; }
 
 /* Tiles */
 .st-tile {
@@ -72,8 +75,10 @@
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
-  transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color 70ms var(--st-ease), scale 70ms var(--st-ease);
+  transition: background-color 70ms var(--st-ease), scale 70ms var(--st-ease);
 }
+/* Tiles flow to their places only while one is dragged; a change of the data or a menu's resize lands at once */
+.st-moving .st-tile { transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color 70ms var(--st-ease); }
 .st-tile:hover { background: color-mix(in srgb, var(--st-tint) 32%, var(--cds-layer-hover-01)); }
 .st-tile:active { scale: 0.98; }
 .st-tile:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
@@ -97,7 +102,8 @@
 .st-frame:has(> .st-figure) > .st-line { flex: 1 0 100%; }
 .st-figure-value { line-height: 1.15; }
 .st-figure-label { color: var(--cds-text-secondary); white-space: nowrap; }
-.st-name { position: absolute; inset-inline: var(--cds-spacing-04) var(--cds-spacing-08); inset-block-end: var(--cds-spacing-03); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-primary); }
+.st-name { position: absolute; inset-inline: var(--cds-spacing-04) var(--cds-spacing-04); inset-block-end: var(--cds-spacing-03); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-primary); }
+.st-tile:has(.st-badge) .st-name { inset-inline-end: var(--cds-spacing-08); }
 .st-badge { position: absolute; inset-inline-end: var(--cds-spacing-03); inset-block-end: var(--cds-spacing-03); min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); padding-inline: var(--cds-spacing-02); display: inline-flex; align-items: center; justify-content: center; background: var(--cds-background-inverse); color: var(--cds-text-inverse); }
 .st-more { all: unset; box-sizing: border-box; position: absolute; inset-block-start: 0; inset-inline-end: 0; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); display: inline-flex; align-items: center; justify-content: center; color: var(--cds-icon-primary); opacity: 0; cursor: pointer; z-index: 1; }
 .st-tile:hover .st-more, .st-tile:focus-within .st-more, .st-more:focus-visible { opacity: 1; }
@@ -145,7 +151,8 @@ html[data-dragging] .st-frame { animation-play-state: paused; }
 
 /* A drag: the lifted tile follows the pointer (x-start sets --px and --py), a dashed place shows where it lands */
 .st-lifted { position: fixed; inset-block-start: 0; inset-inline-start: 0; transform: translate(var(--px, -999px), var(--py, -999px)); transition: none; z-index: 8000; pointer-events: none; box-shadow: 0 2px 6px var(--cds-shadow); scale: 1.03; }
-.st-placeholder { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: calc(var(--w) * var(--st-pitch) - var(--st-gap)); block-size: calc(var(--h) * var(--st-pitch) - var(--st-gap)); transform: translate(calc(var(--x) * var(--st-pitch)), calc(var(--y) * var(--st-pitch))); outline: 1px dashed var(--cds-border-strong-01); outline-offset: -1px; background: var(--cds-layer-01); transition: transform var(--st-move) var(--st-ease); }
+.st-placeholder { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: calc(var(--w) * var(--st-pitch) - var(--st-gap)); block-size: calc(var(--h) * var(--st-pitch) - var(--st-gap)); transform: translate(calc(var(--x) * var(--st-pitch)), calc(var(--y) * var(--st-pitch))); outline: 1px dashed var(--cds-border-strong-01); outline-offset: -1px; background: var(--cds-layer-01); }
+.st-moving .st-placeholder { transition: transform var(--st-move) var(--st-ease); }
 html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: grabbing; }
 
 /* The switcher, the context menu and All apps */
@@ -187,7 +194,7 @@ html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: g
 @media (prefers-reduced-motion: reduce) {
   .st-frame { animation: none !important; }
   .st-face > .st-frame:not(:first-child) { display: none; }
-  .st-tile, .st-placeholder, .st-grid { transition: none; }
+  .st-tile, .st-placeholder, .st-grid, .st-moving .st-tile, .st-moving .st-placeholder, .st-moving .st-grid { transition: none; }
 }
 
 /* A widget's own faces, drawn by the widget renderer: a column is tight, a stat's value is the big figure over its

@@ -132,7 +132,7 @@ face context key size =
                     , inner =
                         inner icon
                             (positive (context.problems.errors + context.problems.warnings))
-                            [ [ figure (String.fromInt context.problems.errors) "errors", figure (String.fromInt context.problems.warnings) "warnings" ] ]
+                            [ [ figure (String.fromInt context.problems.errors) "errors", note (plural context.problems.warnings "warning" "warnings") ] ]
                     , live = []
                     }
 
@@ -229,7 +229,7 @@ face context key size =
             , inner =
                 inner icon
                     (positive (List.length waiting))
-                    ([ figure (String.fromInt (List.length working)) "running", figure (String.fromInt (List.length waiting)) "need you" ]
+                    ([ figure (String.fromInt (List.length working)) "at work", note (plural (List.length waiting) "needs you" "need you") ]
                         :: List.map (\goal -> [ heading goal.text, note (goalState goal) ]) (List.take 3 goals)
                     )
             , live = []
@@ -303,7 +303,7 @@ face context key size =
             , inner =
                 inner icon
                     (positive (List.foldl (\row sum -> sum + unread context.seen row) 0 context.threads))
-                    ([ figure (String.fromInt (List.length context.threads)) "threads", figure (String.fromInt (List.length fresh)) "with news" ]
+                    ([ figure (String.fromInt (List.length context.threads)) "threads", note (String.fromInt (List.length fresh) ++ " with news") ]
                         :: List.map (\row -> [ heading row.title, note (plural row.turns "turn" "turns") ]) (List.take 3 (fresh ++ List.filter (\row -> unread context.seen row == 0) context.threads))
                     )
             , live = []
@@ -418,17 +418,7 @@ face context key size =
                     { title = command.title
                     , icon = commandIcon id
                     , tone = Start.Gray
-                    , inner =
-                        inner (commandIcon id)
-                            Nothing
-                            [ [ heading command.title
-                              , if String.isEmpty command.keys then
-                                    Html.text ""
-
-                                else
-                                    note command.keys
-                              ]
-                            ]
+                    , inner = inner (commandIcon id) Nothing []
                     , live = []
                     }
 
@@ -721,8 +711,12 @@ treeInner hooks icon name size tree =
                     List.take 9 found.rows
 
                 firstFrame =
-                    Maybe.withDefault [] (Maybe.map (\title -> [ heading title ]) found.title)
-                        ++ List.map (\( value, label ) -> figure value label) figures
+                    if List.isEmpty figures then
+                        []
+
+                    else
+                        Maybe.withDefault [] (Maybe.map (\title -> [ heading title ]) found.title)
+                            ++ List.map (\( value, label ) -> figure value label) figures
 
                 rowFrames =
                     List.filter (not << List.isEmpty) (List.map (\at -> List.map (\row -> Html.p [ class "st-line st-note cds--type-label-01" ] [ Html.text row ]) (List.take perFrame (List.drop (perFrame * at) rows))) [ 0, 1, 2 ])

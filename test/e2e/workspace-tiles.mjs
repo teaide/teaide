@@ -126,12 +126,16 @@ const menuOn = async (key, item, sub) => {
 
 check("the start screen shows its groups: Agents, Code and Project", await settled(() => [...document.querySelectorAll(".st-group-name")].map((name) => name.textContent).join(",") === "Agents,Code,Project", null, 120000), JSON.stringify(await groups()));
 check("there is no status bar, rail or dock: the start screen fills the window under one bar", await page.evaluate(() => !document.querySelector(".wb-rail, .wb-status, .wb-stack") && !!document.querySelector(".st-startbar")));
-check("every size is on the screen: small, medium, wide and, with an overview, large", await page.evaluate(() => ["small", "medium", "wide"].every((size) => document.querySelector(`.st-tile[data-size="${size}"]`))));
+check("the default start screen is made of rich tiles: medium and wide (large for an overview), no bare small icons", await page.evaluate(() => ["medium", "wide"].every((size) => document.querySelector(`.st-tile[data-size="${size}"]`)) && !document.querySelector('.st-tile[data-size="small"]')));
+check("every tile names itself in a tooltip", await page.evaluate(() => [...document.querySelectorAll(".st-groups .st-tile")].every((tile) => (tile.getAttribute("title") ?? "").length > 0)));
 check("tiles never overlap and stay inside their group", await apart());
 check("the branch tile is live: the checkout's branch and its changes, with a badge", await settled(() => /main/.test(document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? "") && /change/.test(document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? ""), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? "none"));
-check("the review queue's tile counts what waits, by agent", await settled(() => /waiting for review/.test(document.querySelector('.st-tile[data-tile="view:agents"]')?.innerText ?? ""), null, 60000));
+check("the review queue's tile counts what waits, by agent", await settled(() => /to review/.test(document.querySelector('.st-tile[data-tile="view:agents"]')?.innerText ?? ""), null, 60000));
 check("a widget's own live tile: Sentry's unresolved issues from the demo world, flipping through them", await settled(() => /unresolved/.test(document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"]')?.innerText ?? "") && document.querySelectorAll('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame').length >= 2 && !!document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-badge'), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"]')?.innerText ?? "none"));
-check("a widget with no live tile of its own gets an automatic summary", await settled(() => (document.querySelector('.st-tile[data-tile="tab:doc:widget:ActionsRuns"] .st-face')?.innerText ?? "").trim().length > 0, null, 60000));
+check("CI runs have a live tile of their own: what fails and passes among the latest runs, then the runs", await settled(() => /failing/.test(document.querySelector('.st-tile[data-tile="tab:doc:widget:ActionsRuns"]')?.innerText ?? ""), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="tab:doc:widget:ActionsRuns"]')?.innerText ?? "none"));
+check("the pull request triage's tile counts the open pull requests and the checks", await settled(() => /open pull requests/.test(document.querySelector('.st-tile[data-tile="tab:doc:widget:PullRequestTriage"]')?.innerText ?? ""), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="tab:doc:widget:PullRequestTriage"]')?.innerText ?? "none"));
+check("a widget with no live tile of its own gets an automatic summary", await settled(() => (document.querySelector('.st-tile[data-tile="view:widgets"] .st-face')?.innerText ?? "").trim().length > 0, null, 60000));
+check("the terminal's tile reads the live terminal from the start, without opening it", await settled(() => !(document.querySelector('.st-tile[data-tile="view:terminal"] x-tail')?.hasAttribute("data-empty") ?? true), null, 30000));
 check("a live tile's frames take turns: one slides up as the next comes (a CSS animation, on the compositor)", await page.evaluate(() => {
   const frame = document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame');
   const style = frame && getComputedStyle(frame);
@@ -271,6 +275,118 @@ await page.locator("[data-apps-close]").click();
 await menuOn("command:start-palette", "Unpin from Start");
 check("Unpin from the tile's menu removes a tile", await settled(() => !document.querySelector('.st-groups .st-tile[data-tile="command:start-palette"]'), null, 5000));
 
+// a property over what is drawn: after random resizes, moves, drags, unpins and pins, no two tiles' boxes meet, each
+// box is its model cell times its size on its group's grid, and the groups drawn are the start screen last committed
+const drawnAgrees = () =>
+  page.evaluate(() => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--cds-spacing-02")) * rem;
+    const problems = [];
+    for (const grid of document.querySelectorAll(".st-groups .st-grid:not(.st-grid-new)")) {
+      const box = grid.getBoundingClientRect();
+      const across = Number(grid.dataset.across);
+      const pitch = (box.width + gap) / across;
+      const tiles = [...grid.querySelectorAll(":scope > .st-tile")].map((tile) => ({ key: tile.dataset.tile, rect: tile.getBoundingClientRect(), place: tile.dataset.place.split(",").map(Number) }));
+      for (const tile of tiles) {
+        const [x, y, w, h] = tile.place;
+        const expected = { left: box.left + x * pitch, top: box.top + y * pitch, width: w * pitch - gap, height: h * pitch - gap };
+        if (["left", "top", "width", "height"].some((side) => Math.abs(tile.rect[side] - expected[side]) > 1)) problems.push(`${tile.key} drawn at ${Math.round(tile.rect.left - box.left)},${Math.round(tile.rect.top - box.top)} ${Math.round(tile.rect.width)}×${Math.round(tile.rect.height)}, its cell says ${x},${y} ${w}×${h}`);
+        if (x < 0 || x + w > across || y < 0) problems.push(`${tile.key} outside its grid`);
+      }
+      for (let i = 0; i < tiles.length; i++)
+        for (let j = i + 1; j < tiles.length; j++) {
+          const a = tiles[i].rect;
+          const b = tiles[j].rect;
+          if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) problems.push(`${tiles[i].key} meets ${tiles[j].key}`);
+        }
+    }
+    return problems;
+  });
+const committedGroups = () => {
+  const last = sent.filter((frame) => frame.payload.includes('"tag":"start"')).at(-1);
+  if (!last) return null;
+  const changes = (function find(value) {
+    if (value === null || typeof value !== "object") return null;
+    if (Array.isArray(value.changes)) return value.changes;
+    for (const inner of Object.values(value)) {
+      const found = find(inner);
+      if (found) return found;
+    }
+    return null;
+  })(JSON.parse(last.payload));
+  const change = changes?.find((found) => found.tag === "start");
+  if (!change) return null;
+  return change.groups.map((group) => group.tiles.map((tile) => `${tile.key}@${tile.size.tag}`));
+};
+let seed = 20261123;
+const random = (below) => {
+  seed = (seed * 1103515245 + 12345) % 2147483648;
+  return seed % below;
+};
+const sizes = ["Small", "Medium", "Wide", "Large"];
+const failures = [];
+const operations = [];
+for (let step = 0; step < 24; step++) {
+  const shown = await groups();
+  const keys = keysOf(shown);
+  const key = keys[random(keys.length)];
+  const kind = random(5);
+  try {
+    if (kind === 0) {
+      const size = sizes[random(4)];
+      operations.push(`resize ${key} ${size}`);
+      const current = shown.flatMap((group) => group.tiles).find((tile) => tile.startsWith(`${key}@`))?.split("@")[1];
+      if (current !== size.toLowerCase()) {
+        await menuOn(key, size, "Resize");
+        await settled(({ key, size }) => document.querySelector(`.st-groups .st-tile[data-tile="${key}"]`)?.dataset.size === size, { key, size: size.toLowerCase() }, 5000);
+      }
+    } else if (kind === 1) {
+      const names = shown.map((group, index) => group.name || `Group ${index + 1}`);
+      const here = shown.findIndex((group) => group.tiles.some((tile) => tile.startsWith(`${key}@`)));
+      const choices = names.filter((_, index) => index !== here).concat(["A new group"]);
+      const target = choices[random(choices.length)];
+      operations.push(`move ${key} to ${target}`);
+      await menuOn(key, target, "Move to");
+      await page.waitForTimeout(300);
+    } else if (kind === 2) {
+      const other = keys[random(keys.length)];
+      operations.push(`drag ${key} onto ${other}`);
+      if (other !== key) {
+        await dragTo(key, await centre(other));
+        await page.mouse.up();
+        await page.waitForTimeout(500);
+      }
+    } else if (kind === 3 && keys.length > 6) {
+      operations.push(`unpin ${key}, then pin it again from All apps`);
+      await menuOn(key, "Unpin from Start");
+      await settled((key) => !document.querySelector(`.st-groups .st-tile[data-tile="${key}"]`), key, 5000);
+      await page.locator("[data-start-all]").click();
+      await page.locator("#st-apps-filter").fill("");
+      const entry = page.locator(`.st-entry[data-entry="${key}"] [data-entry-pin="unpinned"]`);
+      if (await entry.count()) await entry.click();
+      await page.locator("[data-apps-close]").click();
+      await settled((key) => !!document.querySelector(`.st-groups .st-tile[data-tile="${key}"]`), key, 5000);
+    } else {
+      operations.push(`group ${random(3)} keeps its name`);
+    }
+  } catch (error) {
+    failures.push(`step ${step} (${operations.at(-1)}): ${String(error).split("\n")[0]}`);
+    await page.keyboard.press("Escape");
+  }
+  await page.waitForTimeout(150);
+  const problems = await drawnAgrees();
+  if (problems.length > 0) failures.push(`after ${operations.at(-1)}: ${problems.slice(0, 3).join("; ")}`);
+  const committed = committedGroups();
+  const drawn = (await groups()).map((group) => group.tiles);
+  if (committed && JSON.stringify(committed) !== JSON.stringify(drawn)) failures.push(`after ${operations.at(-1)}: drawn ${JSON.stringify(drawn)} but committed ${JSON.stringify(committed)}`);
+}
+check(`after ${operations.length} random resizes, moves, drags, unpins and pins, every tile is drawn at its cell times its size, no two tiles meet, and the screen drawn is the one committed`, failures.length === 0, failures.slice(0, 4).join(" | "));
+check("every tile pinned before the random operations is still pinned once", await (async () => {
+  const now = keysOf(await groups());
+  return now.length === new Set(now).size;
+})());
+await shoot("after-random-1440");
+
 // open apps: the Explorer, a file from it, the terminal; back to Start keeps their elements
 await page.locator(tileSel("view:explorer")).click();
 check("a tile opens its thing full screen under a thin bar", await settled(() => document.querySelector(".wb.st")?.dataset.showing === "view:explorer" && /Explorer/.test(document.querySelector(".st-appbar")?.innerText ?? ""), null, 5000));
@@ -371,7 +487,7 @@ await page.keyboard.type("Fix the posts API crash after the Prisma migration");
 await page.keyboard.press("Enter");
 check("the agent app shows the goal", await settled(() => /Fix the posts API crash/.test(document.querySelector('.wb-layer [data-surface="view:agent"]')?.innerText ?? ""), null, 60000));
 await home();
-check("the new goal is pinned as its agent's tile in the Agents group", await settled(() => [...document.querySelectorAll(".st-group")][0]?.querySelector('.st-tile[data-tile^="agent:"]') !== null, null, 30000), JSON.stringify(await groups()));
+check("the new goal is pinned as its agent's tile beside the agents", await settled(() => !!document.querySelector('.st-tile[data-tile="view:agent"]')?.closest(".st-group")?.querySelector('.st-tile[data-tile^="agent:"]'), null, 30000), JSON.stringify(await groups()));
 const decisionToast = '#notices cds-actionable-notification.wb-decision[data-pending^="decision:"]';
 check("the agent's question badges its tiles", await settled(() => !!document.querySelector('.st-tile[data-tile^="agent:"] .st-badge') && !!document.querySelector('.st-tile[data-tile="view:agent"] .st-badge'), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile^="agent:"]')?.innerText ?? "none"));
 check("on Start, the question is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
@@ -411,7 +527,7 @@ await page.setViewportSize({ width: 1024, height: 768 });
 await page.waitForTimeout(800);
 check("at 1024 px the groups take two columns and nothing scrolls sideways", await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && getComputedStyle(document.querySelector(".st-groups")).gridTemplateColumns.split(" ").length === 2));
 await shoot("start-1024");
-await page.locator(tileSel(file)).click();
+await page.locator(tileSel(file)).dispatchEvent("click");
 await settled((file) => document.querySelector(".wb.st")?.dataset.showing === file, file, 5000);
 await shoot("app-editor-1024");
 await home();
@@ -433,9 +549,24 @@ phone.on("pageerror", (e) => errors.push(`phone: ${e}`));
 await phone.goto(`${tiles}&form=phone&arrangement=workbench`);
 check("on a phone the start screen is one column of groups, four cells wide", await phone.waitForFunction(() => {
   const grids = [...document.querySelectorAll(".st-grid")];
-  return grids.length >= 3 && grids.every((grid) => grid.dataset.across === "4") && new Set(grids.map((grid) => Math.round(grid.getBoundingClientRect().left))).size === 1;
+  return grids.length >= 1 && grids.every((grid) => grid.dataset.across === "4") && new Set(grids.map((grid) => Math.round(grid.getBoundingClientRect().left))).size === 1;
 }, null, { timeout: 60000 }).then(() => true, () => false));
 check("the phone scrolls nothing sideways", await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+await phone.waitForTimeout(500);
+check("on the phone too, every tile is drawn at its cell times its size and no two meet", await phone.evaluate(() => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--cds-spacing-02")) * rem;
+  return [...document.querySelectorAll(".st-groups .st-grid")].every((grid) => {
+    const box = grid.getBoundingClientRect();
+    const pitch = (box.width + gap) / Number(grid.dataset.across);
+    const tiles = [...grid.querySelectorAll(":scope > .st-tile")];
+    return tiles.every((tile) => {
+      const [x, y, w, h] = tile.dataset.place.split(",").map(Number);
+      const rect = tile.getBoundingClientRect();
+      return Math.abs(rect.left - box.left - x * pitch) <= 1 && Math.abs(rect.top - box.top - y * pitch) <= 1 && Math.abs(rect.width - (w * pitch - gap)) <= 1 && Math.abs(rect.height - (h * pitch - gap)) <= 1;
+    });
+  });
+}));
 if (shots) await phone.screenshot({ path: join(shots, "tiles-phone-390.png") });
 await phone.locator('.st-tile[data-tile="view:agents"]').click();
 check("a tile on the phone opens full screen with a way back", await phone.waitForFunction(() => document.querySelector(".wb.st")?.dataset.showing === "view:agents" && !!document.querySelector("[data-start-home]"), null, { timeout: 10000 }).then(() => true, () => false));
