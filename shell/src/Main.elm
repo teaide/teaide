@@ -5543,7 +5543,16 @@ card folds all sight hosted =
     Html.div
         [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8" ]
         [ Html.div
-            [ class "cds--tile w-tile hosted", id ("w-" ++ Protocol.widgetIdToString hosted.id) ]
+            [ class
+                (case sight of
+                    Seen ->
+                        "cds--tile w-tile hosted"
+
+                    Unseen ->
+                        "cds--tile w-tile hosted w-card-unseen"
+                )
+            , id ("w-" ++ Protocol.widgetIdToString hosted.id)
+            ]
             [ Html.div [ class "cds--layer-two cds--stack-vertical cds--stack-scale-5" ]
                 [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
                     (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text title ]

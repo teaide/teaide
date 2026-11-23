@@ -77,9 +77,10 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
    one long widget never makes the page many screens tall; tables and lists page before they get there */
 .w-card-scroll { max-block-size: 40rem; overflow: hidden auto; }
 .hosted > .cds--layer-two { block-size: 100%; align-content: start; }
-/* A card far from the viewport is not styled, laid out or painted; it keeps the size it last had (36 rem before it
-   was ever drawn), so opening the Widgets page costs the cards in view, not all of them */
-.hosted { content-visibility: auto; contain-intrinsic-block-size: auto 36rem; }
+/* A card not yet revealed (no widget drawn in it, so nothing in it floats over the page) is not styled, laid out or
+   painted while far from the viewport; it keeps the size it last had, 36 rem before it was ever drawn. A revealed card
+   has no containment: its menus, dropdowns and modals must reach past its edges */
+.hosted.w-card-unseen { content-visibility: auto; contain-intrinsic-block-size: auto 36rem; }
 /* A card far from the viewport holds a skeleton of its last height (or 32 rem) until it comes near (x-lazy);
    offscreen skeletons are not rendered, so they do not animate */
 x-lazy { display: block; }
