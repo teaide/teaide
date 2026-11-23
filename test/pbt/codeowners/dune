@@ -1,0 +1,6 @@
+(copy_files# ../../../integrations/codeowners.{ml,mli})
+
+(test
+ (name pbt_codeowners)
+ (modules pbt_codeowners codeowners)
+ (libraries pbt re qcheck-core))

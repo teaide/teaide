@@ -1314,6 +1314,116 @@ let tools root =
                    (run root [ "blame"; "--porcelain"; "--"; path ]))));
     };
     {
+      name = "git_owners";
+      about =
+        "Who owns a path: the CODEOWNERS file GitHub reads (.github/, the root, then docs/), its rules in file order and the \
+         lines GitHub skips, the owners of the path by the last matching rule, and the ten most active authors under the path \
+         by lines added and removed (all history, no merges).";
+      access = Tool.Reads;
+      fields = [ Tool.optional "path" `String "A file or directory from the project root; the whole repository by default" ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.bind
+               (Option.fold ~none:(Ok "") ~some:(function "" -> Ok "" | path -> Files.inside path) (Tool.text arguments "path"))
+               (fun path ->
+                 let file =
+                   List.find_opt
+                     (fun name -> Sys.file_exists (Filename.concat root name) && not (Sys.is_directory (Filename.concat root name)))
+                     [ ".github/CODEOWNERS"; "CODEOWNERS"; "docs/CODEOWNERS" ]
+                 in
+                 let codeowners =
+                   Codeowners.parse
+                     (Option.fold ~none:""
+                        ~some:(fun name ->
+                          match In_channel.with_open_bin (Filename.concat root name) In_channel.input_all with
+                          | exception Sys_error _ -> ""
+                          | text -> text)
+                        file)
+                 in
+                 let directory = Filename.concat root path in
+                 let asked =
+                   if path <> "" && (not (String.ends_with ~suffix:"/" path)) && Sys.file_exists directory && Sys.is_directory directory
+                   then path ^ "/"
+                   else path
+                 in
+                 let rule = Codeowners.owners codeowners asked in
+                 let pattern (rule : Codeowners.rule) = ("pattern", `String (Codeowners.Pattern.to_string rule.pattern)) in
+                 let owners (rule : Codeowners.rule) = strings (List.map Codeowners.Owner.to_string rule.owners) in
+                 Result.map
+                   (fun output ->
+                     let tally = Hashtbl.create 32 in
+                     List.iter
+                       (fun record ->
+                         match lines record with
+                         | header :: stats -> (
+                             match String.split_on_char '\x1f' header with
+                             | [ name; email ] ->
+                                 let counted text = Option.value ~default:0 (int_of_string_opt text) in
+                                 let added, removed =
+                                   List.fold_left
+                                     (fun (added, removed) stat ->
+                                       match String.split_on_char '\t' stat with
+                                       | plus :: minus :: _ -> (added + counted plus, removed + counted minus)
+                                       | _ -> (added, removed))
+                                     (0, 0) stats
+                                 in
+                                 let key = String.lowercase_ascii email in
+                                 let known, address, commits, before, after =
+                                   Option.value ~default:(name, email, 0, 0, 0) (Hashtbl.find_opt tally key)
+                                 in
+                                 Hashtbl.replace tally key (known, address, commits + 1, before + added, after + removed)
+                             | _ -> ())
+                         | [] -> ())
+                       (String.split_on_char '\x1e' output);
+                     let ranked =
+                       List.sort
+                         (fun (n1, e1, c1, a1, r1) (n2, e2, c2, a2, r2) -> compare (a2 + r2, c2, n1, e1) (a1 + r1, c1, n2, e2))
+                         (List.of_seq (Hashtbl.to_seq_values tally))
+                     in
+                     `Assoc
+                       [
+                         ("file", Option.fold ~none:`Null ~some:(fun name -> `String name) file);
+                         ( "rules",
+                           `List
+                             (List.map
+                                (fun (rule : Codeowners.rule) -> `Assoc [ pattern rule; ("owners", owners rule); ("line", `Int rule.line) ])
+                                (Codeowners.rules codeowners)) );
+                         ( "problems",
+                           `List
+                             (List.map
+                                (fun (problem : Codeowners.problem) ->
+                                  `Assoc
+                                    [
+                                      ("line", `Int problem.line);
+                                      ("text", `String problem.text);
+                                      ("why", `String (Codeowners.explain problem.why));
+                                    ])
+                                (Codeowners.problems codeowners)) );
+                         ("path", `String path);
+                         ("owners", Option.fold ~none:(`List []) ~some:owners rule);
+                         ("rule", Option.fold ~none:`Null ~some:(fun (rule : Codeowners.rule) -> `Assoc [ pattern rule; ("line", `Int rule.line) ]) rule);
+                         ( "authors",
+                           `List
+                             (List.filteri
+                                (fun index _ -> index < 10)
+                                (List.map
+                                   (fun (name, email, commits, added, removed) ->
+                                     `Assoc
+                                       [
+                                         ("name", `String name);
+                                         ("email", `String email);
+                                         ("commits", `Int commits);
+                                         ("added", `Int added);
+                                         ("removed", `Int removed);
+                                       ])
+                                   ranked)) );
+                       ])
+                   (run root
+                      ([ "log"; "--no-merges"; "--no-renames"; "--numstat"; "--format=%x1e%aN%x1f%aE" ]
+                      @ if path = "" then [] else [ "--"; path ])))));
+    };
+    {
       name = "git_show";
       about = "A commit: author, date, subject, parents and the files it changed.";
       access = Tool.Reads;
