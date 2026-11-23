@@ -5427,7 +5427,17 @@ view model =
                          ]
                  )
                     ++ overlays
-                    ++ List.map (Html.map Pinned) (Pin.view model.pins)
+                    ++ List.map (Html.map Pinned)
+                        (Pin.view
+                            (case model.workspace of
+                                Builtin ->
+                                    Pin.WidgetsPage
+
+                                Packed _ ->
+                                    Pin.WidgetsView
+                            )
+                            model.pins
+                        )
                 )
 
 
@@ -5446,7 +5456,16 @@ gallery model cards =
         Html.div [ class "board-empty" ]
             [ Html.node "clabs-empty-state"
                 [ attribute "title" "No widgets yet"
-                , attribute "subtitle" "Put an .elm file into widgets/ or type “widget: …” in the command bar, and the model writes one. Screens appear in the side navigation."
+                , attribute "subtitle"
+                    ("Put an .elm file into widgets/ or type “widget: …” in the command bar, and the model writes one. "
+                        ++ (case model.workspace of
+                                Builtin ->
+                                    "Screens appear in the side navigation."
+
+                                Packed _ ->
+                                    "Screens are listed in the Widgets view, and the palette's Show commands open them."
+                           )
+                    )
                 , attribute "kind" "noData"
                 , attribute "size" "lg"
                 ]
