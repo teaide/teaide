@@ -180,7 +180,7 @@ let () =
         Widgets.Host.create log ~hub ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
-          ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config = Filename.concat project ".teaide"; mode = Full_stack }
+          ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack }
       in
       let agents = Agents.create log ~session ~project ~hub in
       Result.iter

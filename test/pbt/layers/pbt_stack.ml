@@ -194,6 +194,40 @@ let () =
               let own = List.sort_uniq compare (List.filter_map (fun (pack, name) -> if pack = "start" then Some (Layout.Frame.module_name ~pack ~name) else None) saved) in
               List.mem "Alpha" names
               && List.sort compare (List.filter (fun name -> name <> "Alpha") names) = own);
+      Test.make ~name:"discovery: a start screen saved as code over the tiles starter applies over that starter only, not over the tiled one"
+        ~count:(Pbt.count 30) ~print:Print.(pair Fun.id (list (pair string string)))
+        Gen.(pair (oneof_list [ "tiles"; "tiled" ]) (list_size (int_range 0 4) (pair (oneof_list [ "classic-ide"; "tiled"; "tiles" ]) (oneof_list [ "Start"; "Tiles"; "My focus" ]))))
+        (fun (pack, saved) ->
+          let project = Filename.temp_dir "teaide-saved-" "" in
+          let config = Filename.concat project "config" in
+          let person = Layers.Stack.person ~config in
+          List.iter (fun dir -> Sys.mkdir dir 0o755) [ config; person ];
+          let module_name = String.capitalize_ascii pack in
+          let starter_path = Filename.concat project (module_name ^ ".elm") in
+          Out_channel.with_open_bin starter_path (fun channel ->
+              output_string channel ("module " ^ module_name ^ String.sub starter (String.length "module Start") (String.length starter - String.length "module Start")));
+          let frame : Layout.Frame.t =
+            let dock : Layout.Frame.dock = { grid = None; size = 1; shown = Hidden } in
+            {
+              rail = [];
+              foot = [];
+              left = dock;
+              right = dock;
+              bottom = dock;
+              center = Start [ { name = "Agents"; tiles = [ { pin = View_pin "agent"; size = Wide }; { pin = Document_pin (File "src/a.ts"); size = Medium } ] } ];
+            }
+          in
+          List.iter (fun (pack, name) -> ignore (Layout.Layer.save ~folder:person ~pack ~name (Layout.Frame.to_wire frame))) saved;
+          Out_channel.with_open_bin (Filename.concat person "Alpha.elm") (fun channel -> output_string channel (layer_source "Alpha" Good));
+          let found = Layers.Stack.discover { config; project; pack; starter = starter_path } in
+          ignore (Sys.command ("rm -rf " ^ Filename.quote project));
+          match found with
+          | Error _ -> false
+          | Ok stack ->
+              let names = List.map (fun (layer : Layers.Stack.layer) -> layer.module_name) stack.layers in
+              let own = List.sort_uniq compare (List.filter_map (fun (saved_pack, name) -> if saved_pack = pack then Some (Layout.Frame.module_name ~pack ~name) else None) saved) in
+              List.mem "Alpha" names
+              && List.sort compare (List.filter (fun name -> name <> "Alpha") names) = own);
       Test.make ~name:"discovery: the person's main layer first, then the others by name; helpers are not layers; a replaced layer keeps its place"
         ~count:(Pbt.count 50) ~print:Print.(list string) Gen.(list_size (int_range 0 4) (oneof_list [ "Alpha"; "Beta"; "Gamma"; "Personal"; "Helper" ]))
         (fun names ->

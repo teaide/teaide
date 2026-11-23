@@ -46,7 +46,7 @@ let () =
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
           let config = Layers.Stack.config () in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config; mode } in
+          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode } in
           let agents = Agents.create log ~session ~project:root_dir ~hub in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with

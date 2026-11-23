@@ -37,3 +37,14 @@
 
 (rule
  (copy pbt_coverage.ml pbt_coverage_tiled.ml))
+
+(test
+ (name pbt_coverage_tiles)
+ (modules pbt_coverage_tiles)
+ (deps ../../../packs/tiles/Tiles.elm)
+ (action
+  (run %{test} ../../../packs/tiles/Tiles.elm))
+ (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(rule
+ (copy pbt_coverage.ml pbt_coverage_tiles.ml))

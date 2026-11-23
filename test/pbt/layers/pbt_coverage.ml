@@ -1,5 +1,5 @@
 (* The coverage check's second table (docs/os.md §11.3): every palette command and every key binding of a starter
-   (packs/classic-ide/ClassicIde.elm, packs/tiled/Tiled.elm, interpreted by teagent) runs an Action, whatever the context the core tells it:
+   (packs/classic-ide/ClassicIde.elm, packs/tiled/Tiled.elm, packs/tiles/Tiles.elm, interpreted by teagent) runs an Action, whatever the context the core tells it:
    each names a view or a layout the desktop declares, none is a message to the program, and none binds a key that
    stays the system's. The status bar says a layer is off exactly when one is. *)
 open QCheck2
