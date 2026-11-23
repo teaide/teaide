@@ -9,6 +9,7 @@
   telemetry
   workspace
   layers
+  inbox
   lwt
   lwt.unix
   yojson

@@ -16,7 +16,12 @@ let ask_scenario =
   let open Gen in
   let agent = map (fun n -> Protocol.Agent_id (Printf.sprintf "a%d" n)) (int_range 1 4) in
   let asker =
-    oneof [ map (fun agent -> Protocol.For_agent agent) agent; map (fun n -> Protocol.For_widget (Widget_id (Printf.sprintf "w%d" n))) (int_range 1 2) ]
+    oneof
+      [
+        map (fun agent -> Protocol.For_agent agent) agent;
+        map (fun n -> Protocol.For_widget (Widget_id (Printf.sprintf "w%d" n))) (int_range 1 2);
+        map (fun n -> Protocol.For_review (Pull_id (Printf.sprintf "taxonomy-team/taxonomy#%d" n))) (int_range 1 2);
+      ]
   in
   let call =
     oneof
@@ -118,10 +123,11 @@ let () =
           let scope = function
             | Protocol.For_agent (Agent_id agent) -> `Goal (List.nth goals (int_of_string (String.sub agent 1 1) - 1))
             | For_widget widget -> `Widget widget
+            | For_review _ -> `Every_time
           in
           let always =
             List.exists
-              (fun (before, granted, grant) -> grant = Some Protocol.Always && scope before = scope asker && granted = call)
+              (fun (before, granted, grant) -> grant = Some Protocol.Always && scope before = scope asker && scope asker <> `Every_time && granted = call)
               past
           in
           List.iter
