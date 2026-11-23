@@ -1,5 +1,6 @@
 module Board exposing
-    ( Agent
+    ( Access
+    , Agent
     , Board
     , Conflict
     , Consent
@@ -25,7 +26,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, ProposalId, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, ProposalId, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, widgetIdToString)
 
 
 type Phase
@@ -85,12 +86,19 @@ type alias Proposal =
     { id : ProposalId, scope : LayerScope, path : String, source : String, changes : List LayerChange, before : List StatusFact, after : List StatusFact, capabilities : List Capability, resolution : Resolution }
 
 
+{-| A newcomer's request for access to a capability, filed to this person as one of its approvers.
+-}
+type alias Access =
+    { id : AccessId, person : String, name : String, capability : String, reason : String, resolution : Resolution }
+
+
 type Pending
     = Question Decision
     | Review Diff
     | Permission Consent
     | Clash Conflict
     | Proposed Proposal
+    | Requested Access
 
 
 {-| What became of a widget the last time it was built.
@@ -123,6 +131,7 @@ type alias Board =
     , consents : Dict String Consent
     , conflicts : Dict String Conflict
     , proposals : Dict String Proposal
+    , accesses : Dict String Access
     , order : List Pending
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
@@ -132,7 +141,7 @@ type alias Board =
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
 
 
 apply : Event -> Board -> Board
@@ -309,6 +318,32 @@ settle body board =
 
         LayerDeclined declined ->
             { board | proposals = Dict.update (proposalIdToString declined.proposal) (Maybe.map (\p -> { p | resolution = Withdrawn })) board.proposals }
+
+        AccessAsked asked ->
+            let
+                access =
+                    { id = asked.access, person = asked.person, name = asked.name, capability = asked.capability, reason = asked.reason, resolution = Open }
+            in
+            if Dict.member (accessIdToString asked.access) board.accesses then
+                board
+
+            else
+                { board | accesses = Dict.insert (accessIdToString asked.access) access board.accesses, order = board.order ++ [ Requested access ] }
+
+        AccessGranted granted ->
+            { board | accesses = Dict.update (accessIdToString granted.access) (Maybe.map (\a -> { a | resolution = Accepted })) board.accesses }
+
+        AccessDenied denied ->
+            { board | accesses = Dict.update (accessIdToString denied.access) (Maybe.map (\a -> { a | resolution = Withdrawn })) board.accesses }
+
+        AccessRequested _ ->
+            board
+
+        MemberJoined _ ->
+            board
+
+        WorkImported _ ->
+            board
 
         WorkspaceBuilt _ ->
             board
@@ -601,6 +636,10 @@ queue board =
                 Proposed proposal ->
                     Dict.get (proposalIdToString proposal.id) board.proposals
                         |> Maybe.andThen (\current -> openOnly current.resolution (Proposed current))
+
+                Requested access ->
+                    Dict.get (accessIdToString access.id) board.accesses
+                        |> Maybe.andThen (\current -> openOnly current.resolution (Requested current))
         )
         board.order
 
@@ -643,6 +682,9 @@ pendingFor id board =
                     Maybe.map agentIdToString conflict.author == Just (agentIdToString id)
 
                 Proposed _ ->
+                    False
+
+                Requested _ ->
                     False
         )
         (queue board)

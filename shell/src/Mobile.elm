@@ -18,7 +18,7 @@ import Notices
 import Patch
 import Phone
 import Threads
-import Protocol exposing (Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, widgetIdToString)
+import Protocol exposing (AccessAnswer(..), AccessId, Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, widgetIdToString)
 import Unified
 import Widget exposing (State(..), Tone(..))
 
@@ -72,6 +72,7 @@ type alias Actions msg =
     , resolve : DiffId -> Side -> msg
     , acceptLayer : ProposalId -> msg
     , declineLayer : ProposalId -> msg
+    , answerAccess : AccessId -> AccessAnswer -> msg
     , drafted : String -> msg
     , submitted : msg
     , composed : Composer.Msg -> msg
@@ -253,6 +254,9 @@ pendingKey pending =
 
         Proposed proposal ->
             "proposal:" ++ proposalIdToString proposal.id
+
+        Requested access ->
+            "access:" ++ accessIdToString access.id
 
 
 view : Context msg -> Model -> Html msg
@@ -538,6 +542,9 @@ inbox ctx =
 
                     Proposed proposal ->
                         lines "Workspace" "A workspace change" proposal.path []
+
+                    Requested access ->
+                        lines "Access" (access.name ++ " asks for " ++ access.capability) access.reason []
                 )
     in
     [ top
@@ -732,6 +739,23 @@ item ctx model key =
                 [ Html.div [ class "mobile-bar-stack" ]
                     [ button "primary" "Accept" [ id "mobile-accept-layer" ] (ctx.actions.acceptLayer proposal.id)
                     , button "secondary" "Decline" [ id "mobile-decline-layer" ] (ctx.actions.declineLayer proposal.id)
+                    ]
+                ]
+            ]
+
+        Just (Requested access) ->
+            [ top
+                { back = back
+                , label = "Access"
+                , title = access.name ++ " asks for access to " ++ access.capability
+                , description = access.reason
+                , aside = []
+                }
+            , body [ watchers ]
+            , bar
+                [ Html.div [ class "mobile-bar-stack" ]
+                    [ button "primary" "Allow" [ id "mobile-allow-access" ] (ctx.actions.answerAccess access.id AllowAccess)
+                    , button "secondary" "Deny" [ id "mobile-deny-access" ] (ctx.actions.answerAccess access.id DenyAccess)
                     ]
                 ]
             ]

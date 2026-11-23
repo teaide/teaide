@@ -1,0 +1,4 @@
+(library
+ (name onboarding)
+ (public_name teaide.onboarding)
+ (libraries protocol log chat work integration lwt lwt.unix unix yojson))

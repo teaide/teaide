@@ -53,7 +53,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "access" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -104,6 +104,7 @@ let protocol =
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
+        { name = "access_answer"; cases = [ named "allow" "allow_access" []; named "deny" "deny_access" [] ] };
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
         { name = "revoker"; cases = [ case "by_owner" []; case "by_device" [] ] };
         { name = "push_ending"; cases = [ case "turned_off" []; case "expired" []; case "revoked" [] ] };
@@ -318,6 +319,10 @@ let protocol =
               case "proposal_not_found" [ field "proposal" (Id "proposal") ];
               case "proposal_settled" [ field "proposal" (Id "proposal") ];
               case "layer_unwritten" [ field "path" String; field "report" String ];
+              case "access_not_found" [ field "access" (Id "access") ];
+              case "access_settled" [ field "access" (Id "access") ];
+              case "not_an_approver" [ field "capability" String ];
+              case "access_unwritten" [ field "path" String; field "report" String ];
             ];
         };
         {
@@ -701,6 +706,18 @@ let protocol =
         };
         { kind = "layer.accepted"; fields = [ field "proposal" (Id "proposal"); field "path" String ] };
         { kind = "layer.declined"; fields = [ field "proposal" (Id "proposal") ] };
+        { kind = "member.joined"; fields = [ field "person" String; field "name" String; field "role" String; field "team" String ] };
+        {
+          kind = "access.requested";
+          fields = [ field "access" (Id "access"); field "capability" String; field "reason" String; field "approvers" (List String) ];
+        };
+        {
+          kind = "access.asked";
+          fields = [ field "access" (Id "access"); field "person" String; field "name" String; field "capability" String; field "reason" String ];
+        };
+        { kind = "access.granted"; fields = [ field "access" (Id "access"); field "by" String ] };
+        { kind = "access.denied"; fields = [ field "access" (Id "access"); field "by" String; field "note" String ] };
+        { kind = "work.imported"; fields = [ field "source" String; field "path" String; field "objects" Int; field "links" Int ] };
       ];
     commands =
       [
@@ -788,6 +805,7 @@ let protocol =
         { kind = "layout.save"; fields = [ field "pack" String; field "name" String; field "frame" Json ] };
         { kind = "layer.accept"; fields = [ field "proposal" (Id "proposal") ] };
         { kind = "layer.decline"; fields = [ field "proposal" (Id "proposal") ] };
+        { kind = "access.answer"; fields = [ field "access" (Id "access"); field "answer" (Variant "access_answer"); field "note" String ] };
       ];
     replies =
       [

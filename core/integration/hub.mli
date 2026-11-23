@@ -76,6 +76,7 @@ val host :
   served list ->
   (unit, [> `Hub of problem ]) result
 
+val choose : t -> integration:string -> [ `Demo | `Live | `Off ] -> (unit, error) result Lwt.t
 val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
 val secrets : t -> string list Lwt.t

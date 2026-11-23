@@ -229,7 +229,7 @@ let () =
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
-              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Filename.concat project ".teaide-layers"; settle = (fun proposal _ -> Error (Proposal_not_found { proposal })) })
+              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Filename.concat project ".teaide-layers"; settle = (fun proposal _ -> Error (Proposal_not_found { proposal })); answer = (fun access _ ~note:_ -> Error (Access_not_found { access })) })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
              Integration.Hub.serving hub ~origin:started.origin;

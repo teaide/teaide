@@ -280,6 +280,7 @@ type Msg
     | Resolve DiffId Side
     | AcceptLayer ProposalId
     | DeclineLayer ProposalId
+    | AnswerAccess Protocol.AccessId Protocol.AccessAnswer
     | Noted String
     | Pressing Hotkey
     | Focused
@@ -1662,6 +1663,9 @@ update msg model =
         DeclineLayer proposal ->
             ( model, send (LayerDecline { proposal = proposal }) )
 
+        AnswerAccess access answer ->
+            ( model, send (AccessAnswer { access = access, answer = answer, note = "" }) )
+
         Resolve diff side ->
             ( model
             , send
@@ -1689,14 +1693,20 @@ update msg model =
 
         Pressing AcceptCurrent ->
             ( model
-            , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\diff -> send (DiffAccept { diff = diff })) (currentDiff model)))
-                (Maybe.map (\proposal -> send (LayerAccept { proposal = proposal })) (currentProposal model))
+            , Maybe.withDefault
+                (Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\diff -> send (DiffAccept { diff = diff })) (currentDiff model)))
+                    (Maybe.map (\proposal -> send (LayerAccept { proposal = proposal })) (currentProposal model))
+                )
+                (Maybe.map (\access -> send (AccessAnswer { access = access, answer = Protocol.AllowAccess, note = "" })) (currentAccess model))
             )
 
         Pressing ReturnCurrent ->
             ( model
-            , Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\_ -> focusNote) (currentDiff model)))
-                (Maybe.map (\proposal -> send (LayerDecline { proposal = proposal })) (currentProposal model))
+            , Maybe.withDefault
+                (Maybe.withDefault (Maybe.withDefault Cmd.none (Maybe.map (\_ -> focusNote) (currentDiff model)))
+                    (Maybe.map (\proposal -> send (LayerDecline { proposal = proposal })) (currentProposal model))
+                )
+                (Maybe.map (\access -> send (AccessAnswer { access = access, answer = Protocol.DenyAccess, note = "" })) (currentAccess model))
             )
 
         Pressing Leave ->
@@ -2705,6 +2715,9 @@ pendingKey pending =
         Board.Proposed proposal ->
             "proposal:" ++ Protocol.proposalIdToString proposal.id
 
+        Board.Requested access ->
+            "access:" ++ Protocol.accessIdToString access.id
+
 
 
 
@@ -3608,6 +3621,21 @@ currentProposal model =
             Nothing
 
 
+currentAccess : Model -> Maybe Protocol.AccessId
+currentAccess model =
+    case model.overlay of
+        Reviewing position ->
+            case List.head (List.drop position (Board.queue model.board)) of
+                Just (Board.Requested access) ->
+                    Just access.id
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
 currentReview : Model -> Maybe Diff
 currentReview model =
     case model.overlay of
@@ -4075,6 +4103,9 @@ view model =
 
                                                     Board.Proposed _ ->
                                                         Nothing
+
+                                                    Board.Requested access ->
+                                                        Just ( access.name ++ " asks for access", "Allow " ++ access.capability ++ "?" )
                                                 )
                                         )
                                         (List.filter (\( _, pending ) -> not (List.member (pendingKey pending) model.hushed)) (List.indexedMap Tuple.pair (Board.queue model.board)))
@@ -4096,6 +4127,7 @@ view model =
                             , resolve = Resolve
                             , acceptLayer = AcceptLayer
                             , declineLayer = DeclineLayer
+                            , answerAccess = AnswerAccess
                             , ignored = Focused
                             , noted = Noted
                             }
@@ -4350,6 +4382,7 @@ view model =
                     , resolve = \diff side -> Then Mobile.Inbox (Resolve diff side)
                     , acceptLayer = \proposal -> Then Mobile.Inbox (AcceptLayer proposal)
                     , declineLayer = \proposal -> Then Mobile.Inbox (DeclineLayer proposal)
+                    , answerAccess = \access answer -> Then Mobile.Inbox (AnswerAccess access answer)
                     , drafted = Drafted
                     , submitted =
                         case model.composer.mode of

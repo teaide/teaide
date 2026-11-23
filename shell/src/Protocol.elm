@@ -103,6 +103,13 @@ proposalIdToString : ProposalId -> String
 proposalIdToString (ProposalId value) =
     value
 
+type AccessId
+    = AccessId String
+
+accessIdToString : AccessId -> String
+accessIdToString (AccessId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -321,6 +328,26 @@ roleDecoder =
 
                     _ ->
                         Decode.fail ("unknown role " ++ tag)
+            )
+
+type AccessAnswer
+    = AllowAccess
+    | DenyAccess
+
+accessAnswerDecoder : Decode.Decoder AccessAnswer
+accessAnswerDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "allow" ->
+                        Decode.succeed AllowAccess
+
+                    "deny" ->
+                        Decode.succeed DenyAccess
+
+                    _ ->
+                        Decode.fail ("unknown access_answer " ++ tag)
             )
 
 type Reach
@@ -1007,6 +1034,10 @@ type Problem
     | ProposalNotFound { proposal : ProposalId }
     | ProposalSettled { proposal : ProposalId }
     | LayerUnwritten { path : String, report : String }
+    | AccessNotFound { access : AccessId }
+    | AccessSettled { access : AccessId }
+    | NotAnApprover { capability : String }
+    | AccessUnwritten { path : String, report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -1401,6 +1432,27 @@ problemDecoder =
                     "layer_unwritten" ->
                         Decode.map2
                             (\path report -> LayerUnwritten { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "access_not_found" ->
+                        Decode.map
+                            (\access -> AccessNotFound { access = access })
+                            (Decode.field "access" (Decode.map AccessId Decode.string))
+
+                    "access_settled" ->
+                        Decode.map
+                            (\access -> AccessSettled { access = access })
+                            (Decode.field "access" (Decode.map AccessId Decode.string))
+
+                    "not_an_approver" ->
+                        Decode.map
+                            (\capability -> NotAnApprover { capability = capability })
+                            (Decode.field "capability" Decode.string)
+
+                    "access_unwritten" ->
+                        Decode.map2
+                            (\path report -> AccessUnwritten { path = path, report = report })
                             (Decode.field "path" Decode.string)
                             (Decode.field "report" Decode.string)
 
@@ -2372,6 +2424,16 @@ capabilityDecoder =
                         Decode.fail ("unknown capability " ++ tag)
             )
 
+encodeAccessAnswer : AccessAnswer -> Encode.Value
+encodeAccessAnswer value =
+    case value of
+        AllowAccess ->
+            Encode.object [ ( "tag", Encode.string "allow" ) ]
+
+        DenyAccess ->
+            Encode.object [ ( "tag", Encode.string "deny" ) ]
+
+
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
     case value of
@@ -2575,6 +2637,12 @@ type Body
     | LayerProposed { proposal : ProposalId, scope : LayerScope, path : String, source : String, changes : List LayerChange, before : List StatusFact, after : List StatusFact, capabilities : List Capability }
     | LayerAccepted { proposal : ProposalId, path : String }
     | LayerDeclined { proposal : ProposalId }
+    | MemberJoined { person : String, name : String, role : String, team : String }
+    | AccessRequested { access : AccessId, capability : String, reason : String, approvers : List String }
+    | AccessAsked { access : AccessId, person : String, name : String, capability : String, reason : String }
+    | AccessGranted { access : AccessId, by : String }
+    | AccessDenied { access : AccessId, by : String, note : String }
+    | WorkImported { source : String, path : String, objects : Int, links : Int }
     | Unknown String
 
 type Command
@@ -2621,6 +2689,7 @@ type Command
     | LayoutSave { pack : String, name : String, frame : Decode.Value }
     | LayerAccept { proposal : ProposalId }
     | LayerDecline { proposal : ProposalId }
+    | AccessAnswer { access : AccessId, answer : AccessAnswer, note : String }
 
 type Reply
     = Problem { problem : Problem }
@@ -2958,6 +3027,46 @@ bodyDecoder kind =
             Decode.map
                 (\proposal -> LayerDeclined { proposal = proposal })
                 (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+        "member.joined" ->
+            Decode.map4
+                (\person name role team -> MemberJoined { person = person, name = name, role = role, team = team })
+                (Decode.field "person" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "role" Decode.string)
+                (Decode.field "team" Decode.string)
+        "access.requested" ->
+            Decode.map4
+                (\access capability reason approvers -> AccessRequested { access = access, capability = capability, reason = reason, approvers = approvers })
+                (Decode.field "access" (Decode.map AccessId Decode.string))
+                (Decode.field "capability" Decode.string)
+                (Decode.field "reason" Decode.string)
+                (Decode.field "approvers" (Decode.list Decode.string))
+        "access.asked" ->
+            Decode.map5
+                (\access person name capability reason -> AccessAsked { access = access, person = person, name = name, capability = capability, reason = reason })
+                (Decode.field "access" (Decode.map AccessId Decode.string))
+                (Decode.field "person" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "capability" Decode.string)
+                (Decode.field "reason" Decode.string)
+        "access.granted" ->
+            Decode.map2
+                (\access by -> AccessGranted { access = access, by = by })
+                (Decode.field "access" (Decode.map AccessId Decode.string))
+                (Decode.field "by" Decode.string)
+        "access.denied" ->
+            Decode.map3
+                (\access by note -> AccessDenied { access = access, by = by, note = note })
+                (Decode.field "access" (Decode.map AccessId Decode.string))
+                (Decode.field "by" Decode.string)
+                (Decode.field "note" Decode.string)
+        "work.imported" ->
+            Decode.map4
+                (\source path objects links -> WorkImported { source = source, path = path, objects = objects, links = links })
+                (Decode.field "source" Decode.string)
+                (Decode.field "path" Decode.string)
+                (Decode.field "objects" Decode.int)
+                (Decode.field "links" Decode.int)
         _ ->
             Decode.succeed (Unknown kind)
 
@@ -3281,4 +3390,9 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "layer.decline" )
                 , ( "payload", Encode.object [ ( "proposal", Encode.string (proposalIdToString payload.proposal) ) ] )
+                ]
+        AccessAnswer payload ->
+            Encode.object
+                [ ( "kind", Encode.string "access.answer" )
+                , ( "payload", Encode.object [ ( "access", Encode.string (accessIdToString payload.access) ), ( "answer", (encodeAccessAnswer payload.answer) ), ( "note", Encode.string payload.note ) ] )
                 ]

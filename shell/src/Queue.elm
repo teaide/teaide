@@ -8,7 +8,7 @@ import Html.Events
 import Modal
 import Json.Decode as Decode
 import Json.Encode
-import Protocol exposing (Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, widgetIdToString)
+import Protocol exposing (AccessAnswer(..), AccessId, Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, accessIdToString, widgetIdToString)
 import Widget exposing (Direction(..), Tone(..), Widget(..))
 
 
@@ -23,6 +23,7 @@ type alias Actions msg =
     , resolve : DiffId -> Side -> msg
     , acceptLayer : ProposalId -> msg
     , declineLayer : ProposalId -> msg
+    , answerAccess : AccessId -> AccessAnswer -> msg
     , ignored : msg
     }
 
@@ -308,6 +309,22 @@ view actions at drawn board =
                 ]
                 [ footerButton "secondary" "Decline" (actions.declineLayer proposal.id)
                 , footerButton "primary" "Accept" (actions.acceptLayer proposal.id)
+                ]
+
+        Just (Requested access) ->
+            Modal.view { name = "queue", label = place, heading = access.name ++ " asks for access to " ++ access.capability, size = Modal.Medium, close = actions.close }
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 queue-access" ]
+                    [ Widget.view (Text Muted ("You approve " ++ access.capability ++ " for the organization. Allow writes the grant into the organization's policy, and " ++ access.name ++ "'s workspace turns " ++ access.capability ++ " on."))
+                    , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("access:" ++ accessIdToString access.id)) ] []
+                    , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Why" ]
+                    , Html.p [ class "cds--type-body-01 queue-access-reason" ] [ Html.text access.reason ]
+                    , Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Who" ]
+                    , Html.p [ class "cds--type-body-compact-01" ] [ Html.text (access.name ++ " (" ++ access.person ++ ")") ]
+                    , hint "A to allow · R to deny · J / K to move through the queue · Esc to close"
+                    ]
+                ]
+                [ footerButton "secondary" "Deny" (actions.answerAccess access.id DenyAccess)
+                , footerButton "primary" "Allow" (actions.answerAccess access.id AllowAccess)
                 ]
 
         Just (Review diff) ->
