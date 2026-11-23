@@ -255,21 +255,52 @@ tileTilingDecoder =
         (Decode.field "spaces" (Decode.list tileSpaceDecoder))
         (Decode.field "current" Decode.int)
 
+type alias StartTile =
+    { key : String, size : TileSize }
+
+startTileDecoder : Decode.Decoder StartTile
+startTileDecoder =
+    Decode.map2
+        (\key size ->  { key = key, size = size })
+        (Decode.field "key" Decode.string)
+        (Decode.field "size" tileSizeDecoder)
+
+type alias StartGroup =
+    { name : String, tiles : List StartTile }
+
+startGroupDecoder : Decode.Decoder StartGroup
+startGroupDecoder =
+    Decode.map2
+        (\name tiles ->  { name = name, tiles = tiles })
+        (Decode.field "name" Decode.string)
+        (Decode.field "tiles" (Decode.list startTileDecoder))
+
+type alias StartScreen =
+    { groups : List StartGroup }
+
+startScreenDecoder : Decode.Decoder StartScreen
+startScreenDecoder =
+    Decode.map
+        (\groups ->  { groups = groups })
+        (Decode.field "groups" (Decode.list startGroupDecoder))
+
 type alias LayoutSheet =
-    { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling }
+    { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling, start : Maybe StartScreen }
 
 layoutSheetDecoder : Decode.Decoder LayoutSheet
 layoutSheetDecoder =
-    Decode.map8
-        (\name sizes shown picks marks placed maximized tiled ->  { name = name, sizes = sizes, shown = shown, picks = picks, marks = marks, placed = placed, maximized = maximized, tiled = tiled })
-        (Decode.field "name" Decode.string)
-        (Decode.field "sizes" (Decode.list splitSizesDecoder))
-        (Decode.field "shown" (Decode.list paneShownDecoder))
-        (Decode.field "picks" (Decode.list stackPickDecoder))
-        (Decode.field "marks" (Decode.list reviewMarksDecoder))
-        (Decode.field "placed" (Decode.list viewPlaceDecoder))
-        (Decode.field "maximized" (Decode.nullable framePaneDecoder))
-        (Decode.field "tiled" (Decode.nullable tileTilingDecoder))
+    (Decode.succeed
+        (\name sizes shown picks marks placed maximized tiled start ->  { name = name, sizes = sizes, shown = shown, picks = picks, marks = marks, placed = placed, maximized = maximized, tiled = tiled, start = start })
+        |> Decode.map2 (|>) (Decode.field "name" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "sizes" (Decode.list splitSizesDecoder))
+        |> Decode.map2 (|>) (Decode.field "shown" (Decode.list paneShownDecoder))
+        |> Decode.map2 (|>) (Decode.field "picks" (Decode.list stackPickDecoder))
+        |> Decode.map2 (|>) (Decode.field "marks" (Decode.list reviewMarksDecoder))
+        |> Decode.map2 (|>) (Decode.field "placed" (Decode.list viewPlaceDecoder))
+        |> Decode.map2 (|>) (Decode.field "maximized" (Decode.nullable framePaneDecoder))
+        |> Decode.map2 (|>) (Decode.field "tiled" (Decode.nullable tileTilingDecoder))
+        |> Decode.map2 (|>) (Decode.field "start" (Decode.nullable startScreenDecoder))
+    )
 
 type alias TabDocuments =
     { groups : List TabGroup, focused : Int }
@@ -2278,6 +2309,34 @@ tileZoomDecoder =
                         Decode.fail ("unknown tile_zoom " ++ tag)
             )
 
+type TileSize
+    = TileSmall
+    | TileMedium
+    | TileWide
+    | TileLarge
+
+tileSizeDecoder : Decode.Decoder TileSize
+tileSizeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "small" ->
+                        Decode.succeed TileSmall
+
+                    "medium" ->
+                        Decode.succeed TileMedium
+
+                    "wide" ->
+                        Decode.succeed TileWide
+
+                    "large" ->
+                        Decode.succeed TileLarge
+
+                    _ ->
+                        Decode.fail ("unknown tile_size " ++ tag)
+            )
+
 type ViewedMark
     = FileViewed
     | FileUnviewed
@@ -2308,6 +2367,7 @@ type LayoutChange
     | LayoutUnplaced { view : String }
     | LayoutMaximized { pane : FramePane }
     | LayoutTiled { spaces : List TileSpace, current : Int }
+    | LayoutStart { groups : List StartGroup }
     | LayoutRestored
     | LayoutReset
 
@@ -2369,6 +2429,11 @@ layoutChangeDecoder =
                             (\spaces current -> LayoutTiled { spaces = spaces, current = current })
                             (Decode.field "spaces" (Decode.list tileSpaceDecoder))
                             (Decode.field "current" Decode.int)
+
+                    "start" ->
+                        Decode.map
+                            (\groups -> LayoutStart { groups = groups })
+                            (Decode.field "groups" (Decode.list startGroupDecoder))
 
                     "restored" ->
                         Decode.succeed LayoutRestored
@@ -2983,6 +3048,22 @@ encodeTileZoom value =
             Encode.object [ ( "tag", Encode.string "monocle" ) ]
 
 
+encodeTileSize : TileSize -> Encode.Value
+encodeTileSize value =
+    case value of
+        TileSmall ->
+            Encode.object [ ( "tag", Encode.string "small" ) ]
+
+        TileMedium ->
+            Encode.object [ ( "tag", Encode.string "medium" ) ]
+
+        TileWide ->
+            Encode.object [ ( "tag", Encode.string "wide" ) ]
+
+        TileLarge ->
+            Encode.object [ ( "tag", Encode.string "large" ) ]
+
+
 encodeViewedMark : ViewedMark -> Encode.Value
 encodeViewedMark value =
     case value of
@@ -3022,6 +3103,9 @@ encodeLayoutChange value =
 
         LayoutTiled fields ->
             Encode.object [ ( "tag", Encode.string "tiled" ), ( "spaces", (Encode.list (\item -> (encodeTileSpace item)) fields.spaces) ), ( "current", Encode.int fields.current ) ]
+
+        LayoutStart fields ->
+            Encode.object [ ( "tag", Encode.string "start" ), ( "groups", (Encode.list (\item -> (encodeStartGroup item)) fields.groups) ) ]
 
         LayoutRestored ->
             Encode.object [ ( "tag", Encode.string "restored" ) ]
@@ -3082,6 +3166,14 @@ encodeTabGroup value =
 encodeTileSpace : TileSpace -> Encode.Value
 encodeTileSpace value =
     Encode.object [ ( "space", Encode.int value.space ), ( "tiler", (encodeTiler value.tiler) ), ( "axis", (encodeTileAxis value.axis) ), ( "zoom", (encodeTileZoom value.zoom) ), ( "tiles", (Encode.list (\item -> Encode.string item) value.tiles) ), ( "focus", Encode.int value.focus ) ]
+
+encodeStartTile : StartTile -> Encode.Value
+encodeStartTile value =
+    Encode.object [ ( "key", Encode.string value.key ), ( "size", (encodeTileSize value.size) ) ]
+
+encodeStartGroup : StartGroup -> Encode.Value
+encodeStartGroup value =
+    Encode.object [ ( "name", Encode.string value.name ), ( "tiles", (Encode.list (\item -> (encodeStartTile item)) value.tiles) ) ]
 
 encodeHeld : Held -> Encode.Value
 encodeHeld value =

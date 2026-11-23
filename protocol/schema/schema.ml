@@ -87,6 +87,9 @@ let protocol =
             ];
         };
         { name = "tile_tiling"; fields = [ field "spaces" (List (Record "tile_space")); field "current" Int ] };
+        { name = "start_tile"; fields = [ field "key" String; field "size" (Variant "tile_size") ] };
+        { name = "start_group"; fields = [ field "name" String; field "tiles" (List (Record "start_tile")) ] };
+        { name = "start_screen"; fields = [ field "groups" (List (Record "start_group")) ] };
         {
           name = "layout_sheet";
           fields =
@@ -99,6 +102,7 @@ let protocol =
               field "placed" (List (Record "view_place"));
               field "maximized" (Option (Variant "frame_pane"));
               field "tiled" (Option (Record "tile_tiling"));
+              field "start" (Option (Record "start_screen"));
             ];
         };
         { name = "tab_documents"; fields = [ field "groups" (List (Record "tab_group")); field "focused" Int ] };
@@ -502,6 +506,10 @@ let protocol =
         { name = "tiler"; cases = [ named "dwindle" "tiled_dwindle" []; named "master" "tiled_master" []; named "even" "tiled_even" [] ] };
         { name = "tile_axis"; cases = [ named "across" "tiles_across" []; named "down" "tiles_down" [] ] };
         { name = "tile_zoom"; cases = [ named "tiled" "tiles_laid" []; named "monocle" "tiles_monocle" [] ] };
+        {
+          name = "tile_size";
+          cases = [ named "small" "tile_small" []; named "medium" "tile_medium" []; named "wide" "tile_wide" []; named "large" "tile_large" [] ];
+        };
         { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
         {
           name = "layout_change";
@@ -516,6 +524,7 @@ let protocol =
               named "unplaced" "layout_unplaced" [ field "view" String ];
               named "maximized" "layout_maximized" [ field "pane" (Variant "frame_pane") ];
               named "tiled" "layout_tiled" [ field "spaces" (List (Record "tile_space")); field "current" Int ];
+              named "start" "layout_start" [ field "groups" (List (Record "start_group")) ];
               named "restored" "layout_restored" [];
               named "reset" "layout_reset" [];
             ];

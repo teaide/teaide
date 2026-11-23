@@ -2,7 +2,8 @@
     the person on every device of one form (desktop, tablet, phone): per named layout, each split's pane sizes, which
     panes and docks show, which item each stack or rail shows, the files marked as viewed in each review, where views
     were placed (another stack, or floating), the maximized pane, and a tiled centre's workspaces (each one's layout, its
-    tiles in order and the focused one, every tile on one workspace once). The documents open in the centre and their groups
+    tiles in order and the focused one, every tile on one workspace once), and a start screen's groups of tiles (each
+    named, none empty, every tile's key once across them, the first kept). The documents open in the centre and their groups
     belong to one device. A key the program no longer has stays, dormant, and applies again if it comes back. *)
 
 (** Every named layout's sheet of one person on one form of device. *)

@@ -26,6 +26,20 @@ let tiled =
             (int_range (-2) 6)))
       (int_range (-2) 12))
 
+let start =
+  Gen.(
+    map
+      (fun groups -> Protocol.Layout_start { groups })
+      (list_size (int_range 0 4)
+         (map2
+            (fun name tiles : Protocol.start_group -> { name; tiles })
+            (oneof_list [ "Agents"; "Work"; ""; "é \"quoted\"" ])
+            (list_size (int_range 0 5)
+               (map2
+                  (fun key size : Protocol.start_tile -> { key; size })
+                  (oneof_list [ "view:agent"; "view:explorer"; "doc:src/a.ts"; "agent:g3"; "thread:t1"; "command:git.commit"; "integration:github" ])
+                  (oneof_list [ Protocol.Tile_small; Tile_medium; Tile_wide; Tile_large ]))))))
+
 let change =
   Gen.(
     oneof
@@ -43,6 +57,7 @@ let change =
         return Protocol.Layout_restored;
         return Protocol.Layout_reset;
         tiled;
+        start;
         map2
           (fun groups focused ->
             Protocol.Layout_arranged { groups = List.map (fun (tabs, active) : Protocol.tab_group -> { tabs; active }) groups; focused })
@@ -172,7 +187,7 @@ let () =
           store [ [ Protocol.Layout_maximized { pane } ]; [ Protocol.Layout_restored ] ] = restored
           && store [ [ Protocol.Layout_maximized { pane }; Protocol.Layout_restored ] ] = restored
           && Option.map (fun (sheet : Protocol.layout_sheet) -> sheet.maximized) (sheet "Code" (store [ [ Protocol.Layout_maximized { pane } ] ])) = Some (Some pane));
-      Test.make ~name:"reset drops the layout's sizes, docks, picks, placements and zoom and keeps its review marks and every other layout"
+      Test.make ~name:"reset drops the layout's sizes, docks, picks, placements, zoom, tiling and start screen and keeps its review marks and every other layout"
         ~count:(Pbt.count 500) ~print:Print.(pair print (fun layout -> layout)) Gen.(pair steps layout) (fun (steps, layout) ->
           let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
           let _, log = fresh () in
@@ -184,7 +199,7 @@ let () =
           List.for_all (fun (other : Protocol.layout_sheet) -> other.name = layout || sheet other.name after = Some other) (fst (parts before))
           && Option.fold ~none:true
                ~some:(fun (reset : Protocol.layout_sheet) ->
-                 reset.sizes = [] && reset.shown = [] && reset.picks = [] && reset.placed = [] && reset.maximized = None && reset.tiled = None
+                 reset.sizes = [] && reset.shown = [] && reset.picks = [] && reset.placed = [] && reset.maximized = None && reset.tiled = None && reset.start = None
                  && reset.marks = Option.fold ~none:[] ~some:(fun (kept : Protocol.layout_sheet) -> kept.marks) (sheet layout before))
                (sheet layout after));
       Test.make ~name:"a tiled centre keeps the latest tiling, each workspace once within 1 to 9, every tile on one workspace once, the focus among its tiles"
@@ -213,6 +228,40 @@ let () =
               && List.length tiles = List.length (List.sort_uniq compare tiles)
               && List.for_all (fun (space : Protocol.tile_space) -> space.tiles = [] || (space.focus >= 0 && space.focus < List.length space.tiles)) kept.spaces
               && List.for_all (fun tile -> List.exists (fun (space : Protocol.tile_space) -> List.mem tile space.tiles) given) tiles
+          | _ -> false);
+      Test.make
+        ~name:"a start screen keeps the latest groups sent: no group empty, every key once across them, the tiles the first occurrence of each key in order"
+        ~count:(Pbt.count 500) ~print
+        Gen.(list_size (int_range 1 12) (map (fun changes -> Gesture ({ person = owner; device = "v1"; form = Desktop_form }, "Start", changes)) (list_size (int_range 1 3) (oneof [ start; start; change ]))))
+        (fun steps ->
+          let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
+          let _, log = fresh () in
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          ran store steps;
+          let latest =
+            List.fold_left
+              (fun found step ->
+                match step with
+                | Gesture (_, _, changes) ->
+                    List.fold_left (fun found change -> match change with Protocol.Layout_start { groups } -> Some groups | Protocol.Layout_reset -> None | _ -> found) found changes
+                | Compaction -> found)
+              None steps
+          in
+          match (latest, Option.bind (sheet "Start" (Layout.Store.arrangement store viewer)) (fun (sheet : Protocol.layout_sheet) -> sheet.start)) with
+          | None, None -> true
+          | Some given, Some kept ->
+              let tiles groups = List.concat_map (fun (group : Protocol.start_group) -> group.tiles) groups in
+              let keys = List.map (fun (tile : Protocol.start_tile) -> tile.key) (tiles kept.groups) in
+              let first =
+                List.rev
+                  (List.fold_left
+                     (fun found (tile : Protocol.start_tile) -> if List.exists (fun (other : Protocol.start_tile) -> other.key = tile.key) found then found else tile :: found)
+                     [] (tiles given))
+              in
+              List.for_all (fun (group : Protocol.start_group) -> group.tiles <> []) kept.groups
+              && List.length keys = List.length (List.sort_uniq compare keys)
+              && tiles kept.groups = first
+              && List.for_all (fun (group : Protocol.start_group) -> List.exists (fun (sent : Protocol.start_group) -> sent.name = group.name && List.for_all (fun tile -> List.mem tile sent.tiles) group.tiles) given) kept.groups
           | _ -> false);
       Test.make ~name:"a view is placed once: its latest placement wins, unplacing drops it, and floating sizes stay positive" ~count:(Pbt.count 500)
         ~print Gen.(list_size (int_range 1 20) (map3 (fun viewer layout changes -> Gesture (viewer, layout, changes)) viewer (return "Code") (list_size (int_range 1 3) change)))
