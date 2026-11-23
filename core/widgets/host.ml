@@ -371,6 +371,7 @@ let drew t name live previous =
            | `List [ `String "Markdown"; `String source ] ->
                let fenced = List.exists (fun line -> String.starts_with ~prefix:"```widget " (String.trim line)) (String.split_on_char '\n' source) in
                if fenced && not (List.mem Protocol.Embeds found) then found @ [ Protocol.Embeds ] else found
+           | `List [ `String "LiveTile"; `Assoc fields ] -> Option.fold ~none:found ~some:(parts found) (List.assoc_opt "body" fields)
            | `List (`String tag :: rest) ->
                List.fold_left parts
                  (Option.fold ~none:found
@@ -384,10 +385,14 @@ let drew t name live previous =
          let looks =
            {
              shape =
-               (match tree with
-               | `List [ `String "Screen"; `Assoc fields ] -> (
-                   match List.assoc_opt "title" fields with Some (`String title) -> Protocol.Screen_shape { title } | Some _ | None -> Card_shape)
-               | _ -> Card_shape);
+               (let rec shape (json : Yojson.Safe.t) =
+                  match json with
+                  | `List [ `String "LiveTile"; `Assoc fields ] -> Option.fold ~none:Protocol.Card_shape ~some:shape (List.assoc_opt "body" fields)
+                  | `List [ `String "Screen"; `Assoc fields ] -> (
+                      match List.assoc_opt "title" fields with Some (`String title) -> Protocol.Screen_shape { title } | Some _ | None -> Card_shape)
+                  | _ -> Card_shape
+                in
+                shape tree);
              parts = parts [] tree;
            }
          in
