@@ -118,7 +118,7 @@
 .st-medium .st-tail { font-size: 0.6875rem; }
 
 /* Live frames: one shows at a time and slides up when the next comes */
-.st-flips-2 > .st-frame, .st-flips-3 > .st-frame, .st-flips-4 > .st-frame { animation-duration: calc(var(--st-frames) * 5s); animation-iteration-count: infinite; animation-fill-mode: both; animation-delay: calc(var(--i) * 5s + var(--s, 0) * 1.3s); will-change: transform, opacity; }
+.st-flips-2 > .st-frame, .st-flips-3 > .st-frame, .st-flips-4 > .st-frame { animation-duration: calc(var(--st-frames) * 5s); animation-iteration-count: infinite; animation-fill-mode: both; animation-delay: calc(var(--i) * 5s - 0.3s - var(--s, 0) * 1.3s); will-change: transform, opacity; }
 .st-flips-2 { --st-frames: 2; }
 .st-flips-3 { --st-frames: 3; }
 .st-flips-4 { --st-frames: 4; }
