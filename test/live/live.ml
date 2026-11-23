@@ -48,6 +48,7 @@ let () =
                 layers = Filename.concat project ".teaide-layers";
                 settle = (fun proposal _ -> Error (Proposal_not_found { proposal }));
                 answer = (fun access _ ~note:_ -> Error (Access_not_found { access }));
+                rule = (fun pull _ -> Lwt.return_error (Protocol.Pull_not_found { pull }));
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

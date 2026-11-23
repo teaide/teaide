@@ -53,7 +53,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "access" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -92,6 +92,48 @@ let protocol =
         { name = "painted"; fields = [ field "surface" (Id "widget"); field "version" Int ] };
         { name = "layer_entry"; fields = [ field "scope" (Variant "layer_scope"); field "path" String; field "hash" String ] };
         { name = "status_fact"; fields = [ field "id" String; field "text" String ] };
+        {
+          name = "attribution";
+          fields = [ field "vendor" (Variant "vendor"); field "signal" (Variant "signal"); field "also" (List (Variant "signal")) ];
+        };
+        { name = "pull_check"; fields = [ field "name" String; field "app" String; field "state" (Variant "check_state") ] };
+        { name = "linked_issue"; fields = [ field "number" Int; field "title" String ] };
+        { name = "pull_commit"; fields = [ field "sha" String; field "headline" String; field "author" String ] };
+        {
+          name = "pull_file";
+          fields = [ field "path" String; field "change" (Variant "file_change"); field "additions" Int; field "deletions" Int; field "patch" String ];
+        };
+        {
+          name = "pull_note";
+          fields = [ field "path" String; field "line" (Option Int); field "author" String; field "text" String; field "state" (Variant "note_state") ];
+        };
+        {
+          name = "pull_snapshot";
+          fields =
+            [
+              field "pull" (Id "pull");
+              field "repository" String;
+              field "number" Int;
+              field "revision" String;
+              field "updated" String;
+              field "title" String;
+              field "url" String;
+              field "author" String;
+              field "base" String;
+              field "head" String;
+              field "body" String;
+              field "labels" (List String);
+              field "attribution" (Record "attribution");
+              field "asked_by" (Option String);
+              field "task" (Option String);
+              field "task_link" (Option String);
+              field "checks" (List (Record "pull_check"));
+              field "issues" (List (Record "linked_issue"));
+              field "commits" (List (Record "pull_commit"));
+              field "files" (List (Record "pull_file"));
+              field "notes" (List (Record "pull_note"));
+            ];
+        };
       ];
     variants =
       [
@@ -197,6 +239,7 @@ let protocol =
             [
               { tag = "agent"; constructor = "for_agent"; carries = Value (Id "agent") };
               { tag = "widget"; constructor = "for_widget"; carries = Value (Id "widget") };
+              { tag = "review"; constructor = "for_review"; carries = Value (Id "pull") };
             ];
         };
         {
@@ -319,6 +362,11 @@ let protocol =
               case "proposal_not_found" [ field "proposal" (Id "proposal") ];
               case "proposal_settled" [ field "proposal" (Id "proposal") ];
               case "layer_unwritten" [ field "path" String; field "report" String ];
+              case "pull_not_found" [ field "pull" (Id "pull") ];
+              case "pull_settled" [ field "pull" (Id "pull") ];
+              case "pull_declined" [ field "pull" (Id "pull") ];
+              case "pull_note_empty" [ field "pull" (Id "pull") ];
+              case "pull_unwritten" [ field "pull" (Id "pull"); field "report" String ];
               case "access_not_found" [ field "access" (Id "access") ];
               case "access_settled" [ field "access" (Id "access") ];
               case "not_an_approver" [ field "capability" String ];
@@ -337,6 +385,7 @@ let protocol =
               case "goal_started" [ field "goal" (Id "goal") ];
               case "widget_created" [ field "widget" (Id "widget") ];
               case "push_sent" [ field "device" (Id "device") ];
+              case "ruling_written" [ field "pull" (Id "pull") ];
             ];
         };
         {
@@ -522,6 +571,43 @@ let protocol =
             ];
         };
         {
+          name = "vendor";
+          cases =
+            [ case "claude_code" []; case "codex" []; case "cursor" []; case "copilot" []; case "devin" []; case "other_bot" []; case "human" [] ];
+        };
+        {
+          name = "signal";
+          cases =
+            [
+              named "author" "by_author" [ field "login" String ];
+              named "trailer" "by_trailer" [ field "trailer" String ];
+              named "marker" "by_marker" [ field "marker" String ];
+              named "check" "by_check" [ field "app" String ];
+              named "label" "by_label" [ field "label" String ];
+              named "branch" "by_branch" [ field "branch" String ];
+            ];
+        };
+        {
+          name = "check_state";
+          cases = [ named "passed" "check_passed" []; named "failed" "check_failed" []; named "pending" "check_pending" []; named "neutral" "check_neutral" [] ];
+        };
+        {
+          name = "file_change";
+          cases =
+            [ named "added" "file_added" []; named "modified" "file_modified" []; named "removed" "file_removed" []; named "renamed" "file_renamed" [ field "from" String ] ];
+        };
+        { name = "note_state"; cases = [ named "open" "note_open" []; named "resolved" "note_resolved" [] ] };
+        {
+          name = "pull_ruling";
+          cases =
+            [
+              named "approve" "approve_pull" [];
+              named "request_changes" "ask_changes" [ field "note" String ];
+              named "comment" "comment_pull" [ field "note" String ];
+            ];
+        };
+        { name = "pull_ending"; cases = [ named "merged" "ended_merged" []; named "closed" "ended_closed" [] ] };
+        {
           name = "capability";
           cases =
             [
@@ -706,6 +792,20 @@ let protocol =
         };
         { kind = "layer.accepted"; fields = [ field "proposal" (Id "proposal"); field "path" String ] };
         { kind = "layer.declined"; fields = [ field "proposal" (Id "proposal") ] };
+        { kind = "pull.landed"; fields = [ field "snapshot" (Record "pull_snapshot") ] };
+        {
+          kind = "pull.ruled";
+          fields =
+            [
+              field "pull" (Id "pull");
+              field "revision" String;
+              field "ruling" (Variant "pull_ruling");
+              field "by" (Id "person");
+              field "name" String;
+              field "review" String;
+            ];
+        };
+        { kind = "pull.ended"; fields = [ field "pull" (Id "pull"); field "ending" (Variant "pull_ending") ] };
         { kind = "member.joined"; fields = [ field "person" String; field "name" String; field "role" String; field "team" String ] };
         {
           kind = "access.requested";
@@ -805,6 +905,7 @@ let protocol =
         { kind = "layout.save"; fields = [ field "pack" String; field "name" String; field "frame" Json ] };
         { kind = "layer.accept"; fields = [ field "proposal" (Id "proposal") ] };
         { kind = "layer.decline"; fields = [ field "proposal" (Id "proposal") ] };
+        { kind = "pull.rule"; fields = [ field "pull" (Id "pull"); field "ruling" (Variant "pull_ruling") ] };
         { kind = "access.answer"; fields = [ field "access" (Id "access"); field "answer" (Variant "access_answer"); field "note" String ] };
       ];
     replies =

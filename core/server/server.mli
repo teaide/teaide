@@ -12,6 +12,8 @@ type commands = {
   settle : Protocol.proposal_id -> verdict -> (unit, Protocol.problem) result;  (** A proposed layer, accepted or declined by the owner. *)
   answer : Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result;
       (** An access request the owner approves, allowed or denied. *)
+  rule : Protocol.pull_id -> Protocol.pull_ruling -> (unit, Protocol.problem) result Lwt.t;
+      (** The owner's ruling on a pull request in the review queue; runs in the background, so its consent card can be answered on the same socket. *)
 }
 
 (** What the person decides about a proposed layer. *)

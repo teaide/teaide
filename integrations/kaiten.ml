@@ -353,6 +353,7 @@ let world =
              run 7099 99 "fix/ios-push" (Some 216) World.Github.In_progress;
            ];
          jobs = [];
+         checks = [];
          artifacts = [];
          releases = [];
          notifications = [];

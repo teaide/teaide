@@ -2,13 +2,14 @@ module Queue exposing (Actions, view)
 
 import Board exposing (Board, Pending(..))
 import Dict
+import External
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class)
 import Html.Events
 import Modal
 import Json.Decode as Decode
 import Json.Encode
-import Protocol exposing (AccessAnswer(..), AccessId, Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), ProposalId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, accessIdToString, widgetIdToString)
+import Protocol exposing (AccessAnswer(..), AccessId, Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), NoteState(..), ProposalId, PullId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 import Widget exposing (Direction(..), Tone(..), Widget(..))
 
 
@@ -24,15 +25,91 @@ type alias Actions msg =
     , acceptLayer : ProposalId -> msg
     , declineLayer : ProposalId -> msg
     , answerAccess : AccessId -> AccessAnswer -> msg
+    , acceptPull : PullId -> msg
+    , askPull : PullId -> msg
+    , filtered : External.Filter -> msg
+    , openReview : Maybe (String -> msg)
     , ignored : msg
     }
 
 
-view : Actions msg -> { position : Int, note : String } -> Dict.Dict String Decode.Value -> Board -> Html msg
+view : Actions msg -> { position : Int, note : String, filter : External.Filter } -> Dict.Dict String Decode.Value -> Board -> Html msg
 view actions at drawn board =
     let
         pending =
-            Board.queue board
+            List.filter (External.keep at.filter) (Board.queue board)
+
+        offered =
+            External.filters board
+
+        fromGitHub item =
+            case item of
+                External _ ->
+                    True
+
+                _ ->
+                    False
+
+        strip =
+            if List.any fromGitHub (Board.queue board) || at.filter /= External.Everything then
+                [ Html.node "cds-content-switcher"
+                    [ class "queue-filter"
+                    , attribute "size" "sm"
+                    , attribute "value" (External.filterKey at.filter)
+                    , Html.Events.on "cds-content-switcher-selected"
+                        (Decode.at [ "detail", "item", "value" ] Decode.string
+                            |> Decode.andThen
+                                (\value ->
+                                    case List.filter (\( filter, _ ) -> External.filterKey filter == value) offered of
+                                        ( filter, _ ) :: _ ->
+                                            Decode.succeed (actions.filtered filter)
+
+                                        [] ->
+                                            Decode.fail value
+                                )
+                        )
+                    ]
+                    (List.map
+                        (\( filter, count ) ->
+                            Html.node "cds-content-switcher-item"
+                                ([ attribute "value" (External.filterKey filter), attribute "data-filter" (External.filterKey filter) ]
+                                    ++ (if filter == at.filter then
+                                            [ attribute "selected" "" ]
+
+                                        else
+                                            []
+                                       )
+                                )
+                                [ Html.text
+                                    ((case filter of
+                                        External.Everything ->
+                                            "All"
+
+                                        External.OurAgents ->
+                                            "TeaIDE agents"
+
+                                        External.OneVendor vendor ->
+                                            External.vendorName vendor
+                                     )
+                                        ++ " "
+                                        ++ String.fromInt count
+                                    )
+                                ]
+                        )
+                        (if List.any (\( filter, _ ) -> filter == at.filter) offered then
+                            offered
+
+                         else
+                            offered ++ [ ( at.filter, 0 ) ]
+                        )
+                    )
+                ]
+
+            else
+                []
+
+        modal config body footer =
+            Modal.view config (strip ++ body) footer
 
         count =
             List.length pending
@@ -58,7 +135,7 @@ view actions at drawn board =
     in
     case List.head (List.drop position pending) of
         Nothing ->
-            Modal.view { name = "queue", label = place, heading = "Nothing waits for you", size = Modal.Medium, close = actions.close }
+            modal { name = "queue", label = place, heading = "Nothing waits for you", size = Modal.Medium, close = actions.close }
                 [ Html.node "clabs-empty-state"
                     [ attribute "title" "You are all caught up"
                     , attribute "subtitle" "Agents keep working on their own. Their diffs and questions land here when they need your decision."
@@ -70,7 +147,7 @@ view actions at drawn board =
                 []
 
         Just (Question decision) ->
-            Modal.view { name = "queue", label = place, heading = decision.question, size = Modal.Medium, close = actions.close }
+            modal { name = "queue", label = place, heading = decision.question, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     [ Widget.view (Text Muted ("Question from " ++ author decision.agent))
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("decision:" ++ decisionIdToString decision.id)) ] []
@@ -96,13 +173,21 @@ view actions at drawn board =
                         ForWidget widget ->
                             "Asked by the widget " ++ widgetIdToString widget
 
+                        ForReview pull ->
+                            "Asked by your ruling on "
+                                ++ Maybe.withDefault (pullIdToString pull) (Maybe.map (\found -> "#" ++ String.fromInt found.snapshot.number ++ " " ++ found.snapshot.title) (Dict.get (pullIdToString pull) board.pulls))
+                                ++ ". It writes one review to GitHub."
+
                 scope =
                     case consent.asker of
                         ForAgent _ ->
-                            "Always for this goal"
+                            Just "Always for this goal"
 
                         ForWidget _ ->
-                            "Always for this widget"
+                            Just "Always for this widget"
+
+                        ForReview _ ->
+                            Nothing
 
                 field label value =
                     Html.div [ class "cds--stack-vertical cds--stack-scale-1" ]
@@ -152,7 +237,7 @@ view actions at drawn board =
                             ( "Allow this?", [ snippet asked.question ] )
 
             in
-            Modal.view { name = "queue", label = place, heading = heading, size = Modal.Medium, close = actions.close }
+            modal { name = "queue", label = place, heading = heading, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     (Widget.view (Text Muted asker)
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
@@ -168,13 +253,13 @@ view actions at drawn board =
                         ++ [ hint "J / K to move through the queue · Esc to close" ]
                     )
                 ]
-                [ footerButton "danger" "Deny" (actions.consent consent.id Deny)
-                , footerButton "secondary" scope (actions.consent consent.id Always)
-                , footerButton "primary" "Allow once" (actions.consent consent.id Once)
-                ]
+                (footerButton "danger" "Deny" (actions.consent consent.id Deny)
+                    :: List.map (\label -> footerButton "secondary" label (actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton scope))
+                    ++ [ footerButton "primary" "Allow once" (actions.consent consent.id Once) ]
+                )
 
         Just (Clash conflict) ->
-            Modal.view { name = "queue", label = place, heading = "Merge conflict", size = Modal.Medium, close = actions.close }
+            modal { name = "queue", label = place, heading = "Merge conflict", size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     [ Widget.view
                         (Text Muted
@@ -286,7 +371,7 @@ view actions at drawn board =
                         [] ->
                             "Workspace change with nothing to show"
             in
-            Modal.view { name = "queue", label = place, heading = heading, size = Modal.Large, close = actions.close }
+            modal { name = "queue", label = place, heading = heading, size = Modal.Large, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 queue-proposal" ]
                     [ Widget.view (Text Muted ("A change to " ++ scopeWord ++ ", written to " ++ proposal.path ++ " when you accept it. Nothing changes until then."))
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("proposal:" ++ proposalIdToString proposal.id)) ] []
@@ -312,7 +397,7 @@ view actions at drawn board =
                 ]
 
         Just (Requested access) ->
-            Modal.view { name = "queue", label = place, heading = access.name ++ " asks for access to " ++ access.capability, size = Modal.Medium, close = actions.close }
+            modal { name = "queue", label = place, heading = access.name ++ " asks for access to " ++ access.capability, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 queue-access" ]
                     [ Widget.view (Text Muted ("You approve " ++ access.capability ++ " for the organization. Allow writes the grant into the organization's policy, and " ++ access.name ++ "'s workspace turns " ++ access.capability ++ " on."))
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("access:" ++ accessIdToString access.id)) ] []
@@ -327,8 +412,112 @@ view actions at drawn board =
                 , footerButton "primary" "Allow" (actions.answerAccess access.id AllowAccess)
                 ]
 
+        Just (External pull) ->
+            let
+                snapshot =
+                    pull.snapshot
+
+                attribution =
+                    snapshot.attribution
+
+                key =
+                    pullIdToString snapshot.pull
+
+                fact label value =
+                    Html.div [ class "queue-fact" ]
+                        [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text label ]
+                        , Html.span [ class "cds--type-body-compact-01" ] [ value ]
+                        ]
+
+                notesOn path =
+                    List.filter (\note -> note.path == path) snapshot.notes
+            in
+            modal { name = "queue", label = place, heading = "#" ++ String.fromInt snapshot.number ++ " " ++ snapshot.title, size = Modal.Large, close = actions.close }
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 queue-pull", attribute "data-pull" key ]
+                    [ Html.div [ class "queue-provenance" ]
+                        [ Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" ("Written by " ++ External.vendorName attribution.vendor) ] []
+                        , External.vendorTag attribution.vendor
+                        , Html.span [ class "cds--type-body-compact-01 queue-signal" ] [ Html.text ("Detected from " ++ External.signalText attribution.signal) ]
+                        ]
+                    , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("pull:" ++ key)) ] []
+                    , Html.div [ class "queue-facts" ]
+                        [ fact "Asked by" (Html.text (Maybe.withDefault "Not stated" snapshot.askedBy))
+                        , fact "Task" (Html.text (Maybe.withDefault "Not stated" snapshot.task))
+                        , fact "Branch" (Html.span [ class "cds--type-code-01" ] [ Html.text (snapshot.head ++ " → " ++ snapshot.base) ])
+                        , fact "Checks" (External.checksLine snapshot.checks)
+                        , fact "Repository" (Html.text (snapshot.repository ++ " · opened by " ++ snapshot.author))
+                        ]
+                    , case snapshot.issues of
+                        [] ->
+                            Html.text ""
+
+                        issues ->
+                            Html.ul [ class "cds--list--unordered queue-issues" ]
+                                (List.map (\issue -> Html.li [ class "cds--list__item" ] [ Html.text ("#" ++ String.fromInt issue.number ++ " " ++ issue.title) ]) issues)
+                    , Html.div [ class "queue-pull-files" ]
+                        (List.concatMap
+                            (\file ->
+                                [ Html.div [ class "queue-pull-file", attribute "data-file" file.path ]
+                                    [ Html.span [ class "cds--type-code-01" ] [ Html.text file.path ]
+                                    , Html.span [ class "cds--type-code-01 tone-good" ] [ Html.text ("+" ++ String.fromInt file.additions) ]
+                                    , Html.span [ class "cds--type-code-01 tone-danger" ] [ Html.text ("−" ++ String.fromInt file.deletions) ]
+                                    ]
+                                , Widget.view
+                                    (ReviewDiff
+                                        { path = file.path
+                                        , patch = file.patch
+                                        , threads =
+                                            List.filterMap
+                                                (\note ->
+                                                    Maybe.map
+                                                        (\line ->
+                                                            { side = "RIGHT"
+                                                            , line = line
+                                                            , body =
+                                                                Text Muted
+                                                                    (note.author
+                                                                        ++ ": "
+                                                                        ++ note.text
+                                                                        ++ (case note.state of
+                                                                                NoteResolved ->
+                                                                                    " (resolved)"
+
+                                                                                NoteOpen ->
+                                                                                    ""
+                                                                           )
+                                                                    )
+                                                            }
+                                                        )
+                                                        note.line
+                                                )
+                                                (notesOn file.path)
+                                        , onLine = \_ -> actions.ignored
+                                        }
+                                    )
+                                ]
+                            )
+                            snapshot.files
+                        )
+                    , Widget.view
+                        (Input
+                            { name = "return-note"
+                            , placeholder = "Note to the author: Ask for changes sends it to GitHub as the review (Enter)"
+                            , value = at.note
+                            , onInput = actions.noted
+                            , onSubmit = actions.askPull snapshot.pull
+                            }
+                        )
+                    , hint "A to approve · R to ask for changes with the note · J / K to move · Esc to close"
+                    ]
+                ]
+                (List.map (\open -> footerButton "ghost" "Open the review" (open key)) (Maybe.withDefault [] (Maybe.map List.singleton actions.openReview))
+                    ++ [ footerButton "secondary" "Ask for changes" (actions.askPull snapshot.pull)
+                       , footerButton "primary" "Approve" (actions.acceptPull snapshot.pull)
+                       ]
+                )
+
         Just (Review diff) ->
-            Modal.view { name = "queue", label = place, heading = diff.claim, size = Modal.Large, close = actions.close }
+            modal { name = "queue", label = place, heading = diff.claim, size = Modal.Large, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     (Widget.view
                         (Text Muted

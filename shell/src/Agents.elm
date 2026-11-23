@@ -17,6 +17,7 @@ import Widget exposing (State(..))
 type Event
     = Answered DecisionId String
     | Reviewed Int
+    | Opened Pending
     | Accepted DiffId
     | Consented ConsentId Grant
     | StoppedGoal GoalId
@@ -96,7 +97,7 @@ canvas : List Goal -> Dict String Agent -> Dict String Diff -> Dict String Board
 canvas goals agents diffs decisions consents conflicts order =
     let
         board =
-            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, consents = consents, conflicts = conflicts, proposals = Dict.empty, accesses = Dict.empty, order = order, hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, consents = consents, conflicts = conflicts, proposals = Dict.empty, pulls = Dict.empty, accesses = Dict.empty, order = order, hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
 
         courseOf goalId =
             List.head
@@ -127,21 +128,6 @@ canvas goals agents diffs decisions consents conflicts order =
 
         agentKey agent =
             "a-" ++ Protocol.agentIdToString agent
-
-        positionOf pending =
-            Maybe.withDefault 0
-                (List.head
-                    (List.filterMap
-                        (\( index, candidate ) ->
-                            if candidate == pending then
-                                Just index
-
-                            else
-                                Nothing
-                        )
-                        (List.indexedMap Tuple.pair (Board.queue board))
-                    )
-                )
 
         tile key goal kind body =
             ( key
@@ -211,7 +197,7 @@ canvas goals agents diffs decisions consents conflicts order =
                         , detail "" ("Diff: " ++ diff.claim)
                         , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
                             [ button "tertiary" "Accept" (Accepted diff.id)
-                            , button "ghost" "Review" (Reviewed (positionOf (Review diff)))
+                            , button "ghost" "Review" (Opened (Review diff))
                             ]
                         , spent agent
                         ]
@@ -231,7 +217,7 @@ canvas goals agents diffs decisions consents conflicts order =
                             )
                         , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
                             [ button "tertiary" "Allow once" (Consented consent.id Once)
-                            , button "ghost" "Review" (Reviewed (positionOf (Permission consent)))
+                            , button "ghost" "Review" (Opened (Permission consent))
                             ]
                         , spent agent
                         ]
@@ -242,7 +228,7 @@ canvas goals agents diffs decisions consents conflicts order =
                         [ Widget.statusTag NeedsYou (Widget.stateWord NeedsYou)
                         , title agent.task
                         , detail "" ("Merge conflict in " ++ String.join ", " conflict.files)
-                        , button "ghost" "Review" (Reviewed (positionOf (Clash conflict)))
+                        , button "ghost" "Review" (Opened (Clash conflict))
                         , spent agent
                         ]
 
@@ -252,7 +238,7 @@ canvas goals agents diffs decisions consents conflicts order =
                         [ Widget.statusTag NeedsYou (Widget.stateWord NeedsYou)
                         , title agent.task
                         , detail "" ("A workspace change to " ++ proposal.path)
-                        , button "ghost" "Review" (Reviewed (positionOf (Proposed proposal)))
+                        , button "ghost" "Review" (Opened (Proposed proposal))
                         , spent agent
                         ]
 
@@ -262,11 +248,11 @@ canvas goals agents diffs decisions consents conflicts order =
                         [ Widget.statusTag NeedsYou (Widget.stateWord NeedsYou)
                         , title agent.task
                         , detail "" (access.name ++ " asks for access to " ++ access.capability)
-                        , button "ghost" "Review" (Reviewed (positionOf (Requested access)))
+                        , button "ghost" "Review" (Opened (Requested access))
                         , spent agent
                         ]
 
-                [] ->
+                _ ->
                     tile (agentKey agent.id) agent.goal
                         "agent"
                         [ Widget.statusTag (phaseState agent.phase) (Widget.stateWord (phaseState agent.phase))

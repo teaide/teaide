@@ -51,17 +51,26 @@ let custom name (messages : Schema.message list) extra =
 
 let mapped indent build (fields : Schema.field list) =
   let count = List.length fields in
-  if count > 8 then failwith "more than 8 fields";
   let names = List.map (fun (field : Schema.field) -> Names.elm_field field.name) fields in
-  Printf.sprintf "%sDecode.map%s\n%s    (\\%s -> %s { %s })\n%s\n" indent
-    (if count = 1 then "" else string_of_int count)
-    indent (String.concat " " names) build
-    (String.concat ", " (List.map (fun name -> name ^ " = " ^ name) names))
-    (String.concat "\n"
-       (List.map
-          (fun (field : Schema.field) ->
-            Printf.sprintf "%s    (Decode.field %S %s)" indent field.name (decoder field.ty))
-          fields))
+  if count > 8 then
+    Printf.sprintf "%s(Decode.succeed\n%s    (\\%s -> %s { %s })\n%s\n%s)\n" indent indent (String.concat " " names) build
+      (String.concat ", " (List.map (fun name -> name ^ " = " ^ name) names))
+      (String.concat "\n"
+         (List.map
+            (fun (field : Schema.field) ->
+              Printf.sprintf "%s    |> Decode.map2 (|>) (Decode.field %S %s)" indent field.name (decoder field.ty))
+            fields))
+      indent
+  else
+    Printf.sprintf "%sDecode.map%s\n%s    (\\%s -> %s { %s })\n%s\n" indent
+      (if count = 1 then "" else string_of_int count)
+      indent (String.concat " " names) build
+      (String.concat ", " (List.map (fun name -> name ^ " = " ^ name) names))
+      (String.concat "\n"
+         (List.map
+            (fun (field : Schema.field) ->
+              Printf.sprintf "%s    (Decode.field %S %s)" indent field.name (decoder field.ty))
+            fields))
 
 let kind_decoder name result (messages : Schema.message list) fallback =
   Printf.sprintf "%s : String -> Decode.Decoder %s\n%s kind =\n    case kind of\n%s        _ ->\n            %s\n" name

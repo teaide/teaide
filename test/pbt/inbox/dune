@@ -1,0 +1,3 @@
+(test
+ (name pbt_inbox)
+ (libraries pbt inbox protocol yojson qcheck-core))

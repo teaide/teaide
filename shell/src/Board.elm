@@ -12,6 +12,8 @@ module Board exposing
     , Phase(..)
     , Frame
     , Proposal
+    , Pull
+    , Ruled
     , Hosted
     , Resolution(..)
     , Shown(..)
@@ -26,7 +28,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, ProposalId, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -92,6 +94,18 @@ type alias Access =
     { id : AccessId, person : String, name : String, capability : String, reason : String, resolution : Resolution }
 
 
+{-| The person's ruling on one revision of a pull request, as GitHub took it.
+-}
+type alias Ruled =
+    { revision : String, ruling : PullRuling, by : PersonId, name : String }
+
+
+{-| A pull request in the review queue: its newest snapshot from GitHub, the rulings on it, and whether it was merged or closed.
+-}
+type alias Pull =
+    { snapshot : PullSnapshot, rulings : List Ruled, ending : Maybe PullEnding, resolution : Resolution }
+
+
 type Pending
     = Question Decision
     | Review Diff
@@ -99,6 +113,7 @@ type Pending
     | Clash Conflict
     | Proposed Proposal
     | Requested Access
+    | External Pull
 
 
 {-| What became of a widget the last time it was built.
@@ -132,6 +147,7 @@ type alias Board =
     , conflicts : Dict String Conflict
     , proposals : Dict String Proposal
     , accesses : Dict String Access
+    , pulls : Dict String Pull
     , order : List Pending
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
@@ -141,7 +157,7 @@ type alias Board =
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
 
 
 apply : Event -> Board -> Board
@@ -263,6 +279,9 @@ settle body board =
 
                         ForWidget _ ->
                             record
+
+                        ForReview _ ->
+                            record
             in
             { stopped
                 | decisions = Dict.map (\_ d -> byAsker (ForAgent d.agent) d) stopped.decisions
@@ -344,6 +363,30 @@ settle body board =
 
         WorkImported _ ->
             board
+
+        PullLanded landed ->
+            let
+                key =
+                    pullIdToString landed.snapshot.pull
+
+                pull =
+                    standing (Maybe.withDefault { snapshot = landed.snapshot, rulings = [], ending = Nothing, resolution = Open } (Maybe.map (\known -> { known | snapshot = landed.snapshot }) (Dict.get key board.pulls)))
+            in
+            { board
+                | pulls = Dict.insert key pull board.pulls
+                , order =
+                    if Dict.member key board.pulls then
+                        board.order
+
+                    else
+                        board.order ++ [ External pull ]
+            }
+
+        PullRuled ruled ->
+            { board | pulls = Dict.update (pullIdToString ruled.pull) (Maybe.map (\p -> standing { p | rulings = p.rulings ++ [ { revision = ruled.revision, ruling = ruled.ruling, by = ruled.by, name = ruled.name } ] })) board.pulls }
+
+        PullEnded ended ->
+            { board | pulls = Dict.update (pullIdToString ended.pull) (Maybe.map (\p -> standing { p | ending = Just ended.ending })) board.pulls }
 
         WorkspaceBuilt _ ->
             board
@@ -614,34 +657,86 @@ agentsOf goal board =
 
 queue : Board -> List Pending
 queue board =
-    List.filterMap
-        (\pending ->
+    let
+        fromGitHub pending =
             case pending of
-                Question decision ->
-                    Dict.get (decisionIdToString decision.id) board.decisions
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Question current))
+                External _ ->
+                    True
 
-                Review diff ->
-                    Dict.get (diffIdToString diff.id) board.diffs
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Review current))
+                _ ->
+                    False
 
-                Permission consent ->
-                    Dict.get (consentIdToString consent.id) board.consents
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Permission current))
+        waiting =
+            List.filterMap
+                (\pending ->
+                    case pending of
+                        Question decision ->
+                            Dict.get (decisionIdToString decision.id) board.decisions
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Question current))
 
-                Clash conflict ->
-                    Dict.get (diffIdToString conflict.diff) board.conflicts
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Clash current))
+                        Review diff ->
+                            Dict.get (diffIdToString diff.id) board.diffs
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Review current))
 
-                Proposed proposal ->
-                    Dict.get (proposalIdToString proposal.id) board.proposals
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Proposed current))
+                        Permission consent ->
+                            Dict.get (consentIdToString consent.id) board.consents
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Permission current))
 
-                Requested access ->
-                    Dict.get (accessIdToString access.id) board.accesses
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Requested current))
-        )
-        board.order
+                        Clash conflict ->
+                            Dict.get (diffIdToString conflict.diff) board.conflicts
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Clash current))
+
+                        Proposed proposal ->
+                            Dict.get (proposalIdToString proposal.id) board.proposals
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Proposed current))
+
+                        Requested access ->
+                            Dict.get (accessIdToString access.id) board.accesses
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Requested current))
+
+                        External pull ->
+                            Dict.get (pullIdToString pull.snapshot.pull) board.pulls
+                                |> Maybe.andThen (\current -> openOnly current.resolution (External current))
+                )
+                board.order
+    in
+    List.filter (not << fromGitHub) waiting ++ List.filter fromGitHub waiting
+
+
+standing : Pull -> Pull
+standing pull =
+    let
+        verdicts =
+            List.filterMap
+                (\ruled ->
+                    if ruled.revision /= pull.snapshot.revision then
+                        Nothing
+
+                    else
+                        case ruled.ruling of
+                            ApprovePull ->
+                                Just Accepted
+
+                            AskChanges asked ->
+                                Just (Returned asked.note)
+
+                            CommentPull _ ->
+                                Nothing
+                )
+                pull.rulings
+    in
+    { pull
+        | resolution =
+            case ( pull.ending, List.head (List.reverse verdicts) ) of
+                ( Just _, _ ) ->
+                    Withdrawn
+
+                ( Nothing, Just verdict ) ->
+                    verdict
+
+                ( Nothing, Nothing ) ->
+                    Open
+    }
 
 
 openOnly : Resolution -> Pending -> Maybe Pending
@@ -678,6 +773,9 @@ pendingFor id board =
                         ForWidget _ ->
                             False
 
+                        ForReview _ ->
+                            False
+
                 Clash conflict ->
                     Maybe.map agentIdToString conflict.author == Just (agentIdToString id)
 
@@ -685,6 +783,9 @@ pendingFor id board =
                     False
 
                 Requested _ ->
+                    False
+
+                External _ ->
                     False
         )
         (queue board)
