@@ -1,0 +1,8 @@
+{
+  "members": [
+    { "handle": "maya-chen", "name": "Maya Chen", "email": "maya@dream.dev", "team": "web", "title": "Team lead, owns the server" },
+    { "handle": "ravi-patel", "name": "Ravi Patel", "email": "ravi@dream.dev", "team": "web", "title": "Forms, CSRF and sessions" },
+    { "handle": "lena-fischer", "name": "Lena Fischer", "email": "lena@dream.dev", "team": "platform", "title": "HTTP adapters and deploys" },
+    { "handle": "sam-okafor", "name": "Sam Okafor", "email": "sam@dream.dev", "team": "web", "title": "Backend engineer, joined this week" }
+  ]
+}

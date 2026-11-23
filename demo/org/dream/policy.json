@@ -1,0 +1,7 @@
+{
+  "locks": {},
+  "access": {
+    "sentry": { "title": "Sentry", "approvers": ["maya-chen"], "side": "demo" }
+  },
+  "grants": []
+}
