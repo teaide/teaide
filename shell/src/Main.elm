@@ -403,8 +403,18 @@ main =
                     , composer = model.composer
                     , draft = model.draft
                     }
+                kept =
+                    model.composing.reads
             in
-            if reads == model.composing.reads then
+            if
+                (reads.arranged == kept.arranged)
+                    && (reads.rulings == kept.rulings)
+                    && (reads.diagnoses == kept.diagnoses)
+                    && (reads.composer.mode == kept.composer.mode)
+                    && (reads.composer.items == kept.composer.items)
+                    && (Composer.mentioning reads.composer == Composer.mentioning kept.composer)
+                    && (reads.draft == kept.draft)
+            then
                 model
 
             else
