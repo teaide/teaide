@@ -633,9 +633,25 @@ check("New file types the name in place, in the selected folder", await settled(
 await page.locator('.wb-view[data-view="explorer"] x-naming input').fill("pack-note.ts");
 await page.locator('.wb-view[data-view="explorer"] x-naming input').press("Enter");
 check("Enter creates the file on disk and opens it", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "lib/pack-note.ts", null, 15000) && existsSync(join(project, "lib/pack-note.ts")));
+// A pane header's overflow menu, picked once it is open and on top: the Explorer redraws its header while a new
+// file settles, and a menu opened on the header it replaces is gone before the click (it was a flake at "Rename").
 const paneMenu = async (label) => {
-  await page.locator('.wb-pane-header cds-overflow-menu').first().click();
-  await page.locator(".wb-pane-header :is(cds-overflow-menu-item, cds-menu-item)", { hasText: label }).first().click();
+  const item = page.locator(".wb-pane-header :is(cds-overflow-menu-item, cds-menu-item)", { hasText: label }).first();
+  const onTop = () =>
+    item.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return box.width > 0 && !!at && (at === node || node.contains(at) || at.contains(node));
+    });
+  for (let tries = 0; tries < 6; tries++) {
+    await page.locator('.wb-view[data-view="explorer"]').evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.locator(".wb-pane-header cds-overflow-menu").first().click();
+    const ready = (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) && (await onTop().catch(() => false));
+    if (ready && (await item.click({ timeout: 2000 }).then(() => true, () => false))) return;
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  }
+  throw new Error(`the pane menu never offered ${label} on top`);
 };
 await paneMenu("Rename");
 check("Rename types the new name in place", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"] cds-tree-node[data-branch="lib/pack-note.ts"] x-naming'), null, 10000));

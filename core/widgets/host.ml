@@ -76,6 +76,7 @@ type t = {
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
   workspace : workspace;
   stacked : (string * stacked ref) list;  (** Each starter pack's stack, the default first. *)
+  requested : (string, unit) Hashtbl.t;  (** The other starters some compositor has shown, built from then on. *)
   poked : unit Lwt_condition.t;  (** Signalled when a layer's file changed through the core. *)
   woken : unit Lwt_condition.t;  (** Signalled when what [workspace.context] says changed. *)
 }
@@ -86,12 +87,23 @@ type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id }
 
+let starter_module pack = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' pack))
+
+let wanted (t : t) pack =
+  Some pack = List.nth_opt t.workspace.starters 0
+  || Hashtbl.mem t.requested pack
+  ||
+  let shown = List.exists (fun name -> Display.shown t.display (Widget_id name) = Shown) [ starter_module pack; starter_module pack ^ "Workspace" ] in
+  if shown then Hashtbl.replace t.requested pack ();
+  shown
+
 let last_good_file (workspace : workspace) pack =
   if Some pack = List.nth_opt workspace.starters 0 then "stack.json" else "stack-" ^ pack ^ ".json"
 
 let create log ~hub ~project ~session ~packs ~display ~workspace =
   {
     workspace;
+    requested = Hashtbl.create 2;
     stacked =
       List.map
         (fun pack ->
@@ -536,7 +548,7 @@ let restack_pack (t : t) (pack, stacked) =
     | Layer_binds_system_key { chord } -> "It binds " ^ chord ^ ", a key of the system's: the palette, Escape and Space stay the system's."
     | Layer_not_a_desktop { report } -> "It does not draw a desktop: " ^ report
   in
-  let module_name = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' pack)) in
+  let module_name = starter_module pack in
   let discovered =
     Option.map
       (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack; starter })
@@ -647,9 +659,14 @@ let run (t : t) =
       List.fold_left
         (fun found (name, path, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, path, origin) ])
         (files t.folder Project)
-        (List.concat_map
-           (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
-           t.packs)
+        (List.filter
+           (fun (name, _, origin) ->
+             match origin with
+             | Pack pack when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t pack
+             | Pack _ | Project -> true)
+           (List.concat_map
+              (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
+              t.packs))
     in
     let integrations =
       lazy
@@ -820,7 +837,7 @@ let run (t : t) =
     Lwt.bind (Lwt.pick [ Lwt_unix.sleep 0.1; Lwt_condition.wait t.poked ]) (fun () ->
         Lwt.bind
           (Lwt.catch
-             (fun () -> Lwt_mutex.with_lock t.lock (fun () -> Lwt_list.iter_s (restack_pack t) t.stacked))
+             (fun () -> Lwt_mutex.with_lock t.lock (fun () -> Lwt_list.iter_s (restack_pack t) (List.filter (fun (pack, _) -> wanted t pack) t.stacked)))
              (fun exn ->
                Telemetry.Log.write Error "workspace.restack_failed" [ ("teaide.report", `String (Printexc.to_string exn)) ];
                Lwt.return_unit))

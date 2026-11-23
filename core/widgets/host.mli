@@ -7,7 +7,8 @@
 type t
 
 (** The workspace program (docs/os.md §2): the packs whose desktop modules are starters, each with a stack of its own
-    (the first is the default, which proposals change), the person's TeaIDE folder where their layers and the
+    (the first is the default, which proposals change; another starter's program and stack are built only once some
+    compositor shows it, so the default's first render never waits for them), the person's TeaIDE folder where their layers and the
     organization's live, and whether every layer runs or the starter alone. *)
 type workspace = { starters : string list; config : string; mode : Protocol.stack_mode }
 
