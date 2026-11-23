@@ -376,3 +376,9 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 @media (max-width: 40rem) { .wb-which-key { grid-template-columns: minmax(0, auto); } .wb-tag-name { display: none; } }
 .wb-hints .wb-watermark-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); column-gap: var(--cds-spacing-09); inline-size: min(100%, 44rem); }
 .wb-tiling-menu { --cds-link-primary: var(--cds-text-secondary); --cds-link-primary-hover: var(--cds-text-primary); }
+/* Under 80 rem the status line drops the focused tile's title (its bar names it), and while a message shows, the
+   branch and the command centre make room for it */
+@media (max-width: 79.99rem) {
+  .wb-tiled [data-status="focused"] { display: none; }
+  .wb-tiled .wb-status-trailing:has(.wb-status-message) > :is([data-status="branch"], [data-status="commands"], [data-status="problems"]) { display: none; }
+}

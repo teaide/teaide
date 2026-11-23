@@ -401,4 +401,4 @@ view config drawn =
                 (Decode.at [ "detail", "edge" ] Decode.string)
             )
         ]
-        [ ( String.fromInt now.number ++ drawn.name, body ) ]
+        [ ( String.fromInt now.number ++ drawn.name ++ Maybe.withDefault "" (Maybe.map partKey (Tiling.tree drawn.tiling)), body ) ]
