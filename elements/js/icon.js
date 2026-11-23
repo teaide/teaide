@@ -32,6 +32,7 @@ import documentView from "@carbon/icons/es/document--view/16.js";
 import renew from "@carbon/icons/es/renew/16.js";
 import stopFilled from "@carbon/icons/es/stop--filled/16.js";
 import branch from "@carbon/icons/es/branch/16.js";
+import commit from "@carbon/icons/es/commit/16.js";
 import plug from "@carbon/icons/es/plug/16.js";
 import notification20 from "@carbon/icons/es/notification/20.js";
 import task20 from "@carbon/icons/es/task/20.js";
@@ -131,6 +132,7 @@ const icons = {
   "renew": renew,
   "stop--filled": stopFilled,
   "branch": branch,
+  "commit": commit,
   "plug": plug,
   "notification/20": notification20,
   "task/20": task20,
