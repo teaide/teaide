@@ -238,13 +238,70 @@ view model =
                                 done
                             )
                     ]
+
+        pending =
+            List.filter (\change -> change.verdict == Bus.Pending || change.verdict == Bus.Conflicted) model.staged
+
+        waitingPulls =
+            List.filter (\pull -> pull.standing == "waiting") model.pulls
+
+        vendors =
+            List.foldl
+                (\pull found ->
+                    if List.any (\( agent, _ ) -> agent == pull.agent) found then
+                        List.map (\( agent, count ) -> if agent == pull.agent then ( agent, count + 1 ) else ( agent, count )) found
+
+                    else
+                        found ++ [ ( pull.agent, 1 ) ]
+                )
+                (if List.isEmpty pending then
+                    []
+
+                 else
+                    [ ( "TeaIDE agents", List.length pending ) ]
+                )
+                waitingPulls
+
+        total =
+            List.length pending + List.length waitingPulls
+
+        items =
+            List.map .claim pending ++ List.map (\pull -> "#" ++ String.fromInt pull.number ++ " " ++ pull.title) waitingPulls
+
+        byVendor =
+            Widget.column
+                (Widget.tonedStat Widget.Normal "waiting for review" (String.fromInt total)
+                    :: List.map (\( agent, count ) -> Widget.muted (agent ++ " · " ++ String.fromInt count)) (List.take 3 vendors)
+                )
+
+        itemFrames per =
+            List.filter (not << List.isEmpty) (List.map (\at -> List.take per (List.drop (per * at) items)) [ 0, 1, 2 ])
+                |> List.map (\chunk -> Widget.column (List.map Widget.text chunk))
+
+        tiled body =
+            Widget.liveTile
+                { badge =
+                    if total > 0 then
+                        Just total
+
+                    else
+                        Nothing
+                , faces =
+                    [ ( Widget.Medium, byVendor :: itemFrames 2 )
+                    , ( Widget.Wide, byVendor :: itemFrames 3 )
+                    , ( Widget.Large, [ Widget.column (byVendor :: List.map Widget.text (List.take 8 items)) ] )
+                    ]
+                }
+                body
     in
-    case ( List.head (List.reverse model.goals), fromGitHub model.pulls ) of
-        ( Nothing, [] ) ->
-            Widget.column [ Widget.label "Nothing to review", Widget.muted "When an agent stages a change, or an agent's pull request lands from GitHub, it shows here, file by file." ]
+    tiled
+        (case ( List.head (List.reverse model.goals), fromGitHub model.pulls ) of
+            ( Nothing, [] ) ->
+                Widget.column [ Widget.label "Nothing to review", Widget.muted "When an agent stages a change, or an agent's pull request lands from GitHub, it shows here, file by file." ]
 
-        ( Nothing, external ) ->
-            Widget.column external
+            ( Nothing, external ) ->
+                Widget.column external
 
-        ( Just goal, external ) ->
-            Widget.column (ours goal ++ external)
+            ( Just goal, external ) ->
+                Widget.column (ours goal ++ external)
+        )

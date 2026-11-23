@@ -317,7 +317,38 @@ view model =
             , Widget.muted (one.assignee |> Maybe.withDefault "Unassigned")
             , Widget.line actions
             ]
+        open =
+            case model.issues of
+                Feed.Ready found ->
+                    List.filter (\one -> one.status == Unresolved) found
+
+                _ ->
+                    []
+
+        events =
+            List.foldl (\one sum -> sum + one.events) 0 open
+
+        figures =
+            Widget.column [ Widget.tonedStat Widget.Danger "unresolved" (String.fromInt (List.length open)), Widget.muted (String.fromInt events ++ " events") ]
+
+        issueFrames per =
+            List.filter (not << List.isEmpty) (List.map (\at -> List.take per (List.drop (per * at) open)) [ 0, 1, 2 ])
+                |> List.map (\chunk -> Widget.column (List.map (\one -> Widget.column [ Widget.text one.title, Widget.muted (one.culprit ++ " · " ++ String.fromInt one.events) ]) chunk))
     in
+    Widget.liveTile
+        { badge =
+            if List.isEmpty open then
+                Nothing
+
+            else
+                Just (List.length open)
+        , faces =
+            [ ( Widget.Medium, figures :: issueFrames 1 )
+            , ( Widget.Wide, figures :: issueFrames 2 )
+            , ( Widget.Large, figures :: issueFrames 4 )
+            ]
+        }
+    <|
     Widget.panel "Sentry issues"
         (Widget.column banner
             :: [ Widget.toolbar

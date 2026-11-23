@@ -65,15 +65,8 @@ update msg model =
 
 view : Model -> Widget.Widget Msg
 view model =
-    case List.head (List.reverse model.goals) of
-        Nothing ->
-            Widget.column
-                [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board"), Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads") ]
-                , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Say what should change; a planner splits it and agents work on it in their own worktrees. Their questions and diffs come here and to the review queue." ]
-                , Widget.composer "Ask, or give the agents a goal. @ adds context."
-                ]
-
-        Just goal ->
+    let
+        goalView goal =
             let
                 mine =
                     List.filter (\agent -> agent.goal == goal.id) model.agents
@@ -267,3 +260,51 @@ view model =
                 , Widget.choice "IdeAgents/agent" (Maybe.withDefault "" (Maybe.map .id chosen)) (List.map (\agent -> ( agent.id, thread agent )) mine)
                 , Widget.composer "Ask, or give the agents a goal. @ adds context."
                 ]
+
+        running =
+            List.filter (\agent -> agent.state == Bus.Running) model.agents
+
+        asking =
+            List.filter (\decision -> decision.waiting /= Bus.Review) model.decisions
+
+        summary =
+            Widget.column
+                [ Widget.tonedStat Widget.Normal "running" (String.fromInt (List.length running))
+                , Widget.tonedStat (if List.isEmpty asking then Widget.Normal else Widget.Attention) "need you" (String.fromInt (List.length asking))
+                ]
+
+        latestFrames =
+            List.map (\goal -> Widget.column [ Widget.label goal.text, Widget.muted (goal.branch ++ " · " ++ String.fromInt goal.agents ++ " agents") ]) (List.take 2 (List.reverse model.goals))
+                ++ List.map (\decision -> Widget.column [ Widget.label "Needs you", Widget.text decision.title ]) (List.take 2 asking)
+
+        doing =
+            Widget.column (List.map (\agent -> Widget.muted agent.doing) (List.take 3 (List.filter (\agent -> not (String.isEmpty agent.doing)) running)))
+
+        tiled body =
+            Widget.liveTile
+                { badge =
+                    if List.isEmpty asking then
+                        Nothing
+
+                    else
+                        Just (List.length asking)
+                , faces =
+                    [ ( Widget.Medium, summary :: latestFrames )
+                    , ( Widget.Wide, summary :: latestFrames )
+                    , ( Widget.Large, [ Widget.column (summary :: latestFrames ++ [ doing ]) ] )
+                    ]
+                }
+                body
+    in
+    tiled
+        (case List.head (List.reverse model.goals) of
+            Nothing ->
+                Widget.column
+                    [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board"), Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads") ]
+                    , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Say what should change; a planner splits it and agents work on it in their own worktrees. Their questions and diffs come here and to the review queue." ]
+                    , Widget.composer "Ask, or give the agents a goal. @ adds context."
+                    ]
+
+            Just latest ->
+                Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, goalView goal )) model.goals)
+        )
