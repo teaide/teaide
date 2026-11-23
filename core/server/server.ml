@@ -1,15 +1,22 @@
+type call = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
+type page = { status : string; headers : (string * string) list; body : string }
+
+type team = {
+  door : Team.Door.t;
+  judge : Team.Permit.t -> Protocol.command -> (Protocol.info, Protocol.problem) result Lwt.t;
+  github : Team.Member.t -> token:string -> (string, Protocol.problem) result Lwt.t;
+  layers : Team.Member.t -> string;
+  surface : Team.Member.t -> string -> string;
+  web : origin:string -> call -> page option Lwt.t;
+}
+
 type commands = {
   handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   display : Display.t;
   layouts : Layout.Store.t;
-  layers : string;
-  settle : Protocol.proposal_id -> verdict -> (unit, Protocol.problem) result;
-  answer : Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result;
-  rule : Protocol.pull_id -> Protocol.pull_ruling -> (unit, Protocol.problem) result Lwt.t;
+  team : team;
 }
-
-and verdict = Accepted | Declined
 type notifier = {
   key : unit -> string option;
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
@@ -42,8 +49,8 @@ end
 
 (** A GET or POST request line and its headers, names lowercased. *)
 module Request : sig
-  (** What a request does: fetch, or post a body. *)
-  type verb = Get | Post of string
+  (** What a request does: fetch, post or patch a body, or delete. *)
+  type verb = Get | Post of string | Patch of string | Delete
 
   type t = private {
     verb : verb;
@@ -54,7 +61,7 @@ module Request : sig
 
   val read : Lwt_io.input_channel -> t option Lwt.t
 end = struct
-  type verb = Get | Post of string
+  type verb = Get | Post of string | Patch of string | Delete
 
   type t = {
     verb : verb;
@@ -86,7 +93,7 @@ end = struct
     in
     Lwt.bind (Lwt_io.read_line_opt input) (fun line ->
         match Option.map (fun line -> String.split_on_char ' ' (String.trim line)) line with
-        | Some [ ("GET" | "POST") as method_; target; _ ] ->
+        | Some [ ("GET" | "POST" | "PATCH" | "DELETE") as method_; target; _ ] ->
             Lwt.bind (headers [] 0) (function
               | None -> Lwt.return_none
               | Some headers -> (
@@ -106,16 +113,20 @@ end = struct
                       }
                   in
                   match (method_, Option.bind (List.assoc_opt "content-length" headers) int_of_string_opt) with
-                  | "POST", Some length when length >= 0 && length <= 16 * 1024 * 1024 ->
+                  | ("POST" | "PATCH"), Some length when length >= 0 && length <= 16 * 1024 * 1024 ->
                       let body = Bytes.create length in
-                      Lwt.map (fun () -> request (Post (Bytes.to_string body))) (Lwt_io.read_into_exactly input body 0 length)
-                  | "POST", _ -> Lwt.return_none
+                      Lwt.map
+                        (fun () -> request (if method_ = "POST" then Post (Bytes.to_string body) else Patch (Bytes.to_string body)))
+                        (Lwt_io.read_into_exactly input body 0 length)
+                  | ("POST" | "PATCH"), _ -> Lwt.return_none
+                  | "DELETE", _ -> Lwt.return (request Delete)
                   | _ -> Lwt.return (request Get)))
         | Some _ | None -> Lwt.return_none)
 end
 
-(** Who is behind a request: the owner by the launch token, a guest by an invite, or a paired device by its cookie. *)
-type principal = Launch | Invited of Protocol.person_id | Phone of Devices.Device.t
+(** Who is behind a request: the owner by the launch token, a person of the roster by an invite or an SSO session (with
+    how they show in the session), or a paired device by its cookie. *)
+type principal = Launch | Member of { member : Team.Member.t; person : Collab.Person.t; entry : Team.Door.entry } | Phone of Devices.Device.t
 
 (** A WebSocket upgrade that passed the origin and credential checks. *)
 module Upgrade : sig
@@ -259,10 +270,22 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                   Option.fold (Token.matches token candidate)
                     ~some:(fun _ -> Some Launch)
                     ~none:
-                      (Option.bind collab (fun relay ->
-                           Option.map
-                             (fun (person : Collab.Person.t) -> match person.role with Protocol.Owner -> Launch | Protocol.Guest -> Invited person.id)
-                             (Collab.Relay.person relay candidate))))
+                      (Option.map
+                         (fun ((member : Team.Member.t), entry) ->
+                           let name =
+                             Result.value (Collab.Person.Name.of_string member.profile.name)
+                               ~default:(Result.get_ok (Collab.Person.Name.of_string (Team.Handle.to_string member.profile.handle)))
+                           in
+                           Member
+                             {
+                               member;
+                               entry;
+                               person =
+                                 Option.fold collab
+                                   ~none:(Collab.Person.make ~id:(Protocol.Person_id (Team.Handle.to_string member.profile.handle)) ~name ~colour:Collab.Colour.Gray ~role:Protocol.Guest)
+                                   ~some:(fun relay -> Collab.Relay.welcome relay name);
+                             })
+                         (Team.Door.enter commands.team.door candidate)))
         in
         Option.fold tokened ~some:Option.some ~none:(Option.map (fun device -> Phone device) (phone request))
       in
@@ -292,7 +315,69 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
       let guarded principal serving =
         match (principal, pairing) with
         | Phone device, Some pairing -> Lwt.pick [ serving; Lwt.protected (Devices.Pairing.revoked pairing device.id) ]
-        | (Launch | Invited _ | Phone _), _ -> serving
+        | Member { member; entry; _ }, _ -> Lwt.pick [ serving; Team.Door.ended commands.team.door member.profile.handle entry ]
+        | (Launch | Phone _), _ -> serving
+      in
+      let who = function Launch | Phone _ -> Team.Door.owner commands.team.door | Member { member; _ } -> member in
+      let permit member right =
+        Result.map_error
+          (fun (`Permit (Team.Permit.Lacks { role; right; _ })) -> Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol role })
+          (Team.Permit.grant member right)
+      in
+      let may member command = permit member (Team.Right.needed command) in
+      let admission (admitted : Team.Member.t) =
+        Protocol.Member_admitted
+          {
+            person = Team.Handle.to_string admitted.profile.handle;
+            name = admitted.profile.name;
+            role = Team.Role.to_protocol admitted.role;
+            seat = Team.Seat.to_protocol admitted.seat;
+            rights = List.map Team.Right.to_string (Team.Right.held admitted.role);
+            github = admitted.profile.github;
+          }
+      in
+      let door principal local : Collab.Relay.door =
+        let member = who principal in
+        {
+          admitted = admission member;
+          may = (fun command -> Result.map (fun _ -> ()) (may member command));
+          invite =
+            (fun ~name ~role ~hours ->
+              Result.bind
+                (permit member Team.Right.Invite)
+                (fun permit ->
+                  match
+                    Team.Door.invite commands.team.door permit ~name:(Collab.Person.Name.to_string name)
+                      ~role:(Option.fold ~none:Team.Role.Member ~some:Team.Role.of_protocol role)
+                      ~hours:(Option.value ~default:72 hours)
+                  with
+                  | Ok (invite, code) ->
+                      let person = Option.fold collab ~none:(Protocol.Person_id (Team.Handle.to_string invite.handle)) ~some:(fun relay -> (Collab.Relay.welcome relay name).id) in
+                      Ok
+                        (Protocol.Invite_minted
+                           {
+                             person;
+                             name = invite.name;
+                             link = Printf.sprintf "%s/?token=%s" (Option.fold ~none:local ~some:Collab.Origin.to_string (Option.bind collab Collab.Relay.remote)) (Team.Invite.Code.to_string code);
+                             invite = invite.id;
+                             role = Team.Role.to_protocol invite.role;
+                             expires = int_of_float invite.expires;
+                           })
+                  | Error (`Door (Team.Door.Unwritable { path; report })) -> Error (Protocol.Roster_unwritten { path; report })
+                  | Error (`Door (Team.Door.Unknown_invite invite)) -> Error (Protocol.Invite_unknown { invite })
+                  | Error (`Door (Team.Door.Departed handle)) -> Error (Protocol.Invite_unknown { invite = Team.Handle.to_string handle })
+                  | Error (`Door (Team.Door.Not_permitted right)) -> Error (Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol member.role })));
+          revoke =
+            (fun invite ->
+              Result.bind
+                (permit member Team.Right.Invite)
+                (fun permit ->
+                  Result.map_error
+                    (function
+                      | `Door (Team.Door.Unwritable { path; report }) -> Protocol.Roster_unwritten { path; report }
+                      | `Door (Team.Door.Unknown_invite _ | Team.Door.Departed _ | Team.Door.Not_permitted _) -> Protocol.Invite_unknown { invite })
+                    (Team.Door.revoke commands.team.door permit invite)));
+        }
       in
       let serve_file output (request : Request.t) =
         let path = if request.path = "/" then "/index.html" else request.path in
@@ -392,11 +477,12 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
         let say reply = inbound (Protocol.Replied reply) in
         let problem problem = say (Problem { problem }) in
         let socket = fresh () in
+        let member = who principal in
         let following = ref Lwt.return_unit in
         let viewing ~device ~form : Layout.Store.viewer =
           match principal with
           | Launch -> { person = owner; device; form }
-          | Invited person -> { person; device; form }
+          | Member { person; _ } -> { person = person.id; device; form }
           | Phone phone ->
               let (Protocol.Device_id id) = phone.id in
               { person = owner; device = id; form }
@@ -412,24 +498,24 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                     say
                       (Pairing_minted
                          { pairing = minted.pairing; code = minted.code; link = minted.link; qr = minted.qr; lifetime = minted.lifetime; reach = reached })
-                | Invited _ | Phone _ -> problem Owner_only)
+                | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Device_revoke { device }, Some pairing, _ ->
               Some
                 (match principal with
                 | Launch -> Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_owner device)
                 | Phone own when own.id = device ->
                     Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_device device)
-                | Invited _ | Phone _ -> problem Owner_only)
+                | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Push_subscribe { subscription }, _, Some notifier ->
               Some
                 (match principal with
                 | Phone own -> Result.fold ~ok:Lwt.return ~error:problem (notifier.subscribe ~device:own.id subscription)
-                | Launch | Invited _ -> problem Device_only)
+                | Launch | Member _ -> problem Device_only)
           | Protocol.Push_unsubscribe { endpoint }, _, Some notifier ->
               Some
                 (match principal with
                 | Phone own -> Lwt.return (notifier.unsubscribe ~device:own.id ~endpoint)
-                | Launch | Invited _ -> problem Device_only)
+                | Launch | Member _ -> problem Device_only)
           | Protocol.Push_test { device }, _, Some notifier ->
               Some
                 (match principal with
@@ -437,7 +523,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                     Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
                 | Phone own when own.id = device ->
                     Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
-                | Invited _ | Phone _ -> problem Owner_only)
+                | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
               Lwt.cancel !following;
@@ -451,29 +537,32 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
               Some (Lwt.return (Layout.Store.commit commands.layouts (viewing ~device ~form) ~by:socket ~layout changes))
           | Protocol.Layout_save { pack; name; frame }, _, _ ->
               Some
-                (match principal with
-                | Launch -> (
-                    match Layout.Layer.save ~folder:commands.layers ~pack ~name frame with
-                    | Ok path -> say (Layout_saved { pack; name; path })
-                    | Error (`Layer (Layout.Layer.Unreadable (Layout.Frame.Misshaped { part; found }))) ->
-                        problem (Layout_unreadable { report = part ^ ": " ^ found })
-                    | Error (`Layer (Layout.Layer.Unnamed pack)) -> problem (Layout_unreadable { report = "not a pack: " ^ pack })
-                    | Error (`Layer (Layout.Layer.Unwritable { path; report })) -> problem (Layout_unsaved { path; report }))
-                | Invited _ | Phone _ -> problem Owner_only)
-          | Protocol.Layer_accept { proposal }, _, _ ->
-              Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.settle proposal Accepted) | Invited _ | Phone _ -> problem Owner_only)
-          | Protocol.Layer_decline { proposal }, _, _ ->
-              Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.settle proposal Declined) | Invited _ | Phone _ -> problem Owner_only)
-          | Protocol.Access_answer { access; answer; note }, _, _ ->
-              Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.answer access answer ~note) | Invited _ | Phone _ -> problem Owner_only)
-          | Protocol.Pull_rule { pull; ruling }, _, _ ->
+                (match Layout.Layer.save ~folder:(commands.team.layers member) ~pack ~name frame with
+                | Ok path -> say (Layout_saved { pack; name; path })
+                | Error (`Layer (Layout.Layer.Unreadable (Layout.Frame.Misshaped { part; found }))) -> problem (Layout_unreadable { report = part ^ ": " ^ found })
+                | Error (`Layer (Layout.Layer.Unnamed pack)) -> problem (Layout_unreadable { report = "not a pack: " ^ pack })
+                | Error (`Layer (Layout.Layer.Unwritable { path; report })) -> problem (Layout_unsaved { path; report }))
+          | (Protocol.Diff_accept _ | Diff_return _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _), _, _ ->
               Some
-                (match principal with
-                | Launch ->
-                    Lwt.async (fun () ->
-                        Lwt.bind (commands.rule pull ruling) (Result.fold ~ok:(fun () -> say (Info { info = Ruling_written { pull } })) ~error:problem));
-                    Lwt.return_unit
-                | Invited _ | Phone _ -> problem Owner_only)
+                (Result.fold
+                   ~ok:(fun permit ->
+                     Lwt.async (fun () ->
+                         Lwt.bind (commands.team.judge permit command) (Result.fold ~ok:(fun info -> say (Info { info })) ~error:problem));
+                     Lwt.return_unit)
+                   ~error:problem (permit member Team.Right.Rule))
+          | Protocol.Github_connect { token }, _, _ ->
+              Some
+                (Lwt.async (fun () ->
+                     Lwt.bind (commands.team.github member ~token) (Result.fold ~ok:(fun login -> say (Info { info = Github_saved { login } })) ~error:problem));
+                 Lwt.return_unit)
+          | Protocol.Input_submit _, _, _ ->
+              Some
+                (commands.handle command ~reply:(fun reply ->
+                     (match reply with
+                     | Protocol.Info { info = Goal_started { goal } } ->
+                         Team.Door.asked commands.team.door member goal
+                     | _ -> ());
+                     say reply))
           | _ -> None
         in
         let rec feed seq =
@@ -482,7 +571,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                   feed (seq + List.length events)))
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
-        let compositor = Display.attach commands.display ~send:say in
+        let compositor = Display.attach commands.display ~alias:(commands.team.surface member) ~send:say () in
+        let greeting () = say (admission member) in
         let rec listen () =
           Lwt.bind (Frame.read input) (function
             | Frame.Close -> Lwt.return_unit
@@ -514,7 +604,10 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                                (Option.bind Yojson.Safe.Util.(to_string_option (member "traceparent" json)) Telemetry.Context.of_traceparent))
                             ("command " ^ kind)
                             [ ("teaide.command", `String kind) ]
-                            (fun _ -> match personal command with Some handled -> handled | None -> commands.handle ~reply:say command)
+                            (fun _ ->
+                              match may member command with
+                              | Error refused -> problem refused
+                              | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~reply:say command))
                       | Error (`Protocol fault) -> problem (Command_unreadable { fault }))
                 in
                 Lwt.bind handled listen)
@@ -527,7 +620,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
           (fun () ->
             Lwt.bind (Lwt_io.flush output) (fun () ->
                 Lwt.finalize
-                  (fun () -> Lwt.catch listen (fun _ -> Lwt.return_unit))
+                  (fun () -> Lwt.catch (fun () -> Lwt.bind (greeting ()) listen) (fun _ -> Lwt.return_unit))
                   (fun () ->
                     Lwt.cancel !feeding;
                     Lwt.cancel !watching;
@@ -559,6 +652,13 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                             | Error (`Browser (Telemetry.Browser.Not_json | Not_traces)) -> "400 Bad Request")
                       in
                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
+                  | Some request when side = Loopback && (String.starts_with ~prefix:"/sso/" request.path || String.starts_with ~prefix:"/scim/" request.path) ->
+                      let meth, body =
+                        match request.verb with Get -> ("GET", "") | Post body -> ("POST", body) | Patch body -> ("PATCH", body) | Delete -> ("DELETE", "")
+                      in
+                      Lwt.bind (commands.team.web ~origin { meth; path = request.path; query = request.query; headers = request.headers; body }) (function
+                        | Some page -> Lwt.bind (respond output page.status (("Cache-Control", "no-store") :: page.headers) page.body) (fun () -> Lwt_io.flush output)
+                        | None -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output))
                   | Some request -> (
                       let admitted = Upgrade.admit ~origin:(origins side) ~principal:(principal side) request in
                       match
@@ -569,14 +669,20 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                       with
                       | Some relay, _, _ -> (
                           match (side, principal side request) with
-                          | Network, (None | Some (Launch | Invited _)) -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
+                          | Network, (None | Some (Launch | Member _)) -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
                           | _, Some (Phone device) ->
                               guarded (Phone device)
                                 (Collab.Relay.serve relay ~local ~vouched:(Collab.Relay.owner relay)
                                    { path = request.path; query = request.query; headers = request.headers }
                                    input output)
-                          | Loopback, (None | Some (Launch | Invited _)) ->
-                              Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
+                          | Loopback, Some (Member { person; _ } as principal) ->
+                              guarded principal
+                                (Collab.Relay.serve relay ~local ~vouched:person ~door:(door principal local)
+                                   { path = request.path; query = request.query; headers = request.headers }
+                                   input output)
+                          | Loopback, Some Launch ->
+                              Collab.Relay.serve relay ~local ~door:(door Launch local) { path = request.path; query = request.query; headers = request.headers } input output
+                          | Loopback, None -> Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
                       | None, Some terminal, Ok upgrade ->
                           guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
                       | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream upgrade.principal input output upgrade)

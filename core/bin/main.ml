@@ -46,7 +46,35 @@ let () =
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
           let config = Layers.Stack.config () in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode } in
+          let door =
+            let profile = Result.to_option (Onboarding.Profile.read ~config) in
+            let org_folder = Filename.concat config "org" in
+            let owner_name =
+              Option.value ~default:"owner"
+                (List.find_map
+                   (fun variable -> Option.bind (Sys.getenv_opt variable) (fun text -> Result.to_option (Result.map Collab.Person.Name.to_string (Collab.Person.Name.of_string text))))
+                   [ "TEAIDE_NAME"; "USER"; "LOGNAME" ])
+            in
+            Team.Door.create log ~session ~project:root_dir
+              ~org:
+                (match profile with
+                | Some _ when Sys.file_exists org_folder -> org_folder
+                | Some _ | None -> List.fold_left Filename.concat root_dir [ ".teaide"; "team" ])
+              ~owner:
+                {
+                  handle =
+                    Option.fold ~none:(Team.Handle.of_name owner_name)
+                      ~some:(fun (profile : Onboarding.Profile.t) -> Result.value ~default:(Team.Handle.of_name owner_name) (Team.Handle.of_string profile.person))
+                      profile;
+                  name = owner_name;
+                  email = "";
+                  team = Option.fold ~none:"" ~some:(fun (profile : Onboarding.Profile.t) -> profile.team) profile;
+                  title = "";
+                  layer = Option.map (fun (profile : Onboarding.Profile.t) -> profile.role) profile;
+                  github = None;
+                }
+          in
+          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode; viewers = Organization.viewers ~door } in
           let agents = Agents.create log ~session ~project:root_dir ~hub in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
@@ -129,15 +157,15 @@ let () =
                 prerr_endline ("teaide: the work and onboarding integrations did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem)));
                 None
           in
-          let answer access verdict ~note =
-            Option.fold ~none:(Error (Protocol.Access_not_found { access })) ~some:(fun onboarding -> Onboarding.Host.answer onboarding ~access verdict ~note) onboarding
+          let answer ~by access verdict ~note =
+            Option.fold ~none:(Error (Protocol.Access_not_found { access })) ~some:(fun onboarding -> Onboarding.Host.answer onboarding ~by ~access verdict ~note) onboarding
           in
           let pulls = Inbox.Pulls.create log ~session hub in
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the queue integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Inbox.Pulls.host pulls);
-          let settle proposal (verdict : Server.verdict) =
-            let settled = match verdict with Accepted -> Layers.Proposal.accept log ~session proposal | Declined -> Layers.Proposal.decline log ~session proposal in
+          let settle proposal verdict =
+            let settled = match verdict with `Accept -> Layers.Proposal.accept log ~session proposal | `Decline -> Layers.Proposal.decline log ~session proposal in
             match settled with
             | Ok _ ->
                 Widgets.Host.poke host;
@@ -182,6 +210,23 @@ let () =
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_agent agents agent));
               editor_focused = Widgets.Host.focus host;
             }
+          in
+          let team =
+            Organization.team log ~session ~project:root_dir ~config ~door hub ~pulls
+              {
+                diff =
+                  (fun command ->
+                    let refused = ref None in
+                    Lwt.map
+                      (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
+                      (Kernel.handle kernel elsewhere command ~reply:(function
+                        | Protocol.Problem { problem } ->
+                            refused := Some problem;
+                            Lwt.return_unit
+                        | _ -> Lwt.return_unit)));
+                layer = settle;
+                access = answer;
+              }
           in
           let store =
             match (Sys.getenv_opt "TEAIDE_VAPID_STORE", Sys.file_exists "/usr/bin/security") with
@@ -247,11 +292,7 @@ let () =
                         watch = Widgets.Host.watch host;
                         display;
                         layouts;
-                        layers = Layers.Stack.person ~config;
-                        settle;
-                        answer;
-                        rule =
-                          Inbox.Pulls.rule pulls ~by:(Collab.Relay.owner collab).id ~name:(Collab.Person.Name.to_string (Collab.Relay.owner collab).name);
+                        team;
                       })
                    (fun started ->
                      Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);

@@ -62,10 +62,10 @@ Presence and cursors are not in the log: they travel as awareness on the `sessio
 ## People and invites
 
 - The owner is whoever holds the launch token the core prints. Their name comes from `TEAIDE_NAME`, else `USER`.
-- The owner invites from the header (**Invite**, a name, **Create link**). The core mints a 32-byte token for that person and answers with `http://127.0.0.1:<port>/?token=…`. Inviting the same name again gives the same person a fresh link and voids the old one.
-- Tokens live only in memory: every link dies when the core restarts, like the launch token. People themselves (id, name, colour) are in the log, so comments keep their authors.
+- An approver invites from the header (**Invite**, a name, a role, how long the link lasts, **Create link**). The core enrols the person in the organization's roster with that role and answers with `http://127.0.0.1:<port>/?token=<id>.<secret>`. The modal lists the links that still admit, each with **Revoke**; revoking one closes the sessions it opened. Links survive restarts: `.teaide/team/invites.json` (mode 0600) keeps only each secret's SHA-256. People can also sign in through the organization's identity provider (`docs/decisions.md`, the shared review queue).
+- People themselves (id, name, colour) are in the log, so comments keep their authors.
 - Colours go round Carbon's tag palette: purple, teal, cyan, magenta, green, blue, red, gray.
-- A guest can do in the UI everything the owner can, and every effect runs on the owner's machine. Invite only people you would let type in your terminal.
+- What a person may do is their role's (guest: read and comment; member: also ask the mentor; builder: also start goals, steer agents, call tools; approver: also rule on the queue, answer consent cards, invite). Every effect still runs on the owner's machine: give the builder role only to people you would let run things there.
 
 ## Ask threads
 
@@ -192,7 +192,7 @@ All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), 
 ## Not done yet
 
 - Update logs grow without compaction; a long-lived document replays every keystroke.
-- Guests and paired devices have the owner's command rights.
+- Paired devices have the owner's command rights.
 - Follow mode follows the screen, the Code screen's file and the portal, not the canvas camera.
 - Comments on widgets are reachable from the widget grid; widgets drawn on the agents canvas get node comments instead.
 - Private Ask threads are visible to guests of a live session (see "Ask threads").

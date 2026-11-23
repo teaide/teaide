@@ -77,7 +77,7 @@ let handle t elsewhere ~reply (command : Protocol.command) =
     | Workspace.Too_large size -> problem (File_too_large { path = Workspace.Path.relative path; size })
   in
   match command with
-  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ ->
+  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ ->
       Lwt.return_unit
   | Widget_event { widget; path; text } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
@@ -94,7 +94,7 @@ let handle t elsewhere ~reply (command : Protocol.command) =
       Lwt.return_unit
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ | Conversation_ask _
   | Conversation_reply _ | Conversation_fork _ | Conversation_set _
-  | Device_pair _ | Device_revoke _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ ->
+  | Device_pair _ | Device_revoke _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Invite_revoke _ ->
       problem
         (Wrong_channel
            { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })

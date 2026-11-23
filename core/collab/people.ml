@@ -67,27 +67,23 @@ let enlist t (person : Person.t) =
           t.people
   | Some Logged | None -> ()
 
+let welcome t name =
+  match
+    List.find_opt
+      (fun ((person : Person.t), _) -> person.role = Protocol.Guest && Person.Name.to_string person.name = Person.Name.to_string name)
+      t.people
+  with
+  | Some (person, _) -> person
+  | None ->
+      let count = List.length t.people in
+      let person = Person.make ~id:(Protocol.Person_id (Printf.sprintf "p%d" (count + 1))) ~name ~colour:(Colour.nth count) ~role:Protocol.Guest in
+      t.people <- t.people @ [ (person, Unlogged) ];
+      enlist t (owner t);
+      enlist t person;
+      person
+
 let invite t name =
-  enlist t (owner t);
-  let guest =
-    match
-      List.find_opt
-        (fun ((person : Person.t), _) ->
-          person.role = Protocol.Guest && Person.Name.to_string person.name = Person.Name.to_string name)
-        t.people
-    with
-    | Some (person, _) -> person
-    | None ->
-        let count = List.length t.people in
-        let person =
-          Person.make
-            ~id:(Protocol.Person_id (Printf.sprintf "p%d" (count + 1)))
-            ~name ~colour:(Colour.nth count) ~role:Protocol.Guest
-        in
-        t.people <- t.people @ [ (person, Unlogged) ];
-        enlist t person;
-        person
-  in
+  let guest = welcome t name in
   let token =
     In_channel.with_open_bin "/dev/urandom" (fun channel -> Option.get (In_channel.really_input_string channel 32))
     |> String.to_seq

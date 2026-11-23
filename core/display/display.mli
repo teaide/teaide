@@ -27,7 +27,11 @@ val create : unit -> t
 val publish : t -> Protocol.widget_id -> Yojson.Safe.t -> unit
 val shown : t -> Protocol.widget_id -> Protocol.visibility
 val sighted : t -> unit Lwt.t
-val attach : t -> send:(Protocol.reply -> unit Lwt.t) -> session
+
+(** [alias] names the surface a compositor's request stands for (another person's own desktop for the starter's
+    workspace program); frames go back under the name the compositor asked for. *)
+val attach : t -> ?alias:(string -> string) -> send:(Protocol.reply -> unit Lwt.t) -> unit -> session
+
 val held : session -> Protocol.held list -> unit
 val acked : session -> Protocol.painted list -> unit
 val seen : session -> Protocol.widget_id -> Protocol.visibility -> unit

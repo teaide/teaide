@@ -10,7 +10,14 @@ type t
     (the first is the default, which proposals change; another starter's program and stack are built only once some
     compositor shows it, so the default's first render never waits for them), the person's TeaIDE folder where their layers and the
     organization's live, and whether every layer runs or the starter alone. *)
-type workspace = { starters : string list; config : string; mode : Protocol.stack_mode }
+type workspace = {
+  starters : string list;
+  config : string;
+  mode : Protocol.stack_mode;
+  viewers : unit -> Layers.Stack.viewer list;
+      (** The people besides the owner who may come in: each one a compositor shows gets a program of their own, with
+          their role layer and their own layers (docs/os.md OS-4). *)
+}
 
 (** What a proposed layer changes: the desktop's parts, the status bar before and after, and what the layer may now
     do that it could not before. *)

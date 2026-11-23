@@ -164,6 +164,40 @@ let protocol =
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
+        {
+          name = "team_role";
+          cases = [ named "guest" "role_guest" []; named "member" "role_member" []; named "builder" "role_builder" []; named "approver" "role_approver" [] ];
+        };
+        { name = "seat"; cases = [ named "full" "seat_full" []; named "member" "seat_member" []; named "guest" "seat_guest" [] ] };
+        {
+          name = "review_item";
+          cases =
+            [
+              named "diff" "item_diff" [ field "diff" (Id "diff") ];
+              named "layer" "item_layer" [ field "proposal" (Id "proposal") ];
+              named "access" "item_access" [ field "access" (Id "access") ];
+              named "pull" "item_pull" [ field "pull" (Id "pull"); field "revision" String ];
+            ];
+        };
+        { name = "verdict"; cases = [ named "approve" "verdict_approve" []; named "ask_changes" "verdict_changes" [ field "note" String ] ] };
+        {
+          name = "review_standing";
+          cases =
+            [
+              named "approved" "standing_approved" [ field "by" (List String) ];
+              named "changes_asked" "standing_changes" [ field "by" (List String) ];
+              named "waiting" "standing_waiting" [ field "have" (List String); field "need" Int; field "owners" (List String) ];
+            ];
+        };
+        {
+          name = "entry";
+          cases =
+            [
+              named "launch" "entered_launch" [];
+              named "invite" "entered_invite" [ field "invite" String ];
+              named "sso" "entered_sso" [ field "issuer" String ];
+            ];
+        };
         { name = "access_answer"; cases = [ named "allow" "allow_access" []; named "deny" "deny_access" [] ] };
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
         { name = "revoker"; cases = [ case "by_owner" []; case "by_device" [] ] };
@@ -389,6 +423,14 @@ let protocol =
               case "access_settled" [ field "access" (Id "access") ];
               case "not_an_approver" [ field "capability" String ];
               case "access_unwritten" [ field "path" String; field "report" String ];
+              case "not_permitted" [ field "right" String; field "role" (Variant "team_role") ];
+              case "already_ruled" [ field "item" (Variant "review_item") ];
+              case "github_not_connected" [ field "person" String ];
+              case "github_token_empty" [];
+              case "secret_unsaved" [ field "report" String ];
+              case "invite_unknown" [ field "invite" String ];
+              case "invite_role_unknown" [ field "role" String ];
+              case "roster_unwritten" [ field "path" String; field "report" String ];
             ];
         };
         {
@@ -404,6 +446,8 @@ let protocol =
               case "widget_created" [ field "widget" (Id "widget") ];
               case "push_sent" [ field "device" (Id "device") ];
               case "ruling_written" [ field "pull" (Id "pull") ];
+              case "ruling_recorded" [ field "item" (Variant "review_item"); field "standing" (Variant "review_standing") ];
+              case "github_saved" [ field "login" String ];
             ];
         };
         {
@@ -845,6 +889,21 @@ let protocol =
         { kind = "access.granted"; fields = [ field "access" (Id "access"); field "by" String ] };
         { kind = "access.denied"; fields = [ field "access" (Id "access"); field "by" String; field "note" String ] };
         { kind = "work.imported"; fields = [ field "source" String; field "path" String; field "objects" Int; field "links" Int ] };
+        {
+          kind = "review.ruled";
+          fields =
+            [ field "item" (Variant "review_item"); field "by" String; field "name" String; field "role" (Variant "team_role"); field "verdict" (Variant "verdict"); field "stamp" String ];
+        };
+        { kind = "review.stood"; fields = [ field "item" (Variant "review_item"); field "standing" (Variant "review_standing") ] };
+        { kind = "goal.asked"; fields = [ field "goal" (Id "goal"); field "by" String; field "name" String ] };
+        {
+          kind = "invite.issued";
+          fields = [ field "invite" String; field "person" String; field "name" String; field "role" (Variant "team_role"); field "expires" Int; field "by" String ];
+        };
+        { kind = "invite.revoked"; fields = [ field "invite" String; field "by" String ] };
+        { kind = "member.signed_in"; fields = [ field "person" String; field "name" String; field "role" (Variant "team_role"); field "entry" (Variant "entry") ] };
+        { kind = "member.departed"; fields = [ field "person" String; field "by" String ] };
+        { kind = "github.connected"; fields = [ field "person" String; field "login" String ] };
       ];
     commands =
       [
@@ -898,7 +957,9 @@ let protocol =
         { kind = "comment.on_node"; fields = [ field "node" String; field "text" String ] };
         { kind = "comment.reply"; fields = [ field "thread" (Id "comment"); field "text" String ] };
         { kind = "thread.resolve"; fields = [ field "thread" (Id "comment") ] };
-        { kind = "person.invite"; fields = [ field "name" String ] };
+        { kind = "person.invite"; fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int) ] };
+        { kind = "invite.revoke"; fields = [ field "invite" String ] };
+        { kind = "github.connect"; fields = [ field "token" String ] };
         { kind = "device.pair"; fields = [ field "replaces" (Option String) ] };
         { kind = "device.revoke"; fields = [ field "device" (Id "device") ] };
         { kind = "push.subscribe"; fields = [ field "subscription" Json ] };
@@ -958,7 +1019,20 @@ let protocol =
         };
         {
           kind = "invite.minted";
-          fields = [ field "person" (Id "person"); field "name" String; field "link" String ];
+          fields =
+            [ field "person" (Id "person"); field "name" String; field "link" String; field "invite" String; field "role" (Variant "team_role"); field "expires" Int ];
+        };
+        {
+          kind = "member.admitted";
+          fields =
+            [
+              field "person" String;
+              field "name" String;
+              field "role" (Variant "team_role");
+              field "seat" (Variant "seat");
+              field "rights" (List String);
+              field "github" (Option String);
+            ];
         };
         {
           kind = "pairing.minted";

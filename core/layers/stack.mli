@@ -27,8 +27,15 @@
 (** A module of the stack: its scope, its file, its module name and its source. *)
 type layer = private { scope : Protocol.layer_scope; path : string; module_name : string; source : string }
 
+(** Whose desktop it is (docs/os.md OS-4): the core's owner, whose role comes from [<config>/profile.json] and whose
+    layers are [<config>/workspace/] and [<config>/projects/<project>/]; or another person of the roster, with the
+    role layer the roster gives them and their layers in [<config>/people/<handle>/workspace/] and
+    [<config>/people/<handle>/projects/<project>/]. A person's layers never reach another person's desktop. *)
+type viewer = Owner | Member of { handle : string; layer : string option }
+
 type t = private {
   pack : string;  (** The starter's pack. *)
+  viewer : viewer;
   starter : layer;
   layers : layer list;  (** From the bottom of the stack up. *)
   helpers : layer list;
@@ -37,7 +44,7 @@ type t = private {
 }
 
 (** Where to look: the person's TeaIDE folder, the project, and the starter pack's name and file. *)
-type places = { config : string; project : string; pack : string; starter : string }
+type places = { config : string; project : string; pack : string; starter : string; viewer : viewer }
 
 type error =
   | Starter_unreadable of { path : string; report : string }
@@ -64,6 +71,12 @@ type ('a, 'f) outcome =
 
 val config : unit -> string
 val person : config:string -> string
+
+(** The folder of a viewer's own layers. *)
+val folder : config:string -> viewer -> string
+
+(** What names a viewer's program apart: [""] for the owner, the handle in camel case for another person. *)
+val suffix : viewer -> string
 
 val project_id : string -> string
 

@@ -1,0 +1,34 @@
+type t = View | Comment | Ask | Start_goal | Steer | Rule | Answer_consent | Invite
+
+let all = [ View; Comment; Ask; Start_goal; Steer; Rule; Answer_consent; Invite ]
+
+let to_string = function
+  | View -> "view"
+  | Comment -> "comment"
+  | Ask -> "ask"
+  | Start_goal -> "start_goal"
+  | Steer -> "steer"
+  | Rule -> "rule"
+  | Answer_consent -> "answer_consent"
+  | Invite -> "invite"
+
+let least : t -> Role.t = function
+  | View | Comment -> Guest
+  | Ask -> Member
+  | Start_goal | Steer -> Builder
+  | Rule | Answer_consent | Invite -> Approver
+
+let held role = List.filter (fun right -> Role.rank (least right) <= Role.rank role) all
+
+let needed : Protocol.command -> t = function
+  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _
+  | Auto_view _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Widget_event _ | Device_pair _ | Device_revoke _ | Push_subscribe _
+  | Push_unsubscribe _ | Push_test _ | Github_connect _ ->
+      View
+  | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ -> Comment
+  | Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _ -> Ask
+  | Input_submit _ | File_save _ | Widget_create _ | Widget_create_from_bus _ -> Start_goal
+  | Decision_answer _ | Goal_stop _ | Agent_stop _ | Tool_call _ | Merge_resolve _ | File_external _ -> Steer
+  | Diff_accept _ | Diff_return _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
+  | Consent_answer _ -> Answer_consent
+  | Person_invite _ | Invite_revoke _ -> Invite

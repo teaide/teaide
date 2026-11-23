@@ -1,3 +1,4 @@
+type identity = Owners_integration | Token of string
 open Lwt.Syntax
 
 type t = {
@@ -164,11 +165,24 @@ let refresh (t : t) =
       in
       Lwt.return_ok { repository; landed; ended })
 
-let rule (t : t) ~by ~name pull ruling =
+let rule (t : t) ~by ~name ~identity pull ruling =
   match Queue.find (Queue.of_events (Log.since t.log 0)) pull with
   | None -> Lwt.return_error (Protocol.Pull_not_found { pull })
   | Some item -> (
-      match (Queue.standing item, ruling) with
+      let standing =
+        match Queue.standing item with
+        | Ended ending -> Queue.Ended ending
+        | Waiting | Ruled _ -> (
+            match
+              List.find_opt
+                (fun (ruled : Queue.ruled) ->
+                  ruled.by = by && ruled.revision = item.snapshot.revision && match ruled.ruling with Comment_pull _ -> false | Approve_pull | Ask_changes _ -> true)
+                item.rulings
+            with
+            | Some ruled -> Queue.Ruled ruled
+            | None -> Queue.Waiting)
+      in
+      match (standing, ruling) with
       | (Ended _ | Ruled _), _ -> Lwt.return_error (Protocol.Pull_settled { pull })
       | Waiting, (Protocol.Ask_changes { note } | Comment_pull { note }) when String.trim note = "" -> Lwt.return_error (Protocol.Pull_note_empty { pull })
       | Waiting, (Approve_pull | Ask_changes _ | Comment_pull _) -> (
@@ -178,12 +192,17 @@ let rule (t : t) ~by ~name pull ruling =
           match consent with
           | Declines -> Lwt.return_error (Protocol.Pull_declined { pull })
           | Agrees -> (
-              let* written = Integration.Hub.call t.hub ~integration:"github" ~tool:Write.tool arguments in
+              let* written =
+                match identity with
+                | Owners_integration -> Integration.Hub.call t.hub ~integration:"github" ~tool:Write.tool arguments
+                | Token token -> Integration.Hub.call_as t.hub ~integration:"github" ~secret:("GITHUB_PERSONAL_ACCESS_TOKEN", token) ~tool:Write.tool arguments
+              in
               match written with
               | Error error -> Lwt.return_error (Protocol.Pull_unwritten { pull; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) })
               | Ok answer ->
                   let review =
-                    match member "id" answer with `Int id -> string_of_int id | `String id -> id | _ -> Option.value ~default:"" (to_string_option (member "state" answer))
+                    (match member "id" answer with `Int id -> string_of_int id | `String id -> id | _ -> Option.value ~default:"" (to_string_option (member "state" answer)))
+                    ^ Option.fold ~none:"" ~some:(fun login -> " by " ^ login) (to_string_option (member "login" (member "user" answer)))
                   in
                   ignore (Log.append t.log ~session:t.session (Pull_ruled { pull; revision = item.snapshot.revision; ruling = Write.ruling write; by; name; review }));
                   Lwt.return_ok ())))

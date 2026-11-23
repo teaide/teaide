@@ -1,0 +1,293 @@
+open QCheck2
+
+let shuffled seed list = List.map snd (List.sort compare (List.mapi (fun at item -> (Hashtbl.hash (seed, at), item)) list))
+let handle text = Result.get_ok (Team.Handle.of_string text)
+let people = [ "ravi-patel"; "maya-chen"; "sam-okafor"; "lena-fischer"; "ada" ]
+let role = Gen.oneof_list Team.Role.all
+let right = Gen.oneof_list Team.Right.all
+
+let profile name : Team.Member.profile =
+  { handle = handle name; name; email = name ^ "@dream.dev"; team = (if name = "lena-fischer" then "platform" else "web"); title = ""; layer = None; github = Some (name ^ "-gh") }
+
+let spelled : (Team.Role.t * Team.Right.t list) list =
+  [
+    (Guest, [ View; Comment ]);
+    (Member, [ View; Comment; Ask ]);
+    (Builder, [ View; Comment; Ask; Start_goal; Steer ]);
+    (Approver, [ View; Comment; Ask; Start_goal; Steer; Rule; Answer_consent; Invite ]);
+  ]
+
+let matrix_total =
+  Test.make ~name:"the role matrix is total and is the one spelled out: guests read and comment, members ask, builders start and steer, approvers rule, answer consent and invite"
+    ~count:(Pbt.count 200) (Gen.pair role right) (fun (role, right) ->
+      let granted = Result.is_ok (Team.Permit.grant (Team.Member.seated (profile "ada") role) right) in
+      granted = List.mem right (List.assoc role spelled))
+
+let monotone =
+  Test.make ~name:"the matrix is monotone: guest ⊆ member ⊆ builder ⊆ approver for every right" ~count:(Pbt.count 300) (Gen.triple role role right) (fun (low, high, right) ->
+      let low, high = if Team.Role.rank low <= Team.Role.rank high then (low, high) else (high, low) in
+      let holds role = Result.is_ok (Team.Permit.grant (Team.Member.seated (profile "ada") role) right) in
+      (not (holds low)) || holds high)
+
+let seats =
+  Test.make ~name:"a seat bounds the roles it holds, and a role's seat is the cheapest that holds it" ~count:(Pbt.count 200) (Gen.pair (Gen.oneof_list Team.Seat.all) role)
+    (fun (seat, role) ->
+      let fits = Result.is_ok (Team.Member.make (profile "ada") ~seat ~role) in
+      let cheapest = Team.Seat.for_role role in
+      fits = (Team.Role.rank role <= Team.Role.rank (Team.Seat.ceiling seat))
+      && Result.is_ok (Team.Member.make (profile "ada") ~seat:cheapest ~role)
+      && List.for_all (fun other -> Team.Role.rank (Team.Seat.ceiling other) >= Team.Role.rank (Team.Seat.ceiling cheapest) || Result.is_error (Team.Member.make (profile "ada") ~seat:other ~role)) Team.Seat.all)
+
+let commands : (Protocol.command * Team.Right.t) list =
+  [
+    (Log_since { seq = 0 }, View);
+    (File_open { path = "a" }, View);
+    (Layout_commit { device = "d"; form = Desktop_form; layout = ""; changes = [] }, View);
+    (Widget_event { widget = Widget_id "w"; path = `Null; text = None }, View);
+    (Comment_reply { thread = Comment_id "c1"; text = "x" }, Comment);
+    (Conversation_ask { question = "q"; context = `Null }, Ask);
+    (Input_submit { text = "goal" }, Start_goal);
+    (File_save { path = "a"; base = ""; text = "" }, Start_goal);
+    (Decision_answer { decision = Decision_id "q1"; choice = "y" }, Steer);
+    (Goal_stop { goal = Goal_id "g1" }, Steer);
+    (Tool_call { call = "c"; integration = "git"; tool = "status"; arguments = `Null }, Steer);
+    (Diff_accept { diff = Diff_id "d1" }, Rule);
+    (Diff_return { diff = Diff_id "d1"; note = "n" }, Rule);
+    (Layer_accept { proposal = Proposal_id "p1" }, Rule);
+    (Access_answer { access = Access_id "a1"; answer = Allow_access; note = "" }, Rule);
+    (Pull_rule { pull = Pull_id "o/r#1"; ruling = Approve_pull }, Rule);
+    (Consent_answer { consent = Consent_id "c1"; grant = "once" }, Answer_consent);
+    (Person_invite { name = "Ada"; role = None; hours = None }, Invite);
+    (Invite_revoke { invite = "0123456789abcdef" }, Invite);
+  ]
+
+let needed =
+  Test.make ~name:"every command needs the right its kind names, so a guest's Accept is refused and an approver's is not" ~count:(Pbt.count 100)
+    (Gen.pair (Gen.oneof_list commands) role) (fun ((command, right), role) ->
+      Team.Right.needed command = right
+      && Result.is_ok (Team.Permit.grant (Team.Member.seated (profile "ada") role) (Team.Right.needed command)) = List.mem right (List.assoc role spelled))
+
+let item = Gen.oneof_list Team.Review.Item.[ Diff (Diff_id "d1"); Diff (Diff_id "d2"); Layer (Proposal_id "p1"); Access (Access_id "a1"); Pull { pull = Pull_id "o/r#7"; revision = "abc" } ]
+
+let ruling =
+  Gen.map4
+    (fun item who verdict (time, count) ->
+      {
+        Team.Review.item;
+        by = handle who;
+        name = who;
+        role = Approver;
+        verdict = (match verdict with 0 -> Team.Review.Approve | n -> Ask_changes (Printf.sprintf "note %d" n));
+        stamp = Option.get (Chat.Stamp.make ~time ~count);
+      })
+    item (Gen.oneof_list people) (Gen.int_range 0 2)
+    (Gen.pair (Gen.int_range 1_700_000_000_000 1_700_000_000_020) (Gen.int_range 0 3))
+
+let rulings = Gen.list_size (Gen.int_range 0 25) ruling
+
+let fold_any_order =
+  Test.make ~name:"rulings fold to the same queue in any order and with repeats: each person's latest ruling per item" ~count:(Pbt.count 500) (Gen.pair rulings Gen.int)
+    (fun (rulings, seed) ->
+      let once = Team.Review.of_list rulings and again = Team.Review.of_list (shuffled seed (rulings @ rulings)) in
+      Team.Review.equal once again
+      && List.for_all
+           (fun (ruling : Team.Review.ruling) ->
+             let latest = List.find (fun (found : Team.Review.ruling) -> Team.Handle.compare found.by ruling.by = 0) (Team.Review.rulings once ruling.item) in
+             Chat.Stamp.compare latest.stamp ruling.stamp >= 0)
+           rulings)
+
+let policy =
+  Gen.map
+    (fun rules -> Team.Policy.make rules)
+    (Gen.list_size (Gen.int_range 0 3)
+       (Gen.oneof
+          [
+            Gen.map (fun n -> Team.Policy.Approvals n) (Gen.int_range 0 3);
+            Gen.map2 (fun owner n -> Team.Policy.Owned { owner; approvals = n }) (Gen.oneof_list [ "@dream/web"; "@maya-chen-gh"; "@dream/platform" ]) (Gen.int_range 1 3);
+            Gen.pure Team.Policy.Independent;
+          ]))
+
+let owners_of path = if String.starts_with ~prefix:"src/http" path then [ "@dream/web" ] else if String.starts_with ~prefix:"docs" path then [ "@maya-chen-gh" ] else [ "@dream/platform" ]
+let stands_for handle owners =
+  List.concat_map (fun name -> if Team.Handle.compare (Team.Handle.of_name name) handle = 0 then Team.Member.stands_for (Team.Member.seated (profile name) Approver) owners else []) people
+
+let facts =
+  Gen.map2
+    (fun paths asker -> { Team.Policy.paths; asker = Option.map handle asker })
+    (Gen.list_size (Gen.int_range 0 3) (Gen.oneof_list [ "src/http/router.ml"; "docs/index.md"; "deploy/fly.toml" ]))
+    (Gen.option (Gen.oneof_list people))
+
+let policy_order =
+  Test.make ~name:"policy evaluation is deterministic and order-independent: shuffled paths, rulings and repeats give the same need and standing"
+    ~count:(Pbt.count 500) (Gen.quad policy facts rulings Gen.int) (fun (policy, facts, rulings, seed) ->
+      let item = Team.Review.Item.Diff (Diff_id "d1") in
+      let need = Team.Policy.need policy ~owners_of facts in
+      let need' = Team.Policy.need policy ~owners_of { facts with paths = shuffled seed (facts.paths @ facts.paths) } in
+      let stand rulings = Team.Policy.stand need ~stands_for (Team.Review.rulings (Team.Review.of_list rulings) item) in
+      need = need' && stand rulings = stand (shuffled seed (rulings @ rulings)))
+
+let policy_oracle =
+  Test.make ~name:"an item is approved exactly when enough people other than its asker approve, the owners its paths need are among them, and nobody asks for changes"
+    ~count:(Pbt.count 500) (Gen.triple policy facts rulings) (fun (policy, facts, rulings) ->
+      let item = Team.Review.Item.Diff (Diff_id "d1") in
+      let latest = Team.Review.rulings (Team.Review.of_list rulings) item in
+      let rules : Team.Policy.rule list = (policy :> Team.Policy.rule list) in
+      let counted =
+        List.filter
+          (fun (ruling : Team.Review.ruling) ->
+            not (List.mem Team.Policy.Independent rules && Option.fold ~none:false ~some:(fun asker -> Team.Handle.compare asker ruling.by = 0) facts.asker))
+          latest
+      in
+      let approvers = List.filter_map (fun (ruling : Team.Review.ruling) -> match ruling.verdict with Approve -> Some ruling.by | Ask_changes _ -> None) counted in
+      let touched owner = List.exists (fun path -> List.mem owner (owners_of path)) facts.paths in
+      let needed = List.fold_left (fun need -> function Team.Policy.Approvals n -> max need n | Owned { owner; approvals } when touched owner -> max need approvals | Owned _ | Independent -> need) 0 rules in
+      let owners = List.filter_map (function Team.Policy.Owned { owner; _ } when touched owner -> Some owner | _ -> None) rules in
+      let expected =
+        if List.exists (fun (ruling : Team.Review.ruling) -> match ruling.verdict with Ask_changes _ -> true | Approve -> false) counted then `Changes
+        else if List.length approvers >= needed && List.for_all (fun owner -> List.exists (fun handle -> stands_for handle [ owner ] <> []) approvers) owners then `Approved
+        else `Waiting
+      in
+      match (Team.Policy.stand (Team.Policy.need policy ~owners_of facts) ~stands_for latest, expected) with
+      | Approved _, `Approved | Changes_asked _, `Changes | Waiting _, `Waiting -> true
+      | _ -> false)
+
+let entropy = Gen.string_size ~gen:Gen.char (Gen.pure 40)
+
+let invites =
+  Test.make ~name:"invite links: an expired or revoked invite never admits, a live one admits its person and role, a wrong secret admits nobody, codes and the book read back"
+    ~count:(Pbt.count 300)
+    (Gen.quad entropy (Gen.float_range 60. 100_000.) (Gen.float_range 0. 200_000.) (Gen.oneof_list [ `Kept; `Revoked ]))
+    (fun (entropy, lifetime, after, fate) ->
+      let now = 1_800_000_000. in
+      let book, invite, code =
+        Team.Invite.mint Team.Invite.empty ~now ~lifetime ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Approver ~entropy
+      in
+      let book = match fate with `Kept -> book | `Revoked -> fst (Result.get_ok (Team.Invite.revoke book ~now ~by:(handle "ravi-patel") invite.id)) in
+      let read = Result.get_ok (Team.Invite.of_json (Team.Invite.to_json book)) in
+      let at = now +. after in
+      let admitted book = Team.Invite.admit book ~now:at code in
+      let forged = Result.get_ok (Team.Invite.Code.of_string (invite.id ^ "." ^ String.make 64 '0')) in
+      let expected = match fate with `Revoked -> `Refused | `Kept when at >= now +. lifetime -> `Refused | `Kept -> `Admitted in
+      Team.Invite.Code.of_string (Team.Invite.Code.to_string code) |> Result.map Team.Invite.Code.to_string = Ok (Team.Invite.Code.to_string code)
+      && (match (admitted book, expected) with Ok found, `Admitted -> found.role = Approver && Team.Handle.compare found.handle (handle "maya-chen") = 0 | Error _, `Refused -> true | _ -> false)
+      && Result.is_ok (admitted book) = Result.is_ok (admitted read)
+      && Result.is_error (Team.Invite.admit book ~now forged))
+
+let codes =
+  Test.make ~name:"an invite code reads only as 16 and 64 hex digits joined by a dot" ~count:(Pbt.count 300) Gen.(string_size ~gen:printable (int_range 0 90)) (fun text ->
+      match Team.Invite.Code.of_string text with
+      | Ok code -> Team.Invite.Code.to_string code = text && String.length text = 81
+      | Error _ -> true)
+
+let roster =
+  Test.make ~name:"the roster reads back from its JSON, a departed person is never admitted, a seat below its role is left out" ~count:(Pbt.count 200)
+    Gen.(list_size (int_range 0 5) (triple (oneof_list people) role (oneof_list [ `Active; `Departed; `Low ])))
+    (fun entries ->
+      let json =
+        `Assoc
+          [
+            ( "members",
+              `List
+                (List.map
+                   (fun (name, role, fate) ->
+                     `Assoc
+                       ([ ("handle", `String name); ("name", `String name); ("role", `String (Team.Role.to_string role)) ]
+                       @ (match fate with `Low -> [ ("seat", `String "guest") ] | `Active | `Departed -> [])
+                       @ match fate with `Departed -> [ ("active", `Bool false) ] | `Active | `Low -> []))
+                   entries) );
+          ]
+      in
+      let read = Team.Roster.of_json json in
+      let again = Team.Roster.of_json (Team.Roster.to_json read) in
+      Team.Roster.entries read = Team.Roster.entries again
+      && List.for_all
+           (function
+             | Team.Roster.Departed (member : Team.Member.t) -> Result.is_error (Team.Roster.admit read member.profile.handle)
+             | Active member -> Result.is_ok (Team.Roster.admit read member.profile.handle))
+           (Team.Roster.entries read)
+      && List.for_all (fun (member : Team.Roster.entry) -> match member with Active m | Departed m -> Team.Role.rank m.role <= Team.Role.rank (Team.Seat.ceiling m.seat)) (Team.Roster.entries read))
+
+let config : Team.Sso.config =
+  match
+    Team.Sso.read
+      ~folder:
+        (let dir = Filename.temp_dir "teaide-sso-" "" in
+         Out_channel.with_open_bin (Filename.concat dir "sso.json") (fun channel ->
+             output_string channel {|{"issuer":"http://idp","client_id":"teaide","roles":{"approvers":"approver","builders":"builder","staff":"member"}}|});
+         dir)
+  with
+  | Ok (Some config) -> config
+  | _ -> failwith "sso.json"
+
+let sign ~secret header claims =
+  let encode text = Base64.encode_exn ~pad:false ~alphabet:Base64.uri_safe_alphabet text in
+  let signing = encode (Yojson.Safe.to_string header) ^ "." ^ encode (Yojson.Safe.to_string claims) in
+  signing ^ "." ^ encode Digestif.SHA256.(to_raw_string (hmac_string ~key:secret signing))
+
+let sso =
+  Test.make ~name:"an ID token verifies only when HS256-signed with the secret, for this issuer and client, unexpired and answering the nonce; the highest mapped group gives the role"
+    ~count:(Pbt.count 300)
+    Gen.(pair (oneof_list [ `Good; `Wrong_secret; `None_alg; `Expired; `Other_nonce; `Other_audience; `Other_issuer ]) (list_size (int_range 0 3) (oneof_list [ "approvers"; "builders"; "staff"; "visitors" ])))
+    (fun (variant, groups) ->
+      let now = 1_800_000_000. in
+      let claims =
+        `Assoc
+          [
+            ("iss", `String (if variant = `Other_issuer then "http://evil" else "http://idp"));
+            ("aud", `String (if variant = `Other_audience then "someone" else "teaide"));
+            ("exp", `Int (if variant = `Expired then 1_700_000_000 else 1_900_000_000));
+            ("nonce", `String (if variant = `Other_nonce then "n2" else "n1"));
+            ("sub", `String "u1");
+            ("email", `String "maya@dream.dev");
+            ("name", `String "Maya Chen");
+            ("groups", `List (List.map (fun group -> `String group) groups));
+          ]
+      in
+      let header = `Assoc [ ("alg", `String (if variant = `None_alg then "none" else "HS256")); ("typ", `String "JWT") ] in
+      let token = sign ~secret:(if variant = `Wrong_secret then "other" else "s3cret") header claims in
+      let verified = Team.Sso.verify config ~secret:"s3cret" ~nonce:"n1" ~now token in
+      let best = List.fold_left (fun best group -> max best (match group with "approvers" -> 3 | "builders" -> 2 | "staff" -> 1 | _ -> 0)) 0 groups in
+      (match (variant, verified) with `Good, Ok claims -> claims.email = "maya@dream.dev" | `Good, Error _ -> false | _, Ok _ -> false | _, Error _ -> true)
+      && Option.fold ~none:(best = 0) ~some:(fun role -> Team.Role.rank role = best) (Team.Sso.role config groups))
+
+let isolation =
+  Test.make ~name:"a person's own layers never appear in another person's effective desktop, and each gets their own role layer" ~count:(Pbt.count 60)
+    Gen.(list_size (int_range 0 4) (pair (oneof_list [ "owner"; "maya-chen"; "sam-okafor" ]) (oneof_list [ "Personal"; "Extra"; "PersonalHere" ])))
+    (fun files ->
+      let project = Filename.temp_dir "teaide-people-" "" in
+      let config = Filename.concat project "config" in
+      let rec made dir = if not (Sys.file_exists dir) then (made (Filename.dirname dir); Sys.mkdir dir 0o755) in
+      let viewer = function "owner" -> Layers.Stack.Owner | handle -> Member { handle; layer = Some (if handle = "maya-chen" then "Lead" else "Backend") } in
+      let starter = Filename.concat project "Start.elm" in
+      Out_channel.with_open_bin starter (fun channel -> output_string channel "module Start exposing (starter)\n");
+      List.iter
+        (fun role ->
+          made (List.fold_left Filename.concat config [ "org"; "roles" ]);
+          Out_channel.with_open_bin (List.fold_left Filename.concat config [ "org"; "roles"; role ^ ".elm" ]) (fun channel ->
+              output_string channel (Printf.sprintf "module %s exposing (layer)\n" role)))
+        [ "Lead"; "Backend" ];
+      List.iter
+        (fun (who, name) ->
+          let places = { Layers.Stack.config; project; pack = "start"; starter; viewer = viewer who } in
+          let folder =
+            if name = "PersonalHere" then Filename.dirname (Result.get_ok (Layers.Stack.target places Person_here_scope)) else Layers.Stack.folder ~config (viewer who)
+          in
+          made folder;
+          Out_channel.with_open_bin (Filename.concat folder (name ^ ".elm")) (fun channel -> output_string channel (Printf.sprintf "module %s exposing (layer)\n" name)))
+        files;
+      let stack who = Result.get_ok (Layers.Stack.discover { config; project; pack = "start"; starter; viewer = viewer who }) in
+      let own who = List.filter_map (fun (layer : Layers.Stack.layer) -> match layer.scope with Person_scope | Person_here_scope -> Some layer.path | _ -> None) (stack who).layers in
+      let roles who = List.filter_map (fun (layer : Layers.Stack.layer) -> match layer.scope with Role_scope { name } -> Some name | _ -> None) (stack who).layers in
+      let everyone = [ "owner"; "maya-chen"; "sam-okafor" ] in
+      let isolated =
+        List.for_all
+          (fun who -> List.for_all (fun other -> other = who || List.for_all (fun path -> not (List.mem path (own other))) (own who)) everyone)
+          everyone
+      in
+      let counted = List.for_all (fun who -> List.length (own who) = List.length (List.sort_uniq compare (List.filter (fun (owner, _) -> owner = who) files))) everyone in
+      let surfaces = List.sort_uniq compare (List.map (fun who -> Layers.Stack.surface (stack who)) everyone) in
+      let own_roles = (roles "maya-chen", roles "sam-okafor") in
+      ignore (Sys.command ("rm -rf " ^ Filename.quote project));
+      isolated && counted && own_roles = ([ "Lead" ], [ "Backend" ]) && List.length surfaces = 3)
+
+let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; isolation ]

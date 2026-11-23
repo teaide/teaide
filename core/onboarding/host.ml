@@ -520,12 +520,12 @@ let rec run t =
       ignore (Progress.record ~folder:(Filename.concat t.folder "onboarding") ~name:(Org.name t.org t.profile.person) (Progress.of_events ~person:t.profile.person (Log.since t.log 0)));
       run t)
 
-let answer t ~access:(Protocol.Access_id id as access) answer ~note =
+let answer t ~by:person ~access:(Protocol.Access_id id as access) answer ~note =
   match List.find_opt (fun (request : Access.request) -> Chat.Ulid.to_string request.id = id) (Access.read ~folder:(Filename.concat t.folder "access")) with
   | None -> Error (Protocol.Access_not_found { access })
   | Some { state = Granted _ | Refused _; _ } -> Error (Protocol.Access_settled { access })
   | Some request -> (
-      match Org.approver t.org ~person:t.profile.person ~capability:request.capability with
+      match Org.approver t.org ~person ~capability:request.capability with
       | None -> Error (Protocol.Not_an_approver { capability = request.capability })
       | Some approver -> (
           let by = Org.approving approver in

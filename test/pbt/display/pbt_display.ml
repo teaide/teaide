@@ -115,7 +115,7 @@ type world = {
   mutable trouble : string list;
 }
 
-let socket world = Display.attach world.display ~send:(fun reply -> Queue.push reply world.wire; Lwt.return_unit)
+let socket world = Display.attach world.display ~send:(fun reply -> Queue.push reply world.wire; Lwt.return_unit) ()
 
 let sending world change =
   let before = Queue.length world.wire in
@@ -166,7 +166,7 @@ let played (plan, seed) =
       held = Array.make surfaces None;
       sight = Array.make surfaces Protocol.Hidden;
       wire;
-      session = Display.attach display ~send:(fun reply -> Queue.push reply wire; Lwt.return_unit);
+      session = Display.attach display ~send:(fun reply -> Queue.push reply wire; Lwt.return_unit) ();
       unacked = Array.make surfaces [];
       trouble = [];
     }

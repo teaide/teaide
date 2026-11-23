@@ -1,0 +1,182 @@
+type entry = Launch | By_invite of string | By_sso of string
+
+type error =
+  | Unwritable of { path : string; report : string }
+  | Unknown_invite of string
+  | Departed of Handle.t
+  | Not_permitted of Right.t
+
+type t = {
+  log : Log.t;
+  session : Protocol.session_id;
+  org : string;
+  invites : string;
+  vault : Vault.t;
+  profile : Member.profile;
+  mutable book : Invite.book;
+  sessions : (string, Handle.t * string) Hashtbl.t;
+  welcomed : (string, unit) Hashtbl.t;
+  changed : (Handle.t * string option) Lwt_condition.t;
+}
+
+let random length = In_channel.with_open_bin "/dev/urandom" (fun channel -> Option.get (In_channel.really_input_string channel length))
+
+let create log ~session ~project ~org ~owner =
+  let invites = List.fold_left Filename.concat project [ ".teaide"; "team"; "invites.json" ] in
+  {
+    log;
+    session;
+    org;
+    invites;
+    vault = Vault.of_env ~project;
+    profile = owner;
+    book = Result.value ~default:Invite.empty (Invite.read ~path:invites);
+    sessions = Hashtbl.create 4;
+    welcomed = Hashtbl.create 4;
+    changed = Lwt_condition.create ();
+  }
+
+let org t = t.org
+let vault t = t.vault
+let roster t = Roster.read ~folder:t.org
+let append t body = ignore (Log.append t.log ~session:t.session body)
+
+let owner t =
+  match Roster.find (roster t) t.profile.handle with
+  | Some (Active member) when member.role = Approver -> member
+  | Some (Active member | Departed member) -> Member.seated member.profile Approver
+  | None -> Member.seated t.profile Approver
+
+let enter t token =
+  let now = Unix.gettimeofday () in
+  let welcome key (member : Member.t) entry =
+    if not (Hashtbl.mem t.welcomed key) then begin
+      Hashtbl.replace t.welcomed key ();
+      append t (Member_signed_in { person = Handle.to_string member.profile.handle; name = member.profile.name; role = Role.to_protocol member.role; entry })
+    end
+  in
+  match Invite.Code.of_string token with
+  | Ok code -> (
+      match Invite.admit t.book ~now code with
+      | Ok invite ->
+          Result.to_option (Roster.admit (roster t) invite.handle)
+          |> Option.map (fun member ->
+                 welcome ("invite:" ^ invite.id) member (Entered_invite { invite = invite.id });
+                 (member, By_invite invite.id))
+      | Error (`Invite _) -> None)
+  | Error (`Code _) ->
+      Option.bind (Hashtbl.find_opt t.sessions token) (fun (handle, issuer) ->
+          Option.map (fun member -> (member, By_sso issuer)) (Result.to_option (Roster.admit (roster t) handle)))
+
+let saved t book =
+  match Invite.write ~path:t.invites book with
+  | Ok () ->
+      t.book <- book;
+      Ok ()
+  | Error (`Invite (Invite.Unwritable { path; report })) -> Error (`Door (Unwritable { path; report }))
+  | Error (`Invite (Invite.Unreadable report)) -> Error (`Door (Unwritable { path = t.invites; report }))
+
+let enrolled t (member : Member.t) =
+  let roster = Roster.enrol (roster t) member in
+  Result.map_error (fun (`Roster (Roster.Unwritable { path; report })) -> `Door (Unwritable { path; report })) (Roster.write ~folder:t.org roster)
+
+let invite t (permit : Permit.t) ~name ~role ~hours =
+  match permit with
+  | { right = Invite; member = by } ->
+      let open Result.Syntax in
+      (try Unix.mkdir (Filename.dirname t.invites) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+      let handle = Handle.of_name name in
+      let profile =
+        match Roster.find (roster t) handle with
+        | Some (Active (member : Member.t) | Departed member) -> member.profile
+        | None -> { Member.handle; name; email = ""; team = ""; title = ""; layer = None; github = None }
+      in
+      let* () = enrolled t (Member.seated profile role) in
+      let book, invite, code =
+        Invite.mint t.book ~now:(Unix.gettimeofday ()) ~lifetime:(float_of_int (max 1 hours) *. 3600.) ~by:by.profile.handle ~handle ~name:profile.name ~role ~entropy:(random 40)
+      in
+      let* () = saved t book in
+      append t
+        (Invite_issued
+           {
+             invite = invite.id;
+             person = Handle.to_string handle;
+             name = profile.name;
+             role = Role.to_protocol role;
+             expires = int_of_float invite.expires;
+             by = Handle.to_string by.profile.handle;
+           });
+      Ok (invite, code)
+  | { right; _ } -> Error (`Door (Not_permitted right))
+
+let invites t = Invite.invites t.book
+
+let revoke t (permit : Permit.t) id =
+  match permit with
+  | { right = Invite; member = by } -> (
+      match Invite.revoke t.book ~now:(Unix.gettimeofday ()) ~by:by.profile.handle id with
+      | Error (`Invite _) -> Error (`Door (Unknown_invite id))
+      | Ok (book, invite) ->
+          Result.map
+            (fun () ->
+              append t (Invite_revoked { invite = id; by = Handle.to_string by.profile.handle });
+              Lwt_condition.broadcast t.changed (invite.handle, Some id))
+            (saved t book))
+  | { right; _ } -> Error (`Door (Not_permitted right))
+
+let sign_in t (claims : Sso.claims) role ~issuer =
+  let roster = roster t in
+  let found = Roster.by_email roster claims.email in
+  match found with
+  | Some (Departed (member : Member.t)) -> Error (`Door (Departed member.profile.handle))
+  | Some (Active _) | None ->
+      let profile =
+        match found with
+        | Some (Active member | Departed member) -> { member.profile with name = (match claims.name with "" -> member.profile.name | name -> name) }
+        | None -> { Member.handle = Handle.of_name (match claims.name with "" -> claims.email | name -> name); name = claims.name; email = claims.email; team = ""; title = ""; layer = None; github = None }
+      in
+      let member = Member.seated profile role in
+      Result.map
+        (fun () ->
+          let token = "s" ^ String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq (random 32)))) in
+          Hashtbl.replace t.sessions token (profile.handle, issuer);
+          append t (Member_signed_in { person = Handle.to_string profile.handle; name = profile.name; role = Role.to_protocol role; entry = Entered_sso { issuer } });
+          (member, token))
+        (enrolled t member)
+
+let depart t ~by handle =
+  match Roster.depart (roster t) handle with
+  | Error (`Roster _) -> Error (`Door (Departed handle))
+  | Ok roster -> (
+      match Roster.write ~folder:t.org roster with
+      | Error (`Roster (Roster.Unwritable { path; report })) -> Error (`Door (Unwritable { path; report }))
+      | Ok () ->
+          let owner_handle = (owner t).profile.handle in
+          let book, _ = Invite.revoke_person t.book ~now:(Unix.gettimeofday ()) ~by:owner_handle handle in
+          Result.map
+            (fun () ->
+              Hashtbl.filter_map_inplace (fun _ (known, issuer) -> if Handle.compare known handle = 0 then None else Some (known, issuer)) t.sessions;
+              append t (Member_departed { person = Handle.to_string handle; by });
+              Lwt_condition.broadcast t.changed (handle, None))
+            (saved t book))
+
+let github t handle ~login =
+  match Roster.find (roster t) handle with
+  | Some (Active member) -> (
+      match Member.make { member.profile with github = Some login } ~seat:member.seat ~role:member.role with
+      | Ok member -> enrolled t member
+      | Error (`Member _) -> Ok ())
+  | Some (Departed _) -> Error (`Door (Departed handle))
+  | None -> Ok ()
+
+let ended t handle entry =
+  let rec wait () =
+    Lwt.bind (Lwt_condition.wait t.changed) (fun (gone, invite) ->
+        match (Handle.compare gone handle, invite, entry) with
+        | 0, None, _ -> Lwt.return_unit
+        | 0, Some id, By_invite mine when id = mine -> Lwt.return_unit
+        | _ -> wait ())
+  in
+  match entry with Launch -> fst (Lwt.wait ()) | By_invite _ | By_sso _ -> wait ()
+
+let asked t (member : Member.t) goal = append t (Goal_asked { goal; by = Handle.to_string member.profile.handle; name = member.profile.name })

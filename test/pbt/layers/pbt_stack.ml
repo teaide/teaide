@@ -121,7 +121,7 @@ let stack_of kinds =
       let name = Printf.sprintf "L%d" index in
       Out_channel.with_open_bin (Filename.concat person (name ^ ".elm")) (fun channel -> output_string channel (layer_source name kind)))
     kinds;
-  let found = Layers.Stack.discover { config; project; pack = "start"; starter = starter_path } in
+  let found = Layers.Stack.discover { config; project; pack = "start"; starter = starter_path; viewer = Layers.Stack.Owner } in
   ignore (Sys.command ("rm -rf " ^ Filename.quote project));
   match found with Ok stack -> stack | Error _ -> failwith "the stack was not found"
 
@@ -185,7 +185,7 @@ let () =
           in
           List.iter (fun (pack, name) -> ignore (Layout.Layer.save ~folder:person ~pack ~name (Layout.Frame.to_wire frame))) saved;
           Out_channel.with_open_bin (Filename.concat person "Alpha.elm") (fun channel -> output_string channel (layer_source "Alpha" Good));
-          let found = Layers.Stack.discover { config; project; pack = "start"; starter = starter_path } in
+          let found = Layers.Stack.discover { config; project; pack = "start"; starter = starter_path; viewer = Layers.Stack.Owner } in
           ignore (Sys.command ("rm -rf " ^ Filename.quote project));
           match found with
           | Error _ -> false
@@ -219,7 +219,7 @@ let () =
           in
           List.iter (fun (pack, name) -> ignore (Layout.Layer.save ~folder:person ~pack ~name (Layout.Frame.to_wire frame))) saved;
           Out_channel.with_open_bin (Filename.concat person "Alpha.elm") (fun channel -> output_string channel (layer_source "Alpha" Good));
-          let found = Layers.Stack.discover { config; project; pack; starter = starter_path } in
+          let found = Layers.Stack.discover { config; project; pack; starter = starter_path; viewer = Layers.Stack.Owner } in
           ignore (Sys.command ("rm -rf " ^ Filename.quote project));
           match found with
           | Error _ -> false
@@ -243,7 +243,7 @@ let () =
               Out_channel.with_open_bin (Filename.concat person (name ^ ".elm")) (fun channel ->
                   output_string channel (if name = "Helper" then "module Helper exposing (Thing(..), name)\n\nname = 1\n" else layer_source name Good)))
             names;
-          let found = Layers.Stack.discover { config; project; pack = "start"; starter = starter_path } in
+          let found = Layers.Stack.discover { config; project; pack = "start"; starter = starter_path; viewer = Layers.Stack.Owner } in
           ignore (Sys.command ("rm -rf " ^ Filename.quote project));
           match found with
           | Error _ -> false

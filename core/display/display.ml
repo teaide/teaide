@@ -49,6 +49,8 @@ and session = {
   id : int;
   display : t;
   send : Protocol.reply -> unit Lwt.t;
+  alias : string -> string;
+  names : (string, string) Hashtbl.t;
   lanes : (string, kept Lane.t) Hashtbl.t;
   mutable standing : standing;
 }
@@ -84,7 +86,9 @@ let advanced session key =
       Telemetry.Metric.add (if base = 0 then Widget_trees else Widget_patches) 1 [ ("teaide.widget", `String key) ];
       Lwt.async (fun () ->
           Lwt.catch
-            (fun () -> session.send (Protocol.Display_frame { surface = Widget_id key; version = frame.version; base; edits }))
+            (fun () ->
+              session.send
+                (Protocol.Display_frame { surface = Widget_id (Option.value ~default:key (Hashtbl.find_opt session.names key)); version = frame.version; base; edits }))
             (fun _ -> Lwt.return_unit)))
     frame
 
@@ -102,18 +106,24 @@ let shown t (Protocol.Widget_id key) =
 
 let sighted t = Lwt_condition.wait t.sighting
 
-let attach t ~send =
+let attach t ?(alias = Fun.id) ~send () =
   incr t.counter;
-  let session = { id = !(t.counter); display = t; send; lanes = Hashtbl.create 32; standing = Attached } in
+  let session = { id = !(t.counter); display = t; send; alias; names = Hashtbl.create 4; lanes = Hashtbl.create 32; standing = Attached } in
   Hashtbl.replace t.sessions session.id session;
   session
 
 let attached session change = match session.standing with Attached -> change () | Detached -> ()
 
+let keyed session asked =
+  let key = session.alias asked in
+  if key <> asked then Hashtbl.replace session.names key asked;
+  key
+
 let held session surfaces =
   attached session (fun () ->
       List.iter
-        (fun ({ surface = Widget_id key; have } : Protocol.held) ->
+        (fun ({ surface = Widget_id asked; have } : Protocol.held) ->
+          let key = keyed session asked in
           let known =
             Option.bind (Hashtbl.find_opt session.display.surfaces key) (List.find_opt (fun (kept : kept) -> kept.version = have))
           in
@@ -124,13 +134,16 @@ let held session surfaces =
 let acked session painted =
   attached session (fun () ->
       List.iter
-        (fun ({ surface = Widget_id key; version } : Protocol.painted) ->
+        (fun ({ surface = Widget_id asked; version } : Protocol.painted) ->
+          let key = keyed session asked in
           Hashtbl.replace session.lanes key (Lane.acked version (lane session key));
           advanced session key)
         painted)
 
-let seen session (Protocol.Widget_id key as surface) sight =
+let seen session (Protocol.Widget_id asked) sight =
   attached session (fun () ->
+      let key = keyed session asked in
+      let surface = Protocol.Widget_id key in
       let before = shown session.display surface in
       Hashtbl.replace session.lanes key (Lane.seen sight (lane session key));
       (match (before, sight) with

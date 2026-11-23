@@ -15,6 +15,17 @@ type conversations = {
   recorded : int -> (int * Protocol.reply list) Lwt.t;
 }
 
+(** What the person behind a feed may do, from the organization's roster: [may] checks a command against their role,
+    [invite] mints a link with a role and a lifetime in hours, [revoke] ends an invite by its id, [admitted] tells
+    the feed who they are in the organization. Without a door the owner alone invites, as a guest with the owner's
+    rights. *)
+type door = {
+  may : Protocol.command -> (unit, Protocol.problem) result;
+  invite : name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> (Protocol.reply, Protocol.problem) result;
+  revoke : string -> (unit, Protocol.problem) result;
+  admitted : Protocol.reply;
+}
+
 (** The parts of an HTTP request the relay reads. *)
 type request = { path : string; query : (string * string) list; headers : (string * string) list }
 
@@ -24,7 +35,11 @@ val owner : t -> Person.t
 val own : t -> string -> unit
 val origin : t -> local:string -> string -> string option
 val person : t -> string -> Person.t option
+
+(** The session's person of this name, enlisted as a guest when new: how a member of the roster shows in presence,
+    comments and layouts. *)
+val welcome : t -> Person.Name.t -> Person.t
 val remote : t -> Origin.t option
 
 val serve :
-  t -> local:string -> ?vouched:Person.t -> request -> Lwt_io.input_channel -> Lwt_io.output_channel -> unit Lwt.t
+  t -> local:string -> ?vouched:Person.t -> ?door:door -> request -> Lwt_io.input_channel -> Lwt_io.output_channel -> unit Lwt.t

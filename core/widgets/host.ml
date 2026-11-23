@@ -24,7 +24,7 @@ type course = Still | Moved
 (** Where a widget file comes from: the project's [widgets/], or a workspace pack, by the pack's name. *)
 type origin = Project | Pack of string
 
-type workspace = { starters : string list; config : string; mode : Protocol.stack_mode }
+type workspace = { starters : string list; config : string; mode : Protocol.stack_mode; viewers : unit -> Layers.Stack.viewer list }
 
 type preview = {
   path : string;
@@ -75,8 +75,8 @@ type t = {
   rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
   workspace : workspace;
-  stacked : (string * stacked ref) list;  (** Each starter pack's stack, the default first. *)
-  requested : (string, unit) Hashtbl.t;  (** The other starters some compositor has shown, built from then on. *)
+  mutable stacked : ((string * Layers.Stack.viewer) * stacked ref) list;  (** Each starter pack's stack for each viewer, the default pack's owner's first. *)
+  requested : (string, unit) Hashtbl.t;  (** The other starters' and viewers' programs some compositor has shown, built from then on. *)
   poked : unit Lwt_condition.t;  (** Signalled when a layer's file changed through the core. *)
   woken : unit Lwt_condition.t;  (** Signalled when what [workspace.context] says changed. *)
 }
@@ -89,16 +89,24 @@ type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience
 
 let starter_module pack = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' pack))
 
-let wanted (t : t) pack =
-  Some pack = List.nth_opt t.workspace.starters 0
-  || Hashtbl.mem t.requested pack
+let wanted (t : t) (pack, viewer) =
+  let key = pack ^ "/" ^ Layers.Stack.suffix viewer in
+  let names =
+    match viewer with
+    | Layers.Stack.Owner -> [ starter_module pack; starter_module pack ^ "Workspace" ]
+    | Member _ -> [ starter_module pack ^ "Workspace" ^ Layers.Stack.suffix viewer ]
+  in
+  (Some pack = List.nth_opt t.workspace.starters 0 && viewer = Layers.Stack.Owner)
+  || Hashtbl.mem t.requested key
   ||
-  let shown = List.exists (fun name -> Display.shown t.display (Widget_id name) = Shown) [ starter_module pack; starter_module pack ^ "Workspace" ] in
-  if shown then Hashtbl.replace t.requested pack ();
+  let shown = List.exists (fun name -> Display.shown t.display (Widget_id name) = Shown) names in
+  if shown then Hashtbl.replace t.requested key ();
   shown
 
 let last_good_file (workspace : workspace) pack =
   if Some pack = List.nth_opt workspace.starters 0 then "stack.json" else "stack-" ^ pack ^ ".json"
+
+let fresh_stack last_good = { found = None; standing = Partial; states = []; context = `Null; generation = -1; last_good }
 
 let create log ~hub ~project ~session ~packs ~display ~workspace =
   {
@@ -107,21 +115,14 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
     stacked =
       List.map
         (fun pack ->
-          ( pack,
+          ( (pack, Layers.Stack.Owner),
             ref
-              {
-                found = None;
-                standing = Partial;
-                states = [];
-                context = `Null;
-                generation = -1;
-                last_good =
-                  Option.bind
+              (fresh_stack
+                 (Option.bind
                     (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "os"; "last-good"; last_good_file workspace pack ]) In_channel.input_all with
                     | text -> ( match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
                     | exception Sys_error _ -> None)
-                    Layers.Stack.of_json;
-              } ))
+                    Layers.Stack.of_json)) ))
         workspace.starters;
     poked = Lwt_condition.create ();
     woken = Lwt_condition.create ();
@@ -245,10 +246,13 @@ let data bus source =
   | _ when source = "workspace.context" ->
       let (Protocol.Widget_id name) = bus.widget in
       Option.map
-        (fun stacked -> !stacked.context)
-        (Option.fold ~none:(List.nth_opt bus.host.stacked 0) ~some:(fun pack -> List.find_opt (fun (starter, _) -> starter = pack) bus.host.stacked)
-           (Hashtbl.find_opt bus.host.packed name)
-        |> Option.map snd)
+        (fun (_, stacked) -> !stacked.context)
+        (match List.find_opt (fun (_, stacked) -> Option.map Layers.Stack.surface !stacked.found = Some name) bus.host.stacked with
+        | Some found -> Some found
+        | None ->
+            Option.fold ~none:(List.nth_opt bus.host.stacked 0)
+              ~some:(fun pack -> List.find_opt (fun ((starter, viewer), _) -> starter = pack && viewer = Layers.Stack.Owner) bus.host.stacked)
+              (Hashtbl.find_opt bus.host.packed name))
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
@@ -545,7 +549,7 @@ let candidate (t : t) name modules =
     ~some:(fun chord -> Lwt.return_error (Protocol.Layer_binds_system_key { chord = Layers.Desktop.chord_text chord }))
     (Layers.Desktop.system_binding desktop)
 
-let restack_pack (t : t) (pack, stacked) =
+let restack_pack (t : t) ((pack, viewer), stacked) =
   let open Lwt.Syntax in
   let report : Protocol.layer_failure -> string = function
     | Layer_broken { failure = Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Misshaped { report } } -> report
@@ -556,7 +560,7 @@ let restack_pack (t : t) (pack, stacked) =
   let module_name = starter_module pack in
   let discovered =
     Option.map
-      (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack; starter })
+      (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack; starter; viewer })
       (List.find_opt Sys.file_exists (List.map (fun packs -> List.fold_left Filename.concat packs [ pack; module_name ^ ".elm" ]) t.packs))
   in
   match discovered with
@@ -604,9 +608,9 @@ let restack_pack (t : t) (pack, stacked) =
           (match outcome with
           | Built _ -> (
               append t (Workspace_built { stack = Layers.Stack.entries stack layers; mode });
-              match mode with
-              | Safe_stack -> ()
-              | Full_stack -> (
+              match (mode, viewer) with
+              | Safe_stack, _ | Full_stack, Layers.Stack.Member _ -> ()
+              | Full_stack, Layers.Stack.Owner -> (
                   let folder = List.fold_left Filename.concat t.project [ ".teaide"; "os"; "last-good" ] in
                   let rec made dir =
                     if not (Sys.file_exists dir) then begin
@@ -667,7 +671,7 @@ let run (t : t) =
         (List.filter
            (fun (name, _, origin) ->
              match origin with
-             | Pack pack when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t pack
+             | Pack pack when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t (pack, Layers.Stack.Owner)
              | Pack _ | Project -> true)
            (List.concat_map
               (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
@@ -842,7 +846,14 @@ let run (t : t) =
     Lwt.bind (Lwt.pick [ Lwt_unix.sleep 0.1; Lwt_condition.wait t.poked ]) (fun () ->
         Lwt.bind
           (Lwt.catch
-             (fun () -> Lwt_mutex.with_lock t.lock (fun () -> Lwt_list.iter_s (restack_pack t) (List.filter (fun (pack, _) -> wanted t pack) t.stacked)))
+             (fun () ->
+               Lwt_mutex.with_lock t.lock (fun () ->
+                   let keys = List.concat_map (fun pack -> List.map (fun viewer -> (pack, viewer)) (Layers.Stack.Owner :: t.workspace.viewers ())) t.workspace.starters in
+                   let wanted_now = List.filter (wanted t) keys in
+                   List.iter
+                     (fun key -> if not (List.mem_assoc key t.stacked) then t.stacked <- t.stacked @ [ (key, ref (fresh_stack None)) ])
+                     wanted_now;
+                   Lwt_list.iter_s (restack_pack t) (List.filter (fun (key, _) -> List.mem key wanted_now) t.stacked)))
              (fun exn ->
                Telemetry.Log.write Error "workspace.restack_failed" [ ("teaide.report", `String (Printexc.to_string exn)) ];
                Lwt.return_unit))
@@ -962,7 +973,7 @@ let preview (t : t) ~scope ~source =
       match Option.bind (List.nth_opt t.stacked 0) (fun (_, stacked) -> !stacked.found) with
       | None -> Lwt.return_error (`Preview No_stack)
       | Some stack -> (
-          match Layers.Stack.target { config = t.workspace.config; project = t.project; pack = stack.pack; starter = stack.starter.path } scope with
+          match Layers.Stack.target { config = t.workspace.config; project = t.project; pack = stack.pack; starter = stack.starter.path; viewer = stack.viewer } scope with
           | Error (`Stack (Layers.Stack.Not_proposable scope)) -> Lwt.return_error (`Preview (Unproposable scope))
           | Error (`Stack (Layers.Stack.Starter_unreadable _ | Layers.Stack.Unsettled _)) -> Lwt.return_error (`Preview No_stack)
           | Ok path ->

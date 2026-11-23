@@ -5,9 +5,11 @@ type command =
   | Start of { target : Protocol.target; text : Threads.Text.t }
   | Reply of { thread : Protocol.comment_id; text : Threads.Text.t }
   | Resolve of Protocol.comment_id
-  | Invite of Person.Name.t
+  | Invite of { name : Person.Name.t; role : Protocol.team_role option; hours : int option }
+  | Revoke of string  (** An invite's id. *)
   | Converse of Protocol.command  (** A conversation command, which the conversations' owner reads further. *)
 
-val parse : Workspace.t -> string -> (command, Protocol.problem) result
+(** The command as it came, and what the feed reads in it. *)
+val parse : Workspace.t -> string -> (Protocol.command * command, Protocol.problem) result
 val carried : Protocol.event -> Protocol.event option
 val frame : Protocol.inbound -> string

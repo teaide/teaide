@@ -1,7 +1,9 @@
 type layer = { scope : Protocol.layer_scope; path : string; module_name : string; source : string }
+type viewer = Owner | Member of { handle : string; layer : string option }
 
 type t = {
   pack : string;
+  viewer : viewer;
   starter : layer;
   layers : layer list;
   helpers : layer list;
@@ -9,7 +11,7 @@ type t = {
   locks : Yojson.Safe.t Settings.t;
 }
 
-type places = { config : string; project : string; pack : string; starter : string }
+type places = { config : string; project : string; pack : string; starter : string; viewer : viewer }
 
 type error =
   | Starter_unreadable of { path : string; report : string }
@@ -34,11 +36,22 @@ let config () =
 
 let person ~config = Filename.concat config "workspace"
 
+let folder ~config = function
+  | Owner -> person ~config
+  | Member { handle; _ } -> List.fold_left Filename.concat config [ "people"; handle; "workspace" ]
+
+let suffix = function
+  | Owner -> ""
+  | Member { handle; _ } -> String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' handle))
+
 let project_id project =
   let real = match Unix.realpath project with real -> real | exception Unix.Unix_error _ -> project in
   Filename.basename real ^ "-" ^ String.sub (Digest.to_hex (Digest.string real)) 0 8
 
-let here places = List.fold_left Filename.concat places.config [ "projects"; project_id places.project ]
+let here places =
+  match places.viewer with
+  | Owner -> List.fold_left Filename.concat places.config [ "projects"; project_id places.project ]
+  | Member { handle; _ } -> List.fold_left Filename.concat places.config [ "people"; handle; "projects"; project_id places.project ]
 let project_folder places = List.fold_left Filename.concat places.project [ ".teaide"; "workspace" ]
 
 let rank : Protocol.layer_scope -> int = function
@@ -103,10 +116,13 @@ let discover places =
   let org_layers, org_helpers = scoped org ~main:"Org" Org_scope in
   let teams = modules (Filename.concat org "teams") (fun name -> Protocol.Team_scope { name }) in
   let role =
-    Option.bind (read (Filename.concat places.config "profile.json")) (fun text ->
-        match Yojson.Safe.Util.(to_string_option (member "role" (Yojson.Safe.from_string text))) with
-        | Some name -> Some name
-        | None | (exception Yojson.Json_error _) | (exception Yojson.Safe.Util.Type_error _) -> None)
+    match places.viewer with
+    | Member { layer; _ } -> layer
+    | Owner ->
+        Option.bind (read (Filename.concat places.config "profile.json")) (fun text ->
+            match Yojson.Safe.Util.(to_string_option (member "role" (Yojson.Safe.from_string text))) with
+            | Some name -> Some name
+            | None | (exception Yojson.Json_error _) | (exception Yojson.Safe.Util.Type_error _) -> None)
   in
   let roles =
     Option.fold ~none:[]
@@ -115,7 +131,7 @@ let discover places =
   in
   let project_layers, project_helpers = scoped (project_folder places) ~main:"Project" Project_scope in
   let person_layers, person_helpers =
-    let layers, helpers = scoped (person ~config:places.config) ~main:"Personal" Person_scope in
+    let layers, helpers = scoped (folder ~config:places.config places.viewer) ~main:"Personal" Person_scope in
     let starter_module = Filename.remove_extension (Filename.basename places.starter) in
     let saved = "saved from your arrangement as code" in
     let mentions text =
@@ -137,7 +153,7 @@ let discover places =
       (Ok Settings.empty)
       (List.map
          (fun folder -> Filename.concat folder "settings.json")
-         [ Filename.dirname places.starter; org; project_folder places; person ~config:places.config; here places ])
+         [ Filename.dirname places.starter; org; project_folder places; folder ~config:places.config places.viewer; here places ])
   in
   let locks =
     let path = Filename.concat org "policy.json" in
@@ -153,6 +169,7 @@ let discover places =
             (fun locks ->
               {
                 pack = places.pack;
+                viewer = places.viewer;
                 starter;
                 layers = org_layers @ List.filter (fun found -> exposes_layer found.source) teams @ roles @ project_layers @ person_layers @ here_layers;
                 helpers = org_helpers @ project_helpers @ person_helpers @ here_helpers;
@@ -162,7 +179,7 @@ let discover places =
             locks))
 
 let size (t : t) = List.length t.layers
-let surface (t : t) = t.starter.module_name ^ "Workspace"
+let surface (t : t) = t.starter.module_name ^ "Workspace" ^ suffix t.viewer
 
 let modules (t : t) k =
   let included = List.filteri (fun index _ -> index < k) t.layers in
@@ -200,7 +217,7 @@ let digest (t : t) =
 let target places (scope : Protocol.layer_scope) =
   match scope with
   | Project_scope -> Ok (Filename.concat (project_folder places) "Project.elm")
-  | Person_scope -> Ok (Filename.concat (person ~config:places.config) "Personal.elm")
+  | Person_scope -> Ok (Filename.concat (folder ~config:places.config places.viewer) "Personal.elm")
   | Person_here_scope -> Ok (Filename.concat (here places) "PersonalHere.elm")
   | Starter_scope | Org_scope | Team_scope _ | Role_scope _ -> Error (`Stack (Not_proposable scope))
 
@@ -294,7 +311,9 @@ let context (t : t) (mode : Protocol.stack_mode) states =
 
 let to_json (t : t) =
   let layer layer = `Assoc [ ("scope", Protocol.layer_scope_to_json layer.scope); ("path", `String layer.path); ("module", `String layer.module_name); ("source", `String layer.source) ] in
-  `Assoc [ ("pack", `String t.pack); ("starter", layer t.starter); ("layers", `List (List.map layer t.layers)); ("helpers", `List (List.map layer t.helpers)) ]
+  `Assoc
+    ([ ("pack", `String t.pack); ("starter", layer t.starter); ("layers", `List (List.map layer t.layers)); ("helpers", `List (List.map layer t.helpers)) ]
+    @ match t.viewer with Owner -> [] | Member { handle; layer } -> [ ("viewer", `Assoc [ ("handle", `String handle); ("layer", Option.fold ~none:`Null ~some:(fun layer -> `String layer) layer) ]) ])
 
 let of_json json =
   let open Yojson.Safe.Util in
@@ -305,6 +324,12 @@ let of_json json =
   in
   let layers key = match member key json with `List items -> List.fold_right (fun item rest -> Option.bind rest (fun rest -> Option.map (fun layer -> layer :: rest) (layer item))) items (Some []) | _ -> None in
   match (member "pack" json, layer (member "starter" json), layers "layers", layers "helpers") with
-  | `String pack, Some starter, Some layers, Some helpers -> Some { pack; starter; layers; helpers; settings = Settings.empty; locks = Settings.empty }
+  | `String pack, Some starter, Some layers, Some helpers ->
+      let viewer =
+        match member "viewer" json with
+        | `Assoc _ as viewer -> ( match member "handle" viewer with `String handle -> Member { handle; layer = to_string_option (member "layer" viewer) } | _ -> Owner)
+        | _ -> Owner
+      in
+      Some { pack; viewer; starter; layers; helpers; settings = Settings.empty; locks = Settings.empty }
   | _ -> None
   | exception Type_error _ -> None

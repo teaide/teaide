@@ -1,4 +1,4 @@
-import { session, watch, online, publish, follow, invite, initial, threadsWhere, comment } from "./collab.js";
+import { session, watch, online, publish, follow, invite, revokeInvite, initial, threadsWhere, comment } from "./collab.js";
 import { el, openThreads, problemText } from "./collab-thread.js";
 
 const look = `
@@ -35,19 +35,61 @@ export const people = (host, followed) => {
   };
   const openInvite = () => {
     const name = el("cds-text-input", { "label-text": "Name", placeholder: "Who is joining?", class: "invite-name" });
+    const roles = [
+      ["guest", "Guest: reads and comments"],
+      ["member", "Member: also asks the mentor"],
+      ["builder", "Builder: also starts goals"],
+      ["approver", "Approver: also rules on the queue"],
+    ];
+    const role = el(
+      "cds-select",
+      { "label-text": "Role", value: "member", class: "invite-role" },
+      roles.map(([value, label]) => el("cds-select-item", { value, ...(value === "member" ? { selected: true } : {}) }, [label])),
+    );
+    const lifetimes = [
+      ["24", "1 day"],
+      ["72", "3 days"],
+      ["168", "7 days"],
+    ];
+    const lifetime = el(
+      "cds-select",
+      { "label-text": "Expires after", value: "72", class: "invite-hours" },
+      lifetimes.map(([value, label]) => el("cds-select-item", { value, ...(value === "72" ? { selected: true } : {}) }, [label])),
+    );
     const create = el("cds-button", { size: "sm", class: "invite-create" }, ["Create link"]);
     const result = el("div", { class: "invite-result" });
+    const live = el("div", { class: "invite-list" });
+    const listInvites = () => {
+      const now = Date.now() / 1000;
+      const rows = [...session.invites.values()].filter((invite) => invite.revoked === null && invite.expires > now);
+      live.replaceChildren(
+        ...(rows.length === 0
+          ? []
+          : [
+              el("p", { class: "collab-quote" }, ["Links that still admit:"]),
+              ...rows.map((invite) => {
+                const revoke = el("cds-button", { kind: "ghost", size: "sm", class: "invite-revoke", "data-invite": invite.invite }, ["Revoke"]);
+                revoke.addEventListener("click", () => revokeInvite(invite.invite));
+                return el("div", { class: "collab-actions invite-row", "data-invite": invite.invite, "data-person": invite.person }, [
+                  el("span", {}, [`${invite.name} · ${invite.role.tag} · until ${new Date(invite.expires * 1000).toLocaleString()}`]),
+                  revoke,
+                ]);
+              }),
+            ]),
+      );
+    };
     const modal = el("cds-modal", { open: true, size: "sm", class: "collab-modal invite-modal" }, [
       el("cds-modal-header", {}, [el("cds-modal-close-button"), el("cds-modal-label", {}, ["Collaboration"]), el("cds-modal-heading", {}, ["Invite a person"])]),
       el("cds-modal-body", {}, [
         el("div", { class: "collab-threads" }, [
-          el("div", { class: "collab-actions" }, [name, create]),
+          el("div", { class: "collab-actions" }, [name, role, lifetime, create]),
           result,
+          live,
           el("cds-inline-notification", {
             kind: "info",
             "low-contrast": true,
             "hide-close-button": true,
-            title: "The link works until the core restarts.",
+            title: "The link admits this person with this role until it expires or is revoked.",
             subtitle: "The core listens on 127.0.0.1 only: to reach it from another machine, use an SSH tunnel or Tailscale (docs/collaboration.md).",
           }),
         ]),
@@ -55,7 +97,9 @@ export const people = (host, followed) => {
     ]);
     const minted = session.minted;
     const problem = session.problems[0];
+    listInvites();
     const stop = watch(() => {
+      listInvites();
       if (session.minted !== minted && session.minted !== null)
         result.replaceChildren(
           el("p", { class: "collab-quote" }, [`Link for ${session.minted.name}:`]),
@@ -66,7 +110,7 @@ export const people = (host, followed) => {
     });
     const go = () => {
       const value = (name.value ?? "").trim();
-      if (value !== "") invite(value);
+      if (value !== "") invite(value, role.value || "member", Number(lifetime.value || "72"));
     };
     create.addEventListener("click", go);
     name.addEventListener("keydown", (event) => event.key === "Enter" && go());
@@ -108,7 +152,7 @@ export const people = (host, followed) => {
       if (tag.getAttribute("aria-label") !== title) tag.setAttribute("aria-label", title);
       tag.toggleAttribute("selected", session.following === person.person);
     }
-    inviting.hidden = session.me?.role?.tag !== "owner";
+    inviting.hidden = session.member === null ? session.me?.role?.tag !== "owner" : !session.member.rights.includes("invite");
     const leader = present.find((person) => person.person === session.following && person.who === "other");
     stopping.hidden = leader === undefined;
     if (session.following !== null && leader === undefined) follow(session.following);

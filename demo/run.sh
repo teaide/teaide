@@ -16,7 +16,11 @@
 #              Maya Chen, the team lead who approves access, on the organization's workspace (her address is printed
 #              as "Approver (Maya Chen): ..."). The replay script is demo/agents/onboarding.json (the mentor's answer,
 #              the goal of DREAM-12).
-#   --project  the same by project name: taxonomy (step 1), dream (step 2), onboarding (step 3), or kaiten, the
+#   --step 4   The shared review queue on Dream: Step 3's project and organization, one core owned by Ravi Patel
+#              (an approver), and two more people who sign in to it through the organization's identity provider
+#              (test/e2e/fixtures/idp.mjs, a local fixture): Maya Chen (approver) and Sam Okafor (builder). The policy
+#              wants two approvals, one of them Maya's (CODEOWNERS gives her every path), and never the asker's.
+#   --project  the same by project name: taxonomy (step 1), dream (step 2), onboarding (step 3), team (step 4), or kaiten, the
 #              fictional Kaiten app (demo/project) with the Kaiten demo world and every demo widget.
 #   --simulate runs the simulator (test/sandbox) instead of the core: its scripted goals play by themselves.
 #   --drip     adds the widgets one by one instead of all at once (in the simulator).
@@ -35,7 +39,7 @@ project=taxonomy
 drip=no
 simulate=no
 install=no
-usage="usage: demo/run.sh [--step 1|2|3] [--project taxonomy|dream|onboarding|kaiten] [--simulate] [--drip] [--install]"
+usage="usage: demo/run.sh [--step 1|2|3|4] [--project taxonomy|dream|onboarding|team|kaiten] [--simulate] [--drip] [--install]"
 while [ $# -gt 0 ]; do
   case "$1" in
     --step)
@@ -43,6 +47,7 @@ while [ $# -gt 0 ]; do
         1) project=taxonomy ;;
         2) project=dream ;;
         3) project=onboarding ;;
+        4) project=team ;;
         *) echo "$usage" >&2; exit 2 ;;
       esac
       shift 2 ;;
@@ -83,7 +88,7 @@ case "$project" in
     git -C "$work" remote add github https://github.com/taxonomy-team/taxonomy.git
     export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-taxonomy}"
     ;;
-  dream|onboarding)
+  dream|onboarding|team)
     source="$here/projects/dream"
     switch=${TEAIDE_DREAM_SWITCH:-teaide-dream}
     if [ -n "$TEAIDE_CACHE" ]; then cache=$TEAIDE_CACHE
@@ -117,6 +122,45 @@ json.dump(catalog, sys.stdout, indent=2)
 ' > "$work/.teaide/integrations.json"
     widgets="$here/widgets/dream"
     script="$here/agents/dream.json"
+    if [ "$project" = team ]; then
+      export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-dream}"
+      mkdir -p "$work/.github"
+      cp "$here/projects/dream-demo/CODEOWNERS" "$work/.github/CODEOWNERS"
+      git -C "$work" add .github/CODEOWNERS
+      git -C "$work" -c user.name="Maya Chen" -c user.email=maya@dream.dev commit -qm "Name who reviews what (CODEOWNERS)"
+      # The demo world's repository, so the shared queue reads its agents' pull requests
+      git -C "$work" remote add github https://github.com/taxonomy-team/taxonomy.git
+      python3 - "$work/.teaide/integrations.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+catalog = json.load(open(path))
+for entry in catalog["integrations"]:
+    if entry["name"] == "github":
+        entry.update({"use": "live", "needs": [], "live": {"transport": "stdio", "command": "teaide-mcp", "args": ["github"], "env": {}}})
+json.dump(catalog, open(path, "w"), indent=2)
+PY
+      team="$work-team"
+      mkdir -p "$team/ravi/people/maya-chen/workspace"
+      cp -R "$here/org/dream" "$team/ravi/org"
+      python3 - "$team/ravi/org/policy.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+policy = json.load(open(path))
+policy["review"] = [{"approvals": 1}, {"owned_by": "@maya-chen", "approvals": 2}, {"independent": True}]
+json.dump(policy, open(path, "w"), indent=2)
+PY
+      git -C "$team/ravi/org" init -q
+      git -C "$team/ravi/org" add -A
+      git -C "$team/ravi/org" -c user.name="Maya Chen" -c user.email=maya@dream.dev commit -qm "The Dream team's workspace, with its review policy"
+      printf '{"person":"ravi-patel","role":"Backend","team":"web"}\n' > "$team/ravi/profile.json"
+      cp "$here/org/team/MayaPersonal.elm" "$team/ravi/people/maya-chen/workspace/Personal.elm"
+      idp_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+      client_secret=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+      printf '{"issuer":"http://127.0.0.1:%s","client_id":"teaide","groups_claim":"groups","roles":{"dream-approvers":"approver","dream-builders":"builder","dream-staff":"member"}}\n' "$idp_port" > "$team/ravi/org/sso.json"
+      (umask 077 && mkdir -p "$work/.teaide/team/secrets" && printf '%s' "$client_secret" > "$work/.teaide/team/secrets/sso-client")
+      node "$root/test/e2e/fixtures/idp.mjs" "$idp_port" "$client_secret" "$here/org/team/idp-people.json" &
+      idp=$!
+    fi
     if [ "$project" = onboarding ]; then
       script="$here/agents/onboarding.json"
       export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-dream}"
@@ -169,6 +213,12 @@ for folder in $widgets; do
 done
 if [ "$simulate" = yes ]; then
   exec "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www"
+fi
+if [ "$project" = team ]; then
+  trap 'kill $idp 2>/dev/null' EXIT INT TERM
+  TEAIDE_TEAM_STORE=file TEAIDE_CONFIG="$team/ravi" TEAIDE_NAME="Ravi Patel" TEAIDE_QUEUE_EVERY=10 "$root/_build/default/core/bin/main.exe" "$work" --shell "$root/_build/default/shell/www" --packs "$root/packs" \
+    | awk '/^TeaIDE: /{ origin = $2; sub(/\/\?token=.*$/, "", origin); sub(/^TeaIDE: /, "TeaIDE (Ravi Patel, owner): "); print; print "Maya Chen (approver) and Sam Okafor (builder): open " origin "/sso/start in another browser profile each, then Sign in as them"; fflush(); next } { print; fflush() }'
+  exit $?
 fi
 if [ "$project" = onboarding ]; then
   TEAIDE_CONFIG="$team/maya" TEAIDE_NAME="Maya Chen" "$root/_build/default/core/bin/main.exe" "$team/org" --shell "$root/_build/default/shell/www" --packs "$root/packs" \
