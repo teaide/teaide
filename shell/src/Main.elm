@@ -595,24 +595,32 @@ main =
                         Start.NoGoal ->
                             False
 
-                unseen =
-                    List.any (\row -> not (List.any (\( id, _ ) -> id == row.id) after.start.seen)) after.threads.rows
+                known =
+                    let
+                        session =
+                            after.start
+
+                        fresh =
+                            List.filterMap (\row -> if List.any (\( id, _ ) -> id == row.id) session.seen then Nothing else Just ( row.id, row.turns )) after.threads.rows
+                    in
+                    if List.isEmpty fresh then
+                        after
+
+                    else
+                        { after | start = { session | seen = session.seen ++ fresh } }
             in
-            if not (revealing || arrived || unseen) then
-                ( after, issued )
+            if not (revealing || arrived) then
+                ( known, issued )
 
             else
-                case startNow after of
+                case startNow known of
                     Nothing ->
-                        ( after, issued )
+                        ( known, issued )
 
                     Just now ->
                         let
                             session =
-                                after.start
-
-                            seen =
-                                session.seen ++ List.filterMap (\row -> if List.any (\( id, _ ) -> id == row.id) session.seen then Nothing else Just ( row.id, row.turns )) after.threads.rows
+                                known.start
 
                             shown =
                                 case ( revealing, Code.revealed after.code ) of
@@ -630,7 +638,7 @@ main =
                                     Nothing
 
                             stood =
-                                { after | start = { shown | seen = seen, awaiting = if arrived then Start.NoGoal else shown.awaiting } }
+                                { known | start = { shown | awaiting = if arrived then Start.NoGoal else shown.awaiting } }
                         in
                         case pinned of
                             Just key ->
