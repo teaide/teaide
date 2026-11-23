@@ -32,15 +32,6 @@ type refusal =
   | Bad_author of Chat.Author.refusal
   | Unknown_tag of { field : string; tag : string }
 
-let register = function
-  | Title _ -> "title"
-  | Body _ -> "body"
-  | Status _ -> "status"
-  | Assignee _ -> "assignee"
-  | Labels _ -> "labels"
-  | Columns _ -> "columns"
-  | Card { issue; _ } -> "card:" ^ Chat.Ulid.to_string issue
-
 let category_of_string = function "done" -> Done | "in_progress" | "indeterminate" -> In_progress | _ -> To_do
 let category_to_string = function To_do -> "to_do" | In_progress -> "in_progress" | Done -> "done"
 let source_to_string = function Jira -> "jira" | Notion -> "notion"

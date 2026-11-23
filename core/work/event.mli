@@ -52,7 +52,6 @@ type refusal =
   | Bad_author of Chat.Author.refusal
   | Unknown_tag of { field : string; tag : string }
 
-val register : field -> string
 val category_of_string : string -> category
 val category_to_string : category -> string
 val source_to_string : source -> string

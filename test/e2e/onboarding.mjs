@@ -269,12 +269,14 @@ for (let round = 0; round < 40 && !accepted; round++) {
   if (now === "consent") {
     await sam.locator("#queue cds-modal-footer-button", { hasText: "Allow once" }).first().click();
     consented = true;
+    mark("goal started");
   } else if (now === "diff") {
     check("the change holds the route and its expect test", /users/.test(await text(sam, "#queue")));
     await shoot(sam, "change");
     await sam.evaluate(() => document.activeElement?.blur());
     await sam.keyboard.press("a");
     accepted = true;
+    mark("change accepted");
   }
   await sam.waitForTimeout(500);
 }
@@ -282,7 +284,6 @@ await sam.keyboard.press("Escape");
 check("starting a goal from a widget asks the person first", consented);
 const goal = logged("goal.created").find((event) => /^DREAM-12/.test(event.payload.text));
 check("the goal is DREAM-12 with the issue as its text", !!goal, JSON.stringify(logged("goal.created").map((event) => event.payload.text.slice(0, 60))));
-mark("goal started");
 check("the change was accepted", accepted);
 const merged = await until(async () => logged("diff.merged")[0], 120000);
 check("the accepted change is merged into the goal branch", !!merged, JSON.stringify(merged?.payload));

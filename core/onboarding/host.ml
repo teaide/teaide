@@ -20,21 +20,19 @@ let failed code fields = Error (`Assoc (("code", `String code) :: fields))
 
 let import t =
   let inbox = Filename.concat t.folder "imports" in
-  let fresh path =
+  let changed path =
     match Unix.stat path with
-    | exception Unix.Unix_error _ -> false
-    | { st_mtime; _ } when Seen.find_opt path t.imports = Some st_mtime -> false
-    | { st_mtime; _ } ->
-        t.imports <- Seen.add path st_mtime t.imports;
-        true
+    | exception Unix.Unix_error _ -> None
+    | { st_mtime; _ } when Seen.find_opt path t.imports = Some st_mtime -> None
+    | { st_mtime; _ } -> Some st_mtime
   in
   let listed folder = match Sys.readdir folder with names -> List.sort String.compare (Array.to_list names) | exception Sys_error _ -> [] in
   let jira =
     List.filter_map
       (fun name ->
         let path = List.fold_left Filename.concat inbox [ "jira"; name ] in
-        if Filename.extension name <> ".json" || not (fresh path) then None
-        else
+        Option.bind (if Filename.extension name = ".json" then changed path else None) (fun stamp ->
+          t.imports <- Seen.add path stamp t.imports;
           match Yojson.Safe.from_file path with
           | exception (Sys_error _ | Yojson.Json_error _) -> None
           | json -> (
@@ -46,7 +44,7 @@ let import t =
                   | events ->
                       Result.fold ~error:(fun (`Store _) -> None)
                         ~ok:(fun () -> Some (Protocol.Work_imported { source = "jira"; path = "imports/jira/" ^ name; objects = imported.issues; links = imported.links }))
-                        (Work.Store.record t.store events))))
+                        (Work.Store.record t.store events)))))
       (listed (Filename.concat inbox "jira"))
   in
   let notion =
