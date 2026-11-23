@@ -5,7 +5,8 @@
 // keeps its state (undo, selection, scroll, language server, terminal session). A surface whose slot is gone or hidden
 // is hidden, not destroyed. Positions are written in the same frame: in the ResizeObserver's callback when a slot
 // resizes (a sash drag), and in a microtask after Elm adds, moves or hides slots.
-// A pointer or the focus entering a surface says `surface-focus` {surface} on the layer (a tiled centre focuses that
+// A pointer pressed in a surface says `surface-focus` {surface} on the layer (not the focus moving there: an element
+// that takes the focus back by itself must not move the person) (a tiled centre focuses that
 // tile); `focus(key)` puts the keyboard's focus into a surface once it is placed: the editor's text, the terminal's
 // input, else the surface itself.
 // <x-float> is a view floating over the workbench: its header moves it and its grip resizes it at frame rate, and
@@ -99,7 +100,6 @@ customElements.define(
             this.dispatchEvent(new CustomEvent("surface-focus", { detail: { surface: surface.dataset.surface }, bubbles: true }));
         };
         this.addEventListener("pointerdown", this.telling, true);
-        this.addEventListener("focusin", this.telling, true);
       }
       this.watching ??= new MutationObserver(() => globalThis.TeaideLayer.schedule());
       this.watching.observe(this, { childList: true });

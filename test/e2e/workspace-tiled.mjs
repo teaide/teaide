@@ -258,7 +258,7 @@ await page.keyboard.press("Alt+ArrowRight");
 check("⌘; ⌥→ moves the master's edge right, and ⌥→ again within the leader's moment moves it again", await settled((before) => (document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0) >= before + 60, before, 5000), `${before} → ${await masterWidth()}`);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(500);
-check("each keyboard resize commits its sizes once", commitsSince(resizing).filter((frame) => frame.payload.includes('"resized"')).length === 2, `${commitsSince(resizing).length} commits`);
+check("each keyboard resize commits its sizes once", commitsSince(resizing).filter((frame) => frame.payload.includes('"resized"')).length === 2, commitsSince(resizing).map((frame) => frame.payload.slice(0, 160)).join(" | "));
 await lead("t");
 check("⌘; T opens a new terminal in a new tile", await settled(() => !!document.querySelector('.wb-tiles .wb-tile[data-tile="view:terminal~2"]') && !!document.querySelector('.wb-layer > [data-surface="view:terminal~2"] x-terminal'), null, 10000), JSON.stringify(await state()));
 check("the new terminal starts its own shell", await settled(() => true, null, 100).then(async () => {
@@ -280,25 +280,48 @@ await shoot("agents-1440");
 await lead("1");
 await settled(() => document.querySelector(".wb-tiles")?.dataset.space === "1", null, 5000);
 const orderOn1 = (await state()).tiles.join(",");
-await page.locator(`${tileSel("view:terminal")} .wb-tile-bar`).click();
+await page.locator(`${tileSel("view:explorer")} .wb-tile-bar`).click();
+await page.evaluate(() => {
+  window.focusLog = [];
+  document.addEventListener("surface-focus", (event) => window.focusLog.push(event.detail.surface), true);
+});
+const sending = sent.length;
 await lead("Shift+3");
-check("⌘; ⇧3 sends the focused tile to workspace 3", await settled(() => !document.querySelector('.wb-tiles .wb-tile[data-tile="view:terminal"]') && /3/.test(document.querySelector('.wb-tag[data-space="3"]')?.textContent ?? ""), null, 5000), JSON.stringify(await state()));
+await page.waitForTimeout(500);
+console.log("surface-focus after the send:", await page.evaluate(() => window.focusLog.join(",")), commitsSince(sending).map((frame) => frame.payload.slice(0, 300)).join(" | "));
+check("⌘; ⇧3 sends the focused tile to workspace 3 and the person stays", await settled(() => !document.querySelector('.wb-tiles .wb-tile[data-tile="view:explorer"]') && document.querySelector(".wb-tiles")?.dataset.space === "1", null, 5000), JSON.stringify(await state()));
 await lead("3");
-check("on workspace 3 the terminal is the same element, no new shell", await settled(() => !!document.querySelector('.wb-tiles .wb-tile[data-tile="view:terminal"]'), null, 5000) && (await same()) && (await placedOver("view:terminal")) && ptySockets.length === ptyBefore + 1);
+check("on workspace 3 the Explorer is there and the editor and the terminal are the same elements, no new shell", await settled(() => !!document.querySelector('.wb-tiles .wb-tile[data-tile="view:explorer"]'), null, 5000) && (await same()) && ptySockets.length === ptyBefore + 1);
 await lead("Shift+1");
 await lead("1");
-check("sent back, the workspace is as it was", await settled((order) => [...document.querySelectorAll(".wb-tiles .wb-tile")].map((tile) => tile.dataset.tile).join(",") === order && document.querySelector(".wb-tile-focused")?.dataset.tile === "view:terminal", orderOn1, 5000), `${orderOn1} → ${(await state()).tiles.join(",")}`);
+check("sent back, the workspace is as it was, the tile focused", await settled((order) => [...document.querySelectorAll(".wb-tiles .wb-tile")].map((tile) => tile.dataset.tile).join(",") === order && document.querySelector(".wb-tile-focused")?.dataset.tile === "view:explorer", orderOn1, 5000), `${orderOn1} → ${(await state()).tiles.join(",")}`);
 
 // the mouse: a title bar onto another tile's middle swaps them; onto an edge puts it beside; onto a tag sends it
-const drag = async (from, to) => {
-  await page.locator(from).first().dragTo(page.locator(to).first(), { force: true });
+const centre = (selector, where = "middle") =>
+  page.evaluate(
+    ({ selector, where }) => {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: where === "bottom" ? box.bottom - box.height * 0.08 : box.top + box.height / 2 };
+    },
+    { selector, where },
+  );
+const drag = async (from, to, where) => {
+  const start = await centre(from);
+  const end = await centre(to, where);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 12, { steps: 3 });
+  await page.waitForTimeout(100);
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  await page.waitForTimeout(100);
+  await page.mouse.up();
   await page.waitForTimeout(300);
 };
 const swapBefore = (await state()).tiles;
-await drag(`${tileSel(swapBefore[1])} .wb-tile-bar`, `${tileSel(swapBefore[0])} .wb-tile-drop-middle`);
+await drag(`${tileSel(swapBefore[1])} .wb-tile-bar`, tileSel(swapBefore[0]));
 check("dropping a title bar on another tile's middle swaps the two", await settled((expected) => [...document.querySelectorAll(".wb-tiles .wb-tile")].map((tile) => tile.dataset.tile).join(",") === expected, [swapBefore[1], swapBefore[0], swapBefore[2]].join(","), 5000), `${swapBefore.join(",")} → ${(await state()).tiles.join(",")}`);
 const besideBefore = (await state()).tiles;
-await drag(`${tileSel(besideBefore[0])} .wb-tile-bar`, `${tileSel(besideBefore[2])} .wb-tile-drop-bottom`);
+await drag(`${tileSel(besideBefore[0])} .wb-tile-bar`, tileSel(besideBefore[2]), "bottom");
 check("dropping it on a tile's bottom edge puts it after that tile", await settled((expected) => [...document.querySelectorAll(".wb-tiles .wb-tile")].map((tile) => tile.dataset.tile).join(",") === expected, [besideBefore[1], besideBefore[2], besideBefore[0]].join(","), 5000), `${besideBefore.join(",")} → ${(await state()).tiles.join(",")}`);
 check("after the mouse moved the tiles the native elements are the same", await same());
 await drag(`${tileSel("view:explorer")} .wb-tile-bar`, '.wb-tag[data-space="4"]');
@@ -344,6 +367,7 @@ const longTasks = await page.evaluate(() => window.longTasks);
 console.log(`gap drag: frame interval p50 ${percentile(intervals, 0.5)?.toFixed(2)} ms, p95 ${percentile(intervals, 0.95)?.toFixed(2)} ms over ${intervals.length} frames; long tasks ${longTasks.length}`);
 check("nothing reaches the core while a gap moves", duringDrag.length === 0, duringDrag.map((frame) => frame.payload.slice(0, 80)).join(" | "));
 check("letting go of the gap commits once", dragCommits.length === 1, `${dragCommits.length} commits`);
+console.log("gap", JSON.stringify(gap), dragCommits.map((frame) => frame.payload.slice(150, 400)).join(" | "));
 check("no long task while dragging a gap", longTasks.length === 0, longTasks.map((duration) => duration.toFixed(0)).join(", "));
 budget("gap drag frame interval p95 (120 Hz: 8.3 ms a frame)", percentile(intervals, 0.95), 10);
 const draggedWidth = await masterWidth();
@@ -378,16 +402,18 @@ check("the status line counts what waits", await settled(() => /^[1-9]\d* needs?
 await lead("1");
 check("on another workspace, the question is an actionable toast over the tiles", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 await shoot("decision-toast-1440");
-await lead("2");
-await answer.first().click();
-check("answering in the agent tile answers the agent", await settled(() => true, null, 100).then(async () => {
+await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
+check("the toast's Review opens the queue on the question", await settled(() => /both routes/.test(document.querySelector("#queue")?.innerText ?? ""), null, 5000));
+await page.locator("#queue :is(cds-button, button)", { hasText: "Yes, both routes" }).first().click();
+check("answering in the queue answers the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 50; tries++) {
     if (logged("decision.answered").some((line) => line.includes("Yes, both routes"))) return true;
     await page.waitForTimeout(200);
   }
   return false;
 }));
-await lead("1");
+await page.keyboard.press("Escape");
+await settled(() => !document.querySelector("#queue"), null, 5000);
 check("the agent's change lands on the Agents workspace as a review tile and marks its tag", await settled(() => !!document.querySelector('.wb-tag[data-space="2"] .wb-tag-urgent'), null, 120000), await page.locator('[data-status="spaces"]').innerText());
 check("the person stays where they were", (await state()).space === "1");
 await shoot("urgent-1440");
@@ -452,8 +478,8 @@ check("the palette switches back to the Tiled pack, its tiling kept", await sett
 // a phone: one tile at a time with a switcher
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
 phone.on("pageerror", (e) => errors.push(`phone: ${e}`));
-await phone.goto(`${tiled}&form=phone`);
-check("on a phone the tiled pack shows one tile at a time with a switcher", await phone.waitForFunction(() => document.querySelectorAll(".wb-tiles .wb-tile").length === 1 && document.querySelectorAll(".wb-tile-switcher cds-tab").length >= 2, null, { timeout: 60000 }).then(() => true, () => false));
+await phone.goto(`${tiled}&form=phone&arrangement=workbench`);
+check("on a phone asked for the workbench, the tiled pack shows one tile at a time with a switcher", await phone.waitForFunction(() => document.querySelectorAll(".wb-tiles .wb-tile").length === 1 && document.querySelectorAll(".wb-tile-switcher cds-tab").length >= 2, null, { timeout: 60000 }).then(() => true, () => false));
 check("the phone scrolls nothing sideways", await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 if (shots) await phone.screenshot({ path: join(shots, "tiled-phone-390.png") });
 await phone.close();

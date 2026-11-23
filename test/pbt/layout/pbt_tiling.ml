@@ -99,6 +99,9 @@ let harness =
       "        14 ->";
       "            restored (saved tiling)";
       "";
+      "        16 ->";
+      "            Maybe.withDefault tiling (Maybe.map (\\from -> moveBeside from key (if at > 4 then After else Before) tiling) (focused tiling))";
+      "";
       "        _ ->";
       "            lay";
       "                (case modBy 3 at of";
@@ -203,6 +206,7 @@ let op =
         (1, map2 (fun at key -> (13, at, key)) (int_range 1 9) (oneof_list keys));
         (1, return (14, 0, ""));
         (1, map (fun at -> (15, at, "")) (int_range 0 2));
+        (2, map2 (fun at key -> (16, at, key)) (int_range 0 9) (oneof_list keys));
       ])
 
 let ops = Gen.(list_size (int_range 0 40) op)

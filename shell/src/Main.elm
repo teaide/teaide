@@ -416,19 +416,11 @@ main =
                 ( arrangedNow, commits ) =
                     Maybe.withDefault ( restored, Cmd.none ) (Maybe.map (\change -> rearranged "" [ change ] restored) arranged)
 
-                ( placedNow, placing ) =
-                    case ( before.restoring, Code.revealed before.code == Code.revealed arrangedNow.code, Code.revealed arrangedNow.code ) of
-                        ( Restored, False, Just ( _, key ) ) ->
-                            placeTile ("tab:" ++ key) arrangedNow
-
-                        _ ->
-                            ( arrangedNow, Cmd.none )
-
                 fresh =
-                    List.filter (\diff -> not (List.member diff (pendingDiffs before))) (pendingDiffs placedNow)
+                    List.filter (\diff -> not (List.member diff (pendingDiffs before))) (pendingDiffs arrangedNow)
 
                 ( stagedNow, staging ) =
-                    case ( before.restoring, fresh, Maybe.andThen (\name -> desktopOf name placedNow) (packName placedNow) ) of
+                    case ( before.restoring, fresh, Maybe.andThen (\name -> desktopOf name arrangedNow) (packName arrangedNow) ) of
                         ( Restored, _ :: _, Just desktop ) ->
                             List.foldl
                                 (\( trigger, run ) ( done, issued ) ->
@@ -443,23 +435,84 @@ main =
                                         _ ->
                                             ( done, issued )
                                 )
-                                ( placedNow, Cmd.none )
+                                ( arrangedNow, Cmd.none )
                                 desktop.rules
 
                         _ ->
-                            ( placedNow, Cmd.none )
+                            ( arrangedNow, Cmd.none )
+
+                placeTile key model =
+                    Maybe.withDefault ( model, Cmd.none )
+                        (Maybe.map
+                            (\now ->
+                                let
+                                    tiles =
+                                        model.tiles
+
+                                    here =
+                                        Tiling.current now.tiling
+
+                                    replaceable found =
+                                        Tiles.kindOf found == Just Tiles.Files || List.any (\each -> "view:" ++ each.id == found && hinting each.shows) now.desktop.views
+
+                                    hinting shows =
+                                        case shows of
+                                            Chrome.HintsView ->
+                                                True
+
+                                            _ ->
+                                                False
+
+                                    target =
+                                        case ( Tiles.kindOf key, Maybe.andThen (\found -> if replaceable found then Just found else Nothing) here.focused ) of
+                                            ( Just Tiles.Files, Just focused ) ->
+                                                Just focused
+
+                                            ( Just Tiles.Files, Nothing ) ->
+                                                List.head (List.filter replaceable here.tiles)
+
+                                            _ ->
+                                                Nothing
+                                in
+                                if Tiling.contains key now.tiling then
+                                    retiled now.scene now.tiling (Tiling.focus key now.tiling) model
+
+                                else
+                                    case ( Maybe.andThen (\space -> if space /= here.number then Just space else Nothing) (Tiles.assigned now.spaces key), tiles.opening, target ) of
+                                        ( Just space, _, _ ) ->
+                                            retiled now.scene now.tiling (Tiling.place space key now.tiling) { model | tiles = { tiles | urgent = space :: List.filter (\other -> other /= space) tiles.urgent } }
+
+                                        ( Nothing, Tiles.Spawning, _ ) ->
+                                            retiled now.scene now.tiling (Tiling.insert key now.tiling) { model | tiles = { tiles | opening = Tiles.Reusing } }
+
+                                        ( Nothing, Tiles.Reusing, Just old ) ->
+                                            retiled now.scene now.tiling (Tiling.focus key (Tiling.replace old key now.tiling)) model
+
+                                        ( Nothing, Tiles.Reusing, Nothing ) ->
+                                            retiled now.scene now.tiling (Tiling.insert key now.tiling) model
+                            )
+                            (tiledNow model)
+                        )
+
+                ( placedNow, placing ) =
+                    case ( before.restoring, Code.revealed before.code == Code.revealed stagedNow.code, Code.revealed stagedNow.code ) of
+                        ( Restored, False, Just ( _, key ) ) ->
+                            placeTile ("tab:" ++ key) stagedNow
+
+                        _ ->
+                            ( stagedNow, Cmd.none )
 
                 ( committed, firings ) =
-                    case stagedNow.workspace of
+                    case placedNow.workspace of
                         Packed name ->
-                            case ( Maybe.andThen .tree (Dict.get (deskId name stagedNow) stagedNow.board.hosted), stagedNow.ruled.at == Just (layoutName stagedNow) ) of
+                            case ( Maybe.andThen .tree (Dict.get (deskId name placedNow) placedNow.board.hosted), placedNow.ruled.at == Just (layoutName placedNow) ) of
                                 ( Just _, False ) ->
-                                    Maybe.withDefault ( stagedNow, Cmd.none )
+                                    Maybe.withDefault ( placedNow, Cmd.none )
                                         (Maybe.map
                                             (\desktop ->
                                                 let
                                                     ( seen, runs ) =
-                                                        Rules.fired (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (Chrome.scene (layoutName stagedNow) stagedNow.arranged desktop))) desktop.rules stagedNow.ruled.seen
+                                                        Rules.fired (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (Chrome.scene (layoutName placedNow) placedNow.arranged desktop))) desktop.rules placedNow.ruled.seen
                                                 in
                                                 List.foldl
                                                     (\run ( model, issued ) ->
@@ -469,17 +522,17 @@ main =
                                                         in
                                                         ( next, Cmd.batch [ issued, more ] )
                                                     )
-                                                    ( { stagedNow | ruled = { seen = seen, at = Just (layoutName stagedNow) } }, Cmd.none )
+                                                    ( { placedNow | ruled = { seen = seen, at = Just (layoutName placedNow) } }, Cmd.none )
                                                     runs
                                             )
-                                            (desktopOf name stagedNow)
+                                            (desktopOf name placedNow)
                                         )
 
                                 _ ->
-                                    ( stagedNow, Cmd.none )
+                                    ( placedNow, Cmd.none )
 
                         Builtin ->
-                            ( stagedNow, Cmd.none )
+                            ( placedNow, Cmd.none )
             in
             if active == Code.activePath before.code && List.isEmpty closed then
                 ( committed, Cmd.batch [ command, restoring, commits, placing, staging, firings ] )
@@ -2144,60 +2197,6 @@ retiled current before after model =
         ]
     )
 
-
-placeTile : String -> Model -> ( Model, Cmd Msg )
-placeTile key model =
-    Maybe.withDefault ( model, Cmd.none )
-        (Maybe.map
-            (\now ->
-                let
-                    tiles =
-                        model.tiles
-
-                    here =
-                        Tiling.current now.tiling
-
-                    replaceable found =
-                        Tiles.kindOf found == Just Tiles.Files || List.any (\each -> "view:" ++ each.id == found && hinting each.shows) now.desktop.views
-
-                    hinting shows =
-                        case shows of
-                            Chrome.HintsView ->
-                                True
-
-                            _ ->
-                                False
-
-                    target =
-                        case ( Tiles.kindOf key, Maybe.andThen (\found -> if replaceable found then Just found else Nothing) here.focused ) of
-                            ( Just Tiles.Files, Just focused ) ->
-                                Just focused
-
-                            ( Just Tiles.Files, Nothing ) ->
-                                List.head (List.filter replaceable here.tiles)
-
-                            _ ->
-                                Nothing
-                in
-                if Tiling.contains key now.tiling then
-                    retiled now.scene now.tiling (Tiling.focus key now.tiling) model
-
-                else
-                    case ( Maybe.andThen (\space -> if space /= here.number then Just space else Nothing) (Tiles.assigned now.spaces key), tiles.opening, target ) of
-                        ( Just space, _, _ ) ->
-                            retiled now.scene now.tiling (Tiling.place space key now.tiling) { model | tiles = { tiles | urgent = space :: List.filter (\other -> other /= space) tiles.urgent } }
-
-                        ( Nothing, Tiles.Spawning, _ ) ->
-                            retiled now.scene now.tiling (Tiling.insert key now.tiling) { model | tiles = { tiles | opening = Tiles.Reusing } }
-
-                        ( Nothing, Tiles.Reusing, Just old ) ->
-                            retiled now.scene now.tiling (Tiling.focus key (Tiling.replace old key now.tiling)) model
-
-                        ( Nothing, Tiles.Reusing, Nothing ) ->
-                            retiled now.scene now.tiling (Tiling.insert key now.tiling) model
-            )
-            (tiledNow model)
-        )
 
 
 tiledEvent : Tiles.Event -> Model -> ( Model, Cmd Msg )

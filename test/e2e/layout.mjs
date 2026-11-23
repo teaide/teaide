@@ -14,7 +14,8 @@ import * as chrome from "./chrome.mjs";
 // is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead).
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead;
 // TEAIDE_WORKSPACE=builtin or classic-ide picks the chrome (chrome.mjs); a pack's own states (its layouts, docks,
-// review tab) come first, then the same walk as the built-in screens through the pack's chrome.
+// review tab) come first, then the same walk as the built-in screens through the pack's chrome. TEAIDE_WORKSPACE=tiled
+// walks the Tiled pack's own states (its workspaces, layouts, monocle, the leader's keys, the agents' review tile).
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const shots = process.argv[2];
@@ -407,6 +408,73 @@ const switchTo = async (name) => {
   await settled((name) => document.querySelector(".wb")?.dataset.layout === name, name, 10000);
   await frames();
 };
+
+// The Tiled pack: its workspaces and layouts, reached with the leader, as the person drives it.
+if (chrome.tiled && !mobile) {
+  const lead = async (...keys) => {
+    for (const key of keys) {
+      await page.keyboard.press(`${mod}+Semicolon`);
+      await page.keyboard.press(key);
+      await frames();
+    }
+  };
+  const space = (number) => settled((number) => document.querySelector(".wb-tiles")?.dataset.space === number, String(number), 10000);
+  await settled(() => !!document.querySelector('.wb-layer [data-surface="view:explorer"] cds-tree-node[data-branch]'), null, 60000);
+  await examine("tiled-start");
+  const parts = demo.file.split("/");
+  for (let at = 1; at <= parts.length; at++) {
+    const branch = parts.slice(0, at).join("/");
+    await page.locator(`.wb-layer [data-surface="view:explorer"] cds-tree-node[data-branch="${branch}"]`).first().click({ position: { x: 80, y: 12 } });
+    await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`) || !!document.querySelector(`.wb-tile[data-tile="tab:${branch}"]`), branch, 8000);
+  }
+  await settled((file) => !!document.querySelector(`.wb-layer [data-surface="tab:${file}"] .cm-content`), demo.file, 20000);
+  await examine("tiled-file");
+  await lead("t");
+  await settled(() => !!document.querySelector('.wb-tile[data-tile="view:terminal~2"]'), null, 10000);
+  await examine("tiled-four-tiles");
+  await lead("x");
+  for (const [key, name] of [["Space", "columns"], ["Space", "rows"], ["Space", "monocle"], ["Space", "dwindle"], ["v", "master"]]) {
+    await lead(key);
+    await examine(`tiled-${name}`);
+  }
+  await page.keyboard.press(`${mod}+Semicolon`);
+  await settled(() => !!document.querySelector(".wb-which-key"), null, 5000);
+  await examine("tiled-leader-keys");
+  await page.keyboard.press("Escape");
+  await lead("2");
+  await space(2);
+  await page.locator('.wb-layer [data-surface="view:agent"] .wb-composer-field').click();
+  await page.keyboard.type(demo.goal);
+  await page.keyboard.press("Enter");
+  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling'), null, demo.wait * 3)) await examine("tiled-agents-question");
+  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling').first();
+  if (await ruling.count()) await ruling.click();
+  if (await settled(() => [...document.querySelectorAll(".wb-tiles .wb-tile")].some((tile) => /^tab:doc:review:/.test(tile.dataset.tile)), null, demo.wait * 6)) {
+    await settled(() => !!document.querySelector(".wb-layer .wb-review-file x-diff .cm-content"), null, 10000);
+    await examine("tiled-agents-review");
+  }
+  await lead("3");
+  await space(3);
+  await page.waitForTimeout(1500);
+  await examine("tiled-screens");
+  await lead("4");
+  await space(4);
+  await page.waitForTimeout(1500);
+  await examine("tiled-checks");
+  await lead("1");
+  await page.locator("#command-centre").click();
+  await settled(() => document.activeElement?.id === "file-search", null, 5000);
+  await page.keyboard.type(">Tile");
+  await settled(() => document.querySelectorAll(".wb-palette .palette-keys").length > 0, null, 5000);
+  await examine("tiled-palette");
+  await page.keyboard.press("Escape");
+  console.log(`states: ${states.length} (${states.join(", ")})`);
+  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  const failed = results.filter((result) => !result.ok);
+  console.log(`${results.length - failed.length}/${results.length} layout checks passed`);
+  await browser.close();
+  process.exit(failed.length === 0 ? 0 : 1);
+}
 
 // A workspace pack: its layouts and the states the person reaches in them.
 if (chrome.packed && !mobile) {

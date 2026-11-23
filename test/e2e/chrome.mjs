@@ -1,12 +1,14 @@
 // The chrome a suite drives: the built-in screens (side navigation, the Code screen, the header's command line) or a
-// workspace pack (the Classic IDE pack's rail, documents, agent pane and status bar). TEAIDE_WORKSPACE=builtin or
-// TEAIDE_WORKSPACE=classic-ide asks for one in the address; unset, the shell runs its default and the suite checks that
+// workspace pack (the Classic IDE pack's rail, documents, agent pane and status bar; the Tiled pack's tiles and status
+// line). TEAIDE_WORKSPACE=builtin, classic-ide or tiled asks for one in the address; unset, the shell runs its default and the suite checks that
 // the default is what it expects. Every journey goes through what a person would use in that chrome.
 
 const shellDefault = "classic-ide";
 const asked = process.env.TEAIDE_WORKSPACE ?? "";
 export const workspace = asked === "" ? shellDefault : asked;
 export const packed = workspace !== "builtin";
+// The Tiled pack (packs/tiled) has no rail and no header: its tiles and its status line are its whole chrome.
+export const tiled = workspace === "tiled";
 export const mode = `${workspace}${asked === "" ? " (the default)" : ""}`;
 
 export const address = (url) => {
@@ -28,8 +30,8 @@ const exactly =(text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, 
 // The chrome a page drew, once it drew one: the pack's rail or the built-in side navigation. A suite that asked for
 // one and got the other stops here instead of failing every later check.
 export const drawn = async (page, timeout = 120000) => {
-  await page.waitForSelector(".wb-rail, cds-side-nav", { state: "attached", timeout });
-  const got = await page.evaluate(() => (document.querySelector(".wb-rail") ? "pack" : "builtin"));
+  await page.waitForSelector(".wb-rail, .wb-tiles, cds-side-nav", { state: "attached", timeout });
+  const got = await page.evaluate(() => (document.querySelector(".wb-rail, .wb-tiles") ? "pack" : "builtin"));
   if ((got === "pack") !== packed) throw new Error(`asked for the ${mode} workspace, the shell drew the ${got} chrome`);
 };
 

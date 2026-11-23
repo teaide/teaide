@@ -317,7 +317,17 @@ view config drawn =
                                 ]
                             )
                         , attribute "data-split" split.key
-                        , Html.Events.on "split-resized" (Decode.map (\text -> config.resized split.key (sizes text)) (Decode.at [ "detail", "sizes" ] Decode.string))
+                        , Html.Events.on "split-resized"
+                            (Decode.at [ "detail", "key" ] Decode.string
+                                |> Decode.andThen
+                                    (\key ->
+                                        if key == split.key then
+                                            Decode.map (\text -> config.resized split.key (sizes text)) (Decode.at [ "detail", "sizes" ] Decode.string)
+
+                                        else
+                                            Decode.fail "an inner split's"
+                                    )
+                            )
                         ]
                         (List.indexedMap
                             (\index ( _, part ) ->

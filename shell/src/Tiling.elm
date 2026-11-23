@@ -321,18 +321,17 @@ show at tiling =
         rebuilt at (all tiling)
 
 
-refocused : String -> Tiles -> Tiles
-refocused key tiles =
-    let
-        keys =
-            tilesOf tiles
-    in
-    Maybe.withDefault tiles (Maybe.map (\index -> listed index keys) (indexOf key keys))
-
-
 focus : String -> Tiling -> Tiling
 focus key tiling =
-    Maybe.withDefault tiling (Maybe.map (\at -> onCurrent (\space -> { space | tiles = refocused key space.tiles }) (show at tiling)) (located key tiling))
+    let
+        refocused tiles =
+            let
+                keys =
+                    tilesOf tiles
+            in
+            Maybe.withDefault tiles (Maybe.map (\index -> listed index keys) (indexOf key keys))
+    in
+    Maybe.withDefault tiling (Maybe.map (\at -> onCurrent (\space -> { space | tiles = refocused space.tiles }) (show at tiling)) (located key tiling))
 
 
 entered : String -> Space -> Space

@@ -932,23 +932,18 @@ visible viewId current arrangement =
                     Hidden
 
         Opened _ ->
-            docked viewId current arrangement
+            Maybe.withDefault Hidden
+                (Maybe.map
+                    (\place ->
+                        case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
+                            ( Shown, True ) ->
+                                Shown
 
-
-docked : String -> Scene -> Arrangement -> Visibility
-docked viewId current arrangement =
-    Maybe.withDefault Hidden
-        (Maybe.map
-            (\place ->
-                case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
-                    ( Shown, True ) ->
-                        Shown
-
-                    _ ->
-                        Hidden
-            )
-            (placeOf viewId current)
-        )
+                            _ ->
+                                Hidden
+                    )
+                    (placeOf viewId current)
+                )
 
 
 toggling : String -> Scene -> Arrangement -> List Change
@@ -1600,7 +1595,17 @@ view handlers parts arrangement current desktop =
                         , ( "kept", Arrange.kept layout.name splitKey arrangement )
                         ]
                     )
-                , Html.Events.on "split-resized" (Decode.map (\text -> arrange [ Resized splitKey (sizes text) ]) (Decode.at [ "detail", "sizes" ] Decode.string))
+                , Html.Events.on "split-resized"
+                    (Decode.at [ "detail", "key" ] Decode.string
+                        |> Decode.andThen
+                            (\key ->
+                                if key == splitKey then
+                                    Decode.map (\text -> arrange [ Resized splitKey (sizes text) ]) (Decode.at [ "detail", "sizes" ] Decode.string)
+
+                                else
+                                    Decode.fail "an inner split's"
+                            )
+                    )
                 ]
                 (List.map (\pane -> ( pane.key, Html.div [ class "wb-pane", attribute "slot" ("pane-" ++ pane.key), attribute "data-pane" pane.key ] [ pane.body ] )) panes)
 
@@ -2407,8 +2412,8 @@ view handlers parts arrangement current desktop =
                        )
                 )
                 (List.sortBy Tuple.first (surfaces ++ parts.surfaces))
-            , whichKey
             , leaderElement
+            , Html.div [ class "wb-which-key-host" ] [ whichKey ]
             ]
         , Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
             [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
