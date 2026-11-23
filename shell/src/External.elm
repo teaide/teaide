@@ -121,8 +121,6 @@ checksLine checks =
         )
 
 
-{-| The hunks of a unified patch, each with its header and the text before and after it.
--}
 hunks : String -> List { header : String, before : String, after : String }
 hunks patch =
     let
@@ -214,8 +212,6 @@ keep filter pending =
             False
 
 
-{-| The filters worth offering for a queue, with how many items each keeps: everything, TeaIDE's agents when they wait on the person, and each vendor that has a pull request waiting.
--}
 filters : Board -> List ( Filter, Int )
 filters board =
     let

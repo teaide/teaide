@@ -2292,7 +2292,12 @@ acted act model =
                     update (OpenFile path (Just line) Nothing) model
 
                 Widget.ReviewRef diff ->
-                    ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
+                    case ( model.workspace, List.filter (\( _, pending ) -> List.member (pendingKey pending) [ "diff:" ++ diff, "pull:" ++ diff ]) (List.indexedMap Tuple.pair (Board.queue model.board)) ) of
+                        ( Builtin, ( position, _ ) :: _ ) ->
+                            update (OpenQueue position) model
+
+                        _ ->
+                            ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
 
                 Widget.HostedRef name ->
                     ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )

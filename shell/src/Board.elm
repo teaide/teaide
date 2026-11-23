@@ -622,38 +622,48 @@ agentsOf goal board =
 
 queue : Board -> List Pending
 queue board =
-    List.filterMap
-        (\pending ->
+    let
+        fromGitHub pending =
             case pending of
-                Question decision ->
-                    Dict.get (decisionIdToString decision.id) board.decisions
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Question current))
+                External _ ->
+                    True
 
-                Review diff ->
-                    Dict.get (diffIdToString diff.id) board.diffs
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Review current))
+                _ ->
+                    False
 
-                Permission consent ->
-                    Dict.get (consentIdToString consent.id) board.consents
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Permission current))
+        waiting =
+            List.filterMap
+                (\pending ->
+                    case pending of
+                        Question decision ->
+                            Dict.get (decisionIdToString decision.id) board.decisions
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Question current))
 
-                Clash conflict ->
-                    Dict.get (diffIdToString conflict.diff) board.conflicts
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Clash current))
+                        Review diff ->
+                            Dict.get (diffIdToString diff.id) board.diffs
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Review current))
 
-                Proposed proposal ->
-                    Dict.get (proposalIdToString proposal.id) board.proposals
-                        |> Maybe.andThen (\current -> openOnly current.resolution (Proposed current))
+                        Permission consent ->
+                            Dict.get (consentIdToString consent.id) board.consents
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Permission current))
 
-                External pull ->
-                    Dict.get (pullIdToString pull.snapshot.pull) board.pulls
-                        |> Maybe.andThen (\current -> openOnly current.resolution (External current))
-        )
-        board.order
+                        Clash conflict ->
+                            Dict.get (diffIdToString conflict.diff) board.conflicts
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Clash current))
+
+                        Proposed proposal ->
+                            Dict.get (proposalIdToString proposal.id) board.proposals
+                                |> Maybe.andThen (\current -> openOnly current.resolution (Proposed current))
+
+                        External pull ->
+                            Dict.get (pullIdToString pull.snapshot.pull) board.pulls
+                                |> Maybe.andThen (\current -> openOnly current.resolution (External current))
+                )
+                board.order
+    in
+    List.filter (not << fromGitHub) waiting ++ List.filter fromGitHub waiting
 
 
-{-| Where a pull request stands: withdrawn once merged or closed, else settled by the latest verdict on its current revision; a comment leaves it open.
--}
 standing : Pull -> Pull
 standing pull =
     let
