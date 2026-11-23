@@ -28,6 +28,7 @@ module Widget exposing
     , Step(..)
     , Support(..)
     , Switch(..)
+    , TileSize(..)
     , Tone(..)
     , Widget
     , accordion
@@ -92,6 +93,7 @@ module Widget exposing
     , link
     , list
     , live
+    , liveTile
     , loading
     , masterDetail
     , menu
@@ -618,6 +620,22 @@ type Widget msg
     | Keyed (List { key : String, body : Widget msg })
       -- A table whose rows carry keys, as Keyed does for a column.
     | KeyedTable { columns : List String, rows : List { key : String, cells : List (Widget msg) } }
+      -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
+    | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
+
+
+{-| The size of a live tile on a start screen, in cells of its grid: small (1×1), medium (2×2), wide (4×2), large (4×4).
+-}
+type TileSize
+    = Small
+    | Medium
+    | Wide
+    | Large
+
+
+liveTile : { badge : Maybe Int, faces : List ( TileSize, List (Widget msg) ) } -> Widget msg -> Widget msg
+liveTile declared body =
+    LiveTile { badge = declared.badge, faces = List.map (\( size, frames ) -> { size = size, frames = frames }) declared.faces, body = body }
 
 
 panel : String -> List (Widget msg) -> Widget msg

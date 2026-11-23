@@ -18,7 +18,7 @@ type Action msg
     | Tell msg
 
 
-{-| What the person does to the tiles of a tiled centre (`Desktop.Tiles`): move the focus, swap the focused tile with a neighbour, move its edge, show a workspace, send the focused tile to one, make it the master, step through the tiles in order, lay the workspace out (a layout, the next one, one tile at a time, the other axis), close the focused tile, open a view in a new tile (a terminal is a new terminal each time), or open the next document in a new tile instead of the focused one (the palette opens on the prefix).
+{-| What the person does to the tiles of a tiled centre (`Desktop.Tiles`): move the focus, swap the focused tile with a neighbour, move its edge, show a workspace, send the focused tile to one, make it the master, step through the tiles in order, lay the workspace out (a layout, the next one, one tile at a time, the other axis), close the focused tile, open a view in a new tile (a terminal is a new terminal each time), or open the next document in a new tile instead of the focused one (the palette opens on the prefix); and on a start screen (`Desktop.Start`): go back to the start screen, step through the recent apps (the switcher), pin the app on screen to the start screen or unpin it, and list everything that can be pinned.
 -}
 type Arrangement
     = FocusTile Toward
@@ -35,6 +35,10 @@ type Arrangement
     | CloseTile
     | Spawn String
     | NewTile String
+    | ShowStart
+    | SwitchApp Int
+    | PinApp
+    | AllApps
 
 
 type Toward

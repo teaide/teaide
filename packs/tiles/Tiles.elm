@@ -1,0 +1,325 @@
+module Tiles exposing (Model, Msg, main, starter)
+
+{-| The Live tiles workspace pack: TeaIDE as a start screen of live tiles, the way a Metro start screen has them, drawn in Carbon. Everything the person works with is a tile in a group (the agents, what waits for review, the code, the terminal, the project's screens and widgets), each showing a live summary of its thing and flipping through recent items at the larger sizes; pressing a tile opens its thing full screen under a thin bar that goes back to Start (⌘Esc), and ⌥Tab switches between the recent apps. The person resizes, drags, groups, pins and unpins tiles; the arrangement is theirs, kept by the shell per person and device. It is a starter of the workspace program like the Classic IDE and Tiled packs: the layers of the organization, the team, the project and the person apply over `starter`. Its views reuse the Classic IDE pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets) and the project's (Search, SourceControl, TestExplorer…); a widget that declares a live tile (`Widget.liveTile`) shows its own faces, any other its automatic summary.
+-}
+
+import Action exposing (Action(..), Arrangement(..), Ref(..))
+import Bus
+import Desktop exposing (Center(..), HeaderItem(..), Indicator(..), Mark(..), Pin(..), Shown(..), Shows(..), Side(..), StatusShows(..), System(..), When(..))
+import Git
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Layer
+import Live
+import Widget exposing (TileSize(..))
+
+
+type alias Model =
+    { widgets : List Bus.Hosted
+    , budget : Bus.Budget
+    , decisions : List Bus.Decision
+    , checkout : Checkout
+    , core : Layer.Core
+    }
+
+
+{-| What the project's checkout is: not read yet, or on a branch, how far from its upstream, and the paths changed in the working tree.
+-}
+type Checkout
+    = Unread
+    | OnBranch { name : String, ahead : Int, behind : Int, changed : List String }
+
+
+type Msg
+    = GotWidgets (List Bus.Hosted)
+    | GotBudget Bus.Budget
+    | GotDecisions (List Bus.Decision)
+    | GotStatus Decode.Value
+    | GotCore Layer.Core
+
+
+main : Live.Program Model Msg (Desktop.Desktop Msg)
+main =
+    Layer.program starter []
+
+
+starter : Layer.Base Model Msg
+starter =
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], checkout = Unread, core = Layer.unknown }, Cmd.none )
+    , update = update
+    , desktop = desktop
+    , facts =
+        \model ->
+            { core = model.core
+            , agents = { running = model.budget.running, needYou = List.length model.decisions }
+            , branch =
+                case model.checkout of
+                    OnBranch on ->
+                        Just on.name
+
+                    Unread ->
+                        Nothing
+            }
+    , subscriptions =
+        \_ ->
+            Sub.batch
+                [ Bus.on Bus.widgets GotWidgets
+                , Bus.on Bus.budget GotBudget
+                , Bus.on Bus.decisions GotDecisions
+                , Git.gitStatusFeed (Encode.object []) GotStatus
+                , Layer.listen GotCore
+                ]
+    }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        GotWidgets widgets ->
+            ( { model | widgets = widgets }, Cmd.none )
+
+        GotBudget budget ->
+            ( { model | budget = budget }, Cmd.none )
+
+        GotDecisions decisions ->
+            ( { model | decisions = decisions }, Cmd.none )
+
+        GotCore core ->
+            ( { model | core = core }, Cmd.none )
+
+        GotStatus value ->
+            let
+                upstream field =
+                    Decode.oneOf [ Decode.at [ "upstream", field ] Decode.int, Decode.succeed 0 ]
+
+                read =
+                    Decode.map4 (\name ahead behind changed -> OnBranch { name = name, ahead = ahead, behind = behind, changed = changed })
+                        (Decode.field "branch" Decode.string)
+                        (upstream "ahead")
+                        (upstream "behind")
+                        (Decode.oneOf [ Decode.field "files" (Decode.list (Decode.field "path" Decode.string)), Decode.succeed [] ])
+            in
+            ( { model | checkout = Result.withDefault model.checkout (Decode.decodeValue read value) }, Cmd.none )
+
+
+desktop : Layer.Context -> Model -> Desktop.Desktop Msg
+desktop context model =
+    let
+        has name =
+            List.any (\hosted -> hosted.name == name) model.widgets
+
+        widgetOr names title text =
+            Maybe.withDefault (Drawn (Widget.column [ Widget.label title, Widget.muted text ])) (Maybe.map WidgetNamed (List.head (List.filter has names)))
+
+        waiting =
+            List.length model.decisions
+
+        screens =
+            List.filter (\hosted -> hosted.shape == Bus.Screen && hosted.built /= Bus.Broken) model.widgets
+
+        view id title icon shows =
+            { id = id, title = title, icon = icon, mark = Unmarked, shows = shows }
+
+        off =
+            List.filter (\layered -> layered.scope /= Layer.Starter && (layered.state /= Layer.On || not (List.member layered.path context.applied))) context.stack
+
+        layersFact =
+            case ( context.mode, off ) of
+                ( Layer.Safe, _ ) ->
+                    [ "Safe mode" ]
+
+                ( Layer.Full, [ layered ] ) ->
+                    [ "A layer is off: " ++ layered.path ]
+
+                ( Layer.Full, _ :: _ :: _ ) ->
+                    [ String.fromInt (List.length off) ++ " layers off" ]
+
+                ( Layer.Full, [] ) ->
+                    []
+
+        plural count one many =
+            String.fromInt count
+                ++ " "
+                ++ (if count == 1 then
+                        one
+
+                    else
+                        many
+                   )
+
+        git =
+            case model.checkout of
+                Unread ->
+                    Drawn (Widget.liveTile { badge = Nothing, faces = [] } (Widget.column [ Widget.label "Source control", Widget.skeleton 2 ]))
+
+                OnBranch on ->
+                    let
+                        travel =
+                            String.join " · "
+                                (List.filter (not << String.isEmpty)
+                                    [ if on.ahead > 0 then
+                                        "↑" ++ String.fromInt on.ahead
+
+                                      else
+                                        ""
+                                    , if on.behind > 0 then
+                                        "↓" ++ String.fromInt on.behind
+
+                                      else
+                                        ""
+                                    ]
+                                )
+
+                        changes =
+                            if List.isEmpty on.changed then
+                                "Working tree clean"
+
+                            else
+                                plural (List.length on.changed) "change" "changes"
+
+                        named path =
+                            Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
+
+                        files =
+                            List.map (\path -> Widget.row { icon = Just Widget.DocumentIcon, title = named path, detail = path, meta = "", pick = Widget.Unpicked, run = Just (Open (File path)) }) on.changed
+
+                        changedFrames =
+                            List.map (\paths -> Widget.column (Widget.label "Changed" :: List.map (\path -> Widget.muted (named path)) paths)) (List.filter (not << List.isEmpty) (List.map (\at -> List.take 3 (List.drop (3 * at) on.changed)) [ 0, 1, 2 ]))
+
+                        summary =
+                            Widget.column [ Widget.tonedStat Widget.Accent on.name changes, Widget.muted travel ]
+                    in
+                    Drawn
+                        (Widget.liveTile
+                            { badge =
+                                if List.isEmpty on.changed then
+                                    Nothing
+
+                                else
+                                    Just (List.length on.changed)
+                            , faces =
+                                [ ( Small, [ Widget.label on.name ] )
+                                , ( Medium, summary :: changedFrames )
+                                , ( Wide, summary :: changedFrames )
+                                , ( Large, [ Widget.column (summary :: List.map (\path -> Widget.muted (named path)) (List.take 8 on.changed)) ] )
+                                ]
+                            }
+                            (Widget.column
+                                (Widget.paneBar [ Widget.iconButton Widget.BranchIcon "Source control" (Show "scm") ]
+                                    :: Widget.column [ Widget.label on.name, Widget.muted (String.join " · " (List.filter (not << String.isEmpty) [ changes, travel ])) ]
+                                    :: files
+                                )
+                            )
+                        )
+
+        views =
+            [ view "explorer" "Explorer" Widget.FolderIcon (WidgetNamed "IdeExplorer")
+            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] "Find in files" "Add demo/widgets/24-Search.elm to the project's widgets/ for find and replace in files.")
+            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] "Source control" "Add a source control widget, such as demo/widgets/26-SourceControl.elm.")
+            , view "git" "Branch" Widget.BranchIcon git
+            , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
+            , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
+            , { id = "agents"
+              , title = "Waiting for you"
+              , icon = Widget.AttentionIcon
+              , mark =
+                    if waiting > 0 then
+                        Counted waiting
+
+                    else
+                        Unmarked
+              , shows = WidgetNamed "IdeReview"
+              }
+            , view "evidence" "Agent's evidence" Widget.BotIcon (System Evidence)
+            , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
+            , view "threads" "Threads" Widget.CommentIcon (System Threads)
+            , view "problems" "Problems" Widget.FailureIcon (System Problems)
+            , view "outline" "Outline" Widget.ListIcon (System Outline)
+            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] "Run and debug" "Add demo/widgets/29-Debugger.elm to debug over DAP.")
+            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] "Tests" "Add a test widget, such as TestExplorer or TestRunner.")
+            , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] "No output" "The dev server's or the build's output shows here.")
+            , view "timeline" "Timeline" Widget.HistoryIcon (widgetOr [ "Timeline" ] "Timeline" "Add demo/widgets/23-Timeline.elm for the active file's commits.")
+            , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
+            , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off.")
+            , view "gallery" "Widget gallery" Widget.DashboardIcon (Opens Gallery)
+            ]
+
+        empty =
+            { grid = Nothing, size = 0, shown = Hidden }
+
+        tile pin size =
+            { pin = pin, size = size }
+
+        firstOf names =
+            List.head (List.filter has names)
+
+        project =
+            List.filterMap identity
+                [ Maybe.map (\name -> tile (DocumentPin (Hosted name)) Large) (firstOf [ "Overview", "Home" ])
+                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Wide) (firstOf [ "PullRequestTriage", "AgentPullRequests", "GitHubWorkspace" ])
+                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Medium) (firstOf [ "SentryIssues", "SentryApp" ])
+                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Medium) (firstOf [ "ActionsRuns" ])
+                , Maybe.map (\name -> tile (DocumentPin (Hosted name)) Medium) (firstOf [ "Welcome", "FirstTasks", "Onboarding" ])
+                ]
+                ++ [ tile (ViewPin "widgets") Small, tile (ViewPin "integrations") Small, tile (DocumentPin Gallery) Small, tile (CommandPin "start-all-apps") Small ]
+
+        groups =
+            [ { name = "Agents"
+              , tiles = [ tile (ViewPin "agent") Wide, tile (ViewPin "agents") Medium, tile (ViewPin "board") Medium, tile (ViewPin "threads") Small, tile (ViewPin "evidence") Small ]
+              }
+            , { name = "Code"
+              , tiles =
+                    [ tile (ViewPin "explorer") Medium
+                    , tile (ViewPin "git") Medium
+                    , tile (ViewPin "terminal") Wide
+                    , tile (ViewPin "search") Small
+                    , tile (ViewPin "problems") Small
+                    , tile (ViewPin "tests") Small
+                    , tile (CommandPin "start-palette") Small
+                    ]
+              }
+            , { name = "Project", tiles = project }
+            ]
+
+        fact id rank icon text tip run =
+            { id = id, side = Trailing, rank = rank, shows = Fact { icon = icon, text = text, tip = tip, run = run } }
+
+        commands =
+            List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always })
+                [ ( "start-show", "Go to Start", Arrange ShowStart )
+                , ( "start-switch", "Switch to the previous app", Arrange (SwitchApp 1) )
+                , ( "start-pin", "Pin the app to Start, or unpin it", Arrange PinApp )
+                , ( "start-all-apps", "All apps: everything that can be pinned", Arrange AllApps )
+                , ( "start-palette", "Find a file or a command", Palette "" )
+                , ( "start-explorer", "Open the Explorer", Show "explorer" )
+                , ( "start-agent", "Open the agents", Show "agent" )
+                , ( "start-waiting", "Open what waits for you", Show "agents" )
+                , ( "start-terminal", "Open the terminal", Show "terminal" )
+                , ( "start-scm", "Open Source control", Show "scm" )
+                , ( "start-search", "Open Search", Show "search" )
+                , ( "start-problems", "Open Problems", Show "problems" )
+                , ( "start-tests", "Open Tests", Show "tests" )
+                , ( "start-threads", "Open the Ask threads", Show "threads" )
+                , ( "start-board", "Open the agents board", Open AgentsBoard )
+                , ( "start-review", "Open the newest change for review", Open NewestReview )
+                , ( "start-gallery", "Open the widget gallery", Open Gallery )
+                ]
+    in
+    { views = views
+    , layouts = [ { name = "Start", frame = { rail = [], foot = [], left = empty, right = empty, bottom = empty, center = Start groups } } ]
+    , status =
+        [ fact "running" 0 (Just Widget.RunningIcon) (plural model.budget.running "agent running" "agents running") "Agents at work" (Just (Show "agent"))
+        , fact "waiting" 1 (Just Widget.AttentionIcon) (String.fromInt waiting ++ " need you") "Questions, changes and calls waiting for you" (Just (Show "agents"))
+        , { id = "core", side = Trailing, rank = 2, shows = Indicator CoreConnection }
+        , { id = "bell", side = Trailing, rank = 3, shows = Indicator NoticeBell }
+        ]
+            ++ List.map (\text -> { id = "layers", side = Leading, rank = 0, shows = Fact { icon = Just Widget.AttentionIcon, text = text, tip = "The workspace program's layers: which are off, and why", run = Nothing } }) layersFact
+    , header = [ CommandCentre, ReviewQueue, NoticePanel, People, LayoutMenu ]
+    , commands = commands
+    , keys =
+        [ { chord = { key = "escape", modifiers = [ Desktop.Mod ] }, run = Arrange ShowStart, when = Always }
+        , { chord = { key = "tab", modifiers = [ Desktop.Alt ] }, run = Arrange (SwitchApp 1), when = Always }
+        , { chord = { key = "tab", modifiers = [ Desktop.Alt, Desktop.Shift ] }, run = Arrange (SwitchApp -1), when = Always }
+        ]
+    , rules = []
+    }

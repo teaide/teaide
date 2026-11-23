@@ -7,12 +7,15 @@ module Desktop exposing
     , Dock
     , Frame
     , Grid(..)
+    , Group
     , HeaderItem(..)
     , Indicator(..)
     , Kind(..)
     , Layout
     , Mark(..)
     , Modifier(..)
+    , Pin(..)
+    , Pinned
     , Rule
     , Shown(..)
     , Shows(..)
@@ -172,11 +175,35 @@ type Shown
     | Hidden
 
 
-{-| The centre: the documents it opens the first time the person comes (the last one in front), or tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them.
+{-| The centre: the documents it opens the first time the person comes (the last one in front), tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them, or a start screen: groups of live tiles, each opening its thing full screen.
 -}
 type Center
     = Documents (List Ref)
     | Tiles (List Space)
+    | Start (List Group)
+
+
+{-| A group of live tiles on a start screen: its header and its tiles in order (the start screen packs them on its grid in this order).
+-}
+type alias Group =
+    { name : String, tiles : List Pinned }
+
+
+{-| A live tile: what it is pinned to, and its size.
+-}
+type alias Pinned =
+    { pin : Pin, size : Widget.TileSize }
+
+
+{-| What a live tile is pinned to: a view of the desktop, a document, a palette command (by its id), an agent's goal (by its id), an Ask thread (by its id), or an integration (by its name).
+-}
+type Pin
+    = ViewPin String
+    | DocumentPin Ref
+    | CommandPin String
+    | AgentPin String
+    | ThreadPin String
+    | IntegrationPin String
 
 
 {-| A workspace of a tiled centre, numbered by its place (the first is 1, at most 9): its name, its layout, the tiles it starts with in order (the first is the master), and the kinds of document that open on it wherever the person is (i3's assign): a review opened while the person works on another workspace lands there and marks it.
