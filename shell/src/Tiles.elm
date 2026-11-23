@@ -89,7 +89,7 @@ type Event
     | LeaderDone
 
 
-{-| Whether the device lays tiles out or shows one at a time (a phone).
+{-| Whether tiles are laid out side by side, or shown one at a time (a phone, monocle).
 -}
 type Form
     = Wide
@@ -195,16 +195,16 @@ view config drawn =
         now =
             Tiling.current drawn.tiling
 
-        monocle =
+        laying =
             case ( drawn.form, now.layout ) of
                 ( Narrow, _ ) ->
-                    True
+                    Narrow
 
                 ( Wide, Tiling.Monocle _ _ ) ->
-                    True
+                    Narrow
 
                 ( Wide, Tiling.Tiled _ _ ) ->
-                    False
+                    Wide
 
         sizes text =
             List.filterMap
@@ -364,16 +364,12 @@ view config drawn =
                 ]
 
         body =
-            if monocle then
-                case now.focused of
-                    Just key ->
-                        Html.div [ class "wb-tiles-monocle" ] [ switcher, tile key ]
+            case laying of
+                Narrow ->
+                    Maybe.withDefault drawn.empty (Maybe.map (\key -> Html.div [ class "wb-tiles-monocle" ] [ switcher, tile key ]) now.focused)
 
-                    Nothing ->
-                        drawn.empty
-
-            else
-                Maybe.withDefault drawn.empty (Maybe.map laid (Tiling.tree drawn.tiling))
+                Wide ->
+                    Maybe.withDefault drawn.empty (Maybe.map laid (Tiling.tree drawn.tiling))
     in
     Html.Keyed.node "div"
         [ class "wb-tiles"
