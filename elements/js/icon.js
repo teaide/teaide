@@ -54,6 +54,12 @@ import warningFilled20 from "@carbon/icons/es/warning--filled/20.js";
 import informationFilled20 from "@carbon/icons/es/information--filled/20.js";
 import recentlyViewed from "@carbon/icons/es/recently-viewed/16.js";
 import pinFilled from "@carbon/icons/es/pin--filled/16.js";
+import pin16 from "@carbon/icons/es/pin/16.js";
+import apps16 from "@carbon/icons/es/apps/16.js";
+import switcher16 from "@carbon/icons/es/switcher/16.js";
+import grid16 from "@carbon/icons/es/grid/16.js";
+import help16 from "@carbon/icons/es/help/16.js";
+import chartNetwork16 from "@carbon/icons/es/chart--network/16.js";
 import recentlyViewed20 from "@carbon/icons/es/recently-viewed/20.js";
 
 import wBot16 from "@carbon/icons/es/bot/16.js";
@@ -153,6 +159,12 @@ const icons = {
   "information--filled/20": informationFilled20,
   "recently-viewed": recentlyViewed,
   "pin--filled": pinFilled,
+  "pin": pin16,
+  "apps": apps16,
+  "switcher": switcher16,
+  "grid": grid16,
+  "help": help16,
+  "chart--network": chartNetwork16,
   "recently-viewed/20": recentlyViewed20,
   "bot": wBot16,
   "debug": wDebug16,

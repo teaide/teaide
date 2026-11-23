@@ -16,6 +16,7 @@ import Debugging
 import Devices
 import Dict exposing (Dict)
 import External
+import Faces
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
@@ -25,6 +26,7 @@ import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Mobile
+import Mosaic
 import Notices
 import Palette
 import Phone
@@ -33,6 +35,7 @@ import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
 import Review
+import Start
 import Task
 import Threads
 import Tiles
@@ -269,6 +272,7 @@ type alias Model =
     , safety : Safety
     , ruled : Fired
     , tiles : Tiles.Session
+    , start : Start.Session
     }
 
 
@@ -312,6 +316,7 @@ type Msg
     | Followed { screen : String, file : Maybe String }
     | FromCode Code.Msg
     | FromTiles Tiles.Event
+    | FromStart Start.Event
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
     | ShowProblems
@@ -559,6 +564,92 @@ main =
                   }
                 , Cmd.batch [ command, restoring, commits, placing, staging, firings, send (EditorFocused { path = active }) ]
                 )
+
+        expecting msg model =
+            case msg of
+                Submitted ->
+                    case ( model.composer.mode, String.isEmpty (String.trim model.draft), startNow model ) of
+                        ( GoalMode, False, Just _ ) ->
+                            let
+                                session =
+                                    model.start
+                            in
+                            { model | start = { session | awaiting = Start.AwaitingGoal (List.length model.board.goals) } }
+
+                        _ ->
+                            model
+
+                _ ->
+                    model
+
+        followed before ( after, issued ) =
+            let
+                revealing =
+                    Code.revealed before.code /= Code.revealed after.code
+
+                arrived =
+                    case after.start.awaiting of
+                        Start.AwaitingGoal count ->
+                            List.length after.board.goals > count
+
+                        Start.NoGoal ->
+                            False
+
+                unseen =
+                    List.any (\row -> not (List.any (\( id, _ ) -> id == row.id) after.start.seen)) after.threads.rows
+            in
+            if not (revealing || arrived || unseen) then
+                ( after, issued )
+
+            else
+                case startNow after of
+                    Nothing ->
+                        ( after, issued )
+
+                    Just now ->
+                        let
+                            session =
+                                after.start
+
+                            seen =
+                                session.seen ++ List.filterMap (\row -> if List.any (\( id, _ ) -> id == row.id) session.seen then Nothing else Just ( row.id, row.turns )) after.threads.rows
+
+                            shown =
+                                case ( revealing, Code.revealed after.code ) of
+                                    ( True, Just ( _, key ) ) ->
+                                        { session | showing = Start.Showing ("tab:" ++ key), recent = ("tab:" ++ key) :: List.filter (\other -> other /= "tab:" ++ key) session.recent, listing = Start.Unlisted, menu = Start.Unmenued }
+
+                                    _ ->
+                                        session
+
+                            pinned =
+                                if arrived then
+                                    Maybe.map (\goal -> "agent:" ++ Protocol.goalIdToString goal.id) (List.head (List.reverse after.board.goals))
+
+                                else
+                                    Nothing
+
+                            stood =
+                                { after | start = { shown | seen = seen, awaiting = if arrived then Start.NoGoal else shown.awaiting } }
+                        in
+                        case pinned of
+                            Just key ->
+                                let
+                                    host =
+                                        Maybe.withDefault 0
+                                            (List.head
+                                                (List.filterMap identity
+                                                    (List.indexedMap (\index group -> if List.any (\tile -> tile.key == "view:agent" || String.startsWith "agent:" tile.key) group.tiles then Just index else Nothing) (Mosaic.groups now.mosaic))
+                                                )
+                                            )
+
+                                    ( committed, commit ) =
+                                        rearranged now.scene.layout.name [ Arrange.Started (Mosaic.pinTo host key Mosaic.Medium now.mosaic) ] stood
+                                in
+                                ( committed, Cmd.batch [ issued, commit ] )
+
+                            Nothing ->
+                                ( stood, issued )
     in
     Browser.element
         { init =
@@ -644,10 +735,11 @@ main =
                             Layered
                   , ruled = { seen = Rules.unseen, at = Nothing }
                   , tiles = Tiles.idle
+                  , start = Start.idle
                   }
                 , Cmd.none
                 )
-        , update = \msg model -> observed model (update msg model)
+        , update = \msg model -> observed model (followed model (update msg (expecting msg model)))
         , view = view
         , subscriptions = subscriptions
         }
@@ -670,6 +762,9 @@ update msg model =
                         Cmd.none
                 ]
             )
+
+        FromStart event ->
+            startEvent event model
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
             ( { model
@@ -2263,6 +2358,274 @@ pendingDiffs model =
         (Board.queue model.board)
 
 
+startNow : Model -> Maybe { scene : Chrome.Scene, mosaic : Mosaic.Mosaic, desktop : Chrome.Desktop Msg }
+startNow model =
+    Maybe.andThen
+        (\name ->
+            Maybe.andThen
+                (\desktop ->
+                    Maybe.andThen
+                        (\current -> Maybe.map (\mosaic -> { scene = current, mosaic = mosaic, desktop = desktop }) (Chrome.mosaic current model.arranged))
+                        (Chrome.scene (layoutName model) model.arranged desktop)
+                )
+                (desktopOf name model)
+        )
+        (packName model)
+
+
+startEvent : Start.Event -> Model -> ( Model, Cmd Msg )
+startEvent event model =
+    Maybe.withDefault ( model, Cmd.none )
+        (Maybe.map
+            (\now ->
+                let
+                    session =
+                        model.start
+
+                    with changed =
+                        { model | start = changed }
+
+                    calm =
+                        { session | menu = Start.Unmenued, listing = Start.Unlisted, switching = Start.Resting }
+
+                    commit after changed =
+                        if Mosaic.groups after == Mosaic.groups now.mosaic then
+                            ( with changed, Cmd.none )
+
+                        else
+                            rearranged now.scene.layout.name [ Arrange.Started after ] (with changed)
+
+                    focusing surface =
+                        browser (Encode.object [ ( "action", Encode.string "focus-surface" ), ( "surface", Encode.string surface ) ])
+
+                    shownAs key surface =
+                        ( with { calm | showing = Start.Showing key, recent = key :: List.filter (\other -> other /= key) session.recent }, focusing surface )
+
+                    opened key =
+                        if String.startsWith "command:" key then
+                            Maybe.withDefault ( with calm, Cmd.none )
+                                (Maybe.map (\command -> update command.run (with calm)) (List.head (List.filter (\command -> "command:" ++ command.id == key) now.desktop.commands)))
+
+                        else if String.startsWith "thread:" key then
+                            let
+                                id =
+                                    String.dropLeft 7 key
+                            in
+                            update (FromThreads (Threads.Opened id))
+                                (with { calm | seen = List.map (\( known, turns ) -> if known == id then ( known, Maybe.withDefault turns (Maybe.map .turns (List.head (List.filter (\row -> row.id == id) model.threads.rows))) ) else ( known, turns )) session.seen })
+
+                        else if String.startsWith "agent:" key then
+                            let
+                                ( shown, focus ) =
+                                    shownAs key "view:agent"
+
+                                ( chosen, choosing ) =
+                                    rearranged "" [ Arrange.Picked "IdeAgents/goal" (String.dropLeft 6 key) ] shown
+                            in
+                            ( chosen, Cmd.batch [ focus, choosing ] )
+
+                        else if String.startsWith "integration:" key then
+                            shownAs key "view:integrations"
+
+                        else if String.startsWith "view:" key then
+                            case Chrome.opening (String.dropLeft 5 key) now.desktop of
+                                Just ref ->
+                                    Maybe.withDefault ( with calm, Cmd.none ) (Maybe.map opened (Tiles.documentKey ref))
+
+                                Nothing ->
+                                    shownAs key key
+
+                        else
+                            case Tiles.reference key of
+                                Just ref ->
+                                    let
+                                        ( shown, focus ) =
+                                            shownAs key key
+
+                                        ( done, doing ) =
+                                            acted (Widget.OpenRef ref) shown
+                                    in
+                                    ( { done | start = shown.start }, Cmd.batch [ focus, doing ] )
+
+                                Nothing ->
+                                    ( with calm, Cmd.none )
+
+                    recentAt at =
+                        if at == 0 then
+                            Nothing
+
+                        else
+                            List.head (List.drop (at - 1) session.recent)
+
+                    defaultSize key =
+                        if String.startsWith "command:" key || String.startsWith "integration:" key || String.startsWith "thread:" key then
+                            Mosaic.Small
+
+                        else
+                            Mosaic.Medium
+                in
+                case event of
+                    Start.Opened key ->
+                        opened key
+
+                    Start.WentHome ->
+                        ( with { calm | showing = Start.Home }, Cmd.none )
+
+                    Start.Switched by ->
+                        let
+                            count =
+                                List.length session.recent + 1
+                        in
+                        case session.switching of
+                            Start.Resting ->
+                                ( with { session | switching = Start.Switching (modBy count (if by > 0 then 1 else count - 1)), menu = Start.Unmenued }, Cmd.none )
+
+                            Start.Switching at ->
+                                ( with { session | switching = Start.Switching (modBy count (at + by)) }, Cmd.none )
+
+                    Start.SwitchedTo key ->
+                        if key == "start" then
+                            ( with { calm | showing = Start.Home }, Cmd.none )
+
+                        else
+                            opened key
+
+                    Start.SwitchEnded ->
+                        case session.switching of
+                            Start.Switching at ->
+                                Maybe.withDefault ( with { calm | showing = Start.Home }, Cmd.none ) (Maybe.map opened (recentAt (modBy (List.length session.recent + 1) at)))
+
+                            Start.Resting ->
+                                ( model, Cmd.none )
+
+                    Start.ClosedApp key ->
+                        let
+                            rest =
+                                List.filter (\other -> other /= key) session.recent
+
+                            closedNow =
+                                with { calm | recent = rest, showing = Start.Home }
+                        in
+                        if String.startsWith "tab:" key then
+                            Maybe.withDefault ( closedNow, Cmd.none ) (Maybe.map (\msg -> update (FromCode msg) closedNow) (Code.closing (String.dropLeft 4 key) model.code))
+
+                        else
+                            ( closedNow, Cmd.none )
+
+                    Start.Resized key size ->
+                        commit (Mosaic.resize key size now.mosaic) calm
+
+                    Start.UnpinnedKey key ->
+                        commit (Mosaic.unpin key now.mosaic) { session | menu = Start.Unmenued }
+
+                    Start.PinnedKey key ->
+                        commit (Mosaic.pin key (defaultSize key) now.mosaic) session
+
+                    Start.Moved key spot ->
+                        commit (Mosaic.move key spot now.mosaic) calm
+
+                    Start.Grabbed key ->
+                        ( with { calm | drag = Start.Lifted { key = key, before = now.mosaic, target = Nothing } }, Cmd.none )
+
+                    Start.Hovered group x y ->
+                        case session.drag of
+                            Start.Lifted lifted ->
+                                let
+                                    groups =
+                                        Start.preview session now.mosaic
+
+                                    target =
+                                        case List.head (List.drop group groups) of
+                                            Just found ->
+                                                Maybe.map (\index -> Mosaic.Into group index)
+                                                    (Mosaic.spot
+                                                        (Mosaic.Across
+                                                            (case model.form of
+                                                                Protocol.PhoneForm ->
+                                                                    4
+
+                                                                _ ->
+                                                                    6
+                                                            )
+                                                        )
+                                                        lifted.key
+                                                        found.tiles
+                                                        ( x, y )
+                                                    )
+
+                                            Nothing ->
+                                                Just (Mosaic.Into (List.length groups) 0)
+                                in
+                                case target of
+                                    Just spot ->
+                                        if lifted.target == Just spot then
+                                            ( model, Cmd.none )
+
+                                        else
+                                            ( with { session | drag = Start.Lifted { lifted | target = Just spot } }, Cmd.none )
+
+                                    Nothing ->
+                                        ( model, Cmd.none )
+
+                            Start.Still ->
+                                ( model, Cmd.none )
+
+                    Start.Dropped ->
+                        case session.drag of
+                            Start.Lifted lifted ->
+                                commit (Maybe.withDefault lifted.before (Maybe.map (\spot -> Mosaic.move lifted.key spot lifted.before) lifted.target)) { session | drag = Start.Still }
+
+                            Start.Still ->
+                                ( model, Cmd.none )
+
+                    Start.Cancelled ->
+                        ( with { session | drag = Start.Still }, Cmd.none )
+
+                    Start.Menued menu ->
+                        ( with { session | menu = menu }, Cmd.none )
+
+                    Start.Renaming naming ->
+                        ( with { session | naming = naming, menu = Start.Unmenued }
+                        , case naming of
+                            Start.Naming index ->
+                                focus ("st-group-name-" ++ String.fromInt index)
+
+                            Start.Unnamed ->
+                                Cmd.none
+                        )
+
+                    Start.Renamed index name ->
+                        commit (Mosaic.rename index name now.mosaic) { session | naming = Start.Unnamed }
+
+                    Start.Ungrouped index ->
+                        commit (Mosaic.ungroup index now.mosaic) calm
+
+                    Start.Listing listing ->
+                        ( with { session | listing = listing, menu = Start.Unmenued }
+                        , case ( session.listing, listing ) of
+                            ( Start.Unlisted, Start.Listed _ ) ->
+                                focus "st-apps-filter"
+
+                            _ ->
+                                Cmd.none
+                        )
+
+                    Start.PinnedShown ->
+                        case session.showing of
+                            Start.Showing key ->
+                                if List.member key (Mosaic.keys now.mosaic) then
+                                    commit (Mosaic.unpin key now.mosaic) session
+
+                                else
+                                    commit (Mosaic.pin key (defaultSize key) now.mosaic) session
+
+                            Start.Home ->
+                                ( model, Cmd.none )
+            )
+            (startNow model)
+        )
+
+
 tiledNow : Model -> Maybe { scene : Chrome.Scene, tiling : Tiling.Tiling, spaces : List Tiles.Space, desktop : Chrome.Desktop Msg }
 tiledNow model =
     Maybe.andThen
@@ -2276,7 +2639,7 @@ tiledNow model =
                                     Maybe.map (\tiling -> { scene = current, tiling = tiling, spaces = spaces, desktop = desktop })
                                         (Chrome.tiling current model.arranged (List.map (\key -> "tab:" ++ key) (List.concatMap .tabs (Code.tabGroups model.code).groups)))
 
-                                Chrome.Opened _ ->
+                                _ ->
                                     Nothing
                         )
                         (Chrome.scene (layoutName model) model.arranged desktop)
@@ -2501,6 +2864,9 @@ centerRefs center =
         Chrome.Tiled spaces ->
             List.concatMap .refs spaces
 
+        Chrome.Started _ ->
+            []
+
 
 packId : String -> String
 packId name =
@@ -2629,130 +2995,173 @@ reopened desktop model =
 
 acted : Widget.Act -> Model -> ( Model, Cmd Msg )
 acted act model =
-    case ( act, tiledNow model ) of
-        ( Widget.ShowView viewId, Just now ) ->
-            Maybe.withDefault (retiled now.scene now.tiling (Tiling.insert ("view:" ++ viewId) now.tiling) model)
-                (Maybe.map (\ref -> acted (Widget.OpenRef ref) model) (Chrome.opening viewId now.desktop))
+    case ( act, startNow model ) of
+        ( Widget.Launching launch, _ ) ->
+            case launch of
+                Widget.ToStart ->
+                    startEvent Start.WentHome model
 
-        ( Widget.HideView viewId, Just now ) ->
-            retiled now.scene now.tiling (Tiling.close ("view:" ++ viewId) now.tiling) model
+                Widget.SwitchApps by ->
+                    let
+                        ( switched, switching ) =
+                            startEvent (Start.Switched by) model
 
-        ( Widget.ToggleView key, Just now ) ->
-            if List.member ("view:" ++ key) (Tiling.current now.tiling).tiles then
-                retiled now.scene now.tiling (Tiling.close ("view:" ++ key) now.tiling) model
+                        ( ended, ending ) =
+                            startEvent Start.SwitchEnded switched
+                    in
+                    ( ended, Cmd.batch [ switching, ending ] )
+
+                Widget.PinShown ->
+                    startEvent Start.PinnedShown model
+
+                Widget.ListApps ->
+                    startEvent (Start.Listing (Start.Listed "")) model
+
+        ( Widget.ShowView viewId, Just _ ) ->
+            startEvent (Start.Opened ("view:" ++ viewId)) model
+
+        ( Widget.HideView viewId, Just _ ) ->
+            if model.start.showing == Start.Showing ("view:" ++ viewId) then
+                startEvent Start.WentHome model
 
             else
-                retiled now.scene now.tiling (Tiling.insert ("view:" ++ key) now.tiling) model
+                ( model, Cmd.none )
+
+        ( Widget.ToggleView viewId, Just _ ) ->
+            if model.start.showing == Start.Showing ("view:" ++ viewId) then
+                startEvent Start.WentHome model
+
+            else
+                startEvent (Start.Opened ("view:" ++ viewId)) model
 
         _ ->
-            let
-                arranging changesOf =
-                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (changesOf current) model) (sceneOf model))
-            in
-            case act of
-                Widget.ShowView viewId ->
-                    Maybe.withDefault (arranging (Chrome.showing viewId))
-                        (Maybe.map (\ref -> acted (Widget.OpenRef ref) model)
-                            (Maybe.andThen
-                                (\name -> Maybe.andThen (Chrome.opening viewId) (desktopOf name model))
-                                (case model.workspace of
-                                    Packed name ->
-                                        Just name
+            case ( act, tiledNow model ) of
+                ( Widget.ShowView viewId, Just now ) ->
+                    Maybe.withDefault (retiled now.scene now.tiling (Tiling.insert ("view:" ++ viewId) now.tiling) model)
+                        (Maybe.map (\ref -> acted (Widget.OpenRef ref) model) (Chrome.opening viewId now.desktop))
 
-                                    Builtin ->
-                                        Nothing
-                                )
-                            )
-                        )
+                ( Widget.HideView viewId, Just now ) ->
+                    retiled now.scene now.tiling (Tiling.close ("view:" ++ viewId) now.tiling) model
 
-                Widget.HideView viewId ->
-                    arranging (Chrome.hiding viewId)
+                ( Widget.ToggleView key, Just now ) ->
+                    if List.member ("view:" ++ key) (Tiling.current now.tiling).tiles then
+                        retiled now.scene now.tiling (Tiling.close ("view:" ++ key) now.tiling) model
 
-                Widget.ToggleView key ->
-                    arranging (\current -> Chrome.toggling key current model.arranged)
+                    else
+                        retiled now.scene now.tiling (Tiling.insert ("view:" ++ key) now.tiling) model
 
-                Widget.OpenRef ref ->
-                    case ref of
-                        Widget.FileRef path ->
-                            update (OpenFile path Nothing Nothing) model
-
-                        Widget.LineRef path line ->
-                            update (OpenFile path (Just line) Nothing) model
-
-                        Widget.ReviewRef diff ->
-                            case ( model.workspace, List.filter (\( _, pending ) -> List.member (pendingKey pending) [ "diff:" ++ diff, "pull:" ++ diff ]) (List.indexedMap Tuple.pair (Board.queue model.board)) ) of
-                                ( Builtin, ( position, _ ) :: _ ) ->
-                                    update (OpenQueue position) model
-
-                                _ ->
-                                    ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
-
-                        Widget.HostedRef name ->
-                            ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
-
-                        Widget.BoardRef ->
-                            ( { model | code = Code.openDocument "board" model.code }, Cmd.none )
-
-                        Widget.GalleryRef ->
-                            ( { model | code = Code.openDocument "gallery" model.code }, Cmd.none )
-
-                        Widget.NewestReviewRef ->
-                            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\diff -> acted (Widget.OpenRef (Widget.ReviewRef diff)) model) (List.head (List.reverse (pendingDiffs model))))
-
-                        Widget.ProjectsRef ->
-                            let
-                                ( hosts, commands ) =
-                                    Hosts.opened model.hosts
-                            in
-                            ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
-
-                Widget.OpenPalette prefix ->
-                    summoned prefix model
-
-                Widget.InOrder acts ->
-                    List.foldl
-                        (\each ( done, commands ) ->
-                            let
-                                ( next, more ) =
-                                    acted each done
-                            in
-                            ( next, Cmd.batch [ commands, more ] )
-                        )
-                        ( model, Cmd.none )
-                        acts
-
-                Widget.Lead ->
-                    ( model, Cmd.none )
-
-                Widget.Arranging op ->
-                    tiledEvent (Tiles.Arranged op) model
-
-                Widget.Choose host item ->
-                    rearranged "" [ Arrange.Picked host item ] model
-
-                Widget.SwitchLayout name ->
+                _ ->
                     let
-                        switched =
-                            rearranged "" [ Arrange.Picked "layout" name ] model
-
-                        entered =
-                            case model.workspace of
-                                Packed pack ->
-                                    Maybe.withDefault [] (Maybe.map (\current -> centerRefs current.layout.frame.center) (Maybe.andThen (Chrome.scene name model.arranged) (desktopOf pack model)))
-
-                                Builtin ->
-                                    []
+                        arranging changesOf =
+                            Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\current -> rearranged current.layout.name (changesOf current) model) (sceneOf model))
                     in
-                    List.foldl
-                        (\ref ( done, commands ) ->
+                    case act of
+                        Widget.ShowView viewId ->
+                            Maybe.withDefault (arranging (Chrome.showing viewId))
+                                (Maybe.map (\ref -> acted (Widget.OpenRef ref) model)
+                                    (Maybe.andThen
+                                        (\name -> Maybe.andThen (Chrome.opening viewId) (desktopOf name model))
+                                        (case model.workspace of
+                                            Packed name ->
+                                                Just name
+
+                                            Builtin ->
+                                                Nothing
+                                        )
+                                    )
+                                )
+
+                        Widget.HideView viewId ->
+                            arranging (Chrome.hiding viewId)
+
+                        Widget.ToggleView key ->
+                            arranging (\current -> Chrome.toggling key current model.arranged)
+
+                        Widget.OpenRef ref ->
+                            case ref of
+                                Widget.FileRef path ->
+                                    update (OpenFile path Nothing Nothing) model
+
+                                Widget.LineRef path line ->
+                                    update (OpenFile path (Just line) Nothing) model
+
+                                Widget.ReviewRef diff ->
+                                    case ( model.workspace, List.filter (\( _, pending ) -> List.member (pendingKey pending) [ "diff:" ++ diff, "pull:" ++ diff ]) (List.indexedMap Tuple.pair (Board.queue model.board)) ) of
+                                        ( Builtin, ( position, _ ) :: _ ) ->
+                                            update (OpenQueue position) model
+
+                                        _ ->
+                                            ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
+
+                                Widget.HostedRef name ->
+                                    ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
+
+                                Widget.BoardRef ->
+                                    ( { model | code = Code.openDocument "board" model.code }, Cmd.none )
+
+                                Widget.GalleryRef ->
+                                    ( { model | code = Code.openDocument "gallery" model.code }, Cmd.none )
+
+                                Widget.NewestReviewRef ->
+                                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\diff -> acted (Widget.OpenRef (Widget.ReviewRef diff)) model) (List.head (List.reverse (pendingDiffs model))))
+
+                                Widget.ProjectsRef ->
+                                    let
+                                        ( hosts, commands ) =
+                                            Hosts.opened model.hosts
+                                    in
+                                    ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
+
+                        Widget.OpenPalette prefix ->
+                            summoned prefix model
+
+                        Widget.InOrder acts ->
+                            List.foldl
+                                (\each ( done, commands ) ->
+                                    let
+                                        ( next, more ) =
+                                            acted each done
+                                    in
+                                    ( next, Cmd.batch [ commands, more ] )
+                                )
+                                ( model, Cmd.none )
+                                acts
+
+                        Widget.Lead ->
+                            ( model, Cmd.none )
+
+                        Widget.Launching _ ->
+                            ( model, Cmd.none )
+
+                        Widget.Arranging op ->
+                            tiledEvent (Tiles.Arranged op) model
+
+                        Widget.Choose host item ->
+                            rearranged "" [ Arrange.Picked host item ] model
+
+                        Widget.SwitchLayout name ->
                             let
-                                ( next, more ) =
-                                    acted (Widget.OpenRef ref) done
+                                switched =
+                                    rearranged "" [ Arrange.Picked "layout" name ] model
+
+                                entered =
+                                    case model.workspace of
+                                        Packed pack ->
+                                            Maybe.withDefault [] (Maybe.map (\current -> centerRefs current.layout.frame.center) (Maybe.andThen (Chrome.scene name model.arranged) (desktopOf pack model)))
+
+                                        Builtin ->
+                                            []
                             in
-                            ( next, Cmd.batch [ commands, more ] )
-                        )
-                        switched
-                        entered
+                            List.foldl
+                                (\ref ( done, commands ) ->
+                                    let
+                                        ( next, more ) =
+                                            acted (Widget.OpenRef ref) done
+                                    in
+                                    ( next, Cmd.batch [ commands, more ] )
+                                )
+                                switched
+                                entered
 
 
 ruling : Board -> Widget.Ruling -> Html Msg
@@ -3002,11 +3411,88 @@ packView model name toasting =
                                         Chrome.Tiled _ ->
                                             Chrome.tiling current model.arranged (List.map (\key -> "tab:" ++ key) (List.concatMap .tabs (Code.tabGroups model.code).groups))
 
-                                        Chrome.Opened _ ->
+                                        _ ->
                                             Nothing
 
                                 tiledCode =
-                                    Maybe.map (\_ -> Code.tiled FromCode documents model.code) tiling
+                                    case layout.frame.center of
+                                        Chrome.Opened _ ->
+                                            Nothing
+
+                                        _ ->
+                                            Just (Code.tiled FromCode documents model.code)
+
+                                faced =
+                                    { board = model.board
+                                    , desktop = desktop
+                                    , desk = Maybe.andThen .tree (Dict.get id_ model.board.hosted)
+                                    , hooks = denseHooks
+                                    , documents = \key -> Maybe.map (\tab -> { title = tab.title, icon = tab.icon, detail = tab.detail }) (Maybe.andThen (\code -> code.tiles key) tiledCode)
+                                    , threads = model.threads.rows
+                                    , seen = model.start.seen
+                                    , integrations =
+                                        Result.withDefault []
+                                            (Decode.decodeValue
+                                                (Decode.list
+                                                    (Decode.map3 (\name title tools -> { name = name, title = title, tools = List.length tools })
+                                                        (Decode.field "name" Decode.string)
+                                                        (Decode.field "title" Decode.string)
+                                                        (Decode.oneOf [ Decode.field "tools" (Decode.list Decode.value), Decode.succeed [] ])
+                                                    )
+                                                )
+                                                model.catalog
+                                            )
+                                    , problems = { errors = counts.errors, warnings = counts.warnings }
+                                    }
+
+                                started =
+                                    Maybe.map
+                                        (\mosaic ->
+                                            { session = model.start
+                                            , mosaic = mosaic
+                                            , form =
+                                                case model.form of
+                                                    Protocol.PhoneForm ->
+                                                        Start.Narrow
+
+                                                    _ ->
+                                                        Start.Wide
+                                            , face = Faces.face faced
+                                            , app =
+                                                case model.start.showing of
+                                                    Start.Home ->
+                                                        Nothing
+
+                                                    Start.Showing key ->
+                                                        let
+                                                            known =
+                                                                Faces.face faced key Mosaic.Medium
+
+                                                            tab =
+                                                                Maybe.andThen (\code -> code.tiles key) tiledCode
+                                                        in
+                                                        Just
+                                                            { key = key
+                                                            , surface =
+                                                                if String.startsWith "agent:" key then
+                                                                    Just "view:agent"
+
+                                                                else if String.startsWith "integration:" key then
+                                                                    Just "view:integrations"
+
+                                                                else if String.startsWith "view:" key || String.startsWith "tab:" key then
+                                                                    Just key
+
+                                                                else
+                                                                    Nothing
+                                                            , title = Maybe.withDefault known.title (Maybe.map .title tab)
+                                                            , detail = Maybe.withDefault "" (Maybe.map .detail tab)
+                                                            , icon = Maybe.withDefault known.icon (Maybe.map .icon tab)
+                                                            }
+                                            , sections = Faces.sections faced
+                                            }
+                                        )
+                                        (Chrome.mosaic current model.arranged)
 
                                 docked =
                                     Code.docked FromCode model.code
@@ -3020,6 +3506,7 @@ packView model name toasting =
                                 , notices = Toggled
                                 , quieted = Quieted
                                 , tiles = FromTiles
+                                , start = FromStart
                                 , workspaces =
                                     List.filterMap
                                         (\( title, workspace ) ->
@@ -3029,7 +3516,7 @@ packView model name toasting =
                                             else
                                                 Just ( title, Pressing (Invoke (Workspaces workspace)) )
                                         )
-                                        [ ( "Classic IDE", Packed "classic-ide" ), ( "Tiled", Packed "tiled" ), ( "Built-in screens", Builtin ) ]
+                                        [ ( "Classic IDE", Packed "classic-ide" ), ( "Tiling WM", Packed "tiled" ), ( "Live tiles", Packed "tiles" ), ( "Built-in screens", Builtin ) ]
                                 }
                                 { editors = editing.area
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
@@ -3070,6 +3557,7 @@ packView model name toasting =
                                         )
                                         tiling
                                         tiledCode
+                                , start = started
                                 , evidence = Review.evidence model.board active
                                 , board = boardCanvas
                                 , threads = Threads.pane FromThreads model.threads
@@ -3689,7 +4177,8 @@ paletteContext model =
         , command "replace-in-files" "Replace in files" "" (InFiles ReplaceField)
         , command "reopen-editor" "Reopen closed editor" "⌘⇧T" Reopen
         , command "workspace-classic" "Switch workspace: Classic IDE pack" "" (Workspaces (Packed "classic-ide"))
-        , command "workspace-tiled" "Switch workspace: Tiled pack" "" (Workspaces (Packed "tiled"))
+        , command "workspace-tiled" "Switch workspace: Tiling WM pack" "" (Workspaces (Packed "tiled"))
+        , command "workspace-tiles" "Switch workspace: Live tiles pack" "" (Workspaces (Packed "tiles"))
         , command "workspace-builtin" "Switch workspace: built-in screens" "" (Workspaces Builtin)
         , command "agents" "Show Agents" "" (Navigate OnBoard)
         , command "widgets" "Show Widgets" "" (Navigate OnWidgets)
@@ -4540,6 +5029,25 @@ view model =
         waiting =
             List.length (Board.queue model.board)
 
+        agentSight =
+            Maybe.map
+                (\current ->
+                    case ( current.layout.frame.center, model.start.showing ) of
+                        ( Chrome.Started _, Start.Showing key ) ->
+                            if key == "view:agent" || String.startsWith "agent:" key then
+                                Arrange.Shown
+
+                            else
+                                Arrange.Hidden
+
+                        ( Chrome.Started _, Start.Home ) ->
+                            Arrange.Hidden
+
+                        _ ->
+                            Chrome.visible "agent" current model.arranged
+                )
+                (sceneOf model)
+
         screened =
             screens model.board
 
@@ -4731,7 +5239,7 @@ view model =
                             [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (OpenQueue position) ] [ Html.text "Review" ] ]
                         )
                     )
-                    (case ( model.workspace, Maybe.map (\current -> Chrome.visible "agent" current model.arranged) (sceneOf model) ) of
+                    (case ( model.workspace, agentSight ) of
                         ( Builtin, _ ) ->
                             []
 

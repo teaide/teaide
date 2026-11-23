@@ -1,12 +1,13 @@
-module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, picked, placed, placements, size, tiled, visibility)
+module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, picked, placed, placements, size, started, tiled, visibility)
 
-{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane, a tiled centre's workspaces) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
+{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane, a tiled centre's workspaces, a start screen's groups of tiles) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
 -}
 
 import Dict exposing (Dict)
 import Json.Encode as Encode
+import Mosaic
 import Placement
-import Protocol exposing (Command(..), DeviceForm, FramePane, LayoutChange(..), LayoutFold(..), LayoutPlace(..), TileAxis(..), TileZoom(..), Tiler(..), ViewedMark(..))
+import Protocol exposing (Command(..), DeviceForm, FramePane, LayoutChange(..), LayoutFold(..), LayoutPlace(..), TileAxis(..), TileSize(..), TileZoom(..), Tiler(..), ViewedMark(..))
 import Tiling
 
 
@@ -32,6 +33,7 @@ type alias Sheet =
     , placed : Dict String Placement.Place
     , maximized : Maybe FramePane
     , tiled : Maybe Tiling.Saved
+    , start : Maybe Mosaic.Mosaic
     }
 
 
@@ -59,6 +61,7 @@ type Change
     | Restored
     | Reset
     | Tiled Tiling.Saved
+    | Started Mosaic.Mosaic
 
 
 empty : Arrangement
@@ -70,7 +73,7 @@ apply : String -> Change -> Arrangement -> Arrangement
 apply layout change arrangement =
     let
         blank =
-            { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty, placed = Dict.empty, maximized = Nothing, tiled = Nothing }
+            { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty, placed = Dict.empty, maximized = Nothing, tiled = Nothing, start = Nothing }
 
         sheet edit =
             { arrangement | sheets = Dict.insert layout (edit (Maybe.withDefault blank (Dict.get layout arrangement.sheets))) arrangement.sheets }
@@ -123,6 +126,9 @@ apply layout change arrangement =
         Tiled saved ->
             sheet (\found -> { found | tiled = Just saved })
 
+        Started mosaic ->
+            sheet (\found -> { found | start = Just mosaic })
+
 
 kept : String -> String -> Arrangement -> Encode.Value
 kept layout split arrangement =
@@ -155,6 +161,11 @@ placements layout arrangement =
 placed : String -> String -> Arrangement -> Maybe Placement.Place
 placed layout view arrangement =
     Maybe.andThen (\found -> Dict.get view found.placed) (Dict.get layout arrangement.sheets)
+
+
+started : String -> Arrangement -> Maybe Mosaic.Mosaic
+started layout arrangement =
+    Maybe.andThen .start (Dict.get layout arrangement.sheets)
 
 
 tiled : String -> Arrangement -> Maybe Tiling.Saved
@@ -220,6 +231,37 @@ commit at changes =
 
                         Reset ->
                             LayoutReset
+
+                        Started mosaic ->
+                            LayoutStart
+                                { groups =
+                                    List.map
+                                        (\group ->
+                                            { name = group.name
+                                            , tiles =
+                                                List.map
+                                                    (\tile ->
+                                                        { key = tile.key
+                                                        , size =
+                                                            case tile.size of
+                                                                Mosaic.Small ->
+                                                                    TileSmall
+
+                                                                Mosaic.Medium ->
+                                                                    TileMedium
+
+                                                                Mosaic.Wide ->
+                                                                    TileWide
+
+                                                                Mosaic.Large ->
+                                                                    TileLarge
+                                                        }
+                                                    )
+                                                    group.tiles
+                                            }
+                                        )
+                                        (Mosaic.groups mosaic)
+                                }
 
                         Tiled saved ->
                             LayoutTiled
@@ -350,6 +392,39 @@ loaded arranged =
                                     }
                                 )
                                 sheet.tiled
+                      , start =
+                            Maybe.map
+                                (\kept ->
+                                    Mosaic.make
+                                        (List.map
+                                            (\group ->
+                                                { name = group.name
+                                                , tiles =
+                                                    List.map
+                                                        (\tile ->
+                                                            { key = tile.key
+                                                            , size =
+                                                                case tile.size of
+                                                                    TileSmall ->
+                                                                        Mosaic.Small
+
+                                                                    TileMedium ->
+                                                                        Mosaic.Medium
+
+                                                                    TileWide ->
+                                                                        Mosaic.Wide
+
+                                                                    TileLarge ->
+                                                                        Mosaic.Large
+                                                            }
+                                                        )
+                                                        group.tiles
+                                                }
+                                            )
+                                            kept.groups
+                                        )
+                                )
+                                sheet.start
                       }
                     )
                 )

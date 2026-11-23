@@ -1,4 +1,4 @@
-module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Modifier(..), Parts, Said(..), Scene, Shows(..), TiledParts, View, chordText, decoder, floating, hiding, moving, offered, opening, placedViews, pressed, saved, scene, showing, tiling, toggling, view, visible, zooming)
+module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), StartParts, TiledParts, View, chordText, decoder, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, saved, scene, showing, tiling, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -6,7 +6,9 @@ The desktop is the workspace program's: the starter and every layer over it alre
 -}
 
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
+import Mosaic
 import Placement
+import Start
 import Rules
 import Protocol exposing (FramePane(..))
 import Tiles
@@ -30,7 +32,16 @@ type alias Desktop msg =
     , keys : List (Binding msg)
     , rules : List ( Rules.Trigger, msg )
     , leader : Maybe Chord
+    , launchers : List ( Chord, Launcher )
     }
+
+
+{-| A start screen's key that the compositor takes before the editor or the terminal: back to Start, or a step through the recent apps.
+-}
+type Launcher
+    = ToStart
+    | NextApp
+    | PreviousApp
 
 
 {-| A palette command of the desktop, with the chord of the binding that runs the same action, if any.
@@ -103,6 +114,7 @@ type alias Frame =
 type Center
     = Opened (List Widget.Ref)
     | Tiled (List Tiles.Space)
+    | Started (List Mosaic.Group)
 
 
 type alias Dock =
@@ -168,6 +180,7 @@ type alias Handlers msg =
     , notices : msg
     , quieted : Int -> msg
     , tiles : Tiles.Event -> msg
+    , start : Start.Event -> msg
     , workspaces : List ( String, msg )
     }
 
@@ -201,6 +214,7 @@ type alias Parts msg =
     , cursor : Maybe Int
     , language : Maybe String
     , tiled : Maybe (TiledParts msg)
+    , start : Maybe (StartParts msg)
     }
 
 
@@ -208,6 +222,28 @@ type alias Parts msg =
 -}
 type alias TiledParts msg =
     { tiling : Tiling.Tiling, documents : String -> Maybe (Tiles.Tile msg), session : Tiles.Session, form : Tiles.Form }
+
+
+{-| What only the shell knows of a start screen: its session, the person's groups over the program's, the form of the device, each tile's live face, the app on screen and everything the All apps list offers.
+-}
+type alias StartParts msg =
+    { session : Start.Session
+    , mosaic : Mosaic.Mosaic
+    , form : Start.Form
+    , face : String -> Mosaic.Size -> Start.Face msg
+    , app : Maybe { key : String, surface : Maybe String, title : String, detail : String, icon : String }
+    , sections : List Start.Section
+    }
+
+
+mosaic : Scene -> Arrangement -> Maybe Mosaic.Mosaic
+mosaic current arrangement =
+    case current.layout.frame.center of
+        Started declared ->
+            Just (Maybe.withDefault (Mosaic.make declared) (Arrange.started current.layout.name arrangement))
+
+        _ ->
+            Nothing
 
 
 decoder : Widget.Wiring msg -> Decode.Decoder (Desktop msg)
@@ -408,6 +444,60 @@ decoder wiring =
                     )
                 )
 
+        groupOf =
+            Decode.map2 (\name tiles -> { name = name, tiles = List.filterMap identity tiles })
+                (Decode.field "name" Decode.string)
+                (Decode.field "tiles"
+                    (Decode.list
+                        (Decode.map2 (\key size -> Maybe.map (\found -> { key = found, size = size }) key)
+                            (Decode.field "pin"
+                                (Decode.index 0 Decode.string
+                                    |> Decode.andThen
+                                        (\tag ->
+                                            case tag of
+                                                "ViewPin" ->
+                                                    Decode.map (\id -> Just ("view:" ++ id)) (Decode.index 1 Decode.string)
+
+                                                "CommandPin" ->
+                                                    Decode.map (\id -> Just ("command:" ++ id)) (Decode.index 1 Decode.string)
+
+                                                "AgentPin" ->
+                                                    Decode.map (\id -> Just ("agent:" ++ id)) (Decode.index 1 Decode.string)
+
+                                                "ThreadPin" ->
+                                                    Decode.map (\id -> Just ("thread:" ++ id)) (Decode.index 1 Decode.string)
+
+                                                "IntegrationPin" ->
+                                                    Decode.map (\id -> Just ("integration:" ++ id)) (Decode.index 1 Decode.string)
+
+                                                _ ->
+                                                    Decode.map Tiles.documentKey (Decode.index 1 Widget.refOf)
+                                        )
+                                )
+                            )
+                            (Decode.field "size"
+                                (Decode.map
+                                    (\size ->
+                                        case size of
+                                            "Small" ->
+                                                Mosaic.Small
+
+                                            "Wide" ->
+                                                Mosaic.Wide
+
+                                            "Large" ->
+                                                Mosaic.Large
+
+                                            _ ->
+                                                Mosaic.Medium
+                                    )
+                                    Decode.string
+                                )
+                            )
+                        )
+                    )
+                )
+
         frameOf =
             Decode.map6 Frame
                 (Decode.field "rail" (Decode.list Decode.string))
@@ -419,11 +509,15 @@ decoder wiring =
                     (Decode.index 0 Decode.string
                         |> Decode.andThen
                             (\tag ->
-                                if tag == "Tiles" then
-                                    Decode.map Tiled (Decode.index 1 (Decode.list spaceOf))
+                                case tag of
+                                    "Tiles" ->
+                                        Decode.map Tiled (Decode.index 1 (Decode.list spaceOf))
 
-                                else
-                                    Decode.map Opened (Decode.index 1 (Decode.list Widget.refOf))
+                                    "Start" ->
+                                        Decode.map Started (Decode.index 1 (Decode.list groupOf))
+
+                                    _ ->
+                                        Decode.map Opened (Decode.index 1 (Decode.list Widget.refOf))
                             )
                     )
                 )
@@ -661,7 +755,11 @@ decoder wiring =
                 )
                 (Decode.field "run" (Widget.actionOf wiring [ key "rules", int index, key "run" ]))
     in
-    Decode.map8 Desktop
+    Decode.map2 (\made launchers -> made launchers)
+        (Decode.map8
+            (\views layouts status header commands keys rules leader launchers ->
+                { views = views, layouts = layouts, status = status, header = header, commands = commands, keys = keys, rules = rules, leader = leader, launchers = launchers }
+            )
         (Decode.field "views" (indexed viewOf))
         (Decode.field "layouts" (Decode.list (Decode.map2 Layout (Decode.field "name" Decode.string) (Decode.field "frame" frameOf))))
         (Decode.field "status" (indexed itemOf))
@@ -670,6 +768,48 @@ decoder wiring =
         (optional "keys" (Decode.map (List.filterMap identity) (indexed bindingOf)))
         (optional "rules" (Decode.map (List.filterMap identity) (indexed ruleOf)))
         leading
+        )
+        (optional "keys"
+            (Decode.map (List.filterMap identity)
+                (Decode.list
+                    (Decode.map2 (\launcher chord -> Maybe.map (\found -> ( chord, found )) launcher)
+                        (Decode.field "run"
+                            (Decode.oneOf
+                                [ Decode.index 1 Decode.string
+                                    |> Decode.map
+                                        (\run ->
+                                            if run == "ShowStart" then
+                                                Just ToStart
+
+                                            else
+                                                Nothing
+                                        )
+                                , Decode.index 1 (Decode.index 0 Decode.string)
+                                    |> Decode.andThen
+                                        (\run ->
+                                            if run == "SwitchApp" then
+                                                Decode.map
+                                                    (\by ->
+                                                        if by < 0 then
+                                                            Just PreviousApp
+
+                                                        else
+                                                            Just NextApp
+                                                    )
+                                                    (Decode.index 1 (Decode.index 1 Decode.int))
+
+                                            else
+                                                Decode.succeed Nothing
+                                        )
+                                , Decode.succeed Nothing
+                                ]
+                            )
+                        )
+                        (Decode.field "chord" chordOf)
+                    )
+                )
+            )
+        )
 
 
 chordText : Maybe Chord -> Chord -> String
@@ -906,7 +1046,7 @@ tiling current arrangement documents =
                     )
                 )
 
-        Opened _ ->
+        _ ->
             Nothing
 
 
@@ -930,6 +1070,9 @@ visible viewId current arrangement =
 
                 _ ->
                     Hidden
+
+        Started _ ->
+            Hidden
 
         Opened _ ->
             Maybe.withDefault Hidden
@@ -1012,6 +1155,55 @@ zooming pane current arrangement =
 saved : Scene -> Arrangement -> List Widget.Ref -> Encode.Value
 saved current arrangement center =
     let
+        reference ref =
+            case ref of
+                Widget.FileRef path ->
+                    Encode.list identity [ Encode.string "File", Encode.string path ]
+
+                Widget.LineRef path line ->
+                    Encode.list identity [ Encode.string "Line", Encode.string path, Encode.int line ]
+
+                Widget.ReviewRef diff ->
+                    Encode.list identity [ Encode.string "Review", Encode.string diff ]
+
+                Widget.HostedRef widget ->
+                    Encode.list identity [ Encode.string "Hosted", Encode.string widget ]
+
+                Widget.BoardRef ->
+                    Encode.string "AgentsBoard"
+
+                Widget.GalleryRef ->
+                    Encode.string "Gallery"
+
+                Widget.ProjectsRef ->
+                    Encode.string "Projects"
+
+                Widget.NewestReviewRef ->
+                    Encode.string "NewestReview"
+
+        pin key =
+            let
+                tagged tag rest =
+                    Just (Encode.list identity [ Encode.string tag, Encode.string (String.dropLeft (String.length rest) key) ])
+            in
+            if String.startsWith "view:" key then
+                tagged "ViewPin" "view:"
+
+            else if String.startsWith "command:" key then
+                tagged "CommandPin" "command:"
+
+            else if String.startsWith "agent:" key then
+                tagged "AgentPin" "agent:"
+
+            else if String.startsWith "thread:" key then
+                tagged "ThreadPin" "thread:"
+
+            else if String.startsWith "integration:" key then
+                tagged "IntegrationPin" "integration:"
+
+            else
+                Maybe.map (\ref -> Encode.list identity [ Encode.string "DocumentPin", reference ref ]) (Tiles.reference key)
+
         name =
             current.layout.name
 
@@ -1093,36 +1285,52 @@ saved current arrangement center =
         , ( "right", dock "right" "frame" frame.right placed.right )
         , ( "bottom", dock "bottom" "center" frame.bottom placed.bottom )
         , ( "center"
-          , let
-                reference ref =
-                        case ref of
-                            Widget.FileRef path ->
-                                Encode.list identity [ Encode.string "File", Encode.string path ]
-
-                            Widget.LineRef path line ->
-                                Encode.list identity [ Encode.string "Line", Encode.string path, Encode.int line ]
-
-                            Widget.ReviewRef diff ->
-                                Encode.list identity [ Encode.string "Review", Encode.string diff ]
-
-                            Widget.HostedRef widget ->
-                                Encode.list identity [ Encode.string "Hosted", Encode.string widget ]
-
-                            Widget.BoardRef ->
-                                Encode.string "AgentsBoard"
-
-                            Widget.GalleryRef ->
-                                Encode.string "Gallery"
-
-                            Widget.ProjectsRef ->
-                                Encode.string "Projects"
-
-                            Widget.NewestReviewRef ->
-                                Encode.string "NewestReview"
-            in
-            case frame.center of
+          , case frame.center of
                 Opened _ ->
                     Encode.list identity [ Encode.string "Documents", Encode.list reference center ]
+
+                Started declared ->
+                    Encode.list identity
+                        [ Encode.string "Start"
+                        , Encode.list
+                            (\group ->
+                                Encode.object
+                                    [ ( "name", Encode.string group.name )
+                                    , ( "tiles"
+                                      , Encode.list identity
+                                            (List.filterMap
+                                                (\tile ->
+                                                    Maybe.map
+                                                        (\pinned ->
+                                                            Encode.object
+                                                                [ ( "pin", pinned )
+                                                                , ( "size"
+                                                                  , Encode.string
+                                                                        (case tile.size of
+                                                                            Mosaic.Small ->
+                                                                                "Small"
+
+                                                                            Mosaic.Medium ->
+                                                                                "Medium"
+
+                                                                            Mosaic.Wide ->
+                                                                                "Wide"
+
+                                                                            Mosaic.Large ->
+                                                                                "Large"
+                                                                        )
+                                                                  )
+                                                                ]
+                                                        )
+                                                        (pin tile.key)
+                                                )
+                                                group.tiles
+                                            )
+                                      )
+                                    ]
+                            )
+                            (Mosaic.groups (Maybe.withDefault (Mosaic.make declared) (Arrange.started name arrangement)))
+                        ]
 
                 Tiled spaces ->
                     Encode.list identity
@@ -1394,7 +1602,7 @@ view handlers parts arrangement current desktop =
                         Tiled spaces ->
                             Just ( found, spaces )
 
-                        Opened _ ->
+                        _ ->
                             Nothing
                 )
                 parts.tiled
@@ -2314,116 +2522,348 @@ view handlers parts arrangement current desktop =
                     }
                 )
                 tree
-    in
-    Html.div
-        [ class
-            ("wb cds--layout--size-sm cds--layout--density-condensed"
-                ++ (if List.isEmpty desktop.header then
-                        " wb-headless"
+
+        startNow =
+            case frame.center of
+                Started _ ->
+                    parts.start
+
+                _ ->
+                    Nothing
+
+        startRoot found =
+            let
+                shownSurface =
+                    Maybe.andThen .surface found.app
+
+                kept =
+                    List.foldl
+                        (\key known ->
+                            if List.member key known || not (String.startsWith "view:" key) then
+                                known
+
+                            else
+                                known ++ [ key ]
+                        )
+                        []
+                        (List.filterMap identity [ shownSurface ] ++ found.session.recent)
+
+                startSurfaces =
+                    List.filterMap
+                        (\key ->
+                            Maybe.map
+                                (\each ->
+                                    ( key
+                                    , Html.div [ class "wb-view wb-surface st-surface", attribute "data-view" each.id, attribute "data-surface" key ]
+                                        (if Just key == shownSurface then
+                                            body each
+
+                                         else
+                                            [ Widget.view (Tuple.second (content each)) ]
+                                        )
+                                    )
+                                )
+                                (viewOf (String.dropLeft 5 key))
+                        )
+                        kept
+
+                app =
+                    Maybe.map
+                        (\shown ->
+                            { key = shown.key
+                            , surface = shown.surface
+                            , title = shown.title
+                            , detail = shown.detail
+                            , icon = shown.icon
+                            , actions =
+                                Maybe.withDefault []
+                                    (Maybe.andThen
+                                        (\surface ->
+                                            if String.startsWith "view:" surface then
+                                                Maybe.map (\each -> List.map Widget.view (Tuple.first (content each))) (viewOf (String.dropLeft 5 surface))
+
+                                            else
+                                                Nothing
+                                        )
+                                        shownSurface
+                                    )
+                            , pinning =
+                                if List.member shown.key (Mosaic.keys found.mosaic) then
+                                    Start.Pinned
+
+                                else
+                                    Start.Unpinned
+                            }
+                        )
+                        found.app
+
+                chords =
+                    Encode.list
+                        (\( chord, launcher ) ->
+                            Encode.object
+                                [ ( "key", Encode.string chord.key )
+                                , ( "mod", Encode.bool (List.member Mod chord.modifiers) )
+                                , ( "shift", Encode.bool (List.member Shift chord.modifiers) )
+                                , ( "alt", Encode.bool (List.member Alt chord.modifiers) )
+                                , ( "run"
+                                  , Encode.string
+                                        (case launcher of
+                                            ToStart ->
+                                                "start"
+
+                                            NextApp ->
+                                                "next"
+
+                                            PreviousApp ->
+                                                "previous"
+                                        )
+                                  )
+                                ]
+                        )
+                        desktop.launchers
+
+                topCount count =
+                    if count == 0 then
+                        []
 
                     else
-                        ""
-                   )
-                ++ (case tiledNow of
-                        Just _ ->
-                            " wb-tiled"
+                        [ Html.span [ class "st-top-count cds--type-label-01" ] [ Html.text (String.fromInt count) ] ]
+
+                top =
+                    List.filterMap
+                        (\head ->
+                            case head of
+                                CommandCentre ->
+                                    Just
+                                        (Html.button [ class "wb-command-centre-field st-search", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
+                                            [ Widget.icon "search" [ class "wb-command-centre-icon" ]
+                                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
+                                            , chips "⌘P"
+                                            ]
+                                        )
+
+                                ReviewQueue ->
+                                    Just
+                                        (Html.button
+                                            [ class "st-top-action"
+                                            , attribute "type" "button"
+                                            , id "queue-action"
+                                            , attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting)
+                                            , attribute "title" ("Waiting for you: " ++ String.fromInt parts.waiting)
+                                            , Html.Events.onClick handlers.queue
+                                            ]
+                                            (Widget.icon "task" [] :: topCount parts.waiting)
+                                        )
+
+                                NoticePanel ->
+                                    Just
+                                        (Html.button
+                                            [ class "st-top-action"
+                                            , attribute "type" "button"
+                                            , id "notifications-action"
+                                            , attribute "aria-label" ("Notifications: " ++ String.fromInt parts.unread ++ " unread")
+                                            , attribute "title" "Notifications"
+                                            , Html.Events.onClick handlers.notices
+                                            ]
+                                            (Widget.icon "notification" [] :: topCount parts.unread)
+                                        )
+
+                                People ->
+                                    Just (Html.div [ class "wb-people" ] [ parts.people ])
+
+                                LayoutMenu ->
+                                    let
+                                        entry label act extra =
+                                            Html.node "cds-menu-item" ([ attribute "label" label, Html.Events.onClick act ] ++ extra) []
+                                    in
+                                    Just
+                                        (Html.node "cds-menu-button"
+                                            [ attribute "label" "Layout", attribute "kind" "ghost", attribute "size" "sm", attribute "menu-alignment" "bottom-end", class "st-layout-menu", id "layout-menu" ]
+                                            [ Html.node "cds-menu"
+                                                []
+                                                ([ entry ("Reset " ++ layout.name) (arrange [ Reset ]) [ attribute "data-layout-action" "reset" ]
+                                                 , entry ("Save " ++ layout.name ++ " as code") handlers.save [ attribute "data-layout-action" "save" ]
+                                                 , Html.node "cds-menu-item-divider" [] []
+                                                 ]
+                                                    ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message [ attribute "data-workspace" title ]) handlers.workspaces
+                                                )
+                                            ]
+                                        )
+
+                                Menu _ ->
+                                    Nothing
+                        )
+                        desktop.header
+
+                said =
+                    Maybe.withDefault (Html.text "")
+                        (Maybe.map
+                            (\told ->
+                                let
+                                    ( number, words ) =
+                                        case told of
+                                            Told at text ->
+                                                ( at, text )
+
+                                            Warned at text ->
+                                                ( at, text )
+                                in
+                                Html.span [ class "st-said cds--type-label-01", attribute "role" "status", attribute "title" words, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ] [ Html.text words ]
+                            )
+                            parts.said
+                        )
+
+                lost =
+                    case parts.connected of
+                        Linked ->
+                            Html.text ""
+
+                        Unlinked ->
+                            Html.span [ class "st-said cds--type-label-01", attribute "data-status" "core" ] [ Widget.icon "warning--alt--filled" [ class "tone-caution" ], Html.text "Core lost" ]
+            in
+            Html.div
+                [ class "wb wb-start st cds--layout--size-sm cds--layout--density-condensed"
+                , id "code"
+                , attribute "data-layout" layout.name
+                , attribute "data-showing"
+                    (case found.session.showing of
+                        Start.Home ->
+                            "start"
+
+                        Start.Showing key ->
+                            key
+                    )
+                ]
+                (Start.view { event = handlers.start }
+                    { mosaic = found.mosaic
+                    , session = found.session
+                    , face = found.face
+                    , form = found.form
+                    , top = top
+                    , app = app
+                    , sections = found.sections
+                    , chords = chords
+                    , said = Html.span [ class "st-said-host" ] [ lost, said ]
+                    }
+                    ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] (List.sortBy Tuple.first (startSurfaces ++ parts.surfaces))
+                       , parts.toasts
+                       ]
+                )
+    in
+    case startNow of
+        Just found ->
+            startRoot found
+
+        Nothing ->
+            Html.div
+                [ class
+                    ("wb cds--layout--size-sm cds--layout--density-condensed"
+                        ++ (if List.isEmpty desktop.header then
+                                " wb-headless"
+
+                            else
+                                ""
+                           )
+                        ++ (case tiledNow of
+                                Just _ ->
+                                    " wb-tiled"
+
+                                Nothing ->
+                                    ""
+                           )
+                    )
+                , id "code"
+                , attribute "data-layout" layout.name
+                , attribute "data-maximized"
+                    (case zoomed of
+                        Just LeftPane ->
+                            "left"
+
+                        Just RightPane ->
+                            "right"
+
+                        Just BottomPane ->
+                            "bottom"
+
+                        Just EditorsPane ->
+                            "editors"
 
                         Nothing ->
                             ""
-                   )
-            )
-        , id "code"
-        , attribute "data-layout" layout.name
-        , attribute "data-maximized"
-            (case zoomed of
-                Just LeftPane ->
-                    "left"
+                    )
+                , Html.Events.on "view-drop"
+                    (Decode.map2 (\viewId target -> arrange (moving viewId target current))
+                        (Decode.at [ "detail", "view" ] Decode.string)
+                        (Decode.at [ "detail", "stack" ] Decode.string)
+                    )
+                ]
+                [ if List.isEmpty desktop.header then
+                    Html.text ""
 
-                Just RightPane ->
-                    "right"
+                  else
+                    header
+                , Html.div [ class "wb-body" ]
+                    [ if List.isEmpty frame.rail && List.isEmpty frame.foot then
+                        Html.text ""
 
-                Just BottomPane ->
-                    "bottom"
+                      else
+                        Html.nav [ class "wb-rail", attribute "aria-label" "Views" ]
+                            [ Html.div [ class "wb-rail-top" ] (List.map railItem frame.rail)
+                            , Html.div [ class "wb-rail-foot" ] (List.map railItem frame.foot)
+                            ]
+                    , splitter "frame"
+                        Widget.Across
+                        (List.filterMap identity
+                            [ dockPane "left" frame.left current.placed.left 160 (Just 640) Titled
+                            , Just
+                                { key = "center"
+                                , least = 320
+                                , most = Nothing
+                                , extent = ( "share", Encode.int 1 )
+                                , shown =
+                                    case zoomed of
+                                        Just LeftPane ->
+                                            Hidden
 
-                Just EditorsPane ->
-                    "editors"
+                                        Just RightPane ->
+                                            Hidden
 
-                Nothing ->
-                    ""
-            )
-        , Html.Events.on "view-drop"
-            (Decode.map2 (\viewId target -> arrange (moving viewId target current))
-                (Decode.at [ "detail", "view" ] Decode.string)
-                (Decode.at [ "detail", "stack" ] Decode.string)
-            )
-        ]
-        [ if List.isEmpty desktop.header then
-            Html.text ""
+                                        _ ->
+                                            Shown
+                                , body =
+                                    splitter "center"
+                                        Widget.Down
+                                        (List.filterMap identity
+                                            [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = centre }
+                                            , dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
+                                            ]
+                                        )
+                                }
+                            , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
+                            ]
+                        )
+                    , floats
+                    , zones
+                    , Html.Keyed.node "x-layer"
+                        (class "wb-layer"
+                            :: (case tiledNow of
+                                    Just _ ->
+                                        [ Html.Events.on "surface-focus" (Decode.map (\key -> handlers.tiles (Tiles.Focused key)) (Decode.at [ "detail", "surface" ] Decode.string)) ]
 
-          else
-            header
-        , Html.div [ class "wb-body" ]
-            [ if List.isEmpty frame.rail && List.isEmpty frame.foot then
-                Html.text ""
-
-              else
-                Html.nav [ class "wb-rail", attribute "aria-label" "Views" ]
-                    [ Html.div [ class "wb-rail-top" ] (List.map railItem frame.rail)
-                    , Html.div [ class "wb-rail-foot" ] (List.map railItem frame.foot)
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                        (List.sortBy Tuple.first (surfaces ++ parts.surfaces))
+                    , leaderElement
+                    , Html.div [ class "wb-which-key-host" ] [ whichKey ]
                     ]
-            , splitter "frame"
-                Widget.Across
-                (List.filterMap identity
-                    [ dockPane "left" frame.left current.placed.left 160 (Just 640) Titled
-                    , Just
-                        { key = "center"
-                        , least = 320
-                        , most = Nothing
-                        , extent = ( "share", Encode.int 1 )
-                        , shown =
-                            case zoomed of
-                                Just LeftPane ->
-                                    Hidden
-
-                                Just RightPane ->
-                                    Hidden
-
-                                _ ->
-                                    Shown
-                        , body =
-                            splitter "center"
-                                Widget.Down
-                                (List.filterMap identity
-                                    [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = centre }
-                                    , dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
-                                    ]
-                                )
-                        }
-                    , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
+                , Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
+                    [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
+                    , Html.div [ class "wb-status-side wb-status-trailing" ] (List.map statusItem (side Trailing))
                     ]
-                )
-            , floats
-            , zones
-            , Html.Keyed.node "x-layer"
-                (class "wb-layer"
-                    :: (case tiledNow of
-                            Just _ ->
-                                [ Html.Events.on "surface-focus" (Decode.map (\key -> handlers.tiles (Tiles.Focused key)) (Decode.at [ "detail", "surface" ] Decode.string)) ]
-
-                            Nothing ->
-                                []
-                       )
-                )
-                (List.sortBy Tuple.first (surfaces ++ parts.surfaces))
-            , leaderElement
-            , Html.div [ class "wb-which-key-host" ] [ whichKey ]
-            ]
-        , Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
-            [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
-            , Html.div [ class "wb-status-side wb-status-trailing" ] (List.map statusItem (side Trailing))
-            ]
-        , parts.toasts
-        ]
+                , parts.toasts
+                ]
 
 
 {-| A tile as a program declares it: a view by its id, or a document.

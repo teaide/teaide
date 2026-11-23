@@ -15,11 +15,13 @@
   index.html
   shell.css
   workbench.css
+  start.css
   mobile.css
   connect.js
   display.js
   layer.js
   leader.js
+  start.js
   sw.js
   manifest.webmanifest
   (source_tree icons)

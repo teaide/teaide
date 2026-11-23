@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -270,7 +270,16 @@ type alias Compositor msg =
     }
 
 
-{-| What the shell does at once when the person presses something: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, wait for a leader sequence's next key, arrange the tiles of a tiled centre.
+{-| What the person does on a start screen: go back to it, step through the recent apps, pin or unpin the app on screen, list everything that can be pinned.
+-}
+type Launch
+    = ToStart
+    | SwitchApps Int
+    | PinShown
+    | ListApps
+
+
+{-| What the shell does at once when the person presses something: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, wait for a leader sequence's next key, arrange the tiles of a tiled centre, act on a start screen.
 -}
 type Act
     = ShowView String
@@ -282,6 +291,7 @@ type Act
     | Choose String String
     | Lead
     | Arranging Tiling.Op
+    | Launching Launch
     | InOrder (List Act)
 
 
@@ -2214,6 +2224,44 @@ page density widget =
         ]
 
 
+liveTile : Wiring msg -> Decode.Value -> Maybe { badge : Maybe Int, faces : List ( String, List (Widget msg) ) }
+liveTile wiring tree =
+    let
+        face index =
+            Decode.map2 Tuple.pair
+                (Decode.field "size" Decode.string)
+                (Decode.field "frames"
+                    (Decode.list Decode.value
+                        |> Decode.map
+                            (List.indexedMap
+                                (\frame json -> Wired wiring [ Encode.int 1, Encode.string "faces", Encode.int index, Encode.string "frames", Encode.int frame ] json)
+                            )
+                    )
+                )
+
+        tile =
+            Decode.index 0 Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        if tag == "LiveTile" then
+                            Decode.index 1
+                                (Decode.map2 (\badge faces -> { badge = badge, faces = faces })
+                                    (Decode.field "badge" (Decode.oneOf [ Decode.index 1 Decode.int |> Decode.map Just, Decode.succeed Nothing ]))
+                                    (Decode.field "faces"
+                                        (Decode.list Decode.value
+                                            |> Decode.map (List.indexedMap (\index json -> Result.toMaybe (Decode.decodeValue (face index) json)))
+                                            |> Decode.map (List.filterMap identity)
+                                        )
+                                    )
+                                )
+
+                        else
+                            Decode.fail tag
+                    )
+    in
+    Result.toMaybe (Decode.decodeValue tile tree)
+
+
 fromWire : Wiring msg -> List Encode.Value -> Decode.Decoder (Widget msg)
 fromWire wiring path =
     decoded (Levels 2) wiring path
@@ -2677,6 +2725,9 @@ decoded depth wiring path =
 
                     "Screen" ->
                         at 1 (Decode.map2 (\title body -> Screen { title = title, body = body }) (text "title") (Decode.field "body" (child [ int 1, key "body" ])))
+
+                    "LiveTile" ->
+                        at 1 (Decode.field "body" (child [ int 1, key "body" ]))
 
                     "Canvas" ->
                         at 1
@@ -3248,7 +3299,39 @@ actionOf wiring path =
             (\tag ->
                 case tag of
                     "Arrange" ->
-                        Decode.index 1 arrangement |> Decode.andThen (\arranged -> local (Arranging arranged))
+                        Decode.oneOf
+                            [ Decode.index 1
+                                (Decode.oneOf
+                                    [ Decode.string
+                                        |> Decode.andThen
+                                            (\launch ->
+                                                case launch of
+                                                    "ShowStart" ->
+                                                        Decode.succeed ToStart
+
+                                                    "PinApp" ->
+                                                        Decode.succeed PinShown
+
+                                                    "AllApps" ->
+                                                        Decode.succeed ListApps
+
+                                                    _ ->
+                                                        Decode.fail ("not a start screen's " ++ launch)
+                                            )
+                                    , Decode.index 0 Decode.string
+                                        |> Decode.andThen
+                                            (\launch ->
+                                                if launch == "SwitchApp" then
+                                                    Decode.map SwitchApps (Decode.index 1 Decode.int)
+
+                                                else
+                                                    Decode.fail ("not a start screen's " ++ launch)
+                                            )
+                                    ]
+                                )
+                                |> Decode.andThen (\launched -> local (Launching launched))
+                            , Decode.index 1 arrangement |> Decode.andThen (\arranged -> local (Arranging arranged))
+                            ]
 
                     "Tell" ->
                         Decode.succeed (Just (hooks.press wiring.widget (path ++ [ Encode.int 1 ])))

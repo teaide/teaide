@@ -189,6 +189,13 @@ export const pane = (view, heard) => {
   term.loadAddon(new WebLinksAddon((event, uri) => window.open(uri, "_blank", "noopener,noreferrer")));
   term.registerLinkProvider(files(term, view.host));
   const self = { view, node, term, fit, search, heard, socket: null, over: false };
+  node.lastLines = (count) => {
+    const buffer = term.buffer.active;
+    const lines = [];
+    for (let row = Math.max(0, buffer.baseY + buffer.cursorY - 40); row <= buffer.baseY + buffer.cursorY && row < buffer.length; row++) lines.push(buffer.getLine(row)?.translateToString(true) ?? "");
+    while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+    return lines.slice(-count);
+  };
   term.attachCustomKeyEventHandler((event) => {
     if (event.type === "keydown" && event.key.toLowerCase() === "k" && (event.metaKey || (event.ctrlKey && event.shiftKey))) {
       term.clear();

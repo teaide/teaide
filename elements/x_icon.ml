@@ -79,6 +79,12 @@ end = struct
       "recently-viewed";
       "recently-viewed/20";
       "pin--filled";
+      "pin";
+      "apps";
+      "switcher";
+      "grid";
+      "help";
+      "chart--network";
       "bot";
       "debug";
       "chemistry";
