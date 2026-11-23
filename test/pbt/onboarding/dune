@@ -1,0 +1,3 @@
+(test
+ (name pbt_onboarding)
+ (libraries pbt onboarding protocol chat yojson qcheck-core))

@@ -16,25 +16,25 @@ let step_to_string = function
 
 let of_events ~person events =
   let host, last = tour in
-  let mine = ref [] in
-  List.fold_left
-    (fun t (event : Protocol.event) ->
-      let reach step = if List.mem_assoc step t.reached then t else { t with reached = t.reached @ [ (step, event.ts) ] } in
-      match (event.body, List.mem_assoc Joined t.reached) with
-      | Member_joined joined, _ when joined.person = person -> reach Joined
-      | _, false -> t
-      | Arrangement_committed { changes; _ }, true when List.exists (function Protocol.Layout_picked picked -> picked.host = host && picked.item = last | _ -> false) changes -> reach Toured
-      | Question_answered _, true -> reach Asked
-      | Access_requested { access; _ }, true ->
-          mine := access :: !mine;
-          t
-      | Access_granted { access; _ }, true when List.mem access !mine -> reach Allowed
-      | Goal_created _, true -> reach Started
-      | Diff_accepted _, true -> reach Accepted
-      | Diff_merged { commit; _ }, true when not (List.mem_assoc Merged t.reached) -> { (reach Merged) with commit = Some commit }
-      | _, true -> t)
-    { person; reached = []; commit = None }
-    events
+  fst
+    (List.fold_left
+       (fun (t, mine) (event : Protocol.event) ->
+         let reach step = if List.mem_assoc step t.reached then t else { t with reached = t.reached @ [ (step, event.ts) ] } in
+         match (event.body, List.mem_assoc Joined t.reached) with
+         | Member_joined joined, _ when joined.person = person -> (reach Joined, mine)
+         | _, false -> (t, mine)
+         | Arrangement_committed { changes; _ }, true
+           when List.exists (function Protocol.Layout_picked picked -> picked.host = host && picked.item = last | _ -> false) changes ->
+             (reach Toured, mine)
+         | Question_answered _, true -> (reach Asked, mine)
+         | Access_requested { access; _ }, true -> (t, access :: mine)
+         | Access_granted { access; _ }, true when List.mem access mine -> (reach Allowed, mine)
+         | Goal_created _, true -> (reach Started, mine)
+         | Diff_accepted _, true -> (reach Accepted, mine)
+         | Diff_merged { commit; _ }, true when not (List.mem_assoc Merged t.reached) -> ({ (reach Merged) with commit = Some commit }, mine)
+         | _, true -> (t, mine))
+       ({ person; reached = []; commit = None }, [])
+       events)
 
 let at t step = List.assoc_opt step t.reached
 
