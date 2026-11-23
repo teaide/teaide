@@ -12,16 +12,17 @@ type t = entry Pulls.t
 let empty = Pulls.empty
 
 let order (snapshot : Protocol.pull_snapshot) = (snapshot.updated, snapshot.revision, snapshot)
-let newer left right = if compare (order left) (order right) >= 0 then left else right
 
-let joined left right =
-  {
-    known = (match (left.known, right.known) with Some l, Some r -> Some (newer l r) | Some only, None | None, Some only -> Some only | None, None -> None);
-    given = List.sort_uniq compare (left.given @ right.given);
-    ended = max left.ended right.ended;
-  }
-
-let merge = Pulls.union (fun _ left right -> Some (joined left right))
+let merge =
+  let joined left right =
+    let newer left right = if compare (order left) (order right) >= 0 then left else right in
+    {
+      known = (match (left.known, right.known) with Some l, Some r -> Some (newer l r) | Some only, None | None, Some only -> Some only | None, None -> None);
+      given = List.sort_uniq compare (left.given @ right.given);
+      ended = max left.ended right.ended;
+    }
+  in
+  Pulls.union (fun _ left right -> Some (joined left right))
 
 let one (Protocol.Pull_id pull) entry t = merge t (Pulls.singleton pull entry)
 let add (snapshot : Protocol.pull_snapshot) t = one snapshot.pull { known = Some snapshot; given = []; ended = None } t

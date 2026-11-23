@@ -85,11 +85,6 @@ let label : Protocol.vendor -> string = function
   | Other_bot -> "Another bot"
   | Human -> "A person"
 
-let contains text part =
-  let length = String.length part in
-  let rec from at = at + length <= String.length text && (String.sub text at length = part || from (at + 1)) in
-  length = 0 || from 0
-
 let names (signal : Protocol.signal) =
   let lower = String.lowercase_ascii in
   let fits =
@@ -128,6 +123,11 @@ let detect metadata : Protocol.attribution =
   let position vendor =
     let rec from at = function [] -> at | known :: rest -> if known = vendor then at else from (at + 1) rest in
     from 0 vendors
+  in
+  let contains text part =
+    let length = String.length part in
+    let rec from at = at + length <= String.length text && (String.sub text at length = part || from (at + 1)) in
+    length = 0 || from 0
   in
   let body = String.lowercase_ascii metadata.body in
   let signals : Protocol.signal list =

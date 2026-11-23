@@ -57,13 +57,15 @@ let refresh (t : t) =
            in
            Lwt.map
              (fun remotes ->
-               Option.to_result ~none:(`Pulls No_repository)
-                 (Result.fold ~error:(fun _ -> None)
-                    ~ok:(fun answer ->
-                      match member "remotes" answer with
-                      | `List remotes -> List.find_map (fun remote -> Option.bind (to_string_option (member "url" remote)) from_remote) remotes
-                      | _ -> None)
-                    remotes))
+               Result.bind
+                 (Result.map_error
+                    (fun error -> `Pulls (Unreachable { tool = "git.git_remotes"; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                    remotes)
+                 (fun answer ->
+                   Option.to_result ~none:(`Pulls No_repository)
+                     (match member "remotes" answer with
+                     | `List remotes -> List.find_map (fun remote -> Option.bind (to_string_option (member "url" remote)) from_remote) remotes
+                     | _ -> None)))
              (Integration.Hub.call t.hub ~integration:"git" ~tool:"git_remotes" (`Assoc [])))
           (fun found -> t.repository <- Some found)
           t.repository
@@ -107,18 +109,18 @@ let refresh (t : t) =
                     (read t ~tool:"issue_read" (place @ [ ("method", `String "get"); ("issue_number", `Int issue) ])))
                 (Snapshot.linked (Option.value ~default:"" (to_string_option (member "body" got))))
             in
-            let requested =
+            let asked =
               match member "requested_reviewers" got with
-              | `List reviewers -> List.exists (fun reviewer -> reviewer = `String me || member "login" reviewer = `String me) reviewers
-              | _ -> false
+              | `List reviewers when List.exists (fun reviewer -> reviewer = `String me || member "login" reviewer = `String me) reviewers -> `Asks_me
+              | _ -> `Asks_others
             in
             Lwt.return
               (Result.fold
                  ~error:(fun (`Snapshot (Snapshot.Misshaped { part; found })) -> Error (`Pulls (Unparsed { number = number pull; part; found })))
                  ~ok:(fun (snapshot : Protocol.pull_snapshot) ->
-                   match (snapshot.attribution.vendor, known, requested) with
-                   | (Claude_code | Codex | Cursor | Copilot | Devin), _, _ | (Human | Other_bot), Some _, _ | (Human | Other_bot), None, true -> Ok (Some snapshot)
-                   | (Human | Other_bot), None, false ->
+                   match (snapshot.attribution.vendor, known, asked) with
+                   | (Claude_code | Codex | Cursor | Copilot | Devin), _, _ | (Human | Other_bot), Some _, _ | (Human | Other_bot), None, `Asks_me -> Ok (Some snapshot)
+                   | (Human | Other_bot), None, `Asks_others ->
                        t.passed <- (number pull, updated pull) :: t.passed;
                        Ok None)
                  (Snapshot.parse ~repository { pull = got; files; commits; checks; statuses; threads; issues }))
@@ -256,7 +258,12 @@ let run (t : t) =
   let every = Option.value ~default:120. (Option.bind (Sys.getenv_opt "TEAIDE_QUEUE_EVERY") float_of_string_opt) in
   let rec loop () =
     let* refreshed = refresh t in
-    let* () = Lwt_unix.sleep (Result.fold ~ok:(fun _ -> every) ~error:(fun _ -> Float.min every 5.) refreshed) in
+    let* () =
+      Lwt_unix.sleep
+        (match refreshed with
+        | Ok _ | Error (`Pulls No_repository) -> every
+        | Error (`Pulls (Unreachable _ | Unparsed _)) -> Float.min every 5.)
+    in
     loop ()
   in
   let* () = Integration.Hub.connected t.hub in

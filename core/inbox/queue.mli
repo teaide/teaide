@@ -1,7 +1,9 @@
 (** The pull requests in the review queue, folded from the log. One item per pull request, whatever order
     refreshes saw it in: the newest snapshot wins (by its update time, then its revision, then the whole snapshot),
     rulings accumulate, and an ended pull request stays ended. [merge] is a join: idempotent, commutative and
-    associative, so refreshes that race or repeat land on the same queue. *)
+    associative, so refreshes that race or repeat land on the same queue. [items] lists them by pull request id;
+    [news] answers the snapshot when landing it changes the queue (a pull request it does not hold, or a newer
+    snapshot of one that has not ended); [row] is an item as widgets and the [queue] integration read it. *)
 
 (** The person's ruling on one revision, as GitHub took it. *)
 type ruled = { revision : string; ruling : Protocol.pull_ruling; by : Protocol.person_id; name : string; review : string }
@@ -23,16 +25,11 @@ val end_ : Protocol.pull_id -> Protocol.pull_ending -> t -> t
 val merge : t -> t -> t
 val of_events : Protocol.event list -> t
 
-(** Every item, by pull request id. *)
 val items : t -> item list
 
 val find : t -> Protocol.pull_id -> item option
 val standing : item -> standing
 
-(** The snapshot when landing it changes the queue: a pull request it does not hold, or a newer snapshot of one
-    that has not ended. *)
 val news : t -> Protocol.pull_snapshot -> Protocol.pull_snapshot option
 
-(** An item as widgets and the [queue] integration read it: its pull request, who wrote it (the vendor's tag and
-    name, the signal that decided it), who asked, the task, where it stands, its checks counted, its files. *)
 val row : item -> Yojson.Safe.t
