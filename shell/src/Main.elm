@@ -394,6 +394,22 @@ type Msg
 main : Program Decode.Value Model Msg
 main =
     let
+        recomposed model =
+            let
+                reads =
+                    { arranged = model.arranged
+                    , rulings = rulings model.board
+                    , diagnoses = Code.diagnoses model.code
+                    , composer = model.composer
+                    , draft = model.draft
+                    }
+            in
+            if reads == model.composing.reads then
+                model
+
+            else
+                { model | composing = composing reads }
+
         observed before ( watched, issued ) =
             let
                 changed =
@@ -2564,31 +2580,8 @@ rulings board =
     { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls }
 
 
-recomposed : Model -> Model
-recomposed model =
-    let
-        reads =
-            { arranged = model.arranged
-            , rulings = rulings model.board
-            , diagnoses = Code.diagnoses model.code
-            , composer = model.composer
-            , draft = model.draft
-            }
-    in
-    if reads == model.composing.reads then
-        model
-
-    else
-        { model | composing = composing reads }
-
-
 composing : Composition -> Composing
 composing reads =
-    { reads = reads, compositor = Just (compositor reads) }
-
-
-compositor : Composition -> Widget.Compositor Msg
-compositor reads =
     let
         composer placeholder =
             Html.div [ class "wb-composer" ]
@@ -2618,12 +2611,16 @@ compositor reads =
                     ]
                 ]
     in
-    { kept = \key -> Arrange.kept "" key reads.arranged
-    , chosen = \host -> Arrange.picked "" host reads.arranged
-    , resized = \key told text -> Resplit key text (Maybe.map (\program -> program text) told)
-    , act = Acted
-    , ruled = ruling reads.rulings
-    , composer = composer
+    { reads = reads
+    , compositor =
+        Just
+            { kept = \key -> Arrange.kept "" key reads.arranged
+            , chosen = \host -> Arrange.picked "" host reads.arranged
+            , resized = \key told text -> Resplit key text (Maybe.map (\program -> program text) told)
+            , act = Acted
+            , ruled = ruling reads.rulings
+            , composer = composer
+            }
     }
 
 
