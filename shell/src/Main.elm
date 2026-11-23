@@ -417,7 +417,11 @@ main =
                     Maybe.withDefault ( restored, Cmd.none ) (Maybe.map (\change -> rearranged "" [ change ] restored) arranged)
 
                 fresh =
-                    List.filter (\diff -> not (List.member diff (pendingDiffs before))) (pendingDiffs arrangedNow)
+                    if Dict.size before.board.diffs == Dict.size arrangedNow.board.diffs then
+                        []
+
+                    else
+                        List.filter (\diff -> not (List.member diff (pendingDiffs before))) (pendingDiffs arrangedNow)
 
                 ( stagedNow, staging ) =
                     case ( before.restoring, fresh, Maybe.andThen (\name -> desktopOf name arrangedNow) (packName arrangedNow) ) of
@@ -2829,9 +2833,6 @@ packView model name toasting =
                                 editing =
                                     Code.workbench FromCode documents model.code
 
-                                tiledCode =
-                                    Code.tiled FromCode documents model.code
-
                                 tiling =
                                     case layout.frame.center of
                                         Chrome.Tiled _ ->
@@ -2839,6 +2840,9 @@ packView model name toasting =
 
                                         Chrome.Opened _ ->
                                             Nothing
+
+                                tiledCode =
+                                    Maybe.map (\_ -> Code.tiled FromCode documents model.code) tiling
 
                                 docked =
                                     Code.docked FromCode model.code
@@ -2864,16 +2868,10 @@ packView model name toasting =
                                         [ ( "Classic IDE", Packed "classic-ide" ), ( "Tiled", Packed "tiled" ), ( "Built-in screens", Builtin ) ]
                                 }
                                 { editors = editing.area
-                                , surfaces =
-                                    case tiling of
-                                        Just _ ->
-                                            tiledCode.surfaces
-
-                                        Nothing ->
-                                            editing.surfaces
+                                , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
-                                    Maybe.map
-                                        (\found ->
+                                    Maybe.map2
+                                        (\found code ->
                                             { tiling = found
                                             , documents =
                                                 \key ->
@@ -2895,7 +2893,7 @@ packView model name toasting =
                                                             , actions = []
                                                             }
                                                         )
-                                                        (tiledCode.tiles key)
+                                                        (code.tiles key)
                                             , session = model.tiles
                                             , form =
                                                 case model.form of
@@ -2907,6 +2905,7 @@ packView model name toasting =
                                             }
                                         )
                                         tiling
+                                        tiledCode
                                 , evidence = Review.evidence model.board active
                                 , board = boardCanvas
                                 , threads = Threads.pane FromThreads model.threads

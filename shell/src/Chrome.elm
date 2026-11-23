@@ -1304,16 +1304,19 @@ view handlers parts arrangement current desktop =
                     ( [], Widget.Native parts.diagnostics )
 
                 HintsView ->
-                    ( [], Widget.Native hints )
+                    ( [], Widget.Native (hints ()) )
 
                 Opening _ ->
                     ( [], Widget.Native (Html.text "") )
 
-        keyed =
-            List.filter (\command -> not (String.isEmpty command.keys)) (offered layout.name desktop).commands
-
-        led =
-            List.filter (\command -> Maybe.withDefault False (Maybe.map (\leader -> String.startsWith (chordText Nothing leader ++ " ") command.keys) desktop.leader)) keyed
+        leaderCommands () =
+            Maybe.withDefault []
+                (Maybe.map
+                    (\leader ->
+                        List.filter (\command -> String.startsWith (chordText Nothing leader ++ " ") command.keys) (offered layout.name desktop).commands
+                    )
+                    desktop.leader
+                )
 
         chips keys =
             Html.span [ class "wb-keys" ]
@@ -1329,7 +1332,7 @@ view handlers parts arrangement current desktop =
                     (String.words keys)
                 )
 
-        hints =
+        hints () =
             Html.div [ class "wb-hints", attribute "data-hints" "" ]
                 [ Html.div [ class "wb-watermark-list" ]
                     (List.map
@@ -1379,7 +1382,7 @@ view handlers parts arrangement current desktop =
                                             found ++ [ ( command.title, command.keys ) ]
                                 )
                                 []
-                                led
+                                (leaderCommands ())
                         )
                     )
                 ]
@@ -1490,7 +1493,7 @@ view handlers parts arrangement current desktop =
                                                 ++ " is empty"
                                             )
                                         ]
-                                    , hints
+                                    , hints ()
                                     ]
                             }
                     )
@@ -1507,7 +1510,7 @@ view handlers parts arrangement current desktop =
                                     Html.div [ class "wb-which-key-row" ]
                                         [ chips (String.join " " (List.drop 1 (String.words command.keys))), Html.span [ class "cds--type-label-01" ] [ Html.text command.title ] ]
                                 )
-                                led
+                                (leaderCommands ())
                         )
 
                 _ ->
