@@ -261,7 +261,7 @@ decoder wiring =
                     (\tag ->
                         case tag of
                             "Drawn" ->
-                                Decode.map Drawn (Decode.index 1 (Widget.fromWire wiring [ key "views", int index, key "shows", int 1 ]))
+                                Decode.map Drawn (Decode.index 1 (Decode.map (Widget.Wired wiring [ key "views", int index, key "shows", int 1 ]) Decode.value))
 
                             "WidgetNamed" ->
                                 Decode.map Named (Decode.index 1 Decode.string)
@@ -1251,8 +1251,8 @@ view handlers parts arrangement current desktop =
                 Widget.Screen screen ->
                     lifted screen.body
 
-                Widget.Stack Widget.Column ((Widget.PaneBar actions) :: rest) ->
-                    ( actions, Widget.Stack Widget.Column rest )
+                Widget.Stack Widget.Column ((Widget.PaneBar actions) :: _) ->
+                    ( actions, Widget.afterFirst widget )
 
                 Widget.Stack Widget.Column ((Widget.PageHeader header) :: rest) ->
                     ( []
@@ -1273,8 +1273,8 @@ view handlers parts arrangement current desktop =
                         )
                     )
 
-                Widget.Stack Widget.Column ((Widget.Label _) :: rest) ->
-                    ( [], Widget.Stack Widget.Column rest )
+                Widget.Stack Widget.Column ((Widget.Label _) :: _) ->
+                    ( [], Widget.afterFirst widget )
 
                 other ->
                     ( [], other )
