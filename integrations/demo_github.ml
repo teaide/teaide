@@ -64,6 +64,7 @@ let tools ~root (world : World.Github.t) =
     `Assoc
       [
         ("login", `String login);
+        ("type", `String (if String.ends_with ~suffix:"[bot]" login || login = "Copilot" then "Bot" else "User"));
         ("id", `Int (Hashtbl.hash login mod 9_000_000));
         ("profile_url", `String ("https://github.com/" ^ login));
         ("avatar_url", `String ("https://avatars.githubusercontent.com/" ^ login));
@@ -503,10 +504,30 @@ let tools ~root (world : World.Github.t) =
                   Some
                     (`Assoc
                       (List.filter (fun (key, _) -> List.mem key [ "id"; "name"; "status"; "conclusion"; "html_url"; "started_at"; "completed_at" ]) fields
-                      @ [ ("details_url", `String (Printf.sprintf "%s/actions/runs/%d/job/%d" site r.id job.id)) ]))
+                      @ [
+                          ("details_url", `String (Printf.sprintf "%s/actions/runs/%d/job/%d" site r.id job.id));
+                          ("app", `Assoc [ ("slug", `String "github-actions"); ("name", `String "GitHub Actions") ]);
+                        ]))
               | _ -> None)
           !jobs)
       (latest_run p)
+    @ List.filter_map
+        (fun (check : check) ->
+          if check.pull <> p.number then None
+          else
+            Some
+              (`Assoc
+                [
+                  ("id", `Int (Hashtbl.hash (check.pull, check.name) mod 9_000_000));
+                  ("name", `String check.name);
+                  ("status", `String "completed");
+                  ("conclusion", `String (match check.conclusion with Success -> "success" | Failure -> "failure" | Cancelled -> "cancelled" | Skipped -> "skipped"));
+                  ("html_url", `String (Printf.sprintf "%s/pull/%d/checks" site p.number));
+                  ("started_at", `String p.created);
+                  ("completed_at", `String p.created);
+                  ("app", `Assoc [ ("slug", `String check.app); ("name", `String check.app) ]);
+                ]))
+        world.checks
   in
   let respond message pairs = `Assoc (("message", `String message) :: pairs) in
   let rerun ~only_failed (r : run) =
