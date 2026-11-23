@@ -1,5 +1,5 @@
 (** A layout's frame as a workspace pack writes it (the [Desktop.Frame] of [core/widgets/lib/Desktop.elm]): the rail,
-    the three docks with their grids, and the documents the centre opens first. It reads from the JSON a program's
+    the three docks with their grids, and the centre (the documents it opens first, its tiles, or its start screen). It reads from the JSON a program's
     view becomes on the wire, and writes back as Elm (docs/os.md §3.6, Save layout as code): a layer of the workspace
     program that puts that layout in place of the one of the same name below it, in a module named after the pack,
     [Layout], and the name's letters and digits in CamelCase ([classic-ide], ["My focus"] → [ClassicIdeLayoutMyFocus]). *)
@@ -27,8 +27,20 @@ type kind = Files | Reviews | Screens | Places
 (** A workspace of a tiled centre: its name, its layout, its tiles in order, the kinds of document it takes. *)
 type space = { name : string; tiling : tiling; tiles : tile list; takes : kind list }
 
-(** The centre: documents opened the first time, or a tiling of views and documents over workspaces. *)
-type center = Documents of ref_ list | Tiles of space list
+(** A live tile's size on a start screen ([Widget.TileSize]). *)
+type size = Small | Medium | Wide | Large
+
+(** What a live tile is pinned to ([Desktop.Pin]): a view, a document, a command, an agent's goal, a thread, an integration. *)
+type pin = View_pin of string | Document_pin of ref_ | Command_pin of string | Agent_pin of string | Thread_pin of string | Integration_pin of string
+
+type pinned = { pin : pin; size : size }
+
+(** A group of live tiles on a start screen: its name and its tiles in order. *)
+type group = { name : string; tiles : pinned list }
+
+(** The centre: documents opened the first time, a tiling of views and documents over workspaces, or a start screen of
+    groups of live tiles. *)
+type center = Documents of ref_ list | Tiles of space list | Start of group list
 
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : center }
 

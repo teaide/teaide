@@ -8,7 +8,11 @@ type tiling = Tiled of tiler * axis | Monocle of tiler * axis
 type tile = View_tile of string | Document_tile of ref_
 type kind = Files | Reviews | Screens | Places
 type space = { name : string; tiling : tiling; tiles : tile list; takes : kind list }
-type center = Documents of ref_ list | Tiles of space list
+type size = Small | Medium | Wide | Large
+type pin = View_pin of string | Document_pin of ref_ | Command_pin of string | Agent_pin of string | Thread_pin of string | Integration_pin of string
+type pinned = { pin : pin; size : size }
+type group = { name : string; tiles : pinned list }
+type center = Documents of ref_ list | Tiles of space list | Start of group list
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : center }
 type error = Misshaped of { part : string; found : string }
 
@@ -91,6 +95,32 @@ let of_wire json =
                        | other -> misshaped "a kind" other)
                      (member "takes" json)))))
   in
+  let group json =
+    Result.bind (text "a group's name" (member "name" json)) (fun name ->
+        Result.map
+          (fun tiles -> { name; tiles })
+          (listed "a group's tiles"
+             (fun json ->
+               Result.bind
+                 (match member "pin" json with
+                 | `List [ `String "ViewPin"; `String view ] -> Ok (View_pin view)
+                 | `List [ `String "DocumentPin"; ref_ ] -> Result.map (fun ref_ -> Document_pin ref_) (reference ref_)
+                 | `List [ `String "CommandPin"; `String command ] -> Ok (Command_pin command)
+                 | `List [ `String "AgentPin"; `String goal ] -> Ok (Agent_pin goal)
+                 | `List [ `String "ThreadPin"; `String thread ] -> Ok (Thread_pin thread)
+                 | `List [ `String "IntegrationPin"; `String integration ] -> Ok (Integration_pin integration)
+                 | other -> misshaped "a pin" other)
+                 (fun pin ->
+                   Result.map
+                     (fun size -> { pin; size })
+                     (match member "size" json with
+                     | `String "Small" -> Ok Small
+                     | `String "Medium" -> Ok Medium
+                     | `String "Wide" -> Ok Wide
+                     | `String "Large" -> Ok Large
+                     | other -> misshaped "a tile's size" other)))
+             (member "tiles" json)))
+  in
   Result.bind (listed "the rail" (text "a view") (member "rail" json)) (fun rail ->
       Result.bind (listed "the rail's foot" (text "a view") (member "foot" json)) (fun foot ->
           Result.bind (dock (member "left" json)) (fun left ->
@@ -101,6 +131,7 @@ let of_wire json =
                         (match member "center" json with
                         | `List [ `String "Documents"; refs ] -> Result.map (fun refs -> Documents refs) (listed "the documents" reference refs)
                         | `List [ `String "Tiles"; spaces ] -> Result.map (fun spaces -> Tiles spaces) (listed "the workspaces" space spaces)
+                        | `List [ `String "Start"; groups ] -> Result.map (fun groups -> Start groups) (listed "the start screen's groups" group groups)
                         | other -> misshaped "the centre" other))))))
 
 let to_wire t =
@@ -123,7 +154,7 @@ let to_wire t =
   in
   let axis = function Across -> `String "Across" | Down -> `String "Down" in
   let tiler = function Dwindle -> `String "Dwindle" | Master -> `String "Master" | Even -> `String "Even" in
-  let space space =
+  let space (space : space) =
     `Assoc
       [
         ("name", `String space.name);
@@ -149,7 +180,23 @@ let to_wire t =
       ( "center",
         match t.center with
         | Documents refs -> `List [ `String "Documents"; `List (List.map reference refs) ]
-        | Tiles spaces -> `List [ `String "Tiles"; `List (List.map space spaces) ] );
+        | Tiles spaces -> `List [ `String "Tiles"; `List (List.map space spaces) ]
+        | Start groups ->
+            let pinned pinned =
+              `Assoc
+                [
+                  ( "pin",
+                    match pinned.pin with
+                    | View_pin view -> `List [ `String "ViewPin"; `String view ]
+                    | Document_pin ref_ -> `List [ `String "DocumentPin"; reference ref_ ]
+                    | Command_pin command -> `List [ `String "CommandPin"; `String command ]
+                    | Agent_pin goal -> `List [ `String "AgentPin"; `String goal ]
+                    | Thread_pin thread -> `List [ `String "ThreadPin"; `String thread ]
+                    | Integration_pin integration -> `List [ `String "IntegrationPin"; `String integration ] );
+                  ("size", `String (match pinned.size with Small -> "Small" | Medium -> "Medium" | Wide -> "Wide" | Large -> "Large"));
+                ]
+            in
+            `List [ `String "Start"; `List (List.map (fun group -> `Assoc [ ("name", `String group.name); ("tiles", `List (List.map pinned group.tiles)) ]) groups) ] );
       ("foot", strings t.foot);
       ("left", dock t.left);
       ("rail", strings t.rail);
@@ -217,11 +264,25 @@ let to_elm ~pack ~name t =
         let tiler = function Dwindle -> "Dwindle" | Master -> "Master" | Even -> "Even" in
         let axis = function Across -> "Widget.Across" | Down -> "Widget.Down" in
         "Tiles\n            "
-        ^ (match spaces with [] -> "[]" | _ -> "[ " ^ String.concat "\n            , " (List.map (fun space ->
+        ^ (match spaces with [] -> "[]" | _ -> "[ " ^ String.concat "\n            , " (List.map (fun (space : space) ->
               Printf.sprintf "{ name = %s, tiling = %s, tiles = %s, takes = %s }" (quoted space.name)
                 (match space.tiling with Tiled (laid, along) -> Printf.sprintf "Tiled %s %s" (tiler laid) (axis along) | Monocle (laid, along) -> Printf.sprintf "Monocle %s %s" (tiler laid) (axis along))
                 (listed (List.map (function View_tile view -> "ViewTile " ^ quoted view | Document_tile ref_ -> "DocumentTile (" ^ reference ref_ ^ ")") space.tiles))
                 (listed (List.map (function Files -> "Files" | Reviews -> "Reviews" | Screens -> "Screens" | Places -> "Places") space.takes))) spaces) ^ "\n            ]")
+    | Start groups ->
+        let pinned pinned =
+          Printf.sprintf "{ pin = %s, size = %s }"
+            (match pinned.pin with
+            | View_pin view -> "ViewPin " ^ quoted view
+            | Document_pin ref_ -> "DocumentPin (" ^ reference ref_ ^ ")"
+            | Command_pin command -> "CommandPin " ^ quoted command
+            | Agent_pin goal -> "AgentPin " ^ quoted goal
+            | Thread_pin thread -> "ThreadPin " ^ quoted thread
+            | Integration_pin integration -> "IntegrationPin " ^ quoted integration)
+            (match pinned.size with Small -> "Widget.Small" | Medium -> "Widget.Medium" | Wide -> "Widget.Wide" | Large -> "Widget.Large")
+        in
+        "Start\n            "
+        ^ (match groups with [] -> "[]" | _ -> "[ " ^ String.concat "\n            , " (List.map (fun group -> Printf.sprintf "{ name = %s, tiles = %s }" (quoted group.name) (listed (List.map pinned group.tiles))) groups) ^ "\n            ]")
   in
   String.concat "\n"
     [
@@ -233,7 +294,7 @@ let to_elm ~pack ~name t =
       "-}";
       "";
       "import Action exposing (Ref(..), Tiler(..))";
-      "import Desktop exposing (Center(..), Grid(..), Kind(..), Shown(..), Tile(..), Tiling(..))";
+      "import Desktop exposing (Center(..), Grid(..), Kind(..), Pin(..), Shown(..), Tile(..), Tiling(..))";
       "import Layer";
       "import Widget";
       "";

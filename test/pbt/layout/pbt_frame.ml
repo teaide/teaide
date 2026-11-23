@@ -46,15 +46,39 @@ let space =
       (list_size (int_range 0 4) (oneof [ map (fun view -> Layout.Frame.View_tile view) text; map (fun ref_ -> Layout.Frame.Document_tile ref_) reference ]))
       (list_size (int_range 0 3) (oneof_list [ Layout.Frame.Files; Reviews; Screens; Places ])))
 
-let center = Gen.(oneof [ map (fun refs -> Layout.Frame.Documents refs) (list_size (int_range 0 3) reference); map (fun spaces -> Layout.Frame.Tiles spaces) (list_size (int_range 0 4) space) ])
+let group =
+  Gen.(
+    map2
+      (fun name tiles -> { Layout.Frame.name; tiles })
+      text
+      (list_size (int_range 0 4)
+         (map2
+            (fun pin size -> { Layout.Frame.pin; size })
+            (oneof
+               [
+                 map (fun view -> Layout.Frame.View_pin view) text;
+                 map (fun ref_ -> Layout.Frame.Document_pin ref_) reference;
+                 map (fun command -> Layout.Frame.Command_pin command) text;
+                 map (fun goal -> Layout.Frame.Agent_pin goal) text;
+                 map (fun thread -> Layout.Frame.Thread_pin thread) text;
+                 map (fun integration -> Layout.Frame.Integration_pin integration) text;
+               ])
+            (oneof_list [ Layout.Frame.Small; Medium; Wide; Large ]))))
 
-let frame =
+let start = Gen.map (fun groups -> Layout.Frame.Start groups) (Gen.list_size (Gen.int_range 0 4) group)
+
+let center =
+  Gen.(oneof [ map (fun refs -> Layout.Frame.Documents refs) (list_size (int_range 0 3) reference); map (fun spaces -> Layout.Frame.Tiles spaces) (list_size (int_range 0 4) space); start ])
+
+let framed center =
   Gen.(
     map3
       (fun (rail, foot) (left, right, bottom) center -> { Layout.Frame.rail; foot; left; right; bottom; center })
       (pair (list_size (int_range 0 5) text) (list_size (int_range 0 2) text))
       (triple dock dock dock)
       center)
+
+let frame = framed center
 
 let print frame = Yojson.Safe.to_string (Layout.Frame.to_wire frame)
 
@@ -89,6 +113,57 @@ let () =
           Layout.Frame.of_wire (Layout.Frame.to_wire frame) = Ok frame);
       Test.make ~name:"Save layout as code: the layer written for a frame compiles, and the layout it defines is that frame under that name"
         ~count:(Pbt.count 12) ~print:Print.(pair Fun.id print) Gen.(pair text frame) (fun (name, frame) ->
+          match loaded ~name (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame) with
+          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)
+          | Ok json ->
+              Yojson.Safe.Util.member "name" json = `String name
+              && Layout.Frame.of_wire (Yojson.Safe.Util.member "frame" json) = Ok frame);
+      Test.make ~name:"a frame with a start screen reads back from its wire JSON as itself" ~count:(Pbt.count 1000) ~print (framed start) (fun frame ->
+          Layout.Frame.of_wire (Layout.Frame.to_wire frame) = Ok frame);
+      Test.make ~name:"a start screen that does not fit (an unknown pin, a size that is not one, a group with no name) is misshaped"
+        ~count:(Pbt.count 300)
+        ~print:Print.(pair print (function `Pin -> "pin" | `Size -> "size" | `Name -> "name"))
+        Gen.(pair (framed start) (oneof_list [ `Pin; `Size; `Name ]))
+        (fun (frame, broken) ->
+          let wire = Layout.Frame.to_wire frame in
+          let spoiled =
+            match wire with
+            | `Assoc members ->
+                `Assoc
+                  (List.map
+                     (fun (key, value) ->
+                       if key <> "center" then (key, value)
+                       else
+                         ( key,
+                           `List
+                             [
+                               `String "Start";
+                               `List
+                                 [
+                                   `Assoc
+                                     (match broken with
+                                     | `Name -> [ ("tiles", `List []) ]
+                                     | (`Pin | `Size) as part ->
+                                         [
+                                           ("name", `String "Broken");
+                                           ( "tiles",
+                                             `List
+                                               [
+                                                 `Assoc
+                                                   [
+                                                     ("pin", match part with `Pin -> `List [ `String "WidgetPin"; `String "x" ] | `Size -> `List [ `String "ViewPin"; `String "x" ]);
+                                                     ("size", match part with `Size -> `String "Huge" | `Pin -> `String "Small");
+                                                   ];
+                                               ] );
+                                         ]);
+                                 ];
+                             ] ))
+                     members)
+            | other -> other
+          in
+          match Layout.Frame.of_wire spoiled with Error (`Frame (Layout.Frame.Misshaped _)) -> true | Ok _ -> false);
+      Test.make ~name:"Save layout as code over a start screen: the layer compiles, and the layout it defines is that frame under that name"
+        ~count:(Pbt.count 12) ~print:Print.(pair Fun.id print) Gen.(pair text (framed start)) (fun (name, frame) ->
           match loaded ~name (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame) with
           | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)
           | Ok json ->
