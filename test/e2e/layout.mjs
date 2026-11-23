@@ -15,7 +15,9 @@ import * as chrome from "./chrome.mjs";
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead;
 // TEAIDE_WORKSPACE=builtin or classic-ide picks the chrome (chrome.mjs); a pack's own states (its layouts, docks,
 // review tab) come first, then the same walk as the built-in screens through the pack's chrome. TEAIDE_WORKSPACE=tiled
-// walks the Tiled pack's own states (its workspaces, layouts, monocle, the leader's keys, the agents' review tile).
+// walks the Tiled pack's own states (its workspaces, layouts, monocle, the leader's keys, the agents' review tile);
+// TEAIDE_WORKSPACE=tiles the Live tiles pack's (the start screen, a tile's menu, All apps, apps opened full screen, the
+// switcher, the agent's question and review).
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const shots = process.argv[2];
@@ -467,6 +469,78 @@ if (chrome.tiled && !mobile) {
   await page.keyboard.type(">Tile");
   await settled(() => document.querySelectorAll(".wb-palette .palette-keys").length > 0, null, 5000);
   await examine("tiled-palette");
+  await page.keyboard.press("Escape");
+  console.log(`states: ${states.length} (${states.join(", ")})`);
+  check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  const failed = results.filter((result) => !result.ok);
+  console.log(`${results.length - failed.length}/${results.length} layout checks passed`);
+  await browser.close();
+  process.exit(failed.length === 0 ? 0 : 1);
+}
+
+// The Live tiles pack: the start screen and the apps its tiles open, as the person drives it.
+if (chrome.tiles && !mobile) {
+  const home = async () => {
+    await page.keyboard.press(`${mod}+Escape`);
+    await settled(() => document.querySelector(".wb.st")?.dataset.showing === "start", null, 5000);
+    await frames();
+  };
+  const open = async (key) => {
+    await page.locator(`.st-groups .st-tile[data-tile="${key}"]`).click();
+    await settled((key) => document.querySelector(".wb.st")?.dataset.showing === key, key, 10000);
+    await frames();
+  };
+  await settled(() => document.querySelectorAll(".st-groups .st-tile").length >= 8, null, 60000);
+  await page.waitForTimeout(3000);
+  await examine("tiles-start");
+  await page.locator('.st-groups .st-tile[data-tile="view:git"]').click({ button: "right" });
+  await page.waitForSelector("cds-menu.st-menu > cds-menu-item", { timeout: 5000 });
+  await examine("tiles-menu");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-start-all]").click();
+  await settled(() => !!document.querySelector(".st-apps .st-entry"), null, 5000);
+  await examine("tiles-all-apps");
+  await page.locator("[data-apps-close]").click();
+  await open("view:explorer");
+  await settled(() => !!document.querySelector('.wb-layer [data-surface="view:explorer"] cds-tree-node[data-branch]'), null, 60000);
+  await examine("tiles-explorer");
+  const parts = demo.file.split("/");
+  for (let at = 1; at <= parts.length; at++) {
+    const branch = parts.slice(0, at).join("/");
+    await page.locator(`.wb-layer [data-surface="view:explorer"] cds-tree-node[data-branch="${branch}"]`).first().click({ position: { x: 80, y: 12 } });
+    await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`) || document.querySelector(".wb.st")?.dataset.showing === `tab:${branch}`, branch, 8000);
+  }
+  await settled((file) => !!document.querySelector(`.wb-layer [data-surface="tab:${file}"] .cm-content`), demo.file, 20000);
+  await examine("tiles-file");
+  await home();
+  await open("view:terminal");
+  await settled(() => !!document.querySelector('.wb-layer [data-surface="view:terminal"] .xterm'), null, 20000);
+  await examine("tiles-terminal");
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("Tab");
+  await settled(() => !!document.querySelector(".st-switcher"), null, 5000);
+  await examine("tiles-switcher");
+  await page.keyboard.up("Alt");
+  await home();
+  await open("view:agent");
+  await page.locator('.wb-layer [data-surface="view:agent"] .wb-composer-field').click();
+  await page.keyboard.type(demo.goal);
+  await page.keyboard.press("Enter");
+  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling'), null, demo.wait * 3)) await examine("tiles-agents-question");
+  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling').first();
+  if (await ruling.count()) await ruling.click();
+  await home();
+  await page.waitForTimeout(2000);
+  await examine("tiles-start-agents");
+  await open("view:agents");
+  await page.waitForTimeout(1500);
+  await examine("tiles-waiting");
+  await home();
+  await page.locator("#command-centre").click();
+  await settled(() => document.activeElement?.id === "file-search", null, 5000);
+  await page.keyboard.type(">Start");
+  await settled(() => document.querySelectorAll("#finder [role=option]").length > 0, null, 5000);
+  await examine("tiles-palette");
   await page.keyboard.press("Escape");
   console.log(`states: ${states.length} (${states.join(", ")})`);
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));

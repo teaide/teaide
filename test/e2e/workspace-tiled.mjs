@@ -484,7 +484,7 @@ await page.locator('[data-status="tiling"] cds-menu-item[label="Workspace: Class
 check("the layout menu switches to the Classic IDE pack", await settled(() => !!document.querySelector(".wb-rail") && !document.querySelector(".wb-tiles"), null, 30000));
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
-await page.locator("#file-search input").fill(">Switch workspace: Tiled pack");
+await page.locator("#file-search input").fill(">Switch workspace: Tiling WM");
 await page.locator('#finder [data-command="workspace-tiled"]').click();
 check("the palette switches back to the Tiled pack, its tiling kept", await settled(() => !!document.querySelector(".wb-tiles .wb-tile") && !document.querySelector(".wb-rail"), null, 30000));
 
