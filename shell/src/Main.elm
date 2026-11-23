@@ -1362,7 +1362,8 @@ update msg model =
                     ( model, Cmd.none )
 
         Cited citation ->
-            update (OpenFile citation.path citation.line Nothing) { model | overlay = Bare }
+            Maybe.withDefault (update (OpenFile citation.path citation.line Nothing) { model | overlay = Bare })
+                (Maybe.map (\thread -> update (FromThreads (Threads.Opened thread)) model) (Conversation.sharedThread citation))
 
         Pursued thread ->
             let

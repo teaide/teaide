@@ -1,4 +1,4 @@
-module Conversation exposing (Author(..), Body(..), Pending, Pin(..), Place, Shelf(..), Talk(..), Thread, Turn, Visibility(..), author, decode, place, placeText, source, view)
+module Conversation exposing (Author(..), Body(..), Pending, Pin(..), Place, Shelf(..), Talk(..), Thread, Turn, Visibility(..), author, decode, place, placeText, sharedThread, source, view)
 
 {-| One Ask thread as the core's `agents.thread` tool reads it, and the modal that shows it: every turn under its author's colour tag, answers with their sources, the session that is answering now, who else is in the thread, and a follow-up field.
 -}
@@ -239,9 +239,14 @@ view actions talk shown =
                                 [ Html.node "cds-link"
                                     [ attribute "href" "#"
                                     , attribute "size" "sm"
+                                    , attribute "title" citation.path
                                     , Html.Events.preventDefaultOn "click" (Decode.succeed ( actions.open citation, True ))
                                     ]
-                                    [ Html.text (citation.path ++ Maybe.withDefault "" (Maybe.map (\line -> ":" ++ String.fromInt line) citation.line)) ]
+                                    [ Html.text
+                                        (Maybe.withDefault (citation.path ++ Maybe.withDefault "" (Maybe.map (\line -> ":" ++ String.fromInt line) citation.line))
+                                            (Maybe.map (\thread -> "Shared thread " ++ thread) (sharedThread citation))
+                                        )
+                                    ]
                                 ]
                         )
                         citations
@@ -401,3 +406,14 @@ view actions talk shown =
                         [ footerButton "primary" "Make it a goal" actions.close [ attribute "disabled" "" ] ]
                )
         )
+
+
+{-| The shared thread a source is, when it is a thread's sheet under `.teaide/threads/`.
+-}
+sharedThread : Citation -> Maybe String
+sharedThread citation =
+    if String.startsWith ".teaide/threads/" citation.path && String.endsWith ".jsonl" citation.path then
+        Just (String.dropRight 6 (String.dropLeft 16 citation.path))
+
+    else
+        Nothing
