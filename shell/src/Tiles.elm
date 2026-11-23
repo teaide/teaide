@@ -406,4 +406,3 @@ view config drawn =
             )
         ]
         [ ( String.fromInt now.number ++ drawn.name, body ) ]
-

@@ -254,11 +254,14 @@ const before = await masterWidth();
 const resizing = sent.length;
 await page.keyboard.press(`${mod}+Semicolon`);
 await page.keyboard.press("Alt+ArrowRight");
+check("⌘; ⌥→ moves the master's edge right", await settled((before) => (document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0) >= before + 30, before, 5000), `${before} → ${await masterWidth()}`);
+const once = await masterWidth();
 await page.keyboard.press("Alt+ArrowRight");
-check("⌘; ⌥→ moves the master's edge right, and ⌥→ again within the leader's moment moves it again", await settled((before) => (document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0) >= before + 60, before, 5000), `${before} → ${await masterWidth()}`);
+check("⌥→ again within the leader's moment moves it again, as tmux's repeatable keys", await settled((once) => (document.querySelector(".wb-tiles .wb-tile")?.getBoundingClientRect().width ?? 0) >= once + 30, once, 5000), `${once} → ${await masterWidth()}`);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(500);
-check("each keyboard resize commits its sizes once", commitsSince(resizing).filter((frame) => frame.payload.includes('"resized"')).length === 2, commitsSince(resizing).map((frame) => frame.payload.slice(0, 160)).join(" | "));
+const resizes = commitsSince(resizing).filter((frame) => frame.payload.includes('"resized"'));
+check("each keyboard resize commits its sizes once", resizes.length === 2, `${resizes.length} commits of sizes: ${resizes.map((frame) => frame.payload.slice(150, 260)).join(" | ")}`);
 await lead("t");
 check("⌘; T opens a new terminal in a new tile", await settled(() => !!document.querySelector('.wb-tiles .wb-tile[data-tile="view:terminal~2"]') && !!document.querySelector('.wb-layer > [data-surface="view:terminal~2"] x-terminal'), null, 10000), JSON.stringify(await state()));
 check("the new terminal starts its own shell", await settled(() => true, null, 100).then(async () => {
@@ -337,7 +340,7 @@ await settled(() => !!document.querySelector('.wb-tiles .wb-tile[data-tile="view
 // a gap dragged at frame rate: nothing reaches the core until it is let go, then one commit
 const gap = await page.evaluate(() => {
   const box = document.querySelector(".wb-tiles x-split").shadowRoot.querySelector(".sash:not([hidden])").getBoundingClientRect();
-  return { x: box.left + box.width / 2, y: box.top + box.height / 2, axis: document.querySelector(".wb-tiles x-split").dataset.axis };
+  return { x: box.left + box.width / 2, y: box.top + box.height * 0.2, axis: document.querySelector(".wb-tiles x-split").dataset.axis };
 });
 const firstWidth = await masterWidth();
 await page.evaluate(() => {
