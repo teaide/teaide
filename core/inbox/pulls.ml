@@ -201,7 +201,8 @@ let rule (t : t) ~by ~name ~identity pull ruling =
               | Error error -> Lwt.return_error (Protocol.Pull_unwritten { pull; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) })
               | Ok answer ->
                   let review =
-                    match member "id" answer with `Int id -> string_of_int id | `String id -> id | _ -> Option.value ~default:"" (to_string_option (member "state" answer))
+                    (match member "id" answer with `Int id -> string_of_int id | `String id -> id | _ -> Option.value ~default:"" (to_string_option (member "state" answer)))
+                    ^ Option.fold ~none:"" ~some:(fun login -> " by " ^ login) (to_string_option (member "login" (member "user" answer)))
                   in
                   ignore (Log.append t.log ~session:t.session (Pull_ruled { pull; revision = item.snapshot.revision; ruling = Write.ruling write; by; name; review }));
                   Lwt.return_ok ())))

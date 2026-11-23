@@ -26,6 +26,8 @@ type alias Actions msg =
     , declineLayer : ProposalId -> msg
     , answerAccess : AccessId -> AccessAnswer -> msg
     , acceptPull : PullId -> msg
+    , tokened : String -> msg
+    , connect : msg
     , askPull : PullId -> msg
     , filtered : External.Filter -> msg
     , openReview : Maybe (String -> msg)
@@ -77,7 +79,7 @@ standingText standing =
                 ++ "."
 
 
-view : Actions msg -> { position : Int, note : String, filter : External.Filter, me : Maybe { person : String, name : String, role : TeamRole } } -> Dict.Dict String Decode.Value -> Board -> Html msg
+view : Actions msg -> { position : Int, note : String, filter : External.Filter, me : Maybe { person : String, name : String, role : TeamRole, github : Maybe String }, token : String } -> Dict.Dict String Decode.Value -> Board -> Html msg
 view actions at drawn board =
     let
         reviewLine item =
@@ -548,6 +550,28 @@ view actions at drawn board =
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("pull:" ++ key)) ] []
                     , reviewLine (ItemPull { pull = snapshot.pull, revision = snapshot.revision })
                     , readOnly
+                    , case at.me of
+                        Just { role, github } ->
+                            case ( role, github ) of
+                                ( RoleApprover, Nothing ) ->
+                                    Html.div [ class "queue-github cds--stack-vertical cds--stack-scale-3" ]
+                                        [ hint "Your ruling goes to GitHub as your own review: connect your GitHub with a token (kept in the Keychain; never someone else's)."
+                                        , Widget.view
+                                            (Input
+                                                { name = "github-token"
+                                                , placeholder = "Your GitHub token (Enter to connect)"
+                                                , value = at.token
+                                                , onInput = actions.tokened
+                                                , onSubmit = actions.connect
+                                                }
+                                            )
+                                        ]
+
+                                _ ->
+                                    Html.text ""
+
+                        Nothing ->
+                            Html.text ""
                     , Html.div [ class "queue-facts" ]
                         [ fact "Asked by" (Html.text (Maybe.withDefault "Not stated" snapshot.askedBy))
                         , fact "Task" (Html.text (Maybe.withDefault "Not stated" snapshot.task))

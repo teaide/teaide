@@ -229,7 +229,8 @@ type alias Model =
     , draft : String
     , note : String
     , queueFilter : External.Filter
-    , me : Maybe { person : String, name : String, role : Protocol.TeamRole }
+    , me : Maybe { person : String, name : String, role : Protocol.TeamRole, github : Maybe String }
+    , githubToken : String
     , ruledPull : Maybe PullId
     , overlay : Overlay
     , place : Place
@@ -289,6 +290,8 @@ type Msg
     | DeclineLayer ProposalId
     | AnswerAccess Protocol.AccessId Protocol.AccessAnswer
     | AcceptPull PullId
+    | GithubTyped String
+    | ConnectGithub
     | AskPull PullId
     | RulePull PullId Protocol.PullRuling
     | ReviewPull String
@@ -573,6 +576,7 @@ main =
                   , note = ""
                   , queueFilter = External.Everything
                   , me = Nothing
+                  , githubToken = ""
                   , ruledPull = Nothing
                   , overlay = Bare
                   , place = OnBoard
@@ -940,7 +944,12 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (Info reply))) ->
-            ( notice News (infoText reply.info) model, Cmd.none )
+            case reply.info of
+                Protocol.GithubSaved saved ->
+                    ( notice News (infoText reply.info) { model | me = Maybe.map (\me -> { me | github = Just saved.login }) model.me }, Cmd.none )
+
+                _ ->
+                    ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
             if String.startsWith "hosts:" answered.call then
@@ -1034,7 +1043,7 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (MemberAdmitted admitted))) ->
-            ( { model | me = Just { person = admitted.person, name = admitted.name, role = admitted.role } }, Cmd.none )
+            ( { model | me = Just { person = admitted.person, name = admitted.name, role = admitted.role, github = admitted.github } }, Cmd.none )
 
         FromSocket (Received (Replied (PairingMinted minted))) ->
             case model.overlay of
@@ -1662,6 +1671,12 @@ update msg model =
 
         AcceptPull pull ->
             ( { model | ruledPull = Just pull }, send (PullRule { pull = pull, ruling = Protocol.ApprovePull }) )
+
+        GithubTyped token ->
+            ( { model | githubToken = token }, Cmd.none )
+
+        ConnectGithub ->
+            ( { model | githubToken = "" }, send (GithubConnect { token = model.githubToken }) )
 
         RulePull pull ruling ->
             ( { model | ruledPull = Just pull }, send (PullRule { pull = pull, ruling = ruling }) )
@@ -4831,6 +4846,8 @@ view model =
                             , declineLayer = DeclineLayer
                             , answerAccess = AnswerAccess
                             , acceptPull = AcceptPull
+                            , tokened = GithubTyped
+                            , connect = ConnectGithub
                             , askPull = AskPull
                             , filtered = FilterQueue
                             , openReview =
@@ -4843,7 +4860,7 @@ view model =
                             , ignored = Focused
                             , noted = Noted
                             }
-                            { position = position, note = model.note, filter = model.queueFilter, me = model.me }
+                            { position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }
                             model.arguments
                             model.board
                         ]

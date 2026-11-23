@@ -1220,7 +1220,9 @@ let tools ~root (world : World.Github.t) =
                 threads = p.threads @ threads;
               };
             Hashtbl.remove pending p.number;
-            Ok (respond "pull request review submitted successfully" [ ("state", `String (match verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED")) ])
+            Ok
+              (respond "pull request review submitted successfully"
+                 [ ("state", `String (match verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED")); ("user", user world.me) ])
           in
           let toggled resolution =
             let* wanted = given arguments "threadId" in
