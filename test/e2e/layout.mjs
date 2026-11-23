@@ -241,7 +241,8 @@ const probe = () =>
       for (const { card, box } of cells) {
         if (box.height > screens * 1.5) tall.push(`${describe(card)} is ${Math.round(box.height)}px tall (${(box.height / screens).toFixed(1)} screens)`);
         const row = cells.filter((other) => Math.abs(other.box.top - box.top) < 2);
-        if (row.length < 2 || box.height < 160) continue;
+        // a card the browser skips (content-visibility, far from the viewport) has no laid-out content to measure
+        if (row.length < 2 || box.height < 160 || card.checkVisibility({ contentVisibilityAuto: true }) === false) continue;
         const own = content(card);
         if (own / box.height < 0.4 && row.some((other) => other.card !== card && content(other.card) >= box.height - 2))
           stretched.push(`${describe(card)} fills ${Math.round((100 * own) / box.height)}% of its ${Math.round(box.height)}px`);
