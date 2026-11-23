@@ -707,6 +707,18 @@ let tool t ~integration ~tool =
   | Some { link = Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _; _ } ->
       Error (`Hub (Not_connected integration))
 
+let choose t ~integration choice =
+  match Yojson.Safe.from_file t.file with
+  | exception (Sys_error reason | Yojson.Json_error reason) -> Lwt.return_error (`Hub (Unwritable reason))
+  | json ->
+      Result.fold
+        ~error:(fun error -> Lwt.return_error (error :> error))
+        ~ok:(fun json ->
+          match Out_channel.with_open_bin t.file (fun channel -> output_string channel (Yojson.Safe.pretty_to_string json ^ "\n")) with
+          | () -> Lwt.map Result.ok (reload t)
+          | exception Sys_error reason -> Lwt.return_error (`Hub (Unwritable reason)))
+        (Config.chosen ~name:integration choice json)
+
 let answer t ~name argument =
   let plain = snd (Value.plain argument) in
   let refused (error : error) = Value.V_string (Yojson.Safe.to_string (json_of_error error)) in
@@ -717,20 +729,7 @@ let answer t ~name argument =
   | "integration.set", _ ->
       done_
         (match (text "name", Option.map Config.choice (text "use")) with
-        | Some integration, Some (Ok choice) -> (
-            match Yojson.Safe.from_file t.file with
-            | exception (Sys_error reason | Yojson.Json_error reason) -> Lwt.return_error (`Hub (Unwritable reason))
-            | json ->
-                Result.fold
-                  ~error:(fun error -> Lwt.return_error (error :> error))
-                  ~ok:(fun json ->
-                    match
-                      Out_channel.with_open_bin t.file (fun channel ->
-                          output_string channel (Yojson.Safe.pretty_to_string json ^ "\n"))
-                    with
-                    | () -> Lwt.map Result.ok (reload t)
-                    | exception Sys_error reason -> Lwt.return_error (`Hub (Unwritable reason)))
-                  (Config.chosen ~name:integration choice json))
+        | Some integration, Some (Ok choice) -> choose t ~integration choice
         | Some _, Some (Error error) -> Lwt.return_error (error :> error)
         | _, (Some _ | None) -> Lwt.return_error (`Hub (Bad_argument name)))
   | "integration.connect", Value.V_string integration ->

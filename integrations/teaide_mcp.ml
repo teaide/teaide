@@ -1,5 +1,5 @@
 let () =
-  let worlds = [ ("kaiten", Kaiten.world); ("taxonomy", Taxonomy.world) ] in
+  let worlds = [ ("kaiten", Kaiten.world); ("taxonomy", Taxonomy.world); ("dream", Dream.world) ] in
   let named = Option.value ~default:"kaiten" (Sys.getenv_opt "TEAIDE_DEMO_WORLD") in
   match (Array.to_list Sys.argv, List.assoc_opt named worlds) with
   | [ _; "catalog" ], _ -> print_string Catalog_json.text

@@ -1,0 +1,12 @@
+# Who reviews what in dream-web. The last matching rule wins.
+*                       @maya-chen
+/docs/                  @lena-fischer
+/example/               @maya-chen @sam-okafor
+/src/server/            @maya-chen
+/src/server/csrf.ml     @ravi-patel
+/src/server/form.ml     @ravi-patel
+/src/server/session.ml  @ravi-patel @lena-fischer
+/src/sql/               @ravi-patel
+/src/http/              @lena-fischer
+/src/unix/              @lena-fischer
+*.opam                  @lena-fischer

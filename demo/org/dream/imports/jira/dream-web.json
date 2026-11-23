@@ -1,0 +1,182 @@
+{
+  "expand": "schema,names",
+  "startAt": 0,
+  "maxResults": 50,
+  "total": 8,
+  "issues": [
+    {
+      "id": "10010",
+      "key": "DREAM-10",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10010",
+      "fields": {
+        "summary": "Harden the admin area of dream-web",
+        "issuetype": { "name": "Epic" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "In Progress", "statusCategory": { "key": "indeterminate" } },
+        "labels": ["security"],
+        "assignee": { "displayName": "Maya Chen" },
+        "created": "2026-11-02T09:00:00.000+0000",
+        "updated": "2026-11-20T16:10:00.000+0000",
+        "description": { "type": "doc", "version": 1, "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "The admin routes trust their input. Every route under /admin and /users validates what it reads before it answers, and a bad request is a 400 with a message, never a 500 in Sentry." } ] } ] },
+        "issuelinks": [],
+        "comment": { "comments": [] }
+      }
+    },
+    {
+      "id": "10011",
+      "key": "DREAM-11",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10011",
+      "fields": {
+        "summary": "Document how Dream.scope and Dream.param work together",
+        "issuetype": { "name": "Task" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "Done", "statusCategory": { "key": "done" } },
+        "labels": ["docs"],
+        "assignee": { "displayName": "Lena Fischer" },
+        "created": "2026-11-03T10:15:00.000+0000",
+        "updated": "2026-11-12T14:00:00.000+0000",
+        "description": "Written up in the handbook: a scope's prefix is not a parameter, and Dream.param raises Failure when the route does not declare the name it reads.",
+        "issuelinks": [],
+        "comment": { "comments": [] }
+      }
+    },
+    {
+      "id": "10012",
+      "key": "DREAM-12",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10012",
+      "fields": {
+        "summary": "Validate the user id of GET /users/:id: answer 400, not 500",
+        "issuetype": { "name": "Bug" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "To Do", "statusCategory": { "key": "new" } },
+        "labels": ["good-first-issue", "backend"],
+        "assignee": null,
+        "parent": { "key": "DREAM-10" },
+        "created": "2026-11-18T08:40:00.000+0000",
+        "updated": "2026-11-21T11:05:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            { "type": "paragraph", "content": [ { "type": "text", "text": "Sentry DREAM-41 keeps firing because handlers trust their path parameters. Start where the team tries routes, example/3-router: add GET /users/:id, read the id with int_of_string_opt, and answer 400 Bad Request with a short message when it is not a number." } ] },
+            { "type": "paragraph", "content": [ { "type": "text", "text": "Done when an expect test runs the route through Dream.test for a good and a bad id, and dune test passes for example/3-router." } ] }
+          ]
+        },
+        "issuelinks": [
+          { "type": { "name": "Relates", "inward": "relates to", "outward": "relates to" }, "outwardIssue": { "key": "DREAM-11" } },
+          { "type": { "name": "Blocks", "inward": "is blocked by", "outward": "blocks" }, "outwardIssue": { "key": "DREAM-16" } }
+        ],
+        "comment": {
+          "comments": [
+            { "author": { "displayName": "Maya Chen" }, "body": "Good first one for Sam: small, tested, and it closes a Sentry issue. Ask the mentor about Dream.param first.", "created": "2026-11-21T11:05:00.000+0000" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10013",
+      "key": "DREAM-13",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10013",
+      "fields": {
+        "summary": "Rate-limit the login form",
+        "issuetype": { "name": "Story" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "In Progress", "statusCategory": { "key": "indeterminate" } },
+        "labels": ["security", "backend"],
+        "assignee": { "displayName": "Ravi Patel" },
+        "parent": { "key": "DREAM-10" },
+        "created": "2026-11-10T13:00:00.000+0000",
+        "updated": "2026-11-22T09:30:00.000+0000",
+        "description": "Count failed logins per address in the session store and answer 429 after five a minute.",
+        "issuelinks": [
+          { "type": { "name": "Blocks", "inward": "is blocked by", "outward": "blocks" }, "outwardIssue": { "key": "DREAM-16" } }
+        ],
+        "comment": { "comments": [] }
+      }
+    },
+    {
+      "id": "10014",
+      "key": "DREAM-14",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10014",
+      "fields": {
+        "summary": "Add an expect test for the Content-Type Dream.html sends",
+        "issuetype": { "name": "Task" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "To Do", "statusCategory": { "key": "new" } },
+        "labels": ["good-first-issue", "tests"],
+        "assignee": null,
+        "created": "2026-11-19T15:20:00.000+0000",
+        "updated": "2026-11-19T15:20:00.000+0000",
+        "description": "Dream.html should answer text/html; charset=utf-8. Nothing tests it, so a change to the helpers could drop the charset unnoticed.",
+        "issuelinks": [
+          { "type": { "name": "Relates", "inward": "relates to", "outward": "relates to" }, "inwardIssue": { "key": "DREAM-11" } }
+        ],
+        "comment": { "comments": [] }
+      }
+    },
+    {
+      "id": "10015",
+      "key": "DREAM-15",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10015",
+      "fields": {
+        "summary": "Rotate the CSRF secret without logging everyone out",
+        "issuetype": { "name": "Bug" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "In Review", "statusCategory": { "key": "indeterminate" } },
+        "labels": ["security"],
+        "assignee": { "displayName": "Ravi Patel" },
+        "parent": { "key": "DREAM-10" },
+        "created": "2026-11-20T18:45:00.000+0000",
+        "updated": "2026-11-22T17:00:00.000+0000",
+        "description": "Sentry DREAM-3K: the 1.4.0 deploy rotated the secret without ~old_secrets, so every form posted with an old token fails. Keep the previous secret for a day.",
+        "issuelinks": [
+          { "type": { "name": "Relates", "inward": "relates to", "outward": "relates to" }, "outwardIssue": { "key": "PLAT-7" } }
+        ],
+        "comment": {
+          "comments": [
+            { "author": { "displayName": "Lena Fischer" }, "body": "PLAT-7 tracks the secret store on the platform side.", "created": "2026-11-21T08:00:00.000+0000" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10016",
+      "key": "DREAM-16",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10016",
+      "fields": {
+        "summary": "Ship dream-web 1.4.1",
+        "issuetype": { "name": "Task" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "To Do", "statusCategory": { "key": "new" } },
+        "labels": ["release"],
+        "assignee": { "displayName": "Lena Fischer" },
+        "created": "2026-11-21T09:00:00.000+0000",
+        "updated": "2026-11-21T09:00:00.000+0000",
+        "description": "Release once the login rate limit and the user id validation are in.",
+        "issuelinks": [
+          { "type": { "name": "Blocks", "inward": "is blocked by", "outward": "blocks" }, "inwardIssue": { "key": "DREAM-12" } },
+          { "type": { "name": "Blocks", "inward": "is blocked by", "outward": "blocks" }, "inwardIssue": { "key": "DREAM-13" } }
+        ],
+        "comment": { "comments": [] }
+      }
+    },
+    {
+      "id": "10017",
+      "key": "DREAM-17",
+      "self": "https://dream-team.atlassian.net/rest/api/3/issue/10017",
+      "fields": {
+        "summary": "Session cookies: SameSite=Lax by default",
+        "issuetype": { "name": "Story" },
+        "project": { "key": "DREAM", "name": "dream-web" },
+        "status": { "name": "Done", "statusCategory": { "key": "done" } },
+        "labels": ["security"],
+        "assignee": { "displayName": "Lena Fischer" },
+        "created": "2026-11-04T11:00:00.000+0000",
+        "updated": "2026-11-14T10:00:00.000+0000",
+        "description": "Shipped in 1.3.2.",
+        "issuelinks": [],
+        "comment": { "comments": [] }
+      }
+    }
+  ]
+}

@@ -65,9 +65,25 @@ main =
         }
 
 
+shown : Model -> Maybe Int
+shown model =
+    case ( model.chosen, model.pulls, model.known ) of
+        ( Just n, _, _ ) ->
+            Just n
+
+        ( Nothing, Ready _, Waiting ) ->
+            Nothing
+
+        ( Nothing, Ready all, known ) ->
+            Maybe.map .number (List.head (List.filter (\p -> List.any (\id -> String.contains id p.body) (Feed.withDefault [] known)) all ++ all))
+
+        _ ->
+            Nothing
+
+
 mentioned : Model -> List String
 mentioned model =
-    case ( model.pulls, model.chosen ) of
+    case ( model.pulls, shown model ) of
         ( Ready pulls, Just n ) ->
             let
                 body =
@@ -93,7 +109,7 @@ subscriptions model =
             ++ (case model.repo of
                     Just repo ->
                         Github.listPullRequestsFeed (repoArgs repo [ ( "state", Encode.string "open" ) ]) GotPulls
-                            :: (case model.chosen of
+                            :: (case shown model of
                                     Just n ->
                                         [ Github.pullRequestReadFeed (repoArgs repo [ ( "method", Encode.string "get_files" ), ( "pullNumber", Encode.int n ) ]) GotFiles
                                         , Github.pullRequestReadFeed (repoArgs repo [ ( "method", Encode.string "get_check_runs" ), ( "pullNumber", Encode.int n ) ]) GotChecks
@@ -137,18 +153,7 @@ update msg model =
                 pulls =
                     Feed.decode (Decode.list (Decode.map4 Pull (Decode.field "number" Decode.int) (Decode.field "title" Decode.string) (Decode.oneOf [ Decode.field "body" Decode.string, Decode.succeed "" ]) (Decode.at [ "head", "ref" ] Decode.string))) value
             in
-            ( { model
-                | pulls = pulls
-                , chosen =
-                    case ( model.chosen, pulls ) of
-                        ( Nothing, Ready all ) ->
-                            Maybe.map .number (List.head (List.filter (\p -> List.any (\id -> String.contains id p.body) (Feed.withDefault [] model.known)) all ++ all))
-
-                        _ ->
-                            model.chosen
-              }
-            , Cmd.none
-            )
+            ( { model | pulls = pulls }, Cmd.none )
 
         GotFiles value ->
             ( { model | files = Feed.decode (Decode.list (Decode.field "filename" Decode.string)) value }, Cmd.none )
@@ -215,7 +220,7 @@ view model =
             "#" ++ String.fromInt p.number ++ " " ++ p.title
 
         picked =
-            List.head (List.filter (\p -> Just p.number == model.chosen) pulls)
+            List.head (List.filter (\p -> Just p.number == shown model) pulls)
 
         crashes =
             List.filter (\c -> List.member c.id (mentioned model)) model.crashes

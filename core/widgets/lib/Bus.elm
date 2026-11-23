@@ -7,6 +7,7 @@ module Bus exposing
     , Decision
     , Goal
     , Hosted
+    , Pull
     , Source
     , Staged
     , StagedFile
@@ -19,6 +20,7 @@ module Bus exposing
     , decisions
     , goals
     , on
+    , pulls
     , staged
     , trails
     , widgets
@@ -94,6 +96,24 @@ type alias Staged =
 
 type alias StagedFile =
     { path : String, added : Int, removed : Int }
+
+
+{-| A pull request from GitHub in the review queue: who wrote it (`vendor` is claude_code, codex, cursor, copilot, devin, other_bot or human; `agent` its name), the signal that told, who asked and the task when it says, where it stands (waiting, approved, changes_requested, merged or closed), its lines and failed checks.
+-}
+type alias Pull =
+    { pull : String
+    , number : Int
+    , title : String
+    , vendor : String
+    , agent : String
+    , signal : String
+    , askedBy : String
+    , task : String
+    , standing : String
+    , additions : Int
+    , deletions : Int
+    , failed : Int
+    }
 
 
 {-| Whether a widget builds.
@@ -227,6 +247,41 @@ trails =
                 (Decode.field "rules" (Decode.list Decode.string))
                 (Decode.field "changed" (Decode.list Decode.string))
                 (Decode.field "answers" (Decode.list (Decode.map2 Answer (Decode.field "question" Decode.string) (Decode.field "choice" Decode.string))))
+            )
+        )
+        []
+
+
+pulls : Source (List Pull)
+pulls =
+    let
+        text key =
+            Decode.map (Maybe.withDefault "") (Decode.field key (Decode.nullable Decode.string))
+    in
+    Source "pulls"
+        (Decode.list
+            (Decode.map2 (\head tail -> head tail)
+                (Decode.map8
+                    (\pull number title vendor agent signal askedBy task ( standing, additions, deletions ) failed ->
+                        { pull = pull, number = number, title = title, vendor = vendor, agent = agent, signal = signal, askedBy = askedBy, task = task, standing = standing, additions = additions, deletions = deletions, failed = failed }
+                    )
+                    (Decode.field "pull" Decode.string)
+                    (Decode.field "number" Decode.int)
+                    (Decode.field "title" Decode.string)
+                    (Decode.field "vendor" Decode.string)
+                    (Decode.field "agent" Decode.string)
+                    (Decode.field "signal" Decode.string)
+                    (text "asked_by")
+                    (text "task")
+                    |> Decode.andThen
+                        (\partial ->
+                            Decode.map3 (\standing additions deletions -> partial ( standing, additions, deletions ))
+                                (Decode.field "standing" Decode.string)
+                                (Decode.field "additions" Decode.int)
+                                (Decode.field "deletions" Decode.int)
+                        )
+                )
+                (Decode.at [ "checks", "failed" ] Decode.int)
             )
         )
         []

@@ -2,6 +2,7 @@ let ask log ~session (asker : Protocol.asker) (call : Protocol.consent_call) =
   let events = Log.since log 0 in
   let scope = function
     | Protocol.For_widget (Widget_id widget) -> Some ("widget " ^ widget)
+    | For_review _ -> None
     | For_agent agent ->
         List.find_map
           (fun (event : Protocol.event) ->

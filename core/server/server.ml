@@ -5,6 +5,8 @@ type commands = {
   layouts : Layout.Store.t;
   layers : string;
   settle : Protocol.proposal_id -> verdict -> (unit, Protocol.problem) result;
+  answer : Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result;
+  rule : Protocol.pull_id -> Protocol.pull_ruling -> (unit, Protocol.problem) result Lwt.t;
 }
 
 and verdict = Accepted | Declined
@@ -462,6 +464,16 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
               Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.settle proposal Accepted) | Invited _ | Phone _ -> problem Owner_only)
           | Protocol.Layer_decline { proposal }, _, _ ->
               Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.settle proposal Declined) | Invited _ | Phone _ -> problem Owner_only)
+          | Protocol.Access_answer { access; answer; note }, _, _ ->
+              Some (match principal with Launch -> Result.fold ~ok:Lwt.return ~error:problem (commands.answer access answer ~note) | Invited _ | Phone _ -> problem Owner_only)
+          | Protocol.Pull_rule { pull; ruling }, _, _ ->
+              Some
+                (match principal with
+                | Launch ->
+                    Lwt.async (fun () ->
+                        Lwt.bind (commands.rule pull ruling) (Result.fold ~ok:(fun () -> say (Info { info = Ruling_written { pull } })) ~error:problem));
+                    Lwt.return_unit
+                | Invited _ | Phone _ -> problem Owner_only)
           | _ -> None
         in
         let rec feed seq =

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as chrome from "./chrome.mjs";
+import "./harness.mjs";
 
 // Live agents on the replay provider: goal → planner → agents → question → consent card → diff return and accept →
 // merge into the goal branch → stop, and a goal that runs out of its token budget. No tokens are spent.

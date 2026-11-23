@@ -1,0 +1,21 @@
+(** Onboarding and the organization's native work objects in a core whose person has joined an organization
+    ([<config>/profile.json]). It logs [member.joined] the first time this project sees them; hosts the [work]
+    integration (issues, boards and docs of [<config>/org/], with one-way imports of the Jira and Notion exports
+    dropped into [<org>/imports/jira/] and [<org>/imports/notion/<export>/]) and the [onboarding] integration (the
+    person's progress and the team's time to a first merged change, the people, access requests); and keeps the
+    organization's access requests and this core's journal in step: a request this person may approve becomes
+    [access.asked] in their review queue, a grant or a refusal reaches the requester's journal, and a grant turns
+    the capability's integration on for them. Only this core's owner answers a request ([answer]). *)
+
+type t
+
+val start :
+  Log.t ->
+  session:Protocol.session_id ->
+  config:string ->
+  owner:Chat.Author.t ->
+  Integration.Hub.t ->
+  (t, [> `Profile of Profile.error | `Hub of Integration.Hub.problem ]) result
+
+val run : t -> unit Lwt.t
+val answer : t -> access:Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result

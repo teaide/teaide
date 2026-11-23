@@ -1,0 +1,4 @@
+(library
+ (name work)
+ (public_name teaide.work)
+ (libraries chat yojson unix digestif.c))

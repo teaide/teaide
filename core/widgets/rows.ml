@@ -112,7 +112,7 @@ let fold events =
           | Teagent_question { question } -> question
         in
         { folded with waiting = folded.waiting @ [ { key; agent; title; kind = `Consent } ] }
-    | Consent_asked { asker = For_widget _; _ } -> folded
+    | Consent_asked { asker = For_widget _ | For_review _; _ } -> folded
     | Consent_answered { consent = Consent_id key; _ } -> settled key
     | Merge_conflicted { diff = Diff_id key; files; _ } ->
         let agent = Option.value ~default:"" (List.assoc_opt key folded.authors) in
@@ -155,7 +155,7 @@ let fold events =
     | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_asked _ | Question_step _
     | Question_answered _ | Question_failed _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
-    | Layer_declined _ ->
+    | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _ ->
         folded
   in
   List.fold_left settle
@@ -312,4 +312,5 @@ let sources events =
                      (List.rev_map (fun (question, choice) -> `Assoc [ ("question", `String question); ("choice", `String choice) ]) t.answers) );
                ])
            folded.trails) );
+    ("pulls", `List (List.map Inbox.Queue.row (Inbox.Queue.items (Inbox.Queue.of_events events))));
   ]

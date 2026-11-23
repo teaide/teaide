@@ -192,6 +192,8 @@ let () =
         (Converse.create log ~project ~agents ~hub);
       let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project in
       ignore (Layout.Store.host layouts ~owner:(Person_id "owner") hub);
+      let pulls = Inbox.Pulls.create log ~session hub in
+      ignore (Inbox.Pulls.host pulls);
       let elsewhere =
         {
           Kernel.widget_event = Widgets.Host.event host;
@@ -229,7 +231,7 @@ let () =
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
-              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Filename.concat project ".teaide-layers"; settle = (fun proposal _ -> Error (Proposal_not_found { proposal })) })
+              { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Filename.concat project ".teaide-layers"; settle = (fun proposal _ -> Error (Proposal_not_found { proposal })); answer = (fun access _ ~note:_ -> Error (Access_not_found { access })); rule = Inbox.Pulls.rule pulls ~by:(Person_id "owner") ~name:"Sandbox" })
            (fun started ->
              Printf.printf "%s\n%!" started.url;
              Integration.Hub.serving hub ~origin:started.origin;

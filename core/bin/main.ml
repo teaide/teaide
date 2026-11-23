@@ -46,7 +46,7 @@ let () =
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
           let config = Layers.Stack.config () in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config; mode } in
+          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled" ]; config; mode } in
           let agents = Agents.create log ~session ~project:root_dir ~hub in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
@@ -118,6 +118,24 @@ let () =
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the os integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Widgets.Proposals.host host log ~session hub);
+          let onboarding =
+            match Onboarding.Host.start log ~session ~config ~owner hub with
+            | Ok onboarding -> Some onboarding
+            | Error (`Profile Onboarding.Profile.No_profile) -> None
+            | Error (`Profile (Onboarding.Profile.Unreadable report | Onboarding.Profile.Incomplete report)) ->
+                prerr_endline ("teaide: the profile is not read, so onboarding is off: " ^ report);
+                None
+            | Error (`Hub problem) ->
+                prerr_endline ("teaide: the work and onboarding integrations did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem)));
+                None
+          in
+          let answer access verdict ~note =
+            Option.fold ~none:(Error (Protocol.Access_not_found { access })) ~some:(fun onboarding -> Onboarding.Host.answer onboarding ~access verdict ~note) onboarding
+          in
+          let pulls = Inbox.Pulls.create log ~session hub in
+          Result.iter_error
+            (fun (`Hub problem) -> prerr_endline ("teaide: the queue integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Inbox.Pulls.host pulls);
           let settle proposal (verdict : Server.verdict) =
             let settled = match verdict with Accepted -> Layers.Proposal.accept log ~session proposal | Declined -> Layers.Proposal.decline log ~session proposal in
             match settled with
@@ -224,12 +242,24 @@ let () =
                  in
                  Lwt.bind
                    (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier
-                      { handle = Kernel.handle kernel elsewhere; watch = Widgets.Host.watch host; display; layouts; layers = Layers.Stack.person ~config; settle })
+                      {
+                        handle = Kernel.handle kernel elsewhere;
+                        watch = Widgets.Host.watch host;
+                        display;
+                        layouts;
+                        layers = Layers.Stack.person ~config;
+                        settle;
+                        answer;
+                        rule =
+                          Inbox.Pulls.rule pulls ~by:(Collab.Relay.owner collab).id ~name:(Collab.Person.Name.to_string (Collab.Relay.owner collab).name);
+                      })
                    (fun started ->
                      Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
                      Integration.Hub.serving hub ~origin:started.origin;
                      Lwt.async (fun () -> Widgets.Host.run host);
+                     Lwt.async (fun () -> Inbox.Pulls.run pulls);
                      Lwt.async (fun () -> Converse.watch converse ~owner);
+                     Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                      Option.iter (fun outbox -> Lwt.async (fun () -> Outbox.run outbox)) outbox;
                      started.stopped))))
   | Ok command -> exit (Verbs.code (Lwt_main.run (Verbs.run command)))

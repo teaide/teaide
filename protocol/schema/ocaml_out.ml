@@ -172,14 +172,14 @@ let of_json name (messages : Schema.message list) =
 let record_codecs (record : Schema.record) =
   let names = String.concat "; " (List.map (fun (field : Schema.field) -> field.name) record.fields) in
   Printf.sprintf
-    "let %s_to_json { %s } =\n  `Assoc [ %s ]\n\nlet %s_of_json = function\n  | `Assoc fields ->\n      %s\n  | json -> mismatch %S json\n"
-    record.name names
+    "let %s_to_json ({ %s } : %s) =\n  `Assoc [ %s ]\n\nlet %s_of_json = function\n  | `Assoc fields ->\n      %s\n  | json -> mismatch %S json\n"
+    record.name names record.name
     (String.concat "; "
        (List.map
           (fun (field : Schema.field) -> Printf.sprintf "(%S, %s %s)" field.name (encoder field.ty) field.name)
           record.fields))
     record.name
-    (bound record.fields (Printf.sprintf "Ok { %s }" names))
+    (bound record.fields (Printf.sprintf "Ok ({ %s } : %s)" names record.name))
     record.name
 
 let variant_codecs (variant : Schema.variant) =
