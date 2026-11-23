@@ -321,7 +321,7 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
    bar over its surface's slot, split by the same 1 px hairlines; the focused tile has a 1 px $border-interactive edge
    and a 2 px one atop its bar, drawn over its surface. The status line is the only bar. */
 .wb.wb-headless { grid-template-rows: minmax(0, 1fr) var(--cds-spacing-06); }
-:root:has(.wb-headless) .wb-palette { inset-block-start: var(--cds-spacing-07); }
+.wb-headless ~ .wb-palette-layer .wb-palette { inset-block-start: var(--cds-spacing-07); }
 .wb-tiles { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-background); anchor-name: --wb-editors; }
 .wb-tiles > * { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
 .wb-tile-pane { background: var(--cds-layer-01); }
