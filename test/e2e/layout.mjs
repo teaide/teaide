@@ -72,8 +72,10 @@ const frames = () =>
   page.evaluate(async () => {
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
     const scopes = [document, ...[...document.querySelectorAll("*")].flatMap((element) => (element.shadowRoot ? [element.shadowRoot] : []))];
-    const moving = scopes.flatMap((scope) => scope.getAnimations()).filter((animation) => animation instanceof CSSTransition);
-    await Promise.all(moving.map((animation) => animation.finished.catch(() => null)));
+    const moving = scopes
+      .flatMap((scope) => scope.getAnimations())
+      .filter((animation) => animation instanceof CSSTransition && animation.effect?.target?.checkVisibility({ contentVisibilityAuto: true }) !== false);
+    await Promise.race([Promise.all(moving.map((animation) => animation.finished.catch(() => null))), new Promise((done) => setTimeout(done, 2000))]);
   });
 
 const probe = () =>
