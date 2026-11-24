@@ -2752,7 +2752,7 @@ decoded depth wiring path =
                         at 1 (Decode.map2 (\title body -> Screen { title = title, body = body }) (text "title") (Decode.field "body" (child [ int 1, key "body" ])))
 
                     "LiveTile" ->
-                        at 1 (Decode.field "body" (child [ int 1, key "body" ]))
+                        at 1 (Decode.field "body" (Decode.lazy (\_ -> decoded depth wiring (path ++ [ int 1, key "body" ]))))
 
                     "Canvas" ->
                         at 1

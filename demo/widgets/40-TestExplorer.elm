@@ -718,7 +718,7 @@ view (Model model) =
                         ]
 
                 Nothing ->
-                    Widget.column [ Widget.label "No run yet", Widget.muted "Run the tests from here" ]
+                    Widget.column [ Widget.label "Not run yet", Widget.muted "Open to run" ]
     in
     Widget.liveTile
         { badge = Maybe.andThen (\shown -> if shown.failed > 0 then Just shown.failed else Nothing) run

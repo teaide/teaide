@@ -2780,7 +2780,7 @@ view handlers parts arrangement current desktop =
                             Html.text ""
 
                         Unlinked ->
-                            Html.span [ class "st-said cds--type-label-01", attribute "data-status" "core" ] [ Widget.icon "warning--alt--filled" [ class "tone-caution" ], Html.text "Core lost" ]
+                            Html.span [ class "st-said cds--type-label-01", attribute "data-status" "core", attribute "title" "Connection to the core lost" ] [ Widget.icon "warning--alt--filled" [ class "tone-caution" ], Html.text "Core lost" ]
             in
             Html.div
                 [ class "wb wb-start st cds--layout--size-sm cds--layout--density-condensed"
