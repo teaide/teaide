@@ -700,7 +700,31 @@ view (Model model) =
                         [ Widget.tonedButton Widget.Normal ("Run failed (" ++ String.fromInt (List.length failedIds) ++ ")") (Do (RunFailed failedIds)) ]
                    )
                 ++ [ Widget.button "Run all" (Do RunAll) ]
+
+        tested =
+            case run of
+                Just shown ->
+                    Widget.column
+                        [ Widget.tonedStat
+                            (if shown.failed > 0 then
+                                Widget.Danger
+
+                             else
+                                Widget.Good
+                            )
+                            "failed"
+                            (String.fromInt shown.failed)
+                        , Widget.muted (String.fromInt shown.passed ++ " passed · " ++ duration shown.duration)
+                        ]
+
+                Nothing ->
+                    Widget.column [ Widget.label "No run yet", Widget.muted "Run the tests from here" ]
     in
+    Widget.liveTile
+        { badge = Maybe.andThen (\shown -> if shown.failed > 0 then Just shown.failed else Nothing) run
+        , faces = [ ( Widget.Small, [ tested ] ), ( Widget.Medium, [ tested ] ) ]
+        }
+    <|
     Widget.screen "Tests"
         (Widget.page
             { title = "Tests"

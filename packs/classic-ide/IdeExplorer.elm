@@ -590,7 +590,28 @@ view model =
 
                 Unopened path problem ->
                     Widget.notification Widget.Error ("Could not open " ++ path) problem.text
+
+        changedPaths =
+            Dict.keys model.changes
+
+        named path =
+            Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
+
+        changedFigure =
+            Widget.column
+                [ Widget.tonedStat Widget.Normal "changed files" (String.fromInt (List.length changedPaths))
+                , Widget.muted (Maybe.withDefault "" (Maybe.map named model.active))
+                ]
+
+        changedFrames =
+            List.filter (not << List.isEmpty) (List.map (\at -> List.take 3 (List.drop (3 * at) changedPaths)) [ 0, 1 ])
+                |> List.map (\paths -> Widget.column (List.map (\path -> Widget.muted (named path)) paths))
     in
+    Widget.liveTile
+        { badge = Nothing
+        , faces = [ ( Widget.Medium, [ changedFigure ] ), ( Widget.Wide, changedFigure :: changedFrames ), ( Widget.Large, changedFigure :: changedFrames ) ]
+        }
+    <|
     Widget.column
         [ Widget.paneBar
             [ Widget.iconButton Widget.NewFileIcon "New file" (Action.Tell (Drafted (Creating File target)))
