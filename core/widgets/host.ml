@@ -456,7 +456,10 @@ let moved t name (running : running) =
     match (running.view, Display.shown t.display (Widget_id name)) with
     | Behind drawn, Shown ->
         Result.fold ~ok:(fun drawn -> Running { running with view = Current drawn }) ~error:(broken t name) (drew t name running.live (Some drawn.looks))
-    | Behind _, Hidden | Current _, (Shown | Hidden) -> Running running
+    | Behind _, Hidden ->
+        Display.behind t.display (Widget_id name);
+        Running running
+    | Current _, (Shown | Hidden) -> Running running
   in
   Lwt.map
     (Result.fold ~error:(broken t name) ~ok:(fun (live, fed, course) ->

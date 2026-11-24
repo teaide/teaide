@@ -3,12 +3,14 @@ port module Render exposing (main)
 {-| The shell's widget renderer on its own, for render.mjs: the same tree drawn twice, node by node from the trees the
 display channel patches (unchanged subtrees keep their identity, so lazy nodes skip them), and whole from a fresh copy
 every step, as the renderer drew before it drew node by node; in the density the flags name ("dense" for a pack's).
+Hidden beside them, the same two again the way a pack's dock lifts a view: its root left unopened, peeked, and drawn
+without its first part.
 -}
 
 import Browser
 import Dict
 import Html exposing (Html)
-import Html.Attributes exposing (id)
+import Html.Attributes exposing (hidden, id)
 import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -50,8 +52,8 @@ hooks density =
         }
 
 
-drawn : Widget.Density -> (Widget.Wiring Msg -> Decode.Decoder (Widget.Widget Msg)) -> Decode.Value -> Html Msg
-drawn density decoder tree =
+drawn : Widget.Density -> (Widget.Wiring Msg -> Decode.Decoder (Widget.Widget Msg)) -> (Widget.Widget Msg -> List (Html Msg)) -> Decode.Value -> Html Msg
+drawn density decoder parts tree =
     let
         chosen =
             case density of
@@ -63,7 +65,7 @@ drawn density decoder tree =
     in
     case Decode.decodeValue (decoder { hooks = chosen, widget = "w", scope = "w-w", folds = Dict.empty, embeds = Dict.empty, compositor = Nothing }) tree of
         Ok widget ->
-            Html.div [] [ Widget.view widget, Widget.page density widget ]
+            Html.div [] (parts widget)
 
         Err error ->
             Html.text (Decode.errorToString error)
@@ -103,9 +105,25 @@ main =
                         ( model, Cmd.none )
         , view =
             \model ->
+                let
+                    whole widget =
+                        [ Widget.view widget, Widget.page model.density widget ]
+
+                    lifted widget =
+                        [ Widget.view (Widget.peek widget), Widget.view (Widget.afterFirst widget) ]
+                in
                 Html.div []
-                    [ Html.div [ id "patched" ] [ drawn model.density (\wiring -> Widget.fromWire wiring []) model.patched ]
-                    , Html.Keyed.node "div" [ id "fresh" ] [ ( String.fromInt model.step, drawn model.density Widget.whole model.fresh ) ]
-                    ]
+                    (Html.div [ id "patched" ] [ drawn model.density (\wiring -> Widget.fromWire wiring []) whole model.patched ]
+                        :: Html.Keyed.node "div" [ id "fresh" ] [ ( String.fromInt model.step, drawn model.density Widget.whole whole model.fresh ) ]
+                        :: (case Decode.decodeValue (Decode.null ()) model.fresh of
+                                Ok () ->
+                                    []
+
+                                Err _ ->
+                                    [ Html.div [ id "rooted", hidden True ] [ drawn model.density (\wiring -> Decode.map (Widget.Wired wiring []) Decode.value) lifted model.patched ]
+                                    , Html.Keyed.node "div" [ id "rooted-whole", hidden True ] [ ( String.fromInt model.step, drawn model.density Widget.whole lifted model.fresh ) ]
+                                    ]
+                           )
+                    )
         , subscriptions = \_ -> trees Received
         }
