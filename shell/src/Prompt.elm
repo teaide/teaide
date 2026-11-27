@@ -6,6 +6,7 @@ module Prompt exposing (Completion, Detail(..), Group, Showing(..), view)
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id)
 import Html.Events
+import Html.Keyed
 import Json.Decode as Decode
 import Widget
 
@@ -164,9 +165,11 @@ view config =
             heading ->
                 [ Html.h1 [ class "sp-heading cds--type-heading-03", id "sp-heading" ] [ Html.text heading ] ]
          )
-            ++ [ Html.div [ class "sp-box" ]
-                    (config.context
-                        ++ [ Html.textarea
+            ++ [ Html.Keyed.node "div"
+                    [ class "sp-box" ]
+                    (List.indexedMap (\at item -> ( "context-" ++ String.fromInt at, item )) config.context
+                        ++ [ ( "field"
+                             , Html.textarea
                                 ([ id "start-prompt"
                                  , class "sp-field cds--type-body-02"
                                  , attribute "rows" "1"
@@ -182,7 +185,8 @@ view config =
                                     ++ config.field
                                 )
                                 []
-                           , Html.div [ class "sp-bar" ] (config.tools ++ [ Html.span [ class "sp-spacer" ] [] ] ++ config.send)
+                             )
+                           , ( "bar", Html.div [ class "sp-bar" ] (config.tools ++ [ Html.span [ class "sp-spacer" ] [] ] ++ config.send) )
                            ]
                     )
                , Html.p [ class "sp-line cds--type-label-01" ]

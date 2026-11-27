@@ -35,9 +35,9 @@ mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
 const touched = () =>
-  repo("status", "--porcelain")
+  repo("status", "--porcelain", "--untracked-files=all")
     .split("\n")
-    .filter((line) => line !== "" && !line.endsWith(" _build/"))
+    .filter((line) => line !== "" && !line.startsWith("?? _build/") && line !== "?? .teaide/agents.json")
     .join("\n");
 const events = () =>
   existsSync(join(project, ".teaide/log/events.jsonl"))

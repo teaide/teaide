@@ -2577,11 +2577,14 @@ update msg model =
                     Tuple.mapFirst (\next -> { next | focusing = Just { id = "fr-explain", frames = 30 } }) (acted (Widget.ShowView "agent") (Tuple.first (setUpModel "fr-set-up" model)))
 
         FocusComposer ->
-            case ( model.workspace, startOn model ) of
-                ( Packed _, Just _ ) ->
+            case ( model.workspace, ( startOn model, canvasOf model ) ) of
+                ( Packed _, ( Just _, _ ) ) ->
                     ( { model | focusing = Just { id = "start-prompt", frames = 6 } }, Cmd.none )
 
-                ( Packed _, Nothing ) ->
+                ( Packed _, ( Nothing, Just "start" ) ) ->
+                    ( { model | focusing = Just { id = "start-prompt", frames = 6 } }, Cmd.none )
+
+                ( Packed _, ( Nothing, _ ) ) ->
                     acted (Widget.ShowView "agent") { model | focusing = Just { id = "pack-composer", frames = 30 } }
 
                 ( Builtin, _ ) ->
@@ -3603,9 +3606,11 @@ composing reads =
         composer placeholder =
             Html.div [ class "wb-composer" ]
                 (FirstRun.repositoryBlock FromFirstRun reads.firstRun
-                    ++ [ Html.div [ class "wb-composer-box" ]
-                            (Composer.context reads.diagnoses Composed reads.composer
-                                ++ [ Html.textarea
+                    ++ [ Html.Keyed.node "div"
+                            [ class "wb-composer-box", id "command-panel" ]
+                            (List.indexedMap (\at item -> ( "context-" ++ String.fromInt at, item )) (Composer.context reads.diagnoses Composed reads.composer)
+                                ++ [ ( "field"
+                                     , Html.textarea
                                         [ id "pack-composer"
                                         , class "wb-composer-field"
                                         , attribute "placeholder"
@@ -3614,7 +3619,7 @@ composing reads =
                                                     placeholder
 
                                                 AskMode ->
-                                                    "A question about the code; nothing changes"
+                                                    "Ask about the code; nothing changes…"
                                             )
                                         , attribute "rows" "2"
                                         , attribute "aria-label" "Goal or question for the agents"
@@ -3623,7 +3628,9 @@ composing reads =
                                         , Html.Events.preventDefaultOn "keydown" (composerKeys reads.diagnoses reads.composer)
                                         ]
                                         []
-                                   , Html.div [ class "wb-composer-bar" ]
+                                     )
+                                   , ( "bar"
+                                     , Html.div [ class "wb-composer-bar" ]
                                         ([ Composer.switcher Composed reads.composer
                                          , Html.node "cds-icon-button"
                                             [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", class "wb-composer-at", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
@@ -3633,6 +3640,7 @@ composing reads =
                                             ++ FirstRun.readyBar FromFirstRun reads.firstRun
                                             ++ [ sendButton "pack-send" "top-right" ]
                                         )
+                                     )
                                    ]
                             )
                        ]

@@ -2447,7 +2447,7 @@ view handlers parts arrangement current desktop =
                                     Html.div [ class "wb-command-centre" ]
                                         [ Html.button [ class "wb-command-centre-field", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
                                             [ Widget.icon "search" [ class "wb-command-centre-icon" ]
-                                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
+                                            , Html.span [ class "cds--type-body-compact-01", attribute "title" "Search files, symbols and commands" ] [ Html.text "Search files, symbols and commands" ]
                                             , Html.span [ class "wb-keys" ] [ Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text "⌘" ], Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text "P" ] ]
                                             ]
                                         ]
@@ -2970,7 +2970,7 @@ view handlers parts arrangement current desktop =
                                     (Html.div [ class "st-search-host" ]
                                         [ Html.button [ class "wb-command-centre-field st-search", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
                                             [ Widget.icon "search" [ class "wb-command-centre-icon" ]
-                                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
+                                            , Html.span [ class "cds--type-body-compact-01", attribute "title" "Search files, symbols and commands" ] [ Html.text "Search files, symbols and commands" ]
                                             , chips "⌘P"
                                             ]
                                         ]

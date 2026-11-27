@@ -684,7 +684,7 @@ await page.locator(chrome.composerSelector).press("Enter");
 if (await settled(() => !!document.querySelector("#command-panel cds-dismissible-tag"), null, 5000)) await examine("command-context");
 await page.locator(chrome.composerSelector).fill("");
 await page.evaluate(() => [...document.querySelectorAll("#command-panel cds-dismissible-tag")].forEach((tag) => tag.shadowRoot?.querySelector("button")?.click()));
-await settled(() => !document.querySelector("#command-panel"), null, 5000);
+await settled(() => !document.querySelector("#command-panel cds-dismissible-tag"), null, 5000);
 await page.click("#notifications-action");
 if (await settled(() => !!document.querySelector("#notifications-panel"), null, 5000)) await examine("notifications-empty");
 await page.click("#notifications-action");

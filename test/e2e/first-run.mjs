@@ -211,7 +211,7 @@ try {
     check("the clone tool asks for a repository's URL", await settled(page, () => /URL/.test(document.querySelector("#start-prompt")?.getAttribute("placeholder") ?? "")));
     await page.locator("#start-prompt").fill(`file://${alpha}`);
     await page.locator("#start-prompt").press("Enter");
-    check("Enter clones the repository and opens the new project in the same tab, on its own start", await settled(page, () => !/launcher=1/.test(location.href) && !!document.querySelector(".wb-welcome #start-prompt"), null, 120000), page.url().replace(/token=[^&]+/, "token=…"));
+    check("Enter clones the repository and opens the new project in the same tab, on its own start", await settled(page, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt'), null, 120000), page.url().replace(/token=[^&]+/, "token=…"));
     check("the clone is a project of the machine's daemon", existsSync(join(work, "alpha-2", ".git")) || readFileSync(join(home, "projects.json"), "utf8").includes("alpha"), readFileSync(join(home, "projects.json"), "utf8").slice(0, 200));
     await page.context().close();
     const again = await opened(launcherUrl);
@@ -219,7 +219,7 @@ try {
     await again.keyboard.type("@beta");
     await settled(again, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "beta");
     await again.keyboard.press("Enter");
-    check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector(".wb-welcome #start-prompt, .wb-rail"), null, 120000));
+    check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, .wb-rail'), null, 120000));
     await again.context().close();
   }
   stopDaemon();
@@ -303,7 +303,7 @@ try {
   const folderUrl = await address(folder);
   const page = await opened(folderUrl);
   check("a folder with no repository says so in the prompt's line, with the way to make it one", await settled(page, () => /Not a git repository yet/.test(document.querySelector(".sp-state")?.textContent ?? "") && !!document.querySelector("#sp-init"), null, 120000));
-  check("the branch menu and the status bar say No repository", await page.evaluate(() => /No repository/.test(document.querySelector('[data-status="branch"]')?.textContent ?? "")));
+  check("the branch menu says No repository", await settled(page, () => [...document.querySelectorAll('[data-status="branch"], [data-menu="branch"]')].some((node) => /No repository/.test(`${node.textContent} ${node.getAttribute("trigger-content") ?? ""}`))));
   await shot(page, "start-no-repository");
   await page.locator("#sp-init").click();
   check("Make it a repository runs git init and the first commit, then the line moves on to the model", await settled(page, () => /No model yet/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 30000));

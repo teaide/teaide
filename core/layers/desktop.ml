@@ -239,7 +239,7 @@ let dangling t =
   List.filter
     (function
       | Show id | Hide id | Arrange (Spawn id) -> not (view id)
-      | Toggle id -> not (view id || List.mem id [ "left"; "right"; "bottom" ])
+      | Toggle id -> not (view id || List.mem id [ "left"; "right"; "bottom"; "code" ])
       | Switch layout -> not (List.mem_assoc layout t.layouts)
       | Open _ | Palette _ | Choose _ | Lead | Arrange _ | Tell -> false)
     (actions t)
