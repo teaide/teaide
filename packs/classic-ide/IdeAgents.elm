@@ -272,7 +272,7 @@ view model =
                                     []
 
                                 else
-                                    [ Widget.text said ]
+                                    [ Widget.markdown said ]
                                )
                             ++ List.map waits (waitingFor agent)
                             ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id) ] ]

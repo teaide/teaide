@@ -172,21 +172,27 @@ const wordAt = (page, selector, word, nth = 0) =>
   page.evaluate(
     ({ selector, word, nth }) => {
       let seen = 0;
-      for (const line of document.querySelectorAll(selector)) {
-        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const at = node.textContent.indexOf(word);
-          if (at < 0) continue;
-          if (seen++ < nth) continue;
-          node.parentElement.scrollIntoView({ block: "center" });
-          const range = document.createRange();
-          range.setStart(node, at + 1);
-          range.setEnd(node, at + Math.max(2, word.length - 1));
-          const rect = range.getBoundingClientRect();
-          if (rect.width === 0) continue;
-          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      for (const content of document.querySelectorAll(selector))
+        for (const line of content.querySelectorAll(":scope > .cm-line")) {
+          const index = line.textContent.indexOf(word);
+          if (index < 0 || seen++ < nth) continue;
+          const scroller = line.closest(".wb-review-files, [data-review='files']") ?? line.closest(".cm-scroller");
+          const box = line.getBoundingClientRect();
+          const view = scroller?.getBoundingClientRect();
+          if (scroller && view && (box.top < view.top + 40 || box.bottom > view.bottom - 40)) scroller.scrollTop += box.top - (view.top + view.height / 2);
+          const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          let offset = index + 1;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (offset < node.textContent.length) {
+              const range = document.createRange();
+              range.setStart(node, offset);
+              range.setEnd(node, Math.min(node.textContent.length, offset + 1));
+              const rect = range.getBoundingClientRect();
+              return rect.width === 0 ? null : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            }
+            offset -= node.textContent.length;
+          }
         }
-      }
       return null;
     },
     { selector, word, nth },
@@ -319,7 +325,6 @@ const journey = async ({ name, project, env, goal, hoverWord, hoverText, definit
   );
   check(`${name}: the code panel offers the way back to the diff`, (await page.locator("#code-back").innerText().catch(() => "")).includes("Back to Diff"));
   await shot(page, `${name}-definition-1440-g100`);
-  await page.locator("body").click({ position: { x: 900, y: 20 } }).catch(() => null);
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Escape");
   check(`${name}: Esc goes back: the code panel leaves, the diff is where it was`, await settled(page, () => document.querySelector(".wb")?.dataset.code === "hidden" && document.querySelector(".wb")?.dataset.layout === "Diff"));
@@ -470,6 +475,32 @@ for (const [theme, width, height] of [["g10", 1440, 900], ["g100", 1024, 768], [
   await sized.page.context().close();
 }
 child.kill("SIGTERM");
+
+// Someone who used TeaIDE before: their remembered layout (Screens) moves to Agents once, with one calm offer to go
+// back; going back is kept, and the offer never comes again
+const earlier = mkdtempSync(join(tmpdir(), "teaide-agent-first-earlier-"));
+git(earlier, "init", "-q", "-b", "main");
+writeFileSync(join(earlier, "README.md"), "# Earlier\n");
+git(earlier, "add", "-A");
+git(earlier, "commit", "-qm", "First commit");
+mkdirSync(join(earlier, ".teaide/log"), { recursive: true });
+writeFileSync(
+  join(earlier, ".teaide/log/events.jsonl"),
+  JSON.stringify({ seq: 1, ts: Date.now() / 1000 - 86400, session: "s_earlier", kind: "arrangement.committed", payload: { person: "p1", device: "v-earlier", form: { tag: "desktop" }, layout: "", changes: [{ tag: "picked", host: "layout", item: "Screens" }] } }) + "\n",
+);
+const earlierCore = core(earlier);
+const earlierUrl = await address(earlierCore);
+const before = await opened(earlierUrl);
+check("an arrangement from before the agent-first default moves to Agents once", await settled(before.page, () => document.querySelector(".wb")?.dataset.layout === "Agents", null, 120000), JSON.stringify(await state(before.page)));
+check("one calm offer says so and names the way back", await settled(before.page, () => /Back to Screens/.test(document.querySelector("#moved")?.textContent ?? "") && /Screens is still in the Layout menu/.test(document.querySelector("#moved")?.getAttribute("subtitle") ?? "")));
+await shot(before.page, "moved-offer-1440-g100");
+await before.page.locator("#moved-back").click();
+check("Back to Screens goes back and the offer leaves", await settled(before.page, () => document.querySelector(".wb")?.dataset.layout === "Screens" && !document.querySelector("#moved")));
+await before.page.reload();
+check("going back is kept: the next load stays on Screens with no offer", await settled(before.page, () => document.querySelector(".wb")?.dataset.layout === "Screens", null, 60000) && !(await before.page.evaluate(() => !!document.querySelector("#moved"))));
+check("the choice is in the journal", readFileSync(join(earlier, ".teaide/log/events.jsonl"), "utf8").includes('"item":"kept:Screens"'));
+await before.page.context().close();
+earlierCore.kill("SIGTERM");
 
 // sqlgg: OCaml through ocamllsp
 if (ocaml !== null)

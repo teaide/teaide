@@ -222,6 +222,7 @@ type alias Parts msg =
     , tiled : Maybe (TiledParts msg)
     , start : Maybe (StartParts msg)
     , opened : Int
+    , tabs : Int
     , diff : Html msg
     , back : Maybe { label : String, run : msg }
     }
@@ -1850,6 +1851,18 @@ view handlers parts arrangement current desktop =
                     ]
                 )
 
+        modeNames =
+            List.concatMap
+                (\head_ ->
+                    case head_ of
+                        ModeSwitch modes ->
+                            modes
+
+                        _ ->
+                            []
+                )
+                desktop.header
+
         chordFor raw =
             List.head (List.filterMap (\( action, chord ) -> if action == raw then Just (chordText desktop.leader chord) else Nothing) desktop.chords)
 
@@ -2441,7 +2454,16 @@ view handlers parts arrangement current desktop =
                                     Html.node "cds-header-nav"
                                         [ attribute "menu-bar-label" "Layouts", class "wb-header-menu" ]
                                         [ Html.node "cds-header-menu"
-                                            [ attribute "menu-label" ("Layout: " ++ layout.name), attribute "trigger-content" ("Layout: " ++ layout.name), id "layout-menu" ]
+                                            [ attribute "menu-label" ("Layout: " ++ layout.name)
+                                            , attribute "trigger-content"
+                                                (if List.member layout.name modeNames then
+                                                    "Layouts"
+
+                                                 else
+                                                    "Layout: " ++ layout.name
+                                                )
+                                            , id "layout-menu"
+                                            ]
                                             (List.map
                                                 (\each ->
                                                     Html.node "cds-header-menu-item"
@@ -3194,11 +3216,17 @@ view handlers parts arrangement current desktop =
                         (List.filterMap identity
                             [ Maybe.map
                                 (\pane ->
-                                    case ( pane.shown, canvasShown ) of
-                                        ( Shown, Shown ) ->
+                                    case ( canvasView, ( canvasShown, pane.shown, parts.tabs ) ) of
+                                        ( Nothing, _ ) ->
                                             pane
 
-                                        _ ->
+                                        ( Just _, ( Shown, Shown, _ ) ) ->
+                                            pane
+
+                                        ( Just _, ( Shown, Hidden, 0 ) ) ->
+                                            { pane | shown = Shown }
+
+                                        ( Just _, _ ) ->
                                             { pane | shown = Hidden }
                                 )
                                 (dockPane "left" frame.left current.placed.left 160 (Just 640) Titled)
@@ -3208,7 +3236,13 @@ view handlers parts arrangement current desktop =
                                     , least = 320
                                     , most = Nothing
                                     , extent = ( "share", Encode.int 1 )
-                                    , shown = canvasShown
+                                    , shown =
+                                        case parts.tabs of
+                                            0 ->
+                                                Hidden
+
+                                            _ ->
+                                                canvasShown
                                     , body =
                                         Html.div [ class "wb-code-panel", attribute "data-code-panel" "" ]
                                             [ Maybe.withDefault (Html.text "")

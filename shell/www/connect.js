@@ -146,6 +146,13 @@ const check = async () => {
   } else setTimeout(check, 2000);
 };
 
+// A code span in an agent's words or a plan: a path (with its line) opens the code panel there, a name opens the
+// palette on it among the language server's symbols.
+document.addEventListener("click", (event) => {
+  const span = event.target.closest?.(".wb-view code.w-md-code");
+  if (span) tell({ tag: "code-span", text: span.textContent });
+});
+
 navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.type === "open" && event.data.target) tell({ tag: "notified", target: event.data.target });
 });

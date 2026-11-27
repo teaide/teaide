@@ -287,6 +287,22 @@ type Target
     | NotTyping
 
 
+{-| Whether this person's Classic IDE arrangement was moved once to the agent-first default: not yet, moved from the layout they had (the offer to go back shows), or settled (they went back, or closed the offer).
+-}
+type Move
+    = NotMoved
+    | MovedFrom String
+    | Settled
+
+
+{-| What a code span in an agent's words points at: a place in a file (its line when it names one), a name to look up among the symbols, or neither.
+-}
+type Spanned
+    = SpanPlace String (Maybe Int)
+    | SpanName String
+    | SpanProse
+
+
 {-| Where the person was before a jump took them to code: the layout, whether the code panel showed, and the document in front.
 -}
 type alias Spot =
@@ -427,6 +443,9 @@ type Msg
     | Attended Notices.Attention
     | Permitted Notices.Permission
     | Clicked Notices.Target
+    | MovedBack String
+    | MoveSeen String
+    | SpanPicked String
     | Selected Composer.Item
     | Prompted String
     | PromptDropped Int
@@ -980,18 +999,87 @@ update msg model =
             startEvent event model
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
-            ( { model
-                | arranged = Arrange.loaded arrangement
-                , restoring =
-                    case model.restoring of
-                        Awaiting ->
-                            Read
+            let
+                loaded =
+                    { model
+                        | arranged = Arrange.loaded arrangement
+                        , restoring =
+                            case model.restoring of
+                                Awaiting ->
+                                    Read
 
-                        other ->
-                            other
-              }
-            , Cmd.none
-            )
+                                other ->
+                                    other
+                    }
+            in
+            case ( ( loaded.workspace, loaded.room ), ( moveOf loaded.arranged, Arrange.picked "" "layout" loaded.arranged ) ) of
+                ( ( Packed "classic-ide", InProject ), ( NotMoved, Just previous ) ) ->
+                    if List.member previous [ "Agents", "Diff" ] then
+                        rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] loaded
+
+                    else
+                        rearranged "" [ Arrange.Picked "layout" "Agents", Arrange.Picked "agent-first" ("moved:" ++ previous) ] loaded
+
+                ( ( Packed "classic-ide", InProject ), ( NotMoved, Nothing ) ) ->
+                    rearranged "" [ Arrange.Picked "agent-first" "seen:" ] loaded
+
+                _ ->
+                    ( loaded, Cmd.none )
+
+        MovedBack previous ->
+            let
+                ( kept, keeping ) =
+                    rearranged "" [ Arrange.Picked "agent-first" ("kept:" ++ previous) ] model
+            in
+            Tuple.mapSecond (\switching -> Cmd.batch [ keeping, switching ]) (acted (Widget.SwitchLayout previous) kept)
+
+        MoveSeen previous ->
+            rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] model
+
+        SpanPicked text ->
+            let
+                word =
+                    String.trim text
+
+                file path =
+                    if String.contains "/" path || List.any (\suffix -> String.endsWith suffix path) [ ".ts", ".tsx", ".js", ".ml", ".mli", ".elm", ".json", ".md", ".py", ".css", ".prisma", ".sql" ] then
+                        Just path
+
+                    else
+                        Nothing
+
+                spanned =
+                    case String.split ":" word of
+                        [ path, line ] ->
+                            Maybe.withDefault SpanProse (Maybe.map (\found -> SpanPlace found (String.toInt line)) (file path))
+
+                        [ path ] ->
+                            case file path of
+                                Just found ->
+                                    SpanPlace found Nothing
+
+                                Nothing ->
+                                    if String.all (\c -> Char.isAlphaNum c || List.member c [ '_', '.', '\'' ]) word && String.any Char.isAlpha word then
+                                        SpanName word
+
+                                    else
+                                        SpanProse
+
+                        _ ->
+                            SpanProse
+            in
+            case spanned of
+                SpanPlace path (Just line) ->
+                    acted (Widget.OpenRef (Widget.LineRef path line)) model
+
+                SpanPlace path Nothing ->
+                    acted (Widget.OpenRef (Widget.FileRef path)) model
+
+                SpanName name ->
+                    summoned ("@" ++ name) model
+
+                SpanProse ->
+                    ( model, Cmd.none )
 
         FromSocket (Received (Replied (LayoutSaved layout))) ->
             ( notice News ("Saved the layout " ++ layout.name ++ " as code in " ++ layout.path ++ ". Edit it like any Elm; it replaces the pack's " ++ layout.name ++ " for you.") model, Cmd.none )
@@ -3142,7 +3230,6 @@ retiled current before after model =
     )
 
 
-
 tiledEvent : Tiles.Event -> Model -> ( Model, Cmd Msg )
 tiledEvent event model =
     Maybe.withDefault ( model, Cmd.none )
@@ -3987,10 +4074,21 @@ jumped opening model =
 
         ( opened, commands ) =
             update opening { model | trail = List.take 20 (Maybe.withDefault [] (Maybe.map List.singleton spot) ++ model.trail) }
-
     in
     revealCode ( opened, commands )
 
+
+moveOf : Arrange.Arrangement -> Move
+moveOf arrangement =
+    case Maybe.map (String.split ":") (Arrange.picked "" "agent-first" arrangement) of
+        Nothing ->
+            NotMoved
+
+        Just [ "moved", previous ] ->
+            MovedFrom previous
+
+        Just _ ->
+            Settled
 
 
 canvasReview : Model -> Maybe String
@@ -4013,7 +4111,6 @@ canvasReview model =
             )
             (Arrange.picked "" "review" model.arranged)
         )
-
 
 
 ruling : Rulings -> Widget.Ruling -> Html Msg
@@ -4400,6 +4497,7 @@ packView model name toasting =
                                 }
                                 { editors = editing.area
                                 , opened = List.length (Code.documentKeys model.code)
+                                , tabs = List.length (Code.documentKeys model.code) + List.length (Code.openPaths model.code)
                                 , diff =
                                     Maybe.withDefault
                                         (Html.div [ class "wb-canvas-empty", attribute "data-diff-empty" "" ]
@@ -4700,8 +4798,6 @@ pendingKey pending =
 
         Board.External pull ->
             "pull:" ++ Protocol.pullIdToString pull.snapshot.pull
-
-
 
 
 summoned : String -> Model -> ( Model, Cmd Msg )
@@ -5812,6 +5908,9 @@ subscriptions model =
                             "notified" ->
                                 Decode.map Clicked (Decode.field "target" Notices.decodeTarget)
 
+                            "code-span" ->
+                                Decode.map SpanPicked (Decode.field "text" Decode.string)
+
                             other ->
                                 Decode.fail other
                     )
@@ -6314,6 +6413,28 @@ workbench model =
                     Packed _ ->
                         List.filter (\toast -> toast.severity == Fault) model.toasts
                 )
+                ++ (case ( model.workspace, moveOf model.arranged ) of
+                        ( Packed "classic-ide", MovedFrom previous ) ->
+                            [ ( "moved"
+                              , Html.node "cds-actionable-notification"
+                                    [ class "wb-decision wb-moved"
+                                    , id "moved"
+                                    , attribute "kind" "info"
+                                    , property "hasFocus" (Encode.bool False)
+                                    , property "closeOnEscape" (Encode.bool False)
+                                    , attribute "low-contrast" ""
+                                    , attribute "title" "TeaIDE now starts on Agents"
+                                    , attribute "subtitle" ("The agent-first layout: Agents and Diff, code a key away (⌘E). " ++ previous ++ " is still in the Layout menu.")
+                                    , attribute "close-button-label" "Keep Agents"
+                                    , Html.Events.on "cds-notification-closed" (Decode.succeed (MoveSeen previous))
+                                    ]
+                                    [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", id "moved-back", Html.Events.onClick (MovedBack previous) ] [ Html.text ("Back to " ++ previous) ] ]
+                              )
+                            ]
+
+                        _ ->
+                            []
+                   )
                 ++ List.map
                     (\( key, position, ( title, words ) ) ->
                         ( key
