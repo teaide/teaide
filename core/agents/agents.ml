@@ -39,6 +39,8 @@ type t = {
   hub : Integration.Hub.t;
   goals : (string, halt) Hashtbl.t;
   agents : (string, halt) Hashtbl.t;
+  skills : Skills.Catalog.roots;
+  studio : Studio.t;
 }
 
 let halted () =
@@ -55,7 +57,7 @@ let stopped halts key cause =
       | Return _ | Fail _ -> Error ())
     (Hashtbl.find_opt halts key)
 
-let create log ~session ~project ~hub =
+let create log ~session ~project ~hub ~skills ~studio =
   let events = Log.since log 0 in
   let ended =
     List.filter_map
@@ -81,7 +83,7 @@ let create log ~session ~project ~hub =
       | _ -> ())
     events;
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) launched;
-  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8 }
+  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
@@ -111,9 +113,27 @@ let words text =
 
 let mentioned t text = List.filter (fun word -> file t word = `File) (words text)
 
-let briefed t ~context ~touching system =
+let briefed t ~context ~task ~touching system =
   let applied = Assist.Rules.applying ~cap:Assist.Rules.cap ~touching (Assist.Rules.found ~project:t.project ~touching) in
-  (applied, String.concat "\n\n" (List.filter (fun part -> part <> "") [ system; Assist.Rules.prompt applied; Assist.Context.prompt context ]))
+  let catalog = Skills.Catalog.discover t.skills in
+  let workflow =
+    Option.fold ~none:[] ~some:(fun _ -> Option.to_list (Skills.Catalog.find catalog "design-workflow")) (Design.Workflow.evidence ~task ~touching)
+  in
+  let inlined =
+    List.fold_left
+      (fun kept skill -> match List.exists (fun known -> Skills.Skill.name known = Skills.Skill.name skill) kept with true -> kept | false -> kept @ [ skill ])
+      [] (workflow @ Skills.Catalog.applying ~touching catalog)
+  in
+  ( applied,
+    String.concat "\n\n"
+      (List.filter (fun part -> part <> "")
+         [
+           system;
+           Assist.Rules.prompt applied;
+           Skills.Catalog.prompt catalog;
+           Skills.Catalog.inlined ~cap:24_576 inlined;
+           Assist.Context.prompt context;
+         ]) )
 
 let usable t settings =
   List.filter
@@ -131,7 +151,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls
   let fault = ref None and step = ref None and told = ref Llm.unused and span = ref None and staged = ref None in
   let seen = ref [] and ruled = ref [] in
   let system_with system =
-    let applied, briefing = briefed t ~context:run.context ~touching:(Assist.Context.paths run.context @ mentioned t task @ List.rev !seen) system in
+    let applied, briefing = briefed t ~context:run.context ~task ~touching:(Assist.Context.paths run.context @ mentioned t task @ List.rev !seen) system in
     let given = List.map Assist.Rules.to_protocol applied in
     (match given = !ruled with
     | true -> ()
@@ -202,6 +222,39 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls
           | Call { name; argument } -> (
               match Integration.Hub.bound t.hub ~name argument with
               | None -> inner.perform tool sources state
+              | Some { integration = "design"; tool; arguments; _ } ->
+                  let* consented =
+                    match Yojson.Safe.Util.member "url" arguments with
+                    | `Null -> Lwt.return Device.Agrees
+                    | _ -> consent (Integration_call { integration = "design"; tool; arguments })
+                  in
+                  let+ result =
+                    match consented with
+                    | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
+                    | Agrees ->
+                        Lwt.map
+                          (match String.split_on_char '.' name with
+                          | [ "api"; module_called; _ ] ->
+                              Result.fold
+                                ~ok:(fun json -> Ok (Value.V_string (Yojson.Safe.to_string json)))
+                                ~error:(fun json ->
+                                  Error
+                                    (Value.V_constr
+                                       {
+                                         constructor = { module_name = module_called; name = "Failed" };
+                                         arguments = [ V_number 422.; V_string (Yojson.Safe.to_string json) ];
+                                       }))
+                          | _ -> Result.fold ~ok:(fun json -> Ok (Value.V_json json)) ~error:(fun json -> Error (Value.V_string (Yojson.Safe.to_string json))))
+                          (Studio.serve t.studio
+                             (Agent
+                                {
+                                  agent;
+                                  tree = Worktree.directory tree;
+                                  staged = List.map (fun (change : Tools.change) -> ((change.path :> string), change.after)) (Handler.Overlay.changes state);
+                                })
+                             ~tool arguments)
+                  in
+                  Handler.Performed (result, state)
               | Some { access; integration; tool; arguments; run = call; _ } ->
                   let allowed =
                     match (integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
@@ -540,6 +593,10 @@ let ask t ~thread ~recalled ~context text =
               | Call { name; argument } -> (
                   match Integration.Hub.bound t.hub ~name argument with
                   | None -> inner.perform tool sources state
+                  | Some { integration = "design"; arguments; tool; _ } when Yojson.Safe.Util.member "url" arguments <> `Null ->
+                      Lwt.return
+                        (Handler.Performed
+                           (Error (Device.refused ~name (Printf.sprintf "design.%s loads a page whose scripts may change something; a question only reads" tool)), state))
                   | Some { access = Reads; run = call; _ } -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
                   | Some { access = Changes; integration; tool; _ } ->
                       Lwt.return
@@ -552,7 +609,7 @@ let ask t ~thread ~recalled ~context text =
         {
           Driver.ask =
             (fun ~system history ->
-              let _, system = briefed t ~context ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) system in
+              let _, system = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) system in
               Lwt.map
                 (function
                   | Ok (reply : Llm.reply) -> Ok reply

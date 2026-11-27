@@ -182,11 +182,17 @@ let () =
           ~display
           ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []) }
       in
-      let agents = Agents.create log ~session ~project ~hub in
+      let skills =
+        Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project
+          ~built_in:(List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "skills" ])
+      in
+      let studio = Studio.create log ~session ~project ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
+      ignore (Studio.host studio hub);
+      let agents = Agents.create log ~session ~project ~hub ~skills ~studio in
       Result.iter
         (fun converse ->
           ignore
-            (Roster.host log ~session ~project agents converse
+            (Roster.host log ~session ~project ~skills agents converse
                ~owner:(Converse.person converse (Person_id "p1") ~name:"Sandbox" ~colour:"purple")
                hub))
         (Converse.create log ~project ~agents ~hub);
@@ -209,7 +215,7 @@ let () =
               | None -> (
                   match Maker.wish text with
                   | Some wish ->
-                      Lwt.async (fun () -> Maker.ask log ~project ~reply wish);
+                      Lwt.async (fun () -> Maker.ask log ~project ~skills ~reply wish);
                       Lwt.return_unit
                   | None ->
                       let started = Protocol.Goal_id (fresh "g") in

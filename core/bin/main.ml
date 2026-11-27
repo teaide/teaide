@@ -46,6 +46,14 @@ let () =
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
           let config = Layers.Stack.config () in
+          let skills =
+            Skills.Catalog.roots ~config ~project:root_dir
+              ~built_in:(match Sys.getenv_opt "TEAIDE_SKILLS" with Some folder when folder <> "" -> folder | Some _ | None -> Filename.concat built "skills")
+          in
+          let shell_address, located = Lwt.wait () in
+          let studio =
+            Studio.create log ~session ~project:root_dir ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:shell_address
+          in
           let door =
             let profile = Result.to_option (Onboarding.Profile.read ~config) in
             let org_folder = Filename.concat config "org" in
@@ -75,7 +83,7 @@ let () =
                 }
           in
           let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode; viewers = Organization.viewers ~door } in
-          let agents = Agents.create log ~session ~project:root_dir ~hub in
+          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
             | Ok converse -> converse
@@ -134,7 +142,11 @@ let () =
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-            (Roster.host log ~session ~project:root_dir agents converse ~owner hub);
+            (Roster.host log ~session ~project:root_dir ~skills agents converse ~owner hub);
+          Result.iter_error
+            (fun (`Hub problem) ->
+              prerr_endline ("teaide: the design integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Studio.host studio hub);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
@@ -189,7 +201,7 @@ let () =
                   | None -> (
                       match Maker.wish text with
                       | Some wish ->
-                          Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
+                          Lwt.async (fun () -> Maker.ask log ~project:root_dir ~skills ~reply wish);
                           Lwt.return_unit
                       | None ->
                           reply
@@ -286,7 +298,7 @@ let () =
                      outbox
                  in
                  Lwt.bind
-                   (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier
+                   (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier ~shots:(Studio.png studio)
                       {
                         handle = Kernel.handle kernel elsewhere;
                         watch = Widgets.Host.watch host;
@@ -297,6 +309,7 @@ let () =
                    (fun started ->
                      Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
                      Integration.Hub.serving hub ~origin:started.origin;
+                     Lwt.wakeup_later located started.url;
                      Lwt.async (fun () -> Widgets.Host.run host);
                      Lwt.async (fun () -> Inbox.Pulls.run pulls);
                      Lwt.async (fun () -> Converse.watch converse ~owner);
