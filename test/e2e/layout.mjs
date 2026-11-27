@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
@@ -414,6 +415,31 @@ const switchTo = async (name) => {
   await frames();
 };
 
+// The launcher (teaide with no folder) on a TEAIDE_HOME with no project yet: the first-ever state and the folder mode,
+// at every viewport of the walk (the phone's too).
+if (!chrome.tiled && !chrome.tiles) {
+  const nowhere = realpathSync(mkdtempSync(join(tmpdir(), "teaide-layout-launcher-")));
+  const launcher = start(join(root, "_build/default/core/bin/main.exe"), ["--shell", join(root, "_build/default/shell/www"), "--packs", join(root, "packs")], {
+    cwd: nowhere,
+    env: { ...process.env, TEAIDE_HOME: nowhere },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const launcherUrl = await new Promise((found) =>
+    createInterface({ input: launcher.stdout }).on("line", (line) => {
+      if (line.startsWith("TeaIDE: ")) found(line.slice("TeaIDE: ".length));
+    }),
+  );
+  const back = page.url();
+  await page.goto(`${launcherUrl}${mobile ? "&arrangement=mobile" : ""}`);
+  if (await settled(() => !!document.querySelector("#home .hm-first"), null, 60000)) await examine("launcher-first");
+  await page.keyboard.press(`${mod}+o`);
+  if (await settled(() => document.querySelectorAll("#home .hm-row").length > 0, null, 10000)) await examine("launcher-folder");
+  await page.goto(back);
+  if (mobile) await page.waitForSelector("cds-side-nav-link", { state: "attached", timeout: 120000 });
+  else await chrome.drawn(page);
+  launcher.kill("SIGTERM");
+}
+
 // The Tiled pack: its workspaces and layouts, reached with the leader, as the person drives it.
 if (chrome.tiled && !mobile) {
   const lead = async (...keys) => {
@@ -560,6 +586,7 @@ if (chrome.packed && !mobile) {
     await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`) || document.querySelector("#code-tabs")?.getAttribute("value") === branch, branch, 8000);
   };
   await settled(() => !!document.querySelector('cds-tree-node[data-branch]'), null, 60000);
+  await settled(() => !!document.querySelector("[data-setup] .fr-steps"), null, 30000);
   await examine("pack-code-empty");
   const parts = demo.file.split("/");
   for (let at = 1; at <= parts.length; at++) await pick(parts.slice(0, at).join("/"));

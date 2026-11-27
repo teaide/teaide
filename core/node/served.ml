@@ -287,16 +287,19 @@ let host hub ~project ~room =
                                       ]))
                               (List.sort (fun left right -> compare (String.lowercase_ascii left) (String.lowercase_ascii right)) (Array.to_list names)))) );
                   ]));
-      tool "clone" "Clones a git repository into a new folder with the person's own git and credentials, then opens it as a project."
+      tool "clone"
+        "Clones a git repository into a new folder with the person's own git and credentials (the folder's name with -2, -3… when it is taken), then opens it as a project."
         Changes
         [ ("url", "The repository: an https or ssh URL, or a local path."); ("folder", "The new folder; ~ is the home folder.") ]
         [ "url"; "folder" ]
         (fun arguments ->
           needed "url" arguments (fun url ->
               needed "folder" arguments (fun folder ->
-                  let folder = expand folder in
-                  if Sys.file_exists folder && Sys.readdir folder <> [||] then Lwt.return_error (Control.failure "folder_not_empty" [ ("path", `String folder) ])
-                  else
+                  let wanted = expand folder in
+                  let taken path = Sys.file_exists path && ((not (Sys.is_directory path)) || Sys.readdir path <> [||]) in
+                  match List.find_opt (fun path -> not (taken path)) (wanted :: List.init 98 (fun at -> Printf.sprintf "%s-%d" wanted (at + 2))) with
+                  | None -> Lwt.return_error (Control.failure "folder_not_empty" [ ("path", `String wanted) ])
+                  | Some folder ->
                     let* cloned = run_git (Filename.dirname folder) [ "clone"; "--"; url; folder ] in
                     Result.fold
                       ~error:(fun report -> Lwt.return_error (Control.failure "clone_failed" [ ("url", `String url); ("report", `String report) ]))

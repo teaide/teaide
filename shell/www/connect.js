@@ -158,6 +158,10 @@ app.ports.browser.subscribe(async (order) => {
     tell({ tag: "permission", state });
   } else if (order.action === "open" && /^https?:\/\//.test(order.url)) {
     window.open(order.url, "_blank", "noopener");
+  } else if (order.action === "field") {
+    const field = document.getElementById(order.id);
+    if (field !== null && typeof order.value === "string") field.value = order.value;
+    (field?.shadowRoot?.querySelector("input") ?? field)?.focus();
   } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
     location.assign(order.url);
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {

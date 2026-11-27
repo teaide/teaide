@@ -376,8 +376,8 @@ desktop context model =
 
         views =
             [ view "explorer" "Explorer" Widget.FolderIcon (WidgetNamed "IdeExplorer")
-            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] (hinted "Find in files" "Add demo/widgets/24-Search.elm to the project's widgets/ for find and replace in files."))
-            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] (hinted "Source control" "Add a source control widget, such as demo/widgets/26-SourceControl.elm."))
+            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] (hinted "Find in files" "Find and replace in files comes from a widget this project does not have yet: copy demo/widgets/24-Search.elm into widgets/, or ask the agents to write one."))
+            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] (hinted "Source control" "Staging and commits come from a widget this project does not have yet: copy demo/widgets/26-SourceControl.elm into widgets/, or ask the agents to write one."))
             , { id = "agents"
               , title = "Agents"
               , icon = Widget.BotIcon
@@ -389,8 +389,8 @@ desktop context model =
                         Unmarked
               , shows = WidgetNamed "IdeReview"
               }
-            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] (hinted "Run and debug" "Add demo/widgets/29-Debugger.elm to debug over DAP."))
-            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] (hinted "Tests" "Add a test widget, such as TestExplorer or TestRunner."))
+            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] (hinted "Run and debug" "Debugging comes from a widget this project does not have yet: copy demo/widgets/29-Debugger.elm into widgets/."))
+            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] (hinted "Tests" "Running tests comes from a widget this project does not have yet: copy demo/widgets/40-TestExplorer.elm into widgets/, or ask the agents to write one."))
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
             , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] (hinted "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off."))
             , view "settings" "Settings" Widget.SettingsIcon (Drawn settings)
@@ -398,7 +398,7 @@ desktop context model =
             , view "project-problems" "Project problems" Widget.FailureIcon (widgetOr [ "Problems", "Build" ] (hinted "Project problems" "Add demo/widgets/29-Problems.elm to check every source file, or the Build widget on an OCaml project."))
             , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
-            , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "Tests" "Add a test widget, such as TestExplorer or TestRunner."))
+            , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "No tests run yet" "The latest run shows here once the project has a test widget, such as demo/widgets/40-TestExplorer.elm in widgets/."))
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] (hinted "No output" "The dev server's or the build's output shows here."))
             , view "timeline" "Timeline" Widget.HistoryIcon (widgetOr [ "Timeline" ] (hinted "Timeline" "Add demo/widgets/23-Timeline.elm for the active file's commits."))
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")

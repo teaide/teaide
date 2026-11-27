@@ -150,13 +150,14 @@ type Msg
     | Focus
 
 
-{-| What the launcher asks of the shell: a call to the core, a project's address here or in a new tab, the field's focus.
+{-| What the launcher asks of the shell: a call to the core, a project's address here or in a new tab, the field's focus or text.
 -}
 type Order
     = Call Command
     | Go String
     | GoNewTab String
     | FocusField
+    | SetField String
 
 
 {-| Why a call was refused: the core's code when it gave one, and words for the person.
@@ -555,7 +556,7 @@ run tab item model =
                             _ ->
                                 ""
                 }
-                |> Tuple.mapSecond ((::) FocusField)
+                |> (\( next, orders ) -> ( next, SetField next.query :: FocusField :: orders ))
 
         CloneFrom url folder ->
             ( { model | busy = Working ("Cloning into " ++ shown model folder ++ "…"), problem = Nothing }
@@ -583,7 +584,7 @@ run tab item model =
 
         OnHost host ->
             ( { model | remote = Just ( host, Loading ), asking = AHost, query = "", active = 0 }
-            , [ call ("projects:" ++ host.id) "projects" [ ( "host", Encode.string host.id ) ] ]
+            , [ SetField "", call ("projects:" ++ host.id) "projects" [ ( "host", Encode.string host.id ) ] ]
             )
 
         OpenRemote host remote ->
@@ -619,16 +620,17 @@ update msg model =
             case activeItem model of
                 Just (OpenFolder path) ->
                     foldersFor { model | query = shown model path ++ "/", asking = AFolder, active = 0 }
+                        |> Tuple.mapSecond ((::) (SetField (shown model path ++ "/")))
 
                 _ ->
                     ( model, [] )
 
         Escaped ->
             if String.isEmpty model.query then
-                ( { model | asking = Anything, remote = Nothing, active = 0, problem = Nothing }, [ FocusField ] )
+                ( { model | asking = Anything, remote = Nothing, active = 0, problem = Nothing }, [ SetField "", FocusField ] )
 
             else
-                ( { model | query = "", active = 0, problem = Nothing }, [ FocusField ] )
+                ( { model | query = "", active = 0, problem = Nothing }, [ SetField "", FocusField ] )
 
         Visited host ->
             run SameTab (OnHost host) model
@@ -798,7 +800,7 @@ answered key outcome model =
                 ( { model | remote = Maybe.map (\( host, _ ) -> ( host, loaded (Decode.field "projects" (Decode.list (Decode.map2 Remote (Decode.field "id" Decode.string) (text "path")))) )) model.remote }, [] )
 
             else if String.startsWith "connect:" rest then
-                ( { model | busy = Idle, asking = AHost, query = "", active = 0 }, refresh )
+                ( { model | busy = Idle, asking = AHost, query = "", active = 0 }, SetField "" :: refresh )
 
             else
                 ( model, [] )
@@ -898,7 +900,6 @@ view model =
                 , attribute "placeholder" placeholder
                 , attribute "close-button-label-text" "Clear"
                 , attribute "autocomplete" "off"
-                , property "value" (Encode.string model.query)
                 , Html.Events.on "cds-search-input" (Decode.map Typed (Decode.at [ "detail", "value" ] Decode.string))
                 , Html.Events.preventDefaultOn "keydown"
                     (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) held
@@ -922,11 +923,19 @@ view model =
                                             _ ->
                                                 Decode.fail key
 
-                                    "Escape" ->
-                                        Decode.succeed ( Escaped, True )
-
                                     _ ->
                                         Decode.fail key
+                            )
+                    )
+                , Html.Events.on "keyup"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\key ->
+                                if key == "Escape" then
+                                    Decode.succeed Escaped
+
+                                else
+                                    Decode.fail key
                             )
                     )
                 ]
@@ -1299,11 +1308,11 @@ view model =
 
         startSection =
             let
-                action kind label glyph asking key =
+                action kind label glyph asking key named =
                     Html.node "cds-button"
                         [ attribute "kind" kind
                         , attribute "size" "md"
-                        , attribute "data-start" (String.toLower (String.left 5 label))
+                        , attribute "data-start" named
                         , attribute "title" (label ++ " (" ++ key ++ ")")
                         , Html.Events.onClick (Asked asking)
                         ]
@@ -1311,9 +1320,9 @@ view model =
             in
             Html.section [ class "hm-side hm-start", attribute "aria-label" "Start" ]
                 [ Html.h2 [ class "hm-side-label cds--type-label-01" ] [ Html.text "Start" ]
-                , action "primary" "Open a folder" "folder--open" AFolder "⌘O"
-                , action "tertiary" "Clone a repository" "download" ARepository "⇧⌘G"
-                , action "tertiary" "Connect over SSH" "virtual-machine" AHost "⇧⌘S"
+                , action "primary" "Open a folder" "folder--open" AFolder "⌘O" "folder"
+                , action "tertiary" "Clone a repository" "download" ARepository "⇧⌘G" "clone"
+                , action "tertiary" "Connect over SSH" "virtual-machine" AHost "⇧⌘S" "connect"
                 , Html.p [ class "hm-start-keys cds--type-label-01" ]
                     [ legend [ "⌘", "O" ] "folder", legend [ "⇧", "⌘", "G" ] "clone", legend [ "⇧", "⌘", "S" ] "SSH" ]
                 ]

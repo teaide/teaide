@@ -5022,7 +5022,10 @@ homeOrders orders =
                         browser (Encode.object [ ( "action", Encode.string "open" ), ( "url", Encode.string url ) ])
 
                     Home.FocusField ->
-                        focus "home-query"
+                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "home-query" ) ])
+
+                    Home.SetField text ->
+                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "home-query" ), ( "value", Encode.string text ) ])
             )
             orders
         )
