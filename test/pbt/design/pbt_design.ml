@@ -97,16 +97,19 @@ let () =
         (fun (a, b) ->
           let a = colour a and b = colour b in
           Design.Colour.over a b = a && Design.Colour.over (colour "transparent") b = b);
-      Test.make ~name:"a DESIGN.md tokens block round-trips its scales, and off finds exactly the values more than half a pixel from every step"
-        ~count:(Pbt.count 300) ~print:Print.(triple (list float) (list float) float)
+      Test.make ~name:"a DESIGN.md tokens block round-trips its scales and inset, and off finds exactly the values more than half a pixel from every step"
+        ~count:(Pbt.count 300) ~print:Print.(quad (list float) (list float) float float)
         Gen.(
-          triple
+          quad
             (list_size (int_range 1 8) (map float_of_int (int_range 4 96)))
             (list_size (int_range 1 6) (map float_of_int (int_range 10 64)))
-            (map (fun tenth -> float_of_int tenth /. 10.) (int_range 0 1000)))
-        (fun (spacing, type_sizes, value) ->
-          let scale = Design.Scale.of_design_md ("# Design\n\nSome words.\n\n" ^ Design.Scale.tokens ~spacing ~type_sizes ^ "\nMore.\n") in
+            (map (fun tenth -> float_of_int tenth /. 10.) (int_range 0 1000))
+            (map float_of_int (int_range 1 48)))
+        (fun (spacing, type_sizes, value, inset) ->
+          let scale = Design.Scale.of_design_md ("# Design\n\nSome words.\n\n" ^ Design.Scale.tokens ~spacing ~type_sizes ~inset ^ "\nMore.\n") in
           scale.source = Design.Scale.Design_md
+          && scale.inset = inset
+          && Design.Scale.carbon.inset = 16.
           && List.for_all (fun step -> List.mem step scale.spacing) spacing
           && scale.type_sizes = List.sort_uniq Float.compare type_sizes
           && Option.is_none (Design.Scale.off scale.type_sizes value) = List.exists (fun step -> Float.abs (step -. value) <= 0.5) scale.type_sizes
@@ -158,6 +161,50 @@ let () =
           && List.exists (fun (finding : Design.Critique.finding) -> finding.check = Overflow && finding.severity = Must_fix) findings = (page > 1001)
           && List.length (List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Verify) (of_check States)) = 1
           && List.exists (fun (finding : Design.Critique.finding) -> String.starts_with ~prefix:"1 of 2 interactive" finding.summary) (of_check Density));
+      Test.make
+        ~name:
+          "the critique's insets: one inset finding exactly when a line is closer than the inset to its region's side, a should-fix when one touches it; one alignment finding exactly when a block is more than 1 px off its heading's edge; one for broken words"
+        ~count:(Pbt.count 500)
+        ~print:Print.(quad (list (pair float float)) (list float) (list string) float)
+        Gen.(
+          quad
+            (list_size (int_range 0 8) (pair (map (fun tenth -> float_of_int tenth /. 10.) (int_range 0 400)) (map (fun tenth -> float_of_int tenth /. 10.) (int_range 0 400))))
+            (list_size (int_range 0 6) (map (fun tenth -> float_of_int tenth /. 10.) (int_range (-400) 400)))
+            (list_size (int_range 0 4) (oneof_list [ "Severity"; "Assignee"; "Problem"; "Deploys" ]))
+            (map float_of_int (int_range 8 24)))
+        (fun (lines, offsets, words, inset) ->
+          let json =
+            `Assoc
+              [
+                ("viewport", `Assoc [ ("width", `Int 1000); ("height", `Int 800) ]);
+                ("page", `Assoc [ ("width", `Int 1000); ("height", `Int 800) ]);
+                ( "insets",
+                  `List
+                    (List.mapi
+                       (fun at (left, right) ->
+                         `Assoc [ ("where", `String (Printf.sprintf "span%d" at)); ("text", `String "Jira backlog"); ("left", `Float left); ("right", `Float right); ("region", `String "div.wb-document") ])
+                       lines) );
+                ("edges", `List (List.map (fun offset -> `Assoc [ ("where", `String "div.w-table"); ("heading", `String "Jira backlog"); ("offset", `Float offset) ]) offsets));
+                ("breaks", `List (List.map (fun word -> `Assoc [ ("where", `String "cds-table-header-cell"); ("word", `String word); ("label", `String word) ]) words));
+                ("states", `Assoc [ ("loading", `Int 0); ("errors", `Int 0); ("empty", `Int 0); ("emptied", `List []) ]);
+              ]
+          in
+          let scale = Design.Scale.of_design_md (Design.Scale.tokens ~spacing:[ 4.; 8.; 16. ] ~type_sizes:[ 12.; 14. ] ~inset) in
+          let findings = Design.Critique.judge scale (Design.Critique.measured json) in
+          let of_check check = List.filter (fun (finding : Design.Critique.finding) -> finding.check = check) findings in
+          let close = List.filter (fun (left, right) -> Float.min left right < inset -. 0.5) lines in
+          let touching = List.exists (fun (left, right) -> Float.min left right < 4.) close in
+          let off = List.filter (fun offset -> Float.abs offset > 1.) offsets in
+          (match of_check Inset with
+          | [] -> close = []
+          | [ finding ] ->
+              close <> []
+              && String.starts_with ~prefix:(string_of_int (List.length close) ^ " texts") finding.summary
+              && (finding.severity = Should_fix) = touching
+              && List.length finding.places <= 5
+          | _ :: _ :: _ -> false)
+          && (match of_check Alignment with [] -> off = [] | [ finding ] -> off <> [] && String.starts_with ~prefix:(string_of_int (List.length off) ^ " blocks") finding.summary | _ :: _ :: _ -> false)
+          && match of_check Word_breaks with [] -> words = [] | [ finding ] -> words <> [] && finding.severity = Should_fix | _ :: _ :: _ -> false);
       Test.make ~name:"the design workflow applies to work whose words or files are visual, and only to that" ~count:(Pbt.count 300)
         ~print:Print.(pair string (list string))
         Gen.(

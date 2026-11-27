@@ -1,11 +1,12 @@
 type source = Carbon | Design_md
-type t = { spacing : float list; type_sizes : float list; source : source }
+type t = { spacing : float list; type_sizes : float list; inset : float; source : source }
 type off = { value : float; nearest : float }
 
 let carbon =
   {
     spacing = [ 1.; 2.; 3.; 4.; 8.; 12.; 16.; 24.; 32.; 40.; 48.; 64.; 80.; 96.; 160. ];
     type_sizes = [ 12.; 14.; 16.; 18.; 20.; 24.; 28.; 32.; 36.; 42.; 48.; 54.; 60.; 68.; 76.; 84.; 92. ];
+    inset = 16.;
     source = Carbon;
   }
 
@@ -34,18 +35,19 @@ let of_design_md text =
         | Some _ | None -> None)
       found
   in
-  match (values "spacing", values "type") with
-  | None, None -> carbon
-  | spacing, type_sizes ->
+  match (values "spacing", values "type", values "inset") with
+  | None, None, None -> carbon
+  | spacing, type_sizes, inset ->
       {
         spacing = Option.fold ~none:carbon.spacing ~some:(fun steps -> List.sort_uniq Float.compare (1. :: 2. :: 3. :: steps)) spacing;
         type_sizes = Option.value ~default:carbon.type_sizes type_sizes;
+        inset = Option.fold ~none:carbon.inset ~some:(List.fold_left Float.max 0.) inset;
         source = Design_md;
       }
 
-let tokens ~spacing ~type_sizes =
+let tokens ~spacing ~type_sizes ~inset =
   let written numbers = String.concat " " (List.map (fun number -> Printf.sprintf "%g" number) numbers) in
-  String.concat "\n" [ "```tokens"; "spacing: " ^ written spacing; "type: " ^ written type_sizes; "```"; "" ]
+  String.concat "\n" [ "```tokens"; "spacing: " ^ written spacing; "type: " ^ written type_sizes; "inset: " ^ written [ inset ]; "```"; "" ]
 
 let off steps value =
   Option.bind

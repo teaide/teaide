@@ -5679,8 +5679,8 @@ view model =
 
                         Mobile.Page widget ->
                             Maybe.withDefault (Html.text "")
-                                (Maybe.map (\page -> Html.node "x-surface" [ attribute "surface" (widgetIdToString page.id) ] [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ])
-                                    (List.head (List.filter (\page -> widgetIdToString page.id == widget) pages))
+                                (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted found ])
+                                    (List.head (List.filter (\found -> widgetIdToString found == widget) (List.map .id pages ++ List.map .id cards)))
                                 )
 
                         _ ->

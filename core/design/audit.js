@@ -95,6 +95,108 @@
       targets.push({ where: where(element), width: box.width, height: box.height });
     }
   }
+  const parentOf = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host ?? null;
+  const transparent = (colour) => !colour || /rgba\(0, 0, 0, 0\)|transparent/.test(colour);
+  const ground = (element) => {
+    for (let at = element; at; at = parentOf(at)) {
+      const colour = getComputedStyle(at).backgroundColor;
+      if (!transparent(colour)) return colour;
+    }
+    return "none";
+  };
+  const plain = "td, th, tr, li, button, a, label, input, select, textarea, summary, [role=button], [role=tab], [role=row], [role=cell], [role=gridcell], [role=columnheader], [role=option], [role=menuitem], code, pre, kbd";
+  const regionOf = (element) => {
+    for (let at = parentOf(element); at; at = parentOf(at)) {
+      if (at === document.body || at === document.documentElement) return document.body;
+      if (at.nodeType !== 1 || at.matches(plain)) continue;
+      const box = at.getBoundingClientRect();
+      if (box.width < 160 || box.height < 40) continue;
+      const style = getComputedStyle(at);
+      const painted = !transparent(style.backgroundColor) && style.backgroundColor !== ground(parentOf(at));
+      const framed = ["Left", "Right"].every((side) => parseFloat(style[`border${side}Width`]) > 0 && !transparent(style[`border${side}Color`]));
+      const scrolls = /auto|scroll/.test(style.overflowY) && at.scrollHeight > at.clientHeight + 1;
+      if (painted || framed || scrolls || at.matches("[role=region], [role=dialog], dialog, main, aside, .cds--tile, .wb-view, .wb-document")) return at;
+    }
+    return document.body;
+  };
+  const lines = [];
+  const walk = (root) => {
+    for (const node of root.childNodes) {
+      if (node.nodeType === 3) {
+        if (!node.textContent.trim()) continue;
+        const owner = node.parentElement ?? node.getRootNode().host;
+        if (!owner || !shown(owner) || owner.closest("svg, script, style, [aria-hidden=true]")) continue;
+        const own = owner.getBoundingClientRect();
+        if (own.width <= 1 || own.height <= 1) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()].filter((rect) => rect.width > 0.5 && rect.height > 0.5);
+        if (rects.length) lines.push({ node, owner, rects });
+      } else if (node.nodeType === 1 && !["script", "style", "noscript", "template"].includes(node.localName)) {
+        if (node.localName === "slot" && node.assignedNodes().length > 0) continue;
+        if (node.shadowRoot) walk(node.shadowRoot);
+        walk(node);
+      }
+    }
+  };
+  walk(document.body);
+  const insets = [];
+  for (const line of lines.slice(0, limit)) {
+    const region = regionOf(line.owner);
+    const edges = region === document.body ? { left: 0, right: innerWidth } : region.getBoundingClientRect();
+    let clipped = false;
+    for (let at = line.owner; at && at !== region; at = parentOf(at)) {
+      if (at.nodeType === 1 && /hidden|clip|auto|scroll/.test(getComputedStyle(at).overflowX)) {
+        const box = at.getBoundingClientRect();
+        clipped = clipped || line.rects.some((rect) => rect.left < box.left - 1 || rect.right > box.right + 1);
+      }
+    }
+    if (clipped) continue;
+    const left = Math.min(...line.rects.map((rect) => rect.left)) - edges.left;
+    const right = edges.right - Math.max(...line.rects.map((rect) => rect.right));
+    if (Math.min(left, right) < 24) insets.push({ where: where(line.owner), text: line.node.textContent.trim().slice(0, 60), left, right, region: region === document.body ? "the page" : where(region) });
+  }
+  const headings = "h1, h2, h3, h4, h5, h6, [role=heading]";
+  const leftOf = (element, edges) => {
+    let least = Infinity;
+    for (const line of lines) if (element.contains(line.owner) || element === line.owner) for (const rect of line.rects) least = Math.min(least, rect.left);
+    for (const control of element.querySelectorAll("button, input, select, textarea, img, svg, [role=button], table")) if (shown(control)) least = Math.min(least, control.getBoundingClientRect().left);
+    for (const box of [element, ...element.querySelectorAll("*")].slice(0, 150)) {
+      if (!shown(box)) continue;
+      const style = getComputedStyle(box);
+      const painted = !transparent(style.backgroundColor) && style.backgroundColor !== ground(parentOf(box));
+      const edged = parseFloat(style.borderLeftWidth) > 0 && !transparent(style.borderLeftColor);
+      const own = box.getBoundingClientRect();
+      if ((painted || edged) && !(own.left <= edges.left + 1 && own.right >= edges.right - 1)) least = Math.min(least, own.left);
+    }
+    return least;
+  };
+  const edges = [];
+  for (const heading of [...document.querySelectorAll(headings)].filter(shown).slice(0, 200)) {
+    const region = regionOf(heading);
+    const edges = region === document.body ? { left: 0, right: innerWidth } : region.getBoundingClientRect();
+    const start = leftOf(heading, edges);
+    if (start === Infinity) continue;
+    for (let sibling = heading.nextElementSibling; sibling && !sibling.matches(headings) && edges.length < 400; sibling = sibling.nextElementSibling) {
+      if (!shown(sibling) || sibling.matches("ul, ol, dl, blockquote, pre, figure, hr")) continue;
+      const own = leftOf(sibling, edges);
+      if (own !== Infinity && Math.abs(own - start) > 1) edges.push({ where: where(sibling), heading: heading.textContent.trim().slice(0, 60), offset: own - start });
+    }
+  }
+  const labels = "h1, h2, h3, h4, h5, h6, [role=heading], th, [role=columnheader], [role=tab], button, [role=button], cds-table-header-cell, cds-tab, cds-button";
+  const breaks = [];
+  for (const line of lines) {
+    let label = null;
+    for (let at = line.owner; at && !label; at = parentOf(at)) if (at.nodeType === 1 && at.matches(labels)) label = at;
+    if (!label || breaks.length >= 200) continue;
+    for (const match of line.node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
+      const range = document.createRange();
+      range.setStart(line.node, match.index);
+      range.setEnd(line.node, match.index + match[0].length);
+      const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0.5).map((rect) => Math.round(rect.top / 3)));
+      if (tops.size > 1) breaks.push({ where: where(label), word: match[0], label: label.textContent.trim().slice(0, 60) });
+    }
+  }
   const count = (selector) => document.querySelectorAll(selector).length;
   const laid = (element) => !!element.parentElement && shown(element.parentElement) && getComputedStyle(element).display !== "none";
   const emptied = [...document.querySelectorAll("tbody, ul, ol, [role=list], [role=grid]")].filter((list) => laid(list) && list.children.length === 0).map(where);
@@ -106,6 +208,9 @@
     spacing,
     overflows,
     targets,
+    insets,
+    edges,
+    breaks,
     states: {
       loading: count("[aria-busy=true], [role=progressbar], .cds--skeleton, [class*=skeleton], cds-loading, cds-inline-loading, .cds--loading"),
       errors: count("[role=alert], cds-inline-notification[kind=error], .cds--inline-notification--error, [aria-invalid=true]") + said(/^(error|failed|something went wrong|could not)/i),

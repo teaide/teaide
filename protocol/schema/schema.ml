@@ -711,6 +711,9 @@ let protocol =
               named "overflow" "design_overflow" [];
               named "states" "design_states" [];
               named "density" "design_density" [];
+              named "inset" "design_inset" [];
+              named "alignment" "design_alignment" [];
+              named "word_breaks" "design_word_breaks" [];
             ];
         };
         {

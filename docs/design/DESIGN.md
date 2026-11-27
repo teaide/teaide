@@ -77,6 +77,26 @@ Only Carbon spacing tokens (`layout.mjs` fails on anything else):
 
 Controls in the workbench are `sm` (32 px) or `xs` (24 px); `md` only inside modals; `lg` only in the Mobile arrangement (44 px touch targets).
 
+### Insets
+
+Every widget is drawn in a pane, and a pane has one inset whatever hosts it. `test/e2e/geometry.mjs` measures these rules on every widget in every host, and `design.critique` checks the first three on any page.
+
+| Host | Pane | Side inset | Top |
+| --- | --- | --- | --- |
+| Classic IDE: left and right docks, the bottom panel, a floating view | the view (`.wb-view`) | 16 px | 8 px under the pane header or the tab strip |
+| Classic IDE: a widget or a screen opened as an editor tab | the document (`.wb-document-page`) | 16 px | 8 px under the tab strip, or under its 40 px page bar |
+| Tiling WM: a tile; Live tiles: an app opened full screen | the tile's or the app's surface | 16 px | 8 px under the tile's bar or the app bar |
+| A card (the gallery, the Widgets screen, a screen's grid), a pane of a document's grid, a pane of a `Widget.split`, a panel of `Widget.tabs` | the card or the pane | 16 px | 8 px (a card's own padding) |
+| Built-in screens and the Mobile arrangement | Carbon's narrow grid; a card inside it is a pane as above | 16 px | Carbon's page header |
+| A live tile's face | the face | 12 px (`spacing-04`) | 12 px |
+
+1. **Text keeps the inset.** No line of text is closer than the inset to its pane's left or right edge, and the first line sits at least 8 px under the pane's top: nothing touches the tab strip. A band (a row's background, an accordion's or a list's hairline, a table) that reaches one side edge reaches the other.
+2. **One left edge.** In a column of a pane, the title, its text, fields, buttons, notifications, callouts and charts start at the inset; full-bleed blocks (rows, tables, accordions, trees, line tabs, contained lists, cards and grids of panes in a document, the composer) run from edge to edge and put their own text on that same edge, 16 px in. So a title, the first row's icon, an accordion's heading and a table's first header line up within 1 px.
+3. **Labels never break inside a word.** Headings, table headers, tab labels and buttons wrap between words; a label with no room for its longest word is cut with an ellipsis and carries its whole text as a title. Body text and table cells may break a long token (a path, an id) anywhere.
+4. **Gaps are steps of the scale.** A title and what follows it are a step of the spacing scale apart, 8 px in a dense pane (`spacing-03`) and 16 px on a built-in screen (`spacing-05`), never an odd value; rows touch each other; a widget's tab panel starts 8 px under its strip.
+
+The workbench applies them with one rule (`workbench.css`, "The inset"): the pane sets `--wb-gutter`, the column at the root of its widget takes it as its padding, and full-bleed blocks take it back as a negative margin; a nested column or an embedded widget passes it on, anything else (a card, a row, a cell) starts over. A pack or a layer that adds a host gives it the same custom property instead of paddings of its own, and a new empty or first-run state drawn in a pane gets the inset for free by drawing its content as a column.
+
 ## 5. Surfaces, layers and edges
 
 - **Chrome** (header, rail, docks, bottom panel, status bar) is `$background`. **The editor area** (tabs, editor, review, documents) is `$layer-01`, one step brighter, the way VS Code's and Zed's editors sit in their chrome. Inside it, raised parts take `$layer-02`. Never a third level.
@@ -162,4 +182,4 @@ Every interactive thing has hover, focus (2 px `$focus` inset), active, disabled
 
 ## 11. Checking
 
-`test/e2e/layout.mjs` (all four workspaces and the Mobile arrangement) checks spacing on the scale, no sideways overflow, one scroller per axis per region, clipped text and missing icons. `workspace-pack.mjs`, `workspace-tiles.mjs`, `workspace-tiled.mjs`, `mobile.mjs`, `team.mjs` and `onboarding.mjs` take a screenshot directory; look at the shots at 1440 and 1024 in g100 and g10 and at 390 on the phone before calling a visual change done, and keep the budgets of `docs/os.md` §4.6 (measure on mains power).
+`test/e2e/layout.mjs` (all four workspaces and the Mobile arrangement) checks spacing on the scale, no sideways overflow, one scroller per axis per region, clipped text and missing icons, and the insets of §4 on every pane in front at 1440 px. `test/e2e/geometry.mjs` measures the insets of §4 on every widget in every host (`TEAIDE_WORKSPACE=classic-ide|builtin|tiled|tiles`, `TEAIDE_LAYOUT_MOBILE=1`, `GEOMETRY_THEME=g10`) and, given a folder, shoots each pane's top-left corner at 2x: look at those crops, not at downscaled full screens, to judge an edge. `workspace-pack.mjs`, `workspace-tiles.mjs`, `workspace-tiled.mjs`, `mobile.mjs`, `team.mjs` and `onboarding.mjs` take a screenshot directory; look at the shots at 1440 and 1024 in g100 and g10 and at 390 on the phone before calling a visual change done, and keep the budgets of `docs/os.md` §4.6 (measure on mains power).

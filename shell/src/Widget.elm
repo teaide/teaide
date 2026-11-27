@@ -485,7 +485,7 @@ view widget =
                     (List.indexedMap
                         (\index panel ->
                             Html.node itemTag
-                                [ attribute "value" (String.fromInt index), attribute "target" (panelId key index), attribute "data-label" panel.label ]
+                                [ attribute "value" (String.fromInt index), attribute "target" (panelId key index), attribute "data-label" panel.label, attribute "title" panel.label ]
                                 (title panel)
                         )
                         panels
@@ -1273,51 +1273,60 @@ view widget =
                 branchOfTarget =
                     Decode.at [ "target", "dataset", "branch" ] Decode.string
             in
-            Html.Keyed.node "cds-tree-view"
-                [ attribute "label" tree.label
-                , attribute "size" (rowSize tree.density)
-                , Html.Events.on "click" (Decode.map tree.onSelect branchOfTarget)
-                , Html.Events.on "keydown"
-                    (Decode.field "key" Decode.string
-                        |> Decode.andThen
-                            (\pressedKey ->
-                                if pressedKey == "Enter" || pressedKey == " " then
-                                    Decode.map tree.onSelect branchOfTarget
+            Html.div [ class "w-tree" ]
+                [ case tree.label of
+                    "" ->
+                        Html.text ""
 
-                                else
-                                    Decode.fail pressedKey
-                            )
-                    )
-                , Html.Events.on "cds-tree-node-toggled"
-                    (Decode.map3
-                        (\branch open given ->
-                            ( tree.key ++ " " ++ branch
-                            , open
-                            , if given == "expanded" then
-                                Expanded
+                    label ->
+                        Html.span [ class "cds--label w-tree-label" ] [ Html.text label ]
+                , Html.Keyed.node "cds-tree-view"
+                    [ attribute "label" tree.label
+                    , attribute "hide-label" ""
+                    , attribute "size" (rowSize tree.density)
+                    , Html.Events.on "click" (Decode.map tree.onSelect branchOfTarget)
+                    , Html.Events.on "keydown"
+                        (Decode.field "key" Decode.string
+                            |> Decode.andThen
+                                (\pressedKey ->
+                                    if pressedKey == "Enter" || pressedKey == " " then
+                                        Decode.map tree.onSelect branchOfTarget
 
-                              else
-                                Collapsed
-                            )
+                                    else
+                                        Decode.fail pressedKey
+                                )
                         )
-                        branchOfTarget
-                        (Decode.at [ "detail", "expanded" ] Decode.bool)
-                        (Decode.at [ "target", "dataset", "fold" ] Decode.string)
-                        |> Decode.andThen
-                            (\( key, open, given ) ->
-                                case ( open, Maybe.withDefault given (Dict.get key tree.folds) ) of
-                                    ( True, Collapsed ) ->
-                                        Decode.succeed (tree.onFold key Expanded)
+                    , Html.Events.on "cds-tree-node-toggled"
+                        (Decode.map3
+                            (\branch open given ->
+                                ( tree.key ++ " " ++ branch
+                                , open
+                                , if given == "expanded" then
+                                    Expanded
 
-                                    ( False, Expanded ) ->
-                                        Decode.succeed (tree.onFold key Collapsed)
-
-                                    _ ->
-                                        Decode.fail "unchanged"
+                                  else
+                                    Collapsed
+                                )
                             )
-                    )
+                            branchOfTarget
+                            (Decode.at [ "detail", "expanded" ] Decode.bool)
+                            (Decode.at [ "target", "dataset", "fold" ] Decode.string)
+                            |> Decode.andThen
+                                (\( key, open, given ) ->
+                                    case ( open, Maybe.withDefault given (Dict.get key tree.folds) ) of
+                                        ( True, Collapsed ) ->
+                                            Decode.succeed (tree.onFold key Expanded)
+
+                                        ( False, Expanded ) ->
+                                            Decode.succeed (tree.onFold key Collapsed)
+
+                                        _ ->
+                                            Decode.fail "unchanged"
+                                )
+                        )
+                    ]
+                    (branchViews tree tree.branches)
                 ]
-                (branchViews tree tree.branches)
 
         Pagination pagination ->
             Html.node "cds-pagination"

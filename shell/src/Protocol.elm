@@ -3235,6 +3235,9 @@ type DesignCheck
     | DesignOverflow
     | DesignStates
     | DesignDensity
+    | DesignInset
+    | DesignAlignment
+    | DesignWordBreaks
 
 designCheckDecoder : Decode.Decoder DesignCheck
 designCheckDecoder =
@@ -3262,6 +3265,15 @@ designCheckDecoder =
 
                     "density" ->
                         Decode.succeed DesignDensity
+
+                    "inset" ->
+                        Decode.succeed DesignInset
+
+                    "alignment" ->
+                        Decode.succeed DesignAlignment
+
+                    "word_breaks" ->
+                        Decode.succeed DesignWordBreaks
 
                     _ ->
                         Decode.fail ("unknown design_check " ++ tag)

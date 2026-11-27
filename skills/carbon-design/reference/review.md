@@ -27,6 +27,12 @@ and what to do instead.
 
 - Every gap is 2, 4, 8, 12, 16, 24, 32, 40 or 48 px; text starts on one left edge 16 px in. The critique's spacing
   finding lists what is off the scale.
+- In a pane, a title, its text, the first row's icon, an accordion's heading, a table's first header and a notification
+  start on that one edge; rows, tables and accordions run edge to edge with their text on it. Nothing touches the tab
+  strip above. Fail: a title flush with the pane's edge, a table inset twice. The critique's inset and alignment
+  findings list them.
+- Headings, table headers, tab labels and buttons wrap between words or cut with an ellipsis and a title; never
+  "Severit / y". The critique's word_breaks finding lists them.
 - Three or four type sizes in a view, all from the productive set; nothing under 12 px; code at 14/20.
 
 ## Density fits the place

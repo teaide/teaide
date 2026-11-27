@@ -161,7 +161,10 @@ let serve t caller ~tool arguments =
                                             | Type_scale -> Design_type_scale
                                             | Overflow -> Design_overflow
                                             | States -> Design_states
-                                            | Density -> Design_density);
+                                            | Density -> Design_density
+                                            | Inset -> Design_inset
+                                            | Alignment -> Design_alignment
+                                            | Word_breaks -> Design_word_breaks);
                                           severity =
                                             (match finding.severity with
                                             | Must_fix -> Must_fix

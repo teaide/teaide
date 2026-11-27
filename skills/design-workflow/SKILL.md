@@ -69,7 +69,9 @@ never raw values in components. Design every state you listed, with its copy.
    `viewports` (`"1440x900,390x844"`, and `"400x800"` for a dock). Label them (`"before"`, `"after"`). The shots come
    back to you as images, once.
 2. `Design.critique` the same target, one viewport per call. It measures contrast, hierarchy, spacing against the
-   scale, type against the type scale, overflow and truncation, visible states, density and target sizes, and returns
+   scale, type against the type scale, overflow and truncation, visible states, density and target sizes, the inset
+   (text kept 16 px, or the `inset:` of DESIGN.md's tokens, off the side edges of its pane), alignment (blocks on their
+   heading's left edge) and word breaks (no heading, table header, tab or button broken inside a word), and returns
    findings with where they are; each critique also keeps its shot.
 
    ```elm

@@ -1,4 +1,4 @@
-type check = Contrast | Hierarchy | Spacing | Type_scale | Overflow | States | Density
+type check = Contrast | Hierarchy | Spacing | Type_scale | Overflow | States | Density | Inset | Alignment | Word_breaks
 type severity = Must_fix | Should_fix | Consider | Verify
 type finding = { check : check; severity : severity; summary : string; places : string list }
 
@@ -21,6 +21,15 @@ type overflow = { where : string; cut : [ `Ellipsis | `Clipped ]; wide : float; 
 type target = { where : string; width : float; height : float }
 type spaced = { where : string; value : float }
 
+(** A line of text and how far it stands from the side edges of its region. *)
+type inset = { where : string; words : string; left : float; right : float; region : string }
+
+(** A block under a heading, and how far its left edge stands from the heading's. *)
+type edge = { where : string; heading : string; offset : float }
+
+(** A word a label breaks across lines. *)
+type broken = { where : string; word : string; label : string }
+
 type measured = {
   viewport : float * float;
   page : float * float;
@@ -28,13 +37,16 @@ type measured = {
   spacing : spaced list;
   overflows : overflow list;
   targets : target list;
+  insets : inset list;
+  edges : edge list;
+  breaks : broken list;
   loading : int;
   errors : int;
   empty : int;
   emptied : string list;
 }
 
-let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density ]
+let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks ]
 
 let check_name = function
   | Contrast -> "contrast"
@@ -44,6 +56,9 @@ let check_name = function
   | Overflow -> "overflow"
   | States -> "states"
   | Density -> "density"
+  | Inset -> "inset"
+  | Alignment -> "alignment"
+  | Word_breaks -> "word_breaks"
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
 
@@ -92,6 +107,12 @@ let measured json =
           })
         (items "overflows" json);
     targets = List.map (fun item : target -> { where = text "where" item; width = number "width" item; height = number "height" item }) (items "targets" json);
+    insets =
+      List.map
+        (fun item : inset -> { where = text "where" item; words = text "text" item; left = number "left" item; right = number "right" item; region = text "region" item })
+        (items "insets" json);
+    edges = List.map (fun item : edge -> { where = text "where" item; heading = text "heading" item; offset = number "offset" item }) (items "edges" json);
+    breaks = List.map (fun item : broken -> { where = text "where" item; word = text "word" item; label = text "label" item }) (items "breaks" json);
     loading = int_of_float (number "loading" states);
     errors = int_of_float (number "errors" states);
     empty = int_of_float (number "empty" states);
@@ -312,4 +333,56 @@ let judge (scale : Scale.t) measured =
             ]);
       ]
   in
-  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density ]
+  let inset =
+    let gap (line : inset) = Float.min line.left line.right in
+    let close = List.filter (fun line -> gap line < scale.inset -. 0.5) measured.insets in
+    match close with
+    | [] -> []
+    | first :: rest ->
+        let worst = List.fold_left (fun (kept : inset) line -> if gap line < gap kept then line else kept) first rest in
+        [
+          {
+            check = Inset;
+            severity = (if gap worst < 4. then Should_fix else Consider);
+            summary =
+              Printf.sprintf "%d texts are closer than %s to the side edge of their pane or region; the closest, \"%s\", is %s from the %s edge of %s"
+                (List.length close) (px scale.inset) worst.words (px (gap worst))
+                (if worst.left <= worst.right then "left" else "right")
+                worst.region;
+            places = places (List.map (fun (line : inset) -> line.where) close);
+          };
+        ]
+  in
+  let alignment =
+    match List.filter (fun (edge : edge) -> Float.abs edge.offset > 1.) measured.edges with
+    | [] -> []
+    | (first :: _) as off ->
+        [
+          {
+            check = Alignment;
+            severity = Should_fix;
+            summary =
+              Printf.sprintf "%d blocks do not start on the left edge of the heading above them; one is %s %s of \"%s\"" (List.length off)
+                (px (Float.abs first.offset))
+                (if first.offset > 0. then "right" else "left")
+                first.heading;
+            places = places (List.map (fun (edge : edge) -> edge.where) off);
+          };
+        ]
+  in
+  let word_breaks =
+    match measured.breaks with
+    | [] -> []
+    | (first :: _) as breaks ->
+        [
+          {
+            check = Word_breaks;
+            severity = Should_fix;
+            summary =
+              Printf.sprintf "%d words break across lines inside a heading, a table header, a tab or a button, such as \"%s\" in \"%s\": wrap between words or cut with an ellipsis and a title"
+                (List.length breaks) first.word first.label;
+            places = places (List.map (fun (broken : broken) -> broken.where) breaks);
+          };
+        ]
+  in
+  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks ]

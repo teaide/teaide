@@ -5,13 +5,16 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
+import { probe as geometry } from "./geometry-probe.mjs";
 
 // The layout rules of docs/design.md, checked on the demo as the person runs it (demo/run.sh --step 1, or --step 2 with
 // TEAIDE_LAYOUT_STEP=2), on every screen and state at four viewports: one scroll owner per axis and region, no
 // horizontal page overflow, spacing on Carbon's scale, the wheel moves every scroll owner, no clipped text in tiles and
 // headers, every icon drawn; and the dashboard rules: no card stretched empty beside a taller one, no card taller than
 // 1.5 screens, no screen taller than 4, no table cell cut at its card's edge, table columns that line up and prose that
-// is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead).
+// is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead); and at the
+// first viewport the insets of DESIGN.md §4 on every pane in front (geometry-probe.mjs; geometry.mjs runs them on every
+// widget in every host).
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead;
 // TEAIDE_WORKSPACE=builtin or classic-ide picks the chrome (chrome.mjs); a pack's own states (its layouts, docks,
 // review tab) come first, then the same walk as the built-in screens through the pack's chrome. TEAIDE_WORKSPACE=tiled
@@ -273,8 +276,8 @@ const probe = () =>
           for (let at = parentOf(cell); at; at = parentOf(at)) {
             if (at.matches?.(".cds--tile, .place, cds-modal, [slot^='node-']")) {
               const edge = at.getBoundingClientRect();
-              if (own.right > edge.right - parseFloat(getComputedStyle(at).paddingRight || "0") + 1)
-                cut.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" ends ${Math.round(own.right - edge.right + parseFloat(getComputedStyle(at).paddingRight || "0"))}px past ${describe(at)}`);
+              const room = table.getBoundingClientRect().left <= edge.left + 1 ? 0 : parseFloat(getComputedStyle(at).paddingRight || "0");
+              if (own.right > edge.right - room + 1) cut.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" ends ${Math.round(own.right - edge.right + room)}px past ${describe(at)}`);
               break;
             }
             if (/hidden|clip|auto|scroll/.test(getComputedStyle(at).overflowX)) {
@@ -373,6 +376,14 @@ const examine = async (name) => {
     check(`${label}: no table cell is cut at its card's edge`, found.cut.length === 0, found.cut.slice(0, 8).join("; "));
     check(`${label}: table columns line up and prose gets the room`, found.ragged.length === 0, found.ragged.slice(0, 8).join("; "));
     if (mobile) check(`${label}: touch targets are at least 44 px`, found.targets.length === 0, found.targets.slice(0, 8).join("; "));
+    if (viewport === viewports[0]) {
+      const panes = mobile ? "#mobile-place" : chrome.packed ? '.wb-layer > .wb-view[data-placed="here"]:not(:has(> x-terminal, > .w-terminal)), .wb-layer .wb-document:not([hidden])' : "#screen.place";
+      const measured = await page.evaluate(geometry, { pane: panes, inset: 16, top: 8 });
+      check(`${label}: text keeps the pane's inset`, measured.inset.length === 0, measured.inset.slice(0, 6).join("; "));
+      check(`${label}: a column's blocks share one left edge`, measured.edge.length === 0, measured.edge.slice(0, 6).join("; "));
+      check(`${label}: no word breaks in a heading, header, tab or button`, measured.words.length === 0, measured.words.slice(0, 6).join("; "));
+      check(`${label}: a title's gap is on the spacing scale`, measured.rhythm.length === 0, measured.rhythm.slice(0, 6).join("; "));
+    }
     if (shots) await page.screenshot({ path: join(shots, `${name}-${viewport.width}x${viewport.height}.png`) });
     const dead = await wheel();
     check(`${label}: the wheel moves every scroll owner`, dead.length === 0, dead.join("; "));
