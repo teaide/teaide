@@ -11,6 +11,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Layer
 import Live
+import Node
 import Widget
 
 
@@ -21,9 +22,39 @@ type alias Model =
     , staged : List Bus.Staged
     , pulls : List Bus.Pull
     , branch : Branch
-    , project : String
+    , project : Named
     , core : Layer.Core
+    , here : Here
     }
+
+
+{-| The project's name: its first remote's repository, else its folder, until either is read.
+-}
+type Named
+    = Unnamed
+    | FromFolder String
+    | FromRemote String
+
+
+{-| What the project's checkout is, and the model its agents use, as node.here reads them.
+-}
+type Here
+    = HereUnread
+    | HereRead { repository : Repository, model : Chosen }
+
+
+type Repository
+    = NoRepository
+    | NoCommit String
+    | Committed
+
+
+{-| The model in a word for the status bar, and whether agents can start with it.
+-}
+type Chosen
+    = NoModel
+    | ModelReady String
+    | KeyMissing String
 
 
 {-| The branch the project's checkout is on, and how far it is from its upstream.
@@ -42,6 +73,7 @@ type Msg
     | GotStatus Decode.Value
     | GotRemotes Decode.Value
     | GotCore Layer.Core
+    | GotHere Decode.Value
 
 
 main : Live.Program Model Msg (Desktop.Desktop Msg)
@@ -51,7 +83,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = "Project", core = Layer.unknown }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -77,6 +109,7 @@ starter =
                 , Git.gitStatusFeed (Encode.object []) GotStatus
                 , Git.gitRemotesFeed (Encode.object []) GotRemotes
                 , Layer.listen GotCore
+                , Node.hereFeed (Encode.object []) GotHere
                 ]
     }
 
@@ -102,6 +135,60 @@ update msg model =
         GotCore core ->
             ( { model | core = core }, Cmd.none )
 
+        GotHere value ->
+            let
+                repository =
+                    Decode.oneOf
+                        [ Decode.field "repository" (Decode.field "unborn" (Decode.map NoCommit Decode.string))
+                        , Decode.field "repository" (Decode.field "on" (Decode.succeed Committed))
+                        , Decode.field "repository" (Decode.field "detached" (Decode.succeed Committed))
+                        , Decode.succeed NoRepository
+                        ]
+
+                named =
+                    Decode.oneOf
+                        [ Decode.field "model" (Decode.field "model" Decode.string)
+                        , Decode.field "model" (Decode.field "command" Decode.string)
+                        , Decode.field "model" (Decode.field "provider" (Decode.map (\_ -> "Replay") Decode.string))
+                        ]
+
+                setup =
+                    Decode.field "model" (Decode.field "state" Decode.string)
+                        |> Decode.andThen
+                            (\state ->
+                                case state of
+                                    "set" ->
+                                        Decode.map2
+                                            (\name key ->
+                                                if key == "missing" then
+                                                    KeyMissing name
+
+                                                else
+                                                    ModelReady name
+                                            )
+                                            named
+                                            (Decode.oneOf [ Decode.at [ "model", "key" ] Decode.string, Decode.succeed "" ])
+
+                                    _ ->
+                                        Decode.succeed NoModel
+                            )
+            in
+            ( { model
+                | here = Result.withDefault model.here (Decode.decodeValue (Decode.map2 (\found chosen -> HereRead { repository = found, model = chosen }) repository setup) value)
+                , project =
+                    case ( model.project, Decode.decodeValue (Decode.field "name" Decode.string) value ) of
+                        ( FromRemote name, _ ) ->
+                            FromRemote name
+
+                        ( _, Ok name ) ->
+                            FromFolder name
+
+                        ( kept, Err _ ) ->
+                            kept
+              }
+            , Cmd.none
+            )
+
         GotStatus value ->
             let
                 upstream field =
@@ -123,7 +210,7 @@ update msg model =
                 first =
                     Decode.field "remotes" (Decode.index 0 (Decode.field "url" Decode.string))
             in
-            ( { model | project = Result.withDefault model.project (Result.map named (Decode.decodeValue first value)) }, Cmd.none )
+            ( { model | project = Result.withDefault model.project (Result.map (\url -> FromRemote (named url)) (Decode.decodeValue first value)) }, Cmd.none )
 
 
 desktop : Layer.Context -> Model -> Desktop.Desktop Msg
@@ -396,45 +483,91 @@ desktop context model =
           }
         ]
     , status =
-        [ fact "branch" Leading 0 (Just Widget.BranchIcon) branchName "The branch of the project's checkout" (Just (Show "scm"))
-        , fact "sync"
-            Leading
-            1
-            (Just Widget.SyncIcon)
-            (case model.branch of
-                OnBranch on ->
-                    "↓" ++ String.fromInt on.behind ++ " ↑" ++ String.fromInt on.ahead
+        List.concat
+            [ [ case model.here of
+                    HereRead { repository } ->
+                        case repository of
+                            NoRepository ->
+                                fact "branch" Leading 0 (Just Widget.BranchIcon) "No repository" "This folder is not a git repository yet; the agent pane makes it one" (Just (Show "agent"))
 
-                Unread ->
-                    ""
-            )
-            "Commits behind and ahead of the upstream"
-            (Just (Show "scm"))
-        , { id = "problems", side = Leading, rank = 2, shows = Indicator OpenProblems }
-        , fact "running" Leading 3 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
-        , fact "waiting"
-            Leading
-            4
-            (Just Widget.AttentionIcon)
-            (String.fromInt waiting
-                ++ (if waiting == 1 then
-                        " needs you"
+                            NoCommit name ->
+                                fact "branch" Leading 0 (Just Widget.BranchIcon) (name ++ ", no commit") "The repository has no commit yet; the agent pane makes the first" (Just (Show "agent"))
+
+                            Committed ->
+                                fact "branch" Leading 0 (Just Widget.BranchIcon) branchName "The branch of the project's checkout" (Just (Show "scm"))
+
+                    HereUnread ->
+                        fact "branch" Leading 0 (Just Widget.BranchIcon) branchName "The branch of the project's checkout" (Just (Show "scm"))
+              ]
+            , case model.branch of
+                OnBranch on ->
+                    if on.ahead + on.behind > 0 then
+                        [ fact "sync" Leading 1 (Just Widget.SyncIcon) ("↓" ++ String.fromInt on.behind ++ " ↑" ++ String.fromInt on.ahead) "Commits behind and ahead of the upstream" (Just (Show "scm")) ]
 
                     else
-                        " need you"
-                   )
-            )
-            "Questions, changes and calls waiting for you"
-            (Just (Show "agents"))
-        , { id = "cursor", side = Trailing, rank = 0, shows = Indicator CursorPosition }
-        , { id = "encoding", side = Trailing, rank = 1, shows = Indicator FileEncoding }
-        , { id = "language", side = Trailing, rank = 2, shows = Indicator FileLanguage }
-        , fact "widgets" Trailing 3 (Just Widget.DashboardIcon) (String.fromInt built ++ " widgets live") "Widgets that build and draw" (Just (Show "widgets"))
-        , fact "tokens" Trailing 4 (Just Widget.MeterIcon) (compact model.budget.tokens ++ " tokens") (String.fromInt model.budget.tokens ++ " tokens the agents spent") Nothing
-        , { id = "core", side = Trailing, rank = 5, shows = Indicator CoreConnection }
-        , { id = "bell", side = Trailing, rank = 6, shows = Indicator NoticeBell }
-        ]
-            ++ Maybe.withDefault [] (Maybe.map (\text -> [ fact "layers" Leading 5 (Just Widget.AttentionIcon) text "The workspace program's layers: which are off, and why" (Just (Show "workspace")) ]) layersFact)
+                        []
+
+                Unread ->
+                    []
+            , [ { id = "problems", side = Leading, rank = 2, shows = Indicator OpenProblems }
+              , if model.budget.running > 0 then
+                    fact "running" Leading 3 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
+
+                else
+                    fact "running" Leading 3 (Just Widget.BotIcon) "Agents" "The agent pane: give the agents a goal" (Just (Show "agent"))
+              ]
+            , if waiting > 0 then
+                [ fact "waiting"
+                    Leading
+                    4
+                    (Just Widget.AttentionIcon)
+                    (String.fromInt waiting
+                        ++ (if waiting == 1 then
+                                " needs you"
+
+                            else
+                                " need you"
+                           )
+                    )
+                    "Questions, changes and calls waiting for you"
+                    (Just (Show "agents"))
+                ]
+
+              else
+                []
+            , [ { id = "cursor", side = Trailing, rank = 0, shows = Indicator CursorPosition }
+              , { id = "encoding", side = Trailing, rank = 1, shows = Indicator FileEncoding }
+              , { id = "language", side = Trailing, rank = 2, shows = Indicator FileLanguage }
+              ]
+            , if built > 0 then
+                [ fact "widgets" Trailing 3 (Just Widget.DashboardIcon) (String.fromInt built ++ " widgets live") "Widgets that build and draw" (Just (Show "widgets")) ]
+
+              else
+                []
+            , case model.here of
+                HereRead here ->
+                    case here.model of
+                        NoModel ->
+                            [ fact "model" Trailing 4 (Just Widget.ModelIcon) "No model" "Agents need a model before they start; the agent pane sets one up" (Just (Show "agent")) ]
+
+                        KeyMissing name ->
+                            [ fact "model" Trailing 4 (Just Widget.ModelIcon) (name ++ " · no key") "The model's key variable is not set" (Just (Show "agent")) ]
+
+                        ModelReady name ->
+                            [ fact "model" Trailing 4 (Just Widget.ModelIcon) name "The model the project's agents use, from .teaide/model.json" Nothing ]
+
+                HereUnread ->
+                    []
+            , if model.budget.tokens > 0 then
+                [ fact "tokens" Trailing 5 (Just Widget.MeterIcon) (compact model.budget.tokens ++ " tokens") (String.fromInt model.budget.tokens ++ " tokens the agents spent") Nothing ]
+
+              else
+                []
+            , [ { id = "core", side = Trailing, rank = 6, shows = Indicator CoreConnection }
+              , { id = "bell", side = Trailing, rank = 7, shows = Indicator NoticeBell }
+              ]
+            , Maybe.withDefault [] (Maybe.map (\text -> [ fact "layers" Leading 5 (Just Widget.AttentionIcon) text "The workspace program's layers: which are off, and why" (Just (Show "workspace")) ]) layersFact)
+            ]
     , commands =
         List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always })
             [ ( "layout-code", "Switch to the Code layout", Switch "Code" )
@@ -478,18 +611,39 @@ desktop context model =
         [ Menu
             { id = "project"
             , icon = Widget.FolderIcon
-            , text = model.project
+            , text =
+                case model.project of
+                    FromRemote name ->
+                        name
+
+                    FromFolder name ->
+                        name
+
+                    Unnamed ->
+                        "Project"
             , items = [ ( "Show the Explorer", Show "explorer" ), ( "Find a file", Palette "" ), ( "Find in files", Show "search" ), ( "Projects and hosts", Open Projects ) ]
             }
         , Menu
             { id = "branch"
             , icon = Widget.BranchIcon
             , text =
-                if String.isEmpty branchName then
-                    "No branch"
+                case ( model.here, String.isEmpty branchName ) of
+                    ( HereRead { repository }, _ ) ->
+                        case repository of
+                            NoRepository ->
+                                "No repository"
 
-                else
-                    branchName
+                            NoCommit name ->
+                                name
+
+                            Committed ->
+                                branchName
+
+                    ( HereUnread, True ) ->
+                        "No branch"
+
+                    ( HereUnread, False ) ->
+                        branchName
             , items = [ ( "Source control", Show "scm" ), ( "Run a command", Palette ">" ) ]
             }
         , CommandCentre

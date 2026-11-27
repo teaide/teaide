@@ -598,10 +598,15 @@ view model =
             Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
 
         changedFigure =
-            Widget.column
-                [ Widget.tonedStat Widget.Normal "changed files" (String.fromInt (List.length changedPaths))
-                , Widget.muted (Maybe.withDefault "" (Maybe.map named model.active))
-                ]
+            case changedPaths of
+                [] ->
+                    Widget.column (Widget.label "No changes" :: Maybe.withDefault [] (Maybe.map (\active -> [ Widget.muted (named active) ]) model.active))
+
+                _ ->
+                    Widget.column
+                        [ Widget.tonedStat Widget.Normal "changed files" (String.fromInt (List.length changedPaths))
+                        , Widget.muted (Maybe.withDefault "" (Maybe.map named model.active))
+                        ]
 
         changedFrames =
             List.filter (not << List.isEmpty) (List.map (\at -> List.take 3 (List.drop (3 * at) changedPaths)) [ 0, 1 ])
