@@ -1609,12 +1609,21 @@ update msg model =
                     { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, calls = model.calls + 1, firstRun = FirstRun.sent model.firstRun }
 
                 begun ( next, command ) =
-                    case startOn next of
+                    let
+                        ( seen, noting ) =
+                            case moveOf next.arranged of
+                                MovedFrom previous ->
+                                    rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] next
+
+                                _ ->
+                                    ( next, Cmd.none )
+                    in
+                    case startOn seen of
                         Just _ ->
-                            Tuple.mapSecond (\shown -> Cmd.batch [ command, shown ]) (acted (Widget.ShowView "agent") next)
+                            Tuple.mapSecond (\shown -> Cmd.batch [ command, noting, shown ]) (acted (Widget.ShowView "agent") seen)
 
                         Nothing ->
-                            ( next, command )
+                            ( seen, Cmd.batch [ command, noting ] )
             in
             case ( String.isEmpty text, Pin.asked text model.pins, ( FirstRun.blocked model.firstRun, model.composer.mode, model.composer.items ) ) of
                 ( True, _, _ ) ->
@@ -3594,30 +3603,38 @@ composing reads =
         composer placeholder =
             Html.div [ class "wb-composer" ]
                 (FirstRun.repositoryBlock FromFirstRun reads.firstRun
-                    ++ [ Composer.view reads.diagnoses Composed reads.composer
-                       , Html.div [ class "wb-composer-box" ]
-                            [ Html.node "cds-textarea"
-                                [ attribute "id" "pack-composer"
-                                , class "wb-composer-field"
-                                , attribute "placeholder" placeholder
-                                , attribute "rows" "2"
-                                , attribute "label-text" "Goal or question for the agents"
-                                , attribute "hide-label" ""
-                                , property "value" (Encode.string reads.draft)
-                                , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
-                                , Html.Events.preventDefaultOn "keydown" (composerKeys reads.diagnoses reads.composer)
-                                ]
-                                []
-                            , Html.div [ class "wb-composer-bar" ]
-                                ([ Html.node "cds-icon-button"
-                                    [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
-                                    [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
-                                 , Html.span [ class "wb-spacer" ] []
-                                 ]
-                                    ++ FirstRun.readyBar FromFirstRun reads.firstRun
-                                    ++ [ sendButton "pack-send" "top-right" ]
-                                )
-                            ]
+                    ++ [ Html.div [ class "wb-composer-box" ]
+                            (Composer.context reads.diagnoses Composed reads.composer
+                                ++ [ Html.textarea
+                                        [ id "pack-composer"
+                                        , class "wb-composer-field"
+                                        , attribute "placeholder"
+                                            (case reads.composer.mode of
+                                                GoalMode ->
+                                                    placeholder
+
+                                                AskMode ->
+                                                    "A question about the code; nothing changes"
+                                            )
+                                        , attribute "rows" "2"
+                                        , attribute "aria-label" "Goal or question for the agents"
+                                        , property "value" (Encode.string reads.draft)
+                                        , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
+                                        , Html.Events.preventDefaultOn "keydown" (composerKeys reads.diagnoses reads.composer)
+                                        ]
+                                        []
+                                   , Html.div [ class "wb-composer-bar" ]
+                                        ([ Composer.switcher Composed reads.composer
+                                         , Html.node "cds-icon-button"
+                                            [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", class "wb-composer-at", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
+                                            [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
+                                         , Html.span [ class "wb-spacer" ] []
+                                         ]
+                                            ++ FirstRun.readyBar FromFirstRun reads.firstRun
+                                            ++ [ sendButton "pack-send" "top-right" ]
+                                        )
+                                   ]
+                            )
                        ]
                     ++ FirstRun.suggestionsBlock FromFirstRun reads.started reads.draft reads.firstRun
                 )
@@ -4119,6 +4136,11 @@ ruling pending decision =
         pressed kind label =
             Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", class "wb-ruling", attribute "data-ruling" label, Html.Events.onClick (Ruled decision) ] [ Html.text label ]
 
+        stopping label =
+            Html.node "cds-icon-button"
+                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-ruling wb-ruling-stop", attribute "data-ruling" label, attribute "aria-label" label, Html.Events.onClick (Ruled decision) ]
+                [ Widget.icon "stop--outline" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text (label ++ "…") ] ]
+
         waitingDiff diff kind label =
             case Maybe.map .resolution (Dict.get diff pending.diffs) of
                 Just Board.Open ->
@@ -4212,7 +4234,7 @@ ruling pending decision =
                 found :: _ ->
                     case found.course of
                         Board.Launched _ ->
-                            pressed "danger-ghost" "Stop goal"
+                            stopping "Stop goal"
 
                         _ ->
                             Html.text ""
@@ -4223,10 +4245,10 @@ ruling pending decision =
         Widget.StopAgent agent ->
             case Maybe.map .phase (Dict.get agent pending.agents) of
                 Just Board.Spawned ->
-                    pressed "danger-ghost" "Stop agent"
+                    stopping "Stop agent"
 
                 Just (Board.Working _) ->
-                    pressed "danger-ghost" "Stop agent"
+                    stopping "Stop agent"
 
                 _ ->
                     Html.text ""
@@ -4498,6 +4520,27 @@ packView model name toasting =
                                 { editors = editing.area
                                 , opened = List.length (Code.documentKeys model.code)
                                 , tabs = List.length (Code.documentKeys model.code) + List.length (Code.openPaths model.code)
+                                , notice =
+                                    case moveOf model.arranged of
+                                        MovedFrom previous ->
+                                            Html.div [ class "wb-canvas-notice" ]
+                                                [ Html.node "cds-actionable-notification"
+                                                    [ id "moved"
+                                                    , attribute "kind" "info"
+                                                    , attribute "inline" ""
+                                                    , attribute "low-contrast" ""
+                                                    , attribute "timeout" "10000"
+                                                    , property "hasFocus" (Encode.bool False)
+                                                    , attribute "title" "TeaIDE now starts on Agents"
+                                                    , attribute "subtitle" (previous ++ " is still in the Layout menu; code is a key away (⌘E).")
+                                                    , attribute "close-button-label" "Keep Agents"
+                                                    , Html.Events.on "cds-notification-closed" (Decode.succeed (MoveSeen previous))
+                                                    ]
+                                                    [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", id "moved-back", Html.Events.onClick (MovedBack previous) ] [ Html.text ("Back to " ++ previous) ] ]
+                                                ]
+
+                                        _ ->
+                                            Html.text ""
                                 , diff =
                                     Maybe.withDefault
                                         (Html.div [ class "wb-canvas-empty", attribute "data-diff-empty" "" ]
@@ -6413,28 +6456,6 @@ workbench model =
                     Packed _ ->
                         List.filter (\toast -> toast.severity == Fault) model.toasts
                 )
-                ++ (case ( model.workspace, moveOf model.arranged ) of
-                        ( Packed "classic-ide", MovedFrom previous ) ->
-                            [ ( "moved"
-                              , Html.node "cds-actionable-notification"
-                                    [ class "wb-decision wb-moved"
-                                    , id "moved"
-                                    , attribute "kind" "info"
-                                    , property "hasFocus" (Encode.bool False)
-                                    , property "closeOnEscape" (Encode.bool False)
-                                    , attribute "low-contrast" ""
-                                    , attribute "title" "TeaIDE now starts on Agents"
-                                    , attribute "subtitle" ("The agent-first layout: Agents and Diff, code a key away (⌘E). " ++ previous ++ " is still in the Layout menu.")
-                                    , attribute "close-button-label" "Keep Agents"
-                                    , Html.Events.on "cds-notification-closed" (Decode.succeed (MoveSeen previous))
-                                    ]
-                                    [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", id "moved-back", Html.Events.onClick (MovedBack previous) ] [ Html.text ("Back to " ++ previous) ] ]
-                              )
-                            ]
-
-                        _ ->
-                            []
-                   )
                 ++ List.map
                     (\( key, position, ( title, words ) ) ->
                         ( key

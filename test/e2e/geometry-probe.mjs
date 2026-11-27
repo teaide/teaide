@@ -6,7 +6,8 @@
 //   edge     the blocks of one column of a page share one left edge within 1 px: the title, its text, rows,
 //            accordions, tables, notifications, fields and buttons; and a table's header and the cells under it. A
 //            band that hangs one inset past the column, its glyph and text on the edge (a row, a ghost button), is
-//            measured by what it holds.
+//            measured by what it holds; a column behind a guide (a rule on its left, an agent's thread under its row)
+//            is a column of its own.
 //   words    no word broken across lines in a heading, a table header, a tab label or a button, and no cut label
 //            without its whole text as a title.
 //   rhythm   the gap between a title and what follows it is a step of the spacing scale.
@@ -169,12 +170,19 @@ export const probe = ({ pane: selector, inset, top }) => {
       const style = getComputedStyle(stack);
       return style.display === "grid" || (style.display === "flex" && style.flexDirection === "column");
     };
+    const guided = (stack) => {
+      const style = getComputedStyle(stack);
+      return parseFloat(style.borderLeftWidth) > 0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(style.borderLeftColor);
+    };
     const roots = [...pane.querySelectorAll(flows)].filter((stack) => {
       if (!shown(stack) || inside(stack, internals) || !column(stack)) return false;
       const parent = parentOf(stack);
-      return !(parent?.matches?.(flows)) && stack.getBoundingClientRect().width >= frameOf(stack).getBoundingClientRect().width * 0.6;
+      return (!(parent?.matches?.(flows)) || guided(stack)) && stack.getBoundingClientRect().width >= frameOf(stack).getBoundingClientRect().width * 0.6;
     });
-    const blocksOf = (stack) => [...stack.children].filter((child) => shown(child) && child.getBoundingClientRect().height > 0).flatMap((child) => (child.matches(flows) && column(child) ? blocksOf(child) : [child]));
+    const blocksOf = (stack) =>
+      [...stack.children]
+        .filter((child) => shown(child) && child.getBoundingClientRect().height > 0)
+        .flatMap((child) => (child.matches(flows) && column(child) ? (guided(child) ? [] : blocksOf(child)) : [child]));
     const leftOf = (block, frame) => {
       const edges = frame.getBoundingClientRect();
       let least = Infinity;

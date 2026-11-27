@@ -92,6 +92,7 @@ import wOpenPanelRight16 from "@carbon/icons/es/open-panel--right/16.js";
 import wOpenPanelLeft16 from "@carbon/icons/es/open-panel--left/16.js";
 import wOpenPanelBottom16 from "@carbon/icons/es/open-panel--bottom/16.js";
 import wKeyboard16 from "@carbon/icons/es/keyboard/16.js";
+import wStopOutline16 from "@carbon/icons/es/stop--outline/16.js";
 import wCollapseAll16 from "@carbon/icons/es/collapse-all/16.js";
 import wDocumentAdd16 from "@carbon/icons/es/document--add/16.js";
 import wFolderAdd16 from "@carbon/icons/es/folder--add/16.js";
@@ -209,6 +210,7 @@ const icons = {
   "open-panel--left": wOpenPanelLeft16,
   "open-panel--bottom": wOpenPanelBottom16,
   "keyboard": wKeyboard16,
+  "stop--outline": wStopOutline16,
   "collapse-all": wCollapseAll16,
   "document--add": wDocumentAdd16,
   "folder--add": wFolderAdd16,

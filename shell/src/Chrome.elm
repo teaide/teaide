@@ -223,6 +223,7 @@ type alias Parts msg =
     , start : Maybe (StartParts msg)
     , opened : Int
     , tabs : Int
+    , notice : Html msg
     , diff : Html msg
     , back : Maybe { label : String, run : msg }
     }
@@ -1831,7 +1832,8 @@ view handlers parts arrangement current desktop =
 
                 ( Canvassed _, _ ) ->
                     Html.div [ class "wb-canvas", attribute "data-canvas" "" ]
-                        [ Html.node "x-slot" [ attribute "surface" "canvas", class "wb-slot wb-canvas-slot" ] []
+                        [ parts.notice
+                        , Html.node "x-slot" [ attribute "surface" "canvas", class "wb-slot wb-canvas-slot" ] []
                         , keyLine
                         ]
 
@@ -3235,7 +3237,7 @@ view handlers parts arrangement current desktop =
                                     { key = "code"
                                     , least = 320
                                     , most = Nothing
-                                    , extent = ( "share", Encode.int 1 )
+                                    , extent = ( "share", Encode.int 5 )
                                     , shown =
                                         case parts.tabs of
                                             0 ->
@@ -3264,7 +3266,17 @@ view handlers parts arrangement current desktop =
                                 { key = "center"
                                 , least = 320
                                 , most = Nothing
-                                , extent = ( "share", Encode.int 1 )
+                                , extent =
+                                    ( "share"
+                                    , Encode.int
+                                        (case canvasView of
+                                            Just _ ->
+                                                4
+
+                                            Nothing ->
+                                                1
+                                        )
+                                    )
                                 , shown =
                                     case zoomed of
                                         Just LeftPane ->

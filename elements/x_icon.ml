@@ -114,6 +114,7 @@ end = struct
       "open-panel--left";
       "open-panel--bottom";
       "keyboard";
+      "stop--outline";
       "collapse-all";
       "document--add";
       "folder--add";

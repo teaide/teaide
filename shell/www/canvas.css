@@ -30,9 +30,12 @@
 /* The agents' conversation: one reading column, 45 rem at most, the composer pinned to the canvas's foot. */
 .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { box-sizing: border-box; inline-size: min(100%, 45rem); min-block-size: 100%; margin-inline: auto; padding-block-start: var(--cds-spacing-07); display: flex; flex-direction: column; }
 .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical > .wb-composer:last-child { margin-block: auto 0; }
-.wb-canvas-surface[data-view="agent"] .wb-composer { border-block-start: 0; padding: var(--cds-spacing-05) var(--cds-spacing-05) var(--cds-spacing-03); background: linear-gradient(to top, var(--cds-background) 75%, transparent); }
-.wb-canvas-surface[data-view="agent"] .wb-composer-box { background: var(--cds-layer-01); box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01); border-block-end: 1px solid var(--cds-border-strong-01); }
-.wb-canvas-surface[data-view="agent"] .wb-composer-field textarea, .wb-canvas-surface[data-view="agent"] .wb-composer-field { font-size: var(--cds-body-02-font-size, 1rem); line-height: var(--cds-body-02-line-height, 1.5); }
+.wb-canvas-surface[data-view="agent"] .wb-composer { border-block-start: 0; padding: var(--cds-spacing-07) var(--cds-spacing-05) var(--cds-spacing-03); background: linear-gradient(to top, var(--cds-background) 70%, transparent); }
+/* The hero: the composer floats over the thread it answers, so it takes Carbon's floating shadow; body-02 type, 16 px
+   inside, two lines tall at rest */
+.wb-canvas-surface[data-view="agent"] .wb-composer-box { background: var(--cds-layer-01); box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01), 0 2px 6px var(--cds-shadow); }
+.wb-canvas-surface[data-view="agent"] .wb-composer-box:has(.wb-composer-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus), 0 2px 6px var(--cds-shadow); }
+.wb-canvas-surface[data-view="agent"] .wb-composer-field { min-block-size: calc(3rem + var(--cds-spacing-05) + var(--cds-spacing-02)); padding: var(--cds-spacing-05) var(--cds-spacing-05) var(--cds-spacing-02); font-size: var(--cds-body-02-font-size, 1rem); line-height: var(--cds-body-02-line-height, 1.5); letter-spacing: 0; }
 
 /* The start prompt alone, before the first goal: the start surface's column (first-run.css). */
 .wb-canvas-surface[data-view="start"] { display: grid; align-content: start; justify-items: center; padding: clamp(var(--cds-spacing-07), 20vh, 16rem) var(--cds-spacing-05) var(--cds-spacing-10); }
@@ -47,7 +50,7 @@
 .wb-canvas-surface[data-view="diff"]:has(> .wb-canvas-empty) { background: var(--cds-background); }
 
 /* The code panel: the editor area beside the canvas, with the way back to where a jump came from. */
-.wb-code-panel { box-sizing: border-box; display: flex; flex-direction: column; block-size: 100%; min-inline-size: 0; border-inline-end: 1px solid var(--wb-line); }
+.wb-code-panel { box-sizing: border-box; display: flex; flex-direction: column; block-size: 100%; min-inline-size: 0; }
 .wb-code-panel > :last-child { flex: 1 1 auto; min-block-size: 0; }
 .wb-code-back { flex: none; display: flex; justify-content: flex-end; block-size: var(--wb-bar); padding-inline: var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); background: var(--cds-background); }
 .wb-code-back-button { all: unset; display: inline-flex; align-items: center; gap: var(--cds-spacing-03); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
@@ -89,10 +92,45 @@
 /* In the conversation a ghost action's label sits on the column's edge, its hover band hanging 16 px past it, as rows do. */
 .wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="danger-ghost"], .wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="ghost"] { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
 
-/* The composer on the canvas is one box, as the start prompt is: the field and its bar on $layer-01 inside one edge. */
-.wb-canvas-surface[data-view="agent"] .wb-composer-field { --cds-field-01: transparent; --cds-field: transparent; --cds-border-strong-01: transparent; --cds-border-strong: transparent; }
-.wb-canvas-surface[data-view="agent"] .wb-composer-bar { padding: 0 var(--cds-spacing-03) var(--cds-spacing-03); }
 
 /* A code span in an agent's words is a way into the code: a path opens the code panel there, a name the symbols. */
 .wb-view code.w-md-code { cursor: pointer; text-decoration: underline; text-decoration-color: var(--cds-border-subtle-01); text-underline-offset: 3px; transition: text-decoration-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
 .wb-view code.w-md-code:hover { text-decoration-color: var(--cds-border-strong-01); }
+
+/* The column has one right edge: the budget bar, the rows' facts and the composer's box all end 16 px inside it. */
+.wb-canvas-surface[data-view="agent"] .w-row { padding-inline-end: var(--cds-spacing-05); }
+
+/* Beside the code panel the column stands next to the divider, so the conversation reads with the code it talks about. */
+.wb[data-code="shown"] .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { inline-size: min(100% - 2 * var(--cds-spacing-05), 45rem); margin-inline: var(--cds-spacing-05) auto; }
+.wb[data-code="shown"] .wb-canvas-keys { justify-content: flex-start; padding-inline-start: var(--cds-spacing-09); }
+
+/* The goal: a heading-03 title with its status tag and a quiet stop at the column's right edge (danger waits in the
+   confirmation), its branch and agents under it, then the budget meter with its count at the right. */
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) { display: flex; align-items: flex-start; flex-wrap: nowrap; justify-self: stretch; box-sizing: border-box; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > h3 { flex: 1 1 auto; min-inline-size: 0; margin: 0; text-wrap: balance; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > .cds--stack-horizontal { flex: none; margin-block-start: var(--cds-spacing-02); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal > span:empty { display: none; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) { padding-block-start: var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); margin-block-start: var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar__label { grid-area: 1 / 2; margin: 0; }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar__label-text { font-family: var(--cds-code-01-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: 0; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar__track { grid-area: 1 / 1; }
+.wb-canvas-surface[data-view="agent"] .wb-ruling-stop { flex: none; margin-inline: auto calc(-1 * var(--cds-spacing-03)); margin-block-start: calc(-1 * var(--cds-spacing-01)); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .wb-ruling-stop):not(:has(> h3)) { display: flex; align-items: center; justify-self: stretch; box-sizing: border-box; }
+
+/* The code panel reads as a page of its own: the gutter stands 8 px off the panel's edge, the path above the code has
+   the height of a row. */
+.wb:not([data-canvas=""]) .wb-layer .cm-gutters { padding-inline-start: var(--cds-spacing-03); }
+.wb:not([data-canvas=""]) .wb-editors .code-crumbs { block-size: var(--cds-spacing-07); }
+
+/* The agents: one list under a hairline, a hairline under each agent; the picked agent's thread hangs under its row,
+   indented to the titles behind a guide that drops from the row's icon. */
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) { gap: 0; margin-block-start: var(--cds-spacing-06); border-block-start: 1px solid var(--cds-border-subtle-00); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) > * { border-block-end: 1px solid var(--cds-border-subtle-00); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) > :is(.w-row, .cds--stack-vertical > .w-row) { min-block-size: var(--cds-spacing-09); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { margin: 0 0 0 calc(var(--cds-spacing-05) + var(--cds-spacing-03) - 1px); padding: var(--cds-spacing-02) 0 var(--cds-spacing-05); border-inline-start: 1px solid var(--cds-border-subtle-01); }
+
+/* The offer to go back after the move to Agents: once, inline at the top of the canvas, over nothing. */
+.wb-canvas-notice { flex: none; display: grid; justify-items: center; padding: var(--cds-spacing-05) var(--cds-spacing-05) 0; }
+.wb-canvas-notice > cds-actionable-notification { inline-size: min(100%, 45rem); max-inline-size: none; }
+.wb[data-code="shown"] .wb-canvas-notice { justify-items: start; }

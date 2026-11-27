@@ -113,12 +113,12 @@ export const composer = async (page) => {
     if (!(await page.locator("#pack-composer").isVisible().catch(() => false)))
       await page.locator(tiles ? '.st-tile[data-tile="view:agent"]' : '[data-status="running"]').click();
     await page.locator("#pack-composer").waitFor({ state: "visible", timeout: 30000 });
-    return page.locator("#pack-composer textarea");
+    return page.locator("#pack-composer");
   }
   return page.locator("#command-line input");
 };
 
-export const composerSelector = packed ? "#pack-composer textarea" : "#command-line input";
+export const composerSelector = packed ? "#pack-composer" : "#command-line input";
 
 // What the shell said: its toasts' subtitles on the built-in screens; in a pack the status bar's message beside the
 // bell, else an error toast.

@@ -324,12 +324,35 @@ it or goes to a definition. Two layouts use it, and they are the two modes:
 
 | Mode (header, key) | Canvas | Beside it |
 | --- | --- | --- |
-| Agents (`⌘1`), the default | `IdeStart` (the start prompt alone) until the project's first goal, then `IdeAgents`: the goal, its agents, the picked agent's thread, the composer pinned to the canvas's foot | nothing; the evidence and the threads wait in the right dock, hidden |
+| Agents (`⌘1`), the default | `IdeStart` (the start prompt alone) until the project's first goal, then `IdeAgents`: the goal, its agents, the picked agent's thread under its row, the composer pinned to the canvas's foot | nothing; the evidence and the threads wait in the right dock, hidden |
 | Diff (`⌘2`) | `System Diff`: the review the person picked, else the newest change waiting, with Ask for changes and Accept; "Nothing to review yet" when none waits | the agent's evidence (claims, checks, steps) in a 20 rem right dock |
 
 Opening a review from anywhere in a canvas layout goes to Diff and picks it; opening a file opens the code panel. The
 code panel's state is shared by both modes, so switching modes never moves it. A canvas layout has no rail and no
 status bar: the header carries the modes, Code and Panel, and the routine message stays a toast.
+
+### The conversation
+
+One column, read top to bottom, every block on one left text edge and one right edge:
+
+- **The goal**: its words as `heading-03` (balanced when it wraps), its status as a Carbon tag (Running, Needs you,
+  Done, Failed, Stopped) and a quiet stop at the right edge; under it the branch and the count of agents in
+  `$text-secondary`, then the budget as a 4 px meter with its count (`42.2k of 400k tokens`, `code-01` figures) at the
+  right.
+- **The agents**: one list between hairlines (`$border-subtle-00`), 48 px rows: the state's glyph, the agent's title,
+  the status word and the live line (`Needs you · Reading lib/db.ts · turn 2`) under it, its tokens or its diff
+  (`+2 −1`) at the right edge.
+- **The thread**: under the picked row only, indented to the titles behind a 1 px guide that drops from the row's
+  glyph: the steps, the agent's words, the question or the consent waiting as a callout, and the agent's stop at the
+  end. Picking another row moves the thread; the title is never repeated as a label.
+- **Stops are quiet**: Stop goal and Stop agent are 32 px ghost icon buttons (`stop--outline`, a tooltip naming them);
+  the danger colour waits in the confirmation that follows.
+- **The composer**: one box, the field (`body-02`, two lines at rest, the placeholder an action that ends in an
+  ellipsis) above a bar with the @ mention, then Goal/Ask and Send together at the right; focus is the 2 px `$focus`
+  edge of the whole box; Send turns primary as soon as there is something to send.
+
+With the code panel open the column stands next to the divider (16 px off it) instead of floating in the middle, so
+the conversation reads with the code it talks about.
 
 ### Keyboard map
 
@@ -379,18 +402,21 @@ blocks of a column on one left edge within 1 px, no word broken across lines) an
 | --- | --- |
 | The conversation's column | 45 rem (720 px) at most, centred in the canvas: 360–1080 at 1440, 152–872 at 1024, the page's width less the 16 px gutter on a phone |
 | Its text edge | 16 px inside the column (376 at 1440, 168 at 1024): the goal, its meta line, the agents' glyphs, the thread's steps, the callout's edge, the Goal/Ask switch and the composer's box |
-| What hangs | rows' highlights and ghost actions (Stop goal, Stop agent) reach 16 px past the text edge on the left, so their glyph and label stay on it |
+| What hangs | rows' highlights reach 16 px past the text edge on both sides; the stop buttons' 8 px padding hangs past the right edge, so their glyph ends on it |
+| The right edge | 16 px inside the column (1064 at 1440): the status tag's stop, the meter's count, the rows' tokens, the callouts and the composer's box all end on it |
 | The composer | one `$layer-01` box (field and bar inside one `$border-subtle-01` edge, Carbon's strong bottom edge), 688 px wide at 1440, pinned to the canvas's foot with a 16 px fade above it |
 | The key line | `label-01`, `$text-helper`, centred under the canvas, 12 px above the window's bottom edge; gone on a phone |
 | The start prompt | the start surface's 44 rem column (§12), text edge 368 at 1440 |
 | The header's switch | centred in the space between the branch menu and the command centre (16 rem, 10 rem at least), never touching either |
-| The code panel | the explorer 240 px (the person's after a drag), the editor area sharing the rest equally with the canvas, 320 px at least each; with no document open only the explorer comes, so an empty editor area never shows |
+| The code panel | the explorer 240 px (the person's after a drag), then the editor area and the canvas sharing the rest 5 : 4 (630 and 568 px at 1440), 320 px at least each; with no document open only the explorer comes, so an empty editor area never shows; the divider is a 1 px hairline that turns `$border-strong-01` under a resting pointer and `$border-interactive` only while dragged or focused |
+| The editor in the code panel | the gutter 8 px off the panel's edge, the path above the code 32 px tall, no focus outline around the text (the caret is the focus) |
 | Diff's evidence | a 288 px right dock |
 
 ### Moving people to it
 
 A person whose Classic IDE arrangement remembers another layout is moved to Agents once, at the first load in a
-project after the upgrade, and told so in one low-contrast notification ("TeaIDE now starts on Agents", the old layout
-named as still in the Layout menu) with **Back to <layout>** and **Keep Agents**. The choice is the arrangement's
+project after the upgrade, and told so once in one low-contrast inline notification at the top of the canvas, never
+over the composer ("TeaIDE now starts on Agents", the old layout named as still in the Layout menu) with **Back to
+<layout>** and **Keep Agents**; it goes by itself after 10 s or with the first goal sent. The choice is the arrangement's
 `agent-first` pick (`moved:`, `kept:`, `seen:`), journaled as `arrangement.committed` like every pick; a fresh
 arrangement is marked `seen:` at its first load, so a layout picked later is never moved.

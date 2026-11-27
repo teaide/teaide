@@ -13,8 +13,8 @@ const style = `
 :host([data-axis="down"]) .sash::after { inset-block: -2px; inset-inline: 0; cursor: row-resize; }
 .sash::before { content: ""; position: absolute; inset-block: 0; inset-inline: -1px 0; inline-size: 2px; background: transparent; transition: background 110ms cubic-bezier(0.2, 0, 0.38, 0.9); }
 :host([data-axis="down"]) .sash::before { inset-inline: 0; inset-block: -1px 0; inline-size: auto; block-size: 2px; }
-.sash:hover::before, .sash:focus-visible::before, .sash[data-dragging]::before { background: var(--cds-border-interactive, #4589ff); transition-delay: 110ms; }
-.sash[data-dragging]::before, .sash:focus-visible::before { transition-delay: 0ms; }
+.sash:hover::before { background: var(--cds-border-strong-01, #6f6f6f); transition-delay: 300ms; }
+.sash[data-dragging]::before, .sash:focus-visible::before { background: var(--cds-border-interactive, #4589ff); transition-delay: 0ms; }
 .sash[hidden] { display: none; }
 `;
 
