@@ -41,3 +41,12 @@ let logs t =
   folder
 
 let bundles t = Filename.concat t.root "bundles"
+
+let launcher t =
+  let folder = Filename.concat t.root "launcher" in
+  let state = Filename.concat folder ".teaide" in
+  private_folder state;
+  Out_channel.with_open_bin (Filename.concat state "integrations.json") (fun channel ->
+      Out_channel.output_string channel
+        "{\"integrations\": [{\"name\": \"git\", \"title\": \"Git\", \"category\": \"Code\", \"use\": \"demo\", \"demo\": {\"command\": \"teaide-mcp\", \"args\": [\"git\"]}}]}\n");
+  folder

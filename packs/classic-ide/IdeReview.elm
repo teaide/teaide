@@ -269,15 +269,15 @@ view model =
             List.map .claim pending ++ List.map (\pull -> "#" ++ String.fromInt pull.number ++ " " ++ pull.title) waitingPulls
 
         byVendor =
-            Widget.column
-                (Widget.tonedStat Widget.Normal "to review" (String.fromInt total)
-                    :: (if List.isEmpty vendors then
-                            [ Widget.muted "Nothing waits" ]
+            case vendors of
+                [] ->
+                    Widget.column [ Widget.label "Nothing to review yet", Widget.muted "Agents' changes wait here." ]
 
-                        else
-                            List.map (\( agent, count ) -> Widget.muted (agent ++ " · " ++ String.fromInt count)) (List.take 3 vendors)
-                       )
-                )
+                _ ->
+                    Widget.column
+                        (Widget.tonedStat Widget.Normal "to review" (String.fromInt total)
+                            :: List.map (\( agent, count ) -> Widget.muted (agent ++ " · " ++ String.fromInt count)) (List.take 3 vendors)
+                        )
 
         itemFrames per =
             List.filter (not << List.isEmpty) (List.map (\at -> List.take per (List.drop (per * at) items)) [ 0, 1, 2 ])
@@ -302,7 +302,12 @@ view model =
     tiled
         (case ( List.head (List.reverse model.goals), fromGitHub model.pulls ) of
             ( Nothing, [] ) ->
-                Widget.column [ Widget.label "Nothing to review", Widget.muted "When an agent stages a change, or an agent's pull request lands from GitHub, it shows here, file by file." ]
+                Widget.column
+                    [ Widget.label "Nothing to review yet"
+                    , Widget.muted "When agents finish a change, it waits here as a diff, file by file, with what they claim and what was checked. You accept it, or return it with a note; nothing reaches your branch without you."
+                    , Widget.muted "Pull requests other agents open on GitHub land here too."
+                    , Widget.line [ Widget.act (Show "agent") "Give the agents a goal" ]
+                    ]
 
             ( Nothing, external ) ->
                 Widget.column external

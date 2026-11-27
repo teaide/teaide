@@ -15,7 +15,7 @@ dune exec teaide -- ~/some/project
 `teaide` prints an address like `http://127.0.0.1:PORT/?token=…`; open it in a browser. The project log is written to `PROJECT/.teaide/log/`.
 
 ### The `teaide` command line and the daemon
-`teaide FOLDER` (or `teaide core FOLDER`) still runs one core in the foreground. Every other verb talks to this machine's daemon, which starts by itself the first time a verb needs it (`--json` prints JSON):
+`teaide FOLDER` (or `teaide core FOLDER`) still runs one core in the foreground. `teaide` with no folder (or `teaide core` alone) runs a core in `$TEAIDE_HOME/launcher` with only the git integration, whose printed address carries `launcher=1`; its page is the workspace's start surface with no project: the start prompt opens a folder (a path completes folders), clones a repository (`file://`, `https://`, `git@…`; the folder gets -2, -3… when taken), connects to a host (`user@host`) or opens a recent project (`@` and its name; most recently worked on first, from `.teaide/log/events.jsonl`), and goes to the project in the same tab; Start: Projects and Start: Setup list the projects and the ways to start under it. It starts the daemon only to open, clone or connect. `teaide .` opens the current folder as before. Every other verb talks to this machine's daemon, which starts by itself the first time a verb needs it (`--json` prints JSON):
 ```
 teaide daemon start|status|stop [--keep-cores]|run|attach   # one daemon per machine and person, state in $TEAIDE_HOME (~/.teaide)
 teaide open [FOLDER]                     # open a project (a core per project), print its address
@@ -50,6 +50,8 @@ The editor workbench (groups, breadcrumbs, sticky scroll, multiple cursors, fold
 Every e2e test starts its sandbox or core in a process group of its own (`test/e2e/harness.mjs`) and, when it exits, ends that group only, so tests run side by side and next to a running demo without killing each other.
 
 Source control on a scratch repository: `cd test/e2e && node scm.mjs`.
+
+The start surfaces (`docs/design/DESIGN.md`, "First run and empty states"): Chat only as the default with no project and in a fresh project, the prompt's @, path, git URL and user@host answers on a seeded `TEAIDE_HOME`, a clone that opens in the same tab, the repository's own comments as completions, a goal held until a model is set, the Projects and Setup variants switched from the palette and the Layout menu and kept across a reload, a dock shown on the start kept too, a folder made a repository, the Tiling WM's and Live tiles' first screens and a phone's first inbox, in g100 and g10; it starts and stops its own daemon in a temporary home: `cd test/e2e && node first-run.mjs [build] [shots]`. Suites that drive the Classic IDE ask for `layout=Code` in the address (`test/e2e/chrome.mjs`): a project opened with no layout picked starts on Chat only. A project's core writes `.teaide/.gitignore` (its state on this machine stays out of git; threads, workspace layers, rules and `agents.json` stay shareable) unless the project has one, and no longer makes an empty `widgets/` folder.
 
 The layout rules of `docs/design.md` on every screen and state of the demo at 1440×900, 1920×1080, 1280×800 and 1024×768 (runs `demo/run.sh --project taxonomy`, so it needs `$DARTEA` and the taxonomy submodule; `TEAIDE_LAYOUT_URL=<address>` checks a demo that is already running instead; a directory as the argument keeps a screenshot of each state): `cd test/e2e && node layout.mjs [shots]`.
 

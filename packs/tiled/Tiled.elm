@@ -285,22 +285,33 @@ desktop context model =
         [ { id = "spaces", side = Leading, rank = 0, shows = Indicator Workspaces }
         , { id = "tiling", side = Leading, rank = 1, shows = Indicator TileLayout }
         , { id = "focused", side = Leading, rank = 2, shows = Indicator TileTitle }
-        , fact "running" Trailing 0 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
-        , fact "waiting"
-            Trailing
-            1
-            (Just Widget.AttentionIcon)
-            (String.fromInt waiting
-                ++ (if waiting == 1 then
-                        " needs you"
+        , if model.budget.running > 0 then
+            fact "running" Trailing 0 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
 
-                    else
-                        " need you"
-                   )
-            )
-            "Questions, changes and calls waiting for you"
-            (Just (Show "agents"))
-        , fact "branch"
+          else
+            fact "running" Trailing 0 (Just Widget.BotIcon) "Agents" "The agents' tile: give them a goal" (Just (Show "agent"))
+        ]
+            ++ (if waiting > 0 then
+                    [ fact "waiting"
+                        Trailing
+                        1
+                        (Just Widget.AttentionIcon)
+                        (String.fromInt waiting
+                            ++ (if waiting == 1 then
+                                    " needs you"
+
+                                else
+                                    " need you"
+                               )
+                        )
+                        "Questions, changes and calls waiting for you"
+                        (Just (Show "agents"))
+                    ]
+
+                else
+                    []
+               )
+            ++ [ fact "branch"
             Trailing
             2
             (Just Widget.BranchIcon)

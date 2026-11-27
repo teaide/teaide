@@ -321,15 +321,15 @@ view model =
             List.filter (\decision -> decision.waiting /= Bus.Review) model.decisions
 
         summary =
-            Widget.column
-                [ Widget.tonedStat Widget.Normal "running" (String.fromInt (List.length running))
-                , Widget.tonedStat (if List.isEmpty asking then Widget.Normal else Widget.Attention) "need you" (String.fromInt (List.length asking))
-                , if List.isEmpty model.goals then
-                    Widget.muted "No goal yet: give the agents one"
+            case model.goals of
+                [] ->
+                    Widget.column [ Widget.label "No goal yet", Widget.muted "Write a goal" ]
 
-                  else
-                    Widget.none
-                ]
+                _ ->
+                    Widget.column
+                        [ Widget.tonedStat Widget.Normal "running" (String.fromInt (List.length running))
+                        , Widget.tonedStat (if List.isEmpty asking then Widget.Normal else Widget.Attention) "need you" (String.fromInt (List.length asking))
+                        ]
 
         latestFrames =
             List.map (\goal -> Widget.column [ Widget.label goal.text, Widget.muted (goal.branch ++ " · " ++ String.fromInt goal.agents ++ " agents") ]) (List.take 2 (List.reverse model.goals))
@@ -359,8 +359,8 @@ view model =
             (case List.head (List.reverse model.goals) of
                 Nothing ->
                     [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board"), Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads") ]
-                    , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Say what should change; a planner splits it and agents work on it in their own worktrees. Their questions and diffs come here and to the review queue." ]
-                    , Widget.composer "Ask, or give the agents a goal. @ adds context."
+                    , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Agents work on branches of their own and bring their questions and changes back to you; nothing lands without your review." ]
+                    , Widget.composer "What should change?"
                     ]
 
                 Just latest ->

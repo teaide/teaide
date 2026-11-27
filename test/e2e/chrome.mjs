@@ -13,10 +13,12 @@ export const tiled = workspace === "tiled";
 export const tiles = workspace === "tiles";
 export const mode = `${workspace}${asked === "" ? " (the default)" : ""}`;
 
+// The Classic IDE opens a project on its start surface (Chat only) until the person picks a layout; a suite that drives
+// the IDE asks for the Code layout in the address, as a person would pick it once from the Layout menu.
 export const address = (url) => {
-  if (asked === "") return url;
   const parsed = new URL(url);
-  parsed.searchParams.set("workspace", asked);
+  if (asked !== "") parsed.searchParams.set("workspace", asked);
+  if (workspace === "classic-ide") parsed.searchParams.set("layout", "Code");
   return parsed.toString();
 };
 

@@ -175,10 +175,11 @@ type Shown
     | Hidden
 
 
-{-| The centre: the documents it opens the first time the person comes (the last one in front), tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them, or a start screen: groups of live tiles, each opening its thing full screen.
+{-| The centre: the documents it opens the first time the person comes (the last one in front), the documents with a view of the desktop filling the centre while none is open (a start surface: the start prompt, the projects, the setup), tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them, or a start screen: groups of live tiles, each opening its thing full screen.
 -}
 type Center
     = Documents (List Ref)
+    | Welcome String
     | Tiles (List Space)
     | Start (List Group)
 

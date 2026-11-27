@@ -12,7 +12,7 @@ type size = Small | Medium | Wide | Large
 type pin = View_pin of string | Document_pin of ref_ | Command_pin of string | Agent_pin of string | Thread_pin of string | Integration_pin of string
 type pinned = { pin : pin; size : size }
 type group = { name : string; tiles : pinned list }
-type center = Documents of ref_ list | Tiles of space list | Start of group list
+type center = Documents of ref_ list | Welcome of string | Tiles of space list | Start of group list
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : center }
 type error = Misshaped of { part : string; found : string }
 
@@ -130,6 +130,7 @@ let of_wire json =
                         (fun center -> { rail; foot; left; right; bottom; center })
                         (match member "center" json with
                         | `List [ `String "Documents"; refs ] -> Result.map (fun refs -> Documents refs) (listed "the documents" reference refs)
+                        | `List [ `String "Welcome"; `String view ] -> Ok (Welcome view)
                         | `List [ `String "Tiles"; spaces ] -> Result.map (fun spaces -> Tiles spaces) (listed "the workspaces" space spaces)
                         | `List [ `String "Start"; groups ] -> Result.map (fun groups -> Start groups) (listed "the start screen's groups" group groups)
                         | other -> misshaped "the centre" other))))))
@@ -180,6 +181,7 @@ let to_wire t =
       ( "center",
         match t.center with
         | Documents refs -> `List [ `String "Documents"; `List (List.map reference refs) ]
+        | Welcome view -> `List [ `String "Welcome"; `String view ]
         | Tiles spaces -> `List [ `String "Tiles"; `List (List.map space spaces) ]
         | Start groups ->
             let pinned pinned =
@@ -260,6 +262,7 @@ let to_elm ~pack ~name t =
   let center =
     match t.center with
     | Documents refs -> "Documents " ^ listed (List.map reference refs)
+    | Welcome view -> "Welcome " ^ quoted view
     | Tiles spaces ->
         let tiler = function Dwindle -> "Dwindle" | Master -> "Master" | Even -> "Even" in
         let axis = function Across -> "Widget.Across" | Down -> "Widget.Down" in

@@ -1,4 +1,4 @@
-module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, drafted, empty, encode, kindOf, label, listed, mentioning, answered, setMode, sourceLabel, suggestions, update, view, withItem)
+module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, context, drafted, empty, encode, kindOf, label, listed, mentioning, answered, setMode, sourceLabel, suggestions, update, view, withItem)
 
 {-| The command line's composer: Ask or Goal, the context items the person attached, and the @-mention list that offers files, symbols, terminals, commits and problems.
 -}
@@ -352,7 +352,15 @@ label item =
             path
 
         Lines lines ->
-            lines.path ++ ":" ++ String.fromInt lines.first ++ "–" ++ String.fromInt lines.last
+            lines.path
+                ++ ":"
+                ++ String.fromInt lines.first
+                ++ (if lines.last == lines.first then
+                        ""
+
+                    else
+                        "–" ++ String.fromInt lines.last
+                   )
 
         Selection selection ->
             spanned selection.path selection.first selection.last
@@ -486,6 +494,30 @@ view problems wrap composer =
                     [ Html.text "Ask" ]
                 ]
 
+    in
+    Html.div [ class "cds--layer-one command-panel", id "command-panel" ]
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-3" ]
+            (Html.div [ class "cds--stack-horizontal cds--stack-scale-3 command-panel-head" ]
+                [ switcher
+                , Html.p [ class "cds--type-helper-text-01 tone-muted" ]
+                    [ Html.text
+                        (case composer.mode of
+                            GoalMode ->
+                                "Agents plan and change code; diffs come to the review queue. Type @ to add context."
+
+                            AskMode ->
+                                "A read-only answer with sources; nothing changes and no goal starts. Type @ to add context."
+                        )
+                    ]
+                ]
+                :: context problems wrap composer
+            )
+        ]
+
+
+context : List Diagnosis -> (Msg -> msg) -> Composer -> List (Html msg)
+context problems wrap composer =
+    let
         tags =
             Html.Keyed.node "div"
                 [ class "cds--stack-horizontal cds--stack-scale-3 command-context", attribute "aria-label" "Context" ]
@@ -547,27 +579,10 @@ view problems wrap composer =
                         ]
                     ]
     in
-    Html.div [ class "cds--layer-one command-panel", id "command-panel" ]
-        [ Html.div [ class "cds--stack-vertical cds--stack-scale-3" ]
-            (Html.div [ class "cds--stack-horizontal cds--stack-scale-3 command-panel-head" ]
-                [ switcher
-                , Html.p [ class "cds--type-helper-text-01 tone-muted" ]
-                    [ Html.text
-                        (case composer.mode of
-                            GoalMode ->
-                                "Agents plan and change code; diffs come to the review queue. Type @ to add context."
+    (if List.isEmpty composer.items then
+        []
 
-                            AskMode ->
-                                "A read-only answer with sources; nothing changes and no goal starts. Type @ to add context."
-                        )
-                    ]
-                ]
-                :: (if List.isEmpty composer.items then
-                        []
-
-                    else
-                        [ tags ]
-                   )
-                ++ menu
-            )
-        ]
+     else
+        [ tags ]
+    )
+        ++ menu

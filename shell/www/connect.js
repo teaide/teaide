@@ -30,6 +30,7 @@ const light = matchMedia("(prefers-color-scheme: light)");
 const arrangement = () => {
   const asked = params.get("arrangement");
   if (asked === "mobile" || asked === "workbench") return asked;
+  if (params.get("launcher") === "1") return "workbench";
   return coarse.matches || narrow.matches ? "mobile" : "workbench";
 };
 const form = () => {
@@ -62,9 +63,10 @@ const channel = TeaideDisplay.create({
   deliver: (frames) => tell({ tag: "frames", frames }),
 });
 TeaideDisplay.channel = channel;
+const launcher = params.get("launcher") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, form: form(), workspace, safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { viewer, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
@@ -158,6 +160,23 @@ app.ports.browser.subscribe(async (order) => {
     tell({ tag: "permission", state });
   } else if (order.action === "open" && /^https?:\/\//.test(order.url)) {
     window.open(order.url, "_blank", "noopener");
+  } else if (order.action === "field") {
+    // A field the start surface draws once its widget is built: with `wait`, focus it when it appears, unless the
+    // person has put the focus somewhere else by then.
+    const apply = (tries) => {
+      const field = document.getElementById(order.id);
+      if (field === null) {
+        if (order.wait && tries < 900) requestAnimationFrame(() => apply(tries + 1));
+        return;
+      }
+      if (typeof order.value === "string") field.value = order.value;
+      if (order.wait && tries > 0 && document.activeElement !== null && document.activeElement !== document.body) return;
+      if (order.wait && coarse.matches) return;
+      (field.shadowRoot?.querySelector("input") ?? field).focus();
+    };
+    apply(0);
+  } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
+    location.assign(order.url);
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {
@@ -250,8 +269,14 @@ app.ports.outbound.subscribe((command) => {
 });
 app.ports.reconnect.subscribe(() => setTimeout(session === "device" ? check : open, 500));
 document.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "p") event.preventDefault();
+  const key = event.key.toLowerCase();
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "p" || (launcher && (key === "o" || key === "k")))) event.preventDefault();
 });
+// The start prompt's pointed completion stays in view while the arrows walk a long list.
+new MutationObserver((records) => {
+  for (const record of records)
+    if (record.target.id === "start-prompt") document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
+}).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-activedescendant"] });
 const wide = matchMedia("(min-width: 66rem)");
 const fold = () => {
   for (const nav of document.querySelectorAll("cds-side-nav")) if (!wide.matches) nav.expanded = false;

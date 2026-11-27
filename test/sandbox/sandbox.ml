@@ -198,6 +198,7 @@ let () =
         (Converse.create log ~project ~agents ~hub);
       let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project in
       ignore (Layout.Store.host layouts ~owner:(Person_id "owner") hub);
+      ignore (Node.Served.host hub ~project ~room:Node.Served.Project);
       let pulls = Inbox.Pulls.create log ~session hub in
       ignore (Inbox.Pulls.host pulls);
       let elsewhere =

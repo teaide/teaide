@@ -1825,7 +1825,7 @@ workbench wrap documents model =
                                         , Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys)
                                         ]
                                 )
-                                [ ( "Find a file", [ "Space" ] ), ( "Show all commands", [ "⇧", "⌘", "P" ] ), ( "Go to a symbol", [ "⌘", "T" ] ), ( "Ask about the selection", [ "⌘", "K" ] ) ]
+                                [ ( "Give the agents a goal", [ "⌘", "I" ] ), ( "Find a file", [ "⌘", "P" ] ), ( "Run a command", [ "⇧", "⌘", "P" ] ), ( "Find in files", [ "⇧", "⌘", "F" ] ), ( "Go to a symbol", [ "⌘", "T" ] ) ]
                             )
                         ]
 

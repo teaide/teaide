@@ -109,10 +109,11 @@ type alias Frame =
     { rail : List String, foot : List String, left : Dock, right : Dock, bottom : Dock, center : Center }
 
 
-{-| The centre: the documents it opens first, or a tiling of views and documents over workspaces.
+{-| The centre: the documents it opens first, the documents with a view filling the centre while none is open (a start surface), or a tiling of views and documents over workspaces.
 -}
 type Center
     = Opened (List Widget.Ref)
+    | Welcoming String
     | Tiled (List Tiles.Space)
     | Started (List Mosaic.Group)
 
@@ -215,6 +216,7 @@ type alias Parts msg =
     , language : Maybe String
     , tiled : Maybe (TiledParts msg)
     , start : Maybe (StartParts msg)
+    , opened : Int
     }
 
 
@@ -515,6 +517,9 @@ decoder wiring =
 
                                     "Start" ->
                                         Decode.map Started (Decode.index 1 (Decode.list groupOf))
+
+                                    "Welcome" ->
+                                        Decode.map Welcoming (Decode.index 1 Decode.string)
 
                                     _ ->
                                         Decode.map Opened (Decode.index 1 (Decode.list Widget.refOf))
@@ -1075,18 +1080,26 @@ visible viewId current arrangement =
             Hidden
 
         Opened _ ->
-            Maybe.withDefault Hidden
-                (Maybe.map
-                    (\place ->
-                        case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
-                            ( Shown, True ) ->
-                                Shown
+            docked viewId current arrangement
 
-                            _ ->
-                                Hidden
-                    )
-                    (placeOf viewId current)
-                )
+        Welcoming _ ->
+            docked viewId current arrangement
+
+
+docked : String -> Scene -> Arrangement -> Visibility
+docked viewId current arrangement =
+    Maybe.withDefault Hidden
+        (Maybe.map
+            (\place ->
+                case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
+                    ( Shown, True ) ->
+                        Shown
+
+                    _ ->
+                        Hidden
+            )
+            (placeOf viewId current)
+        )
 
 
 toggling : String -> Scene -> Arrangement -> List Change
@@ -1288,6 +1301,9 @@ saved current arrangement center =
           , case frame.center of
                 Opened _ ->
                     Encode.list identity [ Encode.string "Documents", Encode.list reference center ]
+
+                Welcoming welcome ->
+                    Encode.list identity [ Encode.string "Welcome", Encode.string welcome ]
 
                 Started declared ->
                     Encode.list identity
@@ -1493,7 +1509,7 @@ view handlers parts arrangement current desktop =
                     lifted widget
 
                 Named name ->
-                    Maybe.withDefault ( [], Widget.Notification { kind = Widget.Info, title = "No widget named " ++ name, subtitle = "Put widgets/" ++ name ++ ".elm in the project, or change the pack." } )
+                    Maybe.withDefault ( [], Widget.Skeleton 4 )
                         (Maybe.map lifted (parts.widget name))
 
                 Evidence ->
@@ -1541,14 +1557,34 @@ view handlers parts arrangement current desktop =
                 )
 
         hints () =
+            let
+                led =
+                    Maybe.withDefault "" (Maybe.map (\leader -> chordText Nothing leader ++ " ") desktop.leader)
+
+                row ( name, keys ) =
+                    Html.div [ class "wb-watermark-row" ] [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ], chips keys ]
+            in
             Html.div [ class "wb-hints", attribute "data-hints" "" ]
                 [ Html.div [ class "wb-watermark-list" ]
-                    (List.map
+                    (List.map row [ ( "Find a file", "⌘P" ), ( "Run a command", "⇧⌘P" ), ( "Give the agents a goal", "⌘I" ) ]
+                        ++ (if String.isEmpty led then
+                                []
+
+                            else
+                                [ Html.p [ class "wb-hints-leader cds--type-label-01" ] [ Html.text "After the leader", chips (String.trim led) ] ]
+                           )
+                        ++ List.map
                         (\( name, keys ) ->
-                            Html.div [ class "wb-watermark-row" ] [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ], chips keys ])
-                        (( "Find a file", "Space ⌘P" )
-                            :: ( "Show all commands", "⇧⌘P" )
-                            :: List.foldl
+                            row
+                                ( name
+                                , if not (String.isEmpty led) && String.startsWith led keys then
+                                    String.dropLeft (String.length led) keys
+
+                                  else
+                                    keys
+                                )
+                        )
+                        (List.foldl
                                 (\command found ->
                                     let
                                         words =
@@ -1677,7 +1713,31 @@ view handlers parts arrangement current desktop =
                     tiledNow
                 )
 
+        welcome viewId =
+            Html.div [ class "wb-welcome", attribute "data-welcome" viewId ]
+                (Maybe.withDefault []
+                    (Maybe.andThen
+                        (\each ->
+                            case each.shows of
+                                Named name ->
+                                    Just (Widget.surface name :: Maybe.withDefault [] (Maybe.map (\widget -> [ Widget.view widget ]) (parts.widget name)))
+
+                                _ ->
+                                    Just [ Widget.view (Tuple.second (content each)) ]
+                        )
+                        (viewOf viewId)
+                    )
+                )
+
         centre =
+            case ( frame.center, parts.opened ) of
+                ( Welcoming viewId, 0 ) ->
+                    welcome viewId
+
+                _ ->
+                    documentsOrTiles
+
+        documentsOrTiles =
             Maybe.withDefault parts.editors
                 (Maybe.map
                     (\( found, spaces ) ->
@@ -2281,11 +2341,17 @@ view handlers parts arrangement current desktop =
                                 , attribute "data-status" item.id
                                 , Html.Events.onClick (handlers.act (ShowView "problems"))
                                 ]
-                                [ Widget.icon "error--filled" [ class ("wb-status-icon" ++ toned parts.problems.errors " tone-danger") ]
-                                , Html.span [] [ Html.text (String.fromInt parts.problems.errors) ]
-                                , Widget.icon "warning--alt--filled" [ class ("wb-status-icon" ++ toned parts.problems.warnings " tone-caution") ]
-                                , Html.span [] [ Html.text (String.fromInt parts.problems.warnings) ]
-                                ]
+                                (case ( parts.problems.errors, parts.problems.warnings ) of
+                                    ( 0, 0 ) ->
+                                        [ Widget.icon "checkmark" [ class "wb-status-icon" ], Html.span [] [ Html.text "No problems" ] ]
+
+                                    ( errors, warnings ) ->
+                                        [ Widget.icon "error--filled" [ class ("wb-status-icon" ++ toned errors " tone-danger") ]
+                                        , Html.span [] [ Html.text (String.fromInt errors) ]
+                                        , Widget.icon "warning--alt--filled" [ class ("wb-status-icon" ++ toned warnings " tone-caution") ]
+                                        , Html.span [] [ Html.text (String.fromInt warnings) ]
+                                        ]
+                                )
 
                         CoreConnection ->
                             case parts.connected of

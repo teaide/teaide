@@ -126,6 +126,7 @@ type Icon
     | FilterIcon
     | SyncIcon
     | MeterIcon
+    | ModelIcon
     | ConnectIcon
     | BellIcon
     | ListIcon
@@ -267,6 +268,9 @@ type alias Compositor msg =
     , act : Act -> msg
     , ruled : Ruling -> Html msg
     , composer : String -> Html msg
+    , prompt : String -> Html msg
+    , projects : Html msg
+    , setup : Html msg
     }
 
 
@@ -2545,7 +2549,7 @@ decoded depth wiring path =
                     )
                 )
     in
-    at 0 Decode.string
+    Decode.oneOf [ at 0 Decode.string, Decode.string ]
         |> Decode.andThen
             (\tag ->
                 case tag of
@@ -3166,6 +3170,15 @@ decoded depth wiring path =
                     "Composer" ->
                         Decode.map (\placeholder -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.composer placeholder) wiring.compositor))) (at 1 Decode.string)
 
+                    "Prompt" ->
+                        Decode.map (\placeholder -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.prompt placeholder) wiring.compositor))) (at 1 Decode.string)
+
+                    "Projects" ->
+                        Decode.succeed (Native (Maybe.withDefault (Html.text "") (Maybe.map .projects wiring.compositor)))
+
+                    "Setup" ->
+                        Decode.succeed (Native (Maybe.withDefault (Html.text "") (Maybe.map .setup wiring.compositor)))
+
                     "IconButton" ->
                         at 1
                             (Decode.map3 (\shape label run -> IconButton { icon = shape, label = label, run = run })
@@ -3235,6 +3248,7 @@ iconOf =
             , ( "FilterIcon", FilterIcon )
             , ( "SyncIcon", SyncIcon )
             , ( "MeterIcon", MeterIcon )
+            , ( "ModelIcon", ModelIcon )
             , ( "ConnectIcon", ConnectIcon )
             , ( "BellIcon", BellIcon )
             , ( "ListIcon", ListIcon )
@@ -3691,6 +3705,9 @@ iconName shape =
 
         MeterIcon ->
             "meter"
+
+        ModelIcon ->
+            "machine-learning-model"
 
         ConnectIcon ->
             "connect"

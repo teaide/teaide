@@ -107,6 +107,8 @@ type alias Context msg =
     , device : Maybe { name : String, pushing : Phone.Pushing }
     , pages : List { id : String, title : String }
     , drawn : Html msg
+    , waits : List (Html msg)
+    , start : Html msg
     , actions : Actions msg
     }
 
@@ -561,29 +563,36 @@ inbox ctx =
                             [ External.vendorTag pull.snapshot.attribution.vendor ]
                 )
     in
-    [ top
-        { back = Nothing
-        , label = ""
-        , title = "Inbox"
-        , description =
-            if List.isEmpty pending then
-                "Nothing waits for you."
+    case ( pending, ctx.board.goals ) of
+        ( [], [] ) ->
+            [ Html.div [ class "mobile-start" ] [ ctx.start ] ]
 
-            else
-                counted (List.length pending) "item" ++ " wait for you: diffs to review, questions and calls to allow."
-        , aside = []
-        }
-    , body
-        [ if List.isEmpty pending then
-            empty "notifications"
-                "You are all caught up"
-                "Agents keep working on their own. Their diffs and questions land here when they need your decision."
-                [ button "tertiary" "Start a goal" [ id "mobile-empty-compose" ] (go Compose) ]
+        _ ->
+            [ top
+                { back = Nothing
+                , label = ""
+                , title = "Inbox"
+                , description =
+                    case pending of
+                        [] ->
+                            "Nothing waits for you."
 
-          else
-            list "mobile-inbox-list" "Waiting for you" (List.map entry pending)
-        ]
-    ]
+                        _ ->
+                            counted (List.length pending) "item" ++ " wait for you: diffs to review, questions and calls to allow."
+                , aside = []
+                }
+            , body
+                [ case pending of
+                    [] ->
+                        empty "notifications"
+                            "You are all caught up"
+                            "Agents keep working on their own. Their diffs and questions land here when they need your decision."
+                            [ button "tertiary" "Start a goal" [ id "mobile-empty-compose" ] (go Compose) ]
+
+                    _ ->
+                        list "mobile-inbox-list" "Waiting for you" (List.map entry pending)
+                ]
+            ]
 
 
 counted : Int -> String -> String
@@ -1348,7 +1357,8 @@ compose ctx =
                ]
         )
     , bar
-        [ Html.div [ class "mobile-bar-row" ]
+        (ctx.waits
+            ++ [ Html.div [ class "mobile-bar-row" ]
             [ button "primary"
                 (case mode of
                     GoalMode ->
@@ -1367,7 +1377,8 @@ compose ctx =
                 )
                 ctx.actions.submitted
             ]
-        ]
+               ]
+        )
     ]
 
 
