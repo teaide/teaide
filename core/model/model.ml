@@ -11,7 +11,8 @@ type question = { question : string; replies : turn list }
 
 type t =
   | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
-  | Anthropic of { model : string; key : string }  (** The Claude Messages API. *)
+  | Anthropic of { model : string; key : string; project : string }
+      (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
   | Replay of { script : string; goals : goal list; questions : question list; received : string }
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
 
@@ -34,7 +35,7 @@ let read ~project =
       | Some "anthropic" ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
-               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key })
+               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key; project })
                (Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") (fun key -> if key = "" then None else Some key)))
       | Some "replay" -> (
           let script =
@@ -94,6 +95,29 @@ let name = function
   | Command { command; args } -> String.concat " " (command :: args)
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
+
+let content ~project (message : Llm.message) =
+  let pieces = Design.Shot.pieces message.text in
+  match (message.role, List.exists (function Design.Shot.Shown _ -> true | Words _ -> false) pieces) with
+  | Assistant, _ | User, false -> `String message.text
+  | User, true ->
+      `List
+        (List.filter_map
+           (function
+             | Design.Shot.Words "" -> None
+             | Words text -> Some (`Assoc [ ("type", `String "text"); ("text", `String text) ])
+             | Shown id -> (
+                 match In_channel.with_open_bin (Design.Shot.path ~project id) In_channel.input_all with
+                 | exception Sys_error _ ->
+                     Some (`Assoc [ ("type", `String "text"); ("text", `String ("(the shot " ^ Design.Shot.Id.to_string id ^ " is no longer kept)")) ])
+                 | png ->
+                     Some
+                       (`Assoc
+                         [
+                           ("type", `String "image");
+                           ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String "image/png"); ("data", `String (Base64.encode_string png)) ]);
+                         ])))
+           pieces)
 
 let turn t ~cue ~system history =
   let estimated text = (String.length text + 3) / 4 in
@@ -211,7 +235,7 @@ let turn t ~cue ~system history =
                       | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
                           Error (`Model (Protocol.Command_killed { command; signal })))
                     process#close)))
-  | Anthropic { model; key } ->
+  | Anthropic { model; key; project } ->
       Lwt_preemptive.detach
         (fun () ->
           let body = Buffer.create 16384 in
@@ -241,12 +265,15 @@ let turn t ~cue ~system history =
                         ("system", `String system);
                         ( "messages",
                           `List
-                            (List.map
-                               (fun (message : Llm.message) ->
+                            (List.mapi
+                               (fun index (message : Llm.message) ->
                                  `Assoc
                                    [
                                      ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
-                                     ("content", `String message.text);
+                                     ( "content",
+                                       match index = List.length history - 1 with
+                                       | true -> content ~project message
+                                       | false -> `String message.text );
                                    ])
                                history) );
                       ]));

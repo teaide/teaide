@@ -168,6 +168,36 @@ let () =
           let visual_task = List.mem task [ "Redesign the settings page"; "Make the deploys widget prettier"; "Add a dark-mode toggle" ] in
           let visual_file = List.exists (fun path -> List.mem path [ "app/page.tsx"; "styles/main.css"; "widgets/Deploys.elm" ]) touching in
           Option.is_some (Design.Workflow.evidence ~task ~touching) = (visual_task || visual_file));
+      Test.make ~name:"a message to the model shows each shot its markers name as an image, the rest as its words" ~count:(Pbt.count 200)
+        ~print:printed
+        Gen.(list_size (int_range 0 5) piece)
+        (fun pieces ->
+          let project = Filename.temp_dir "teaide-pbt-model" "" in
+          let kept =
+            List.filter_map (function Design.Shot.Shown id when String.length (Design.Shot.Id.to_string id) mod 2 = 0 -> Some id | _ -> None) pieces
+          in
+          List.iter
+            (fun id ->
+              let path = Design.Shot.path ~project id in
+              ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; Filename.dirname path ]));
+              Out_channel.with_open_bin path (fun channel -> output_string channel "\x89PNG"))
+            kept;
+          let text = printed pieces in
+          let shown = List.filter (function Design.Shot.Shown _ -> true | Words _ -> false) (Design.Shot.pieces text) in
+          let blocks kind = function
+            | `List items -> List.filter (fun item -> Yojson.Safe.Util.(member "type" item) = `String kind) items
+            | _ -> []
+          in
+          let sent = Model.content ~project { Llm.role = User; text } in
+          ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; project ]));
+          Model.content ~project { Llm.role = Assistant; text } = `String text
+          &&
+          match shown with
+          | [] -> sent = `String text
+          | _ :: _ ->
+              List.length (blocks "image" sent) = List.length (List.filter (fun piece -> match piece with Design.Shot.Shown id -> List.mem id kept | Words _ -> false) shown)
+              && List.length (blocks "image" sent) + List.length (List.filter (fun block -> String.starts_with ~prefix:"(the shot " (Yojson.Safe.Util.(to_string (member "text" block)))) (blocks "text" sent))
+                 = List.length shown);
       Test.make ~name:"CSV records round-trip through print and parse" ~count:(Pbt.count 500) ~print:Print.(list (list string)) records (fun records ->
           match Design.Csv.parse (Design.Csv.print records) with
           | Ok parsed -> parsed = records
