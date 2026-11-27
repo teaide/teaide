@@ -411,11 +411,29 @@ desktop context model =
             "Commits behind and ahead of the upstream"
             (Just (Show "scm"))
         , { id = "problems", side = Leading, rank = 2, shows = Indicator OpenProblems }
-        , fact "running" Leading 3 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
+        , fact "running"
+            Leading
+            3
+            (Just
+                (if model.budget.running > 0 then
+                    Widget.RunningIcon
+
+                 else
+                    Widget.NotRunIcon
+                )
+            )
+            (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
         , fact "waiting"
             Leading
             4
-            (Just Widget.AttentionIcon)
+            (Just
+                (if waiting > 0 then
+                    Widget.AttentionIcon
+
+                 else
+                    Widget.CheckIcon
+                )
+            )
             (String.fromInt waiting
                 ++ (if waiting == 1 then
                         " needs you"
