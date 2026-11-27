@@ -436,6 +436,7 @@ view problems wrap composer =
         switcher =
             Html.node "cds-content-switcher"
                 [ attribute "size" "sm"
+                , attribute "low-contrast" ""
                 , id "command-mode"
                 , attribute "value"
                     (case composer.mode of

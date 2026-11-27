@@ -212,7 +212,7 @@ view model =
                                     [ Widget.row { icon = Just Widget.RuleIcon, title = String.join " · " rules, detail = "", meta = "", pick = Widget.Unpicked, run = Nothing } ]
                                )
                             ++ List.map (\step -> Widget.row { icon = Just Widget.CheckIcon, title = step, detail = "", meta = "", pick = Widget.Unpicked, run = Nothing }) (List.take 6 steps)
-                            ++ (if String.isEmpty said then
+                            ++ (if String.isEmpty said || List.member said (List.take 6 steps ++ List.map .title (waitingFor agent)) then
                                     []
 
                                 else
@@ -222,12 +222,7 @@ view model =
                         )
             in
             Widget.column
-                [ Widget.paneBar
-                    [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board")
-                    , Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads")
-                    , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
-                    ]
-                , Widget.column
+                [ Widget.column
                     [ Widget.label goal.text
                     , Widget.muted
                         (String.join " · "
@@ -258,7 +253,6 @@ view model =
                     ]
                 , Widget.column (List.map row mine)
                 , Widget.choice "IdeAgents/agent" (Maybe.withDefault "" (Maybe.map .id chosen)) (List.map (\agent -> ( agent.id, thread agent )) mine)
-                , Widget.composer "Ask, or give the agents a goal. @ adds context."
                 ]
 
         running =
@@ -302,14 +296,22 @@ view model =
                 body
     in
     tiled
-        (case List.head (List.reverse model.goals) of
-            Nothing ->
-                Widget.column
+        (Widget.column
+            (case List.head (List.reverse model.goals) of
+                Nothing ->
                     [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board"), Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads") ]
                     , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Say what should change. Agents work on branches of their own and bring their questions and changes back to you for review; nothing lands without you." ]
                     , Widget.composer "What should change? @ adds a file, a symbol or a problem."
                     ]
 
-            Just latest ->
-                Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, goalView goal )) model.goals)
+                Just latest ->
+                    [ Widget.paneBar
+                        [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board")
+                        , Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads")
+                        , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
+                        ]
+                    , Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, goalView goal )) model.goals)
+                    , Widget.composer "Ask, or give the agents a goal. @ adds context."
+                    ]
+            )
         )

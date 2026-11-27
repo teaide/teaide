@@ -38,6 +38,8 @@
 .wb-key { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); padding-inline: var(--cds-spacing-02); color: var(--cds-text-secondary); background: var(--cds-layer-02); border: 1px solid var(--cds-border-subtle-01); font-family: inherit; }
 .wb-header-action { flex: none; }
 .wb-people { display: flex; align-items: center; flex: none; padding-inline-end: var(--cds-spacing-03); }
+/* The header's text actions (Invite, Stop following) are chrome, not links: neutral, brighter on hover (visual.md 2.20) */
+.wb-people, .wb-header-menu { --cds-link-primary: var(--cds-text-secondary); --cds-link-primary-hover: var(--cds-text-primary); }
 
 /* Body: the rail, then the frame split into the docks and the centre */
 .wb-body { position: relative; display: flex; min-block-size: 0; min-inline-size: 0; }
@@ -67,6 +69,10 @@
 .wb-tab-count { margin-inline-start: var(--cds-spacing-03); }
 .wb-view:has(> x-terminal), .wb-view:has(> .w-terminal) { overflow: hidden; display: flex; flex-direction: column; }
 .wb-view > x-terminal, .wb-view > .w-terminal { flex: 1 1 0; min-block-size: 0; block-size: auto; }
+/* A terminal in a dock is the dock's surface: no box of its own, its sessions and tools as a 32 px strip on the chrome */
+.wb-view x-terminal { border: 0; }
+.wb-view .w-terminal-bar { block-size: var(--wb-bar); background: var(--cds-background); border-block-end: 1px solid var(--wb-line); }
+.wb-view .w-terminal-tabs { --cds-layer-accent-01: var(--cds-background); --cds-layer-01: var(--cds-background-selected); }
 
 /* Content drawn in a pane loses the page chrome it has on a screen: no page header, no 16 px inset, no tiles */
 .wb-view .cds--page-header { display: none; }
@@ -74,7 +80,7 @@
 .wb-view .w-page-fill { padding: 0; gap: 0; }
 /* A pack's own content: rows run edge to edge with their own 16 px inset; text, bars and buttons take the same inset */
 .wb-view > .cds--stack-vertical { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
-.wb-view .cds--stack-vertical > :is(.cds--type-heading-compact-01, .cds--type-body-compact-01, .cds--type-heading-03, .cds--progress-bar, .cds--stack-horizontal, cds-inline-notification) { padding-inline: var(--cds-spacing-05); }
+.wb-view .cds--stack-vertical > :is(.cds--type-heading-compact-01, .cds--type-body-compact-01, .cds--type-heading-03, .cds--progress-bar, .cds--stack-horizontal, cds-inline-notification, .w-markdown) { padding-inline: var(--cds-spacing-05); }
 .wb-view .cds--stack-vertical > cds-inline-notification { margin-inline: var(--cds-spacing-05); padding-inline: 0; }
 .wb-view .w-callout { margin-inline: var(--cds-spacing-05); }
 /* A widget made for a page, drawn in a dock: its fields, choices and snippets take the same 16 px inset as its text, its
@@ -86,7 +92,7 @@
 .wb-view .w-empty { padding-inline: var(--cds-spacing-05); }
 .wb-view cds-link { overflow-wrap: anywhere; }
 /* A tree in a dock sits on $background: its nodes take the background's hover and selected tokens (visual.md 2.8) */
-.wb-view cds-tree-view { --cds-layer-01: var(--cds-background); --cds-layer-hover-01: var(--cds-background-hover); --cds-layer-selected-01: var(--cds-background-selected); --cds-layer-selected-hover-01: var(--cds-background-selected-hover); }
+.wb-view cds-tree-view { overflow-wrap: normal; white-space: nowrap; --cds-layer-01: var(--cds-background); --cds-layer-hover-01: var(--cds-background-hover); --cds-layer-selected-01: var(--cds-background-selected); --cds-layer-selected-hover-01: var(--cds-background-selected-hover); }
 @container wb-view (max-width: 30rem) {
   .wb-view .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > .w-date) { flex-wrap: wrap; }
   .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, .w-date) { flex: 1 1 100%; }
@@ -179,6 +185,8 @@
   .wb-gallery .w-grid > .cds--css-grid-column { grid-column: 1 / -1; }
 }
 .wb-projects { padding: var(--cds-spacing-05); }
+/* A Carbon page header kept by a shell place shown as a document: a document's title (heading-03), not a page's */
+.wb-document .cds--page-header__content__title { font-size: var(--cds-heading-03-font-size); line-height: var(--cds-heading-03-line-height); font-weight: var(--cds-heading-03-font-weight); }
 .threads-pane { display: flex; flex-wrap: wrap; align-items: end; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-05); }
 .threads-pane > cds-search { flex: 1 1 14rem; }
 .threads-pane > cds-content-switcher { flex: 0 1 24rem; }
@@ -220,11 +228,14 @@
    by hairlines, its cards panes with a 32 px header, its KPI tiles a summary strip */
 .w-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
 .w-page-bar-title { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; margin: 0; padding-block: var(--cds-spacing-03); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .w-page-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02); }
 .wb-document-page .w-page-body { padding: 0; }
 .wb-document-page .cds--css-grid--narrow { padding-inline: 0; margin-inline: 0; max-inline-size: none; }
-.wb-document-page .w-grid { gap: 0; row-gap: 0; column-gap: 0; background: var(--wb-line); }
+.wb-document-page .w-grid { gap: 0; row-gap: 0; column-gap: 0; background: var(--wb-line); align-items: stretch; }
+/* The panes of a row share its height, so the hairline colour behind them never shows as a block under a short pane;
+   a pane that is not a card (a document's text) takes a card's inset, a list of rows stays flush */
+.wb-document-page .w-grid > .cds--css-grid-column > .cds--stack-vertical:not(:has(> .w-row)) { padding: var(--cds-spacing-05); }
 .wb-document-page .w-grid > .cds--css-grid-column { margin-inline: 0; background: var(--cds-layer-01); box-shadow: inset 1px 0 0 var(--wb-line), inset 0 1px 0 var(--wb-line); }
 .wb-document-page .cds--tile { background: transparent; padding: var(--cds-spacing-03) var(--cds-spacing-05); min-block-size: 0; }
 .wb-document-page .cds--tile > .cds--layer-two > .cds--stack-horizontal > h3 { font-size: var(--cds-heading-compact-01-font-size); line-height: var(--cds-heading-compact-01-line-height); }
@@ -232,11 +243,20 @@
 .wb-document-page cds-big-number { --cds-big-number-font-size: var(--cds-heading-compact-02-font-size); }
 
 /* Review: a 40 px bar of what is compared and the decision, then every file in one scroller with sticky headers */
-.wb-review { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
-.wb-review-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
+.wb-review { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; container: wb-review / inline-size; }
+/* One line: what is compared and how to move through it at the left, the decision as a Carbon button pair (secondary
+   then primary, touching) at the right edge; the position gives way first, the stepper and toggles stay */
+.wb-review-bar { flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); border-block-end: 1px solid var(--wb-line); }
+.wb-review-bar > * { flex: none; }
 .wb-review-count, .wb-review-stat { white-space: nowrap; }
+.wb-review-count { font-weight: 600; }
 .wb-review-position { color: var(--cds-text-secondary); white-space: nowrap; margin-inline-start: var(--cds-spacing-03); }
-.wb-review-spacer { flex: 1 1 auto; }
+.wb-review-spacer { flex: 1 1 auto; min-inline-size: 0; }
+.wb-review-decision { display: flex; align-items: center; gap: 0; margin-inline-start: auto; }
+@container wb-review (max-width: 46rem) { .wb-review-position { display: none; } }
+@container wb-review (max-width: 44rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
+/* Narrower than the pair itself (an editor area squeezed between two docks): the pair takes the bar's width, each half */
+@container wb-review (max-width: 26rem) { .wb-review-decision { flex: 1 1 100%; } .wb-review-decision > .wb-ruling { flex: 1 1 0; min-inline-size: 0; max-inline-size: none; } .wb-review-decision > .wb-ruling::part(button) { inline-size: 100%; max-inline-size: none; padding-inline-end: var(--cds-spacing-05); } }
 .wb-review-files { flex: 1 1 0; min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-layer-01); outline: none; }
 .wb-review-file + .wb-review-file { margin-block-start: var(--cds-spacing-05); }
 .wb-review-file-header { position: sticky; inset-block-start: 0; z-index: 3; display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--wb-bar); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); background: var(--cds-layer-02); border-block: 1px solid var(--wb-line); }
@@ -273,6 +293,10 @@
 
 /* Composer: the shell's goal composer, laid in a pane */
 .wb-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-03); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); border-block-start: 1px solid var(--wb-line); }
+/* In a pane the composer stays at the pane's foot while the thread above it scrolls (Zed, Cursor, VS Code's chat) */
+.wb-view .wb-composer { position: sticky; inset-block-end: 0; z-index: 2; background: var(--cds-background); }
+.wb-view > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) { box-sizing: border-box; min-block-size: 100%; display: flex; flex-direction: column; }
+.wb-view > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) > .wb-composer:last-child { margin-block-start: auto; }
 .wb-composer .command-panel { position: static; padding: 0; border: 0; background: transparent; }
 .wb-composer .command-panel-head > p { display: none; }
 .wb-composer-box { display: grid; background: var(--cds-field-01); border-block-end: 1px solid var(--cds-border-strong-01); }

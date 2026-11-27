@@ -420,8 +420,8 @@ page handlers layout arrangement reviewId changed threads rulings =
              , toggle "unified" "list" "Unified"
              , toggle "split" "column" "Side by side"
              , Html.span [ class "wb-review-spacer" ] []
+             , Html.div [ class "wb-review-decision" ] (List.map handlers.ruled rulings)
              ]
-                ++ List.map handlers.ruled rulings
             )
         , Html.Keyed.node "div" [ class "wb-review-files", attribute "data-review" "files", attribute "tabindex" "0" ] (List.indexedMap fileView changed)
         ]

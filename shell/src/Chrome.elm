@@ -1867,13 +1867,19 @@ view handlers parts arrangement current desktop =
                 _ ->
                     "the bottom panel"
 
-        menu dockName viewId =
+        menu dockName viewId entries =
             Html.node "cds-overflow-menu"
-                [ attribute "enable-v12-overflowmenu" "", attribute "label" "View actions", attribute "size" "sm", attribute "align" "bottom-right", class "wb-view-menu", attribute "data-view-menu" viewId ]
+                [ attribute "enable-v12-overflowmenu" "", attribute "kind" "ghost", attribute "label" "View actions", attribute "size" "sm", attribute "align" "bottom-right", class "wb-view-menu", attribute "data-view-menu" viewId ]
                 [ Widget.icon "overflow-menu--vertical" [ attribute "slot" "icon" ]
                 , Html.node "cds-menu"
                     []
-                    (List.map
+                    ((if List.isEmpty entries then
+                        []
+
+                      else
+                        entries ++ [ Html.node "cds-menu-item-divider" [] [] ]
+                     )
+                        ++ List.map
                         (\( label, changes ) -> Html.node "cds-menu-item" [ attribute "label" label, attribute "data-action" label, Html.Events.onClick (arrange changes) ] [])
                         (List.filterMap
                             (\other ->
@@ -1920,8 +1926,13 @@ view handlers parts arrangement current desktop =
                 found =
                     List.filterMap viewOf members
 
-                actions =
-                    Maybe.withDefault [] (Maybe.map (\each -> Tuple.first (content each)) (viewOf chosen))
+                ( entries, actions ) =
+                    List.foldr
+                        (\action ( menus, plain ) ->
+                            Maybe.withDefault ( menus, action :: plain ) (Maybe.map (\items -> ( items ++ menus, plain )) (Widget.menuEntries action))
+                        )
+                        ( [], [] )
+                        (Maybe.withDefault [] (Maybe.map (\each -> Tuple.first (content each)) (viewOf chosen)))
 
                 zoom =
                     Html.Events.on "dblclick" (Decode.succeed (arrange (zooming (paneOf dockName) current arrangement)))
@@ -1951,7 +1962,7 @@ view handlers parts arrangement current desktop =
                                     )
                                     found
                                 )
-                            , Html.div [ class "wb-pane-actions" ] (List.map Widget.view actions ++ [ menu dockName chosen, closer dockName "Close the panel" ])
+                            , Html.div [ class "wb-pane-actions" ] (List.map Widget.view actions ++ [ menu dockName chosen entries, closer dockName "Close the panel" ])
                             ]
                         , slot chosen
                         ]
@@ -1962,7 +1973,7 @@ view handlers parts arrangement current desktop =
                             [ Html.h2 [ class "cds--type-heading-compact-01 wb-pane-title" ] [ Html.text (Maybe.withDefault "" (Maybe.map .title (viewOf chosen))) ]
                             , Html.div [ class "wb-pane-actions" ]
                                 (List.map Widget.view actions
-                                    ++ menu dockName chosen
+                                    ++ menu dockName chosen entries
                                     :: (if dockName == "right" then
                                             [ closer dockName "Hide the pane" ]
 
@@ -2275,6 +2286,13 @@ view handlers parts arrangement current desktop =
                                             else
                                                 "s"
                                            )
+
+                                toned number tone =
+                                    if number > 0 then
+                                        tone
+
+                                    else
+                                        ""
                             in
                             Html.button
                                 [ class "wb-status-item"
@@ -2288,9 +2306,9 @@ view handlers parts arrangement current desktop =
                                         [ Widget.icon "checkmark" [ class "wb-status-icon" ], Html.span [] [ Html.text "No problems" ] ]
 
                                     ( errors, warnings ) ->
-                                        [ Widget.icon "error--filled" [ class "wb-status-icon tone-danger" ]
+                                        [ Widget.icon "error--filled" [ class ("wb-status-icon" ++ toned errors " tone-danger") ]
                                         , Html.span [] [ Html.text (String.fromInt errors) ]
-                                        , Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ]
+                                        , Widget.icon "warning--alt--filled" [ class ("wb-status-icon" ++ toned warnings " tone-caution") ]
                                         , Html.span [] [ Html.text (String.fromInt warnings) ]
                                         ]
                                 )

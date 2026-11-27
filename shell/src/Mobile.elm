@@ -1276,6 +1276,7 @@ compose ctx =
     , body
         ([ Html.node "cds-content-switcher"
             [ attribute "size" "lg"
+            , attribute "low-contrast" ""
             , attribute "value"
                 (case mode of
                     GoalMode ->

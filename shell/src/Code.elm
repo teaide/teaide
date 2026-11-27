@@ -2085,7 +2085,27 @@ groups wrap documents model editing laid =
                                                     [ Widget.icon "view" [ class "code-dirty", attribute "aria-label" "Read only" ], Html.text (label tab) ]
 
                                                 ( Protocol.Writable, Clean ) ->
-                                                    [ Html.text (label tab) ]
+                                                    let
+                                                        ends suffixes =
+                                                            List.any (\suffix -> String.endsWith suffix tab.path) suffixes
+
+                                                        glyph =
+                                                            if ends [ ".ts", ".tsx", ".js", ".mjs", ".jsx" ] then
+                                                                "script"
+
+                                                            else if ends [ ".ml", ".mli", ".elm" ] then
+                                                                "code"
+
+                                                            else if ends [ ".prisma", ".sql" ] then
+                                                                "data--base"
+
+                                                            else if ends [ ".json", "/dune", "dune-project" ] then
+                                                                "settings"
+
+                                                            else
+                                                                "document"
+                                                    in
+                                                    [ Widget.icon glyph [ class "code-file-icon" ], Html.text (label tab) ]
 
                                                 _ ->
                                                     [ Widget.icon "circle--filled" [ class "code-dirty", attribute "aria-label" "Unsaved" ], Html.text (label tab) ]
@@ -2413,6 +2433,7 @@ editor blame visibility group tab buffer =
                                 ]
                             , Html.node "cds-content-switcher"
                                 [ attribute "size" "sm"
+                                , attribute "low-contrast" ""
                                 , class "code-diff-layout"
                                 , attribute "value"
                                     (case presentation of
@@ -2847,6 +2868,7 @@ side panes pane active symbols references problems tree =
         [ Html.div [ class "code-side-head" ]
             [ Html.node "cds-content-switcher"
                 [ attribute "size" "sm"
+                , attribute "low-contrast" ""
                 , attribute "value"
                     (case pane of
                         Outline ->

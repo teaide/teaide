@@ -163,6 +163,7 @@ browsing wrap panel =
         menu row =
             Html.node "cds-overflow-menu"
                 [ attribute "enable-v12-overflowmenu" ""
+                , attribute "kind" "ghost"
                 , attribute "label" ("Options for " ++ row.title)
                 , attribute "size" "sm"
                 , attribute "slot" "action"
@@ -279,6 +280,7 @@ browsing wrap panel =
                 []
             , Html.node "cds-content-switcher"
                 [ attribute "size" "sm"
+                , attribute "low-contrast" ""
                 , id "threads-listing"
                 , Html.Events.on "cds-content-switcher-selected"
                     (Decode.at [ "detail", "item", "value" ] Decode.string

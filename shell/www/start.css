@@ -13,8 +13,12 @@
   --st-group: calc(6 * var(--st-pitch) - var(--st-gap));
   --st-move: 240ms;
   --st-ease: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --st-mix: 22%;
+  --st-mix-hover: 32%;
   grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr);
 }
+/* g10's tag backgrounds are pale pastels: at g100's 22 % a tile melts into the page, so the light theme mixes more */
+:root[data-theme="g10"] .wb.st { --st-mix: 40%; --st-mix-hover: 55%; }
 .wb.st:not([data-showing="start"]) { grid-template-rows: var(--cds-spacing-07) minmax(0, 1fr); }
 
 /* Toasts sit at the bottom right, over the start screen's empty corner, never over the bar */
@@ -75,7 +79,7 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
   inline-size: calc(var(--w) * var(--st-pitch) - var(--st-gap));
   block-size: calc(var(--h) * var(--st-pitch) - var(--st-gap));
   transform: translate(calc(var(--x) * var(--st-pitch)), calc(var(--y) * var(--st-pitch)));
-  background: color-mix(in srgb, var(--st-tint) 22%, var(--cds-layer-01));
+  background: color-mix(in srgb, var(--st-tint) var(--st-mix, 22%), var(--cds-layer-01));
   color: var(--cds-text-primary);
   overflow: hidden;
   cursor: pointer;
@@ -86,7 +90,7 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 }
 /* Tiles flow to their places only while one is dragged; a change of the data or a menu's resize lands at once */
 .st-moving .st-tile { transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color 70ms var(--st-ease); }
-.st-tile:hover { background: color-mix(in srgb, var(--st-tint) 32%, var(--cds-layer-hover-01)); }
+.st-tile:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
 .st-tile:active { scale: 0.98; }
 .st-tile:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-tone-blue { --st-tint: var(--cds-tag-background-blue); }
@@ -166,9 +170,9 @@ html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: g
 .st-switcher { position: fixed; inset-block-start: 30%; inset-inline-start: 50%; transform: translateX(-50%); z-index: 9000; max-inline-size: calc(100vw - 2 * var(--cds-spacing-07)); padding: var(--cds-spacing-05); background: var(--cds-layer-02); box-shadow: 0 2px 6px var(--cds-shadow); }
 .st-switcher-title { margin: 0 0 var(--cds-spacing-04); color: var(--cds-text-secondary); }
 .st-switcher-row { display: flex; gap: var(--cds-spacing-03); overflow-x: auto; }
-.st-switch-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; inline-size: 8rem; block-size: 5rem; flex: none; padding: var(--cds-spacing-03); background: color-mix(in srgb, var(--st-tint) 22%, var(--cds-layer-01)); cursor: pointer; }
+.st-switch-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; inline-size: 8rem; block-size: 5rem; flex: none; padding: var(--cds-spacing-03); background: color-mix(in srgb, var(--st-tint) var(--st-mix, 22%), var(--cds-layer-01)); cursor: pointer; }
 .st-switch-item > span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.st-switch-item:hover { background: color-mix(in srgb, var(--st-tint) 32%, var(--cds-layer-hover-01)); }
+.st-switch-item:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
 .st-switch-current { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-apps { position: fixed; inset-block: var(--cds-spacing-09) 0; inset-inline-start: 0; z-index: 8500; inline-size: min(24rem, 100vw); display: flex; flex-direction: column; background: var(--cds-layer-01); border-inline-end: 1px solid var(--cds-border-subtle-01); box-shadow: 0 2px 6px var(--cds-shadow); }
 .st-apps-head { display: flex; align-items: center; justify-content: space-between; block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); }

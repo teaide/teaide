@@ -156,6 +156,7 @@ view actions at drawn board =
             if List.any fromGitHub (Board.queue board) || at.filter /= External.Everything then
                 [ Html.node "cds-content-switcher"
                     [ class "queue-filter"
+                    , attribute "low-contrast" ""
                     , attribute "size" "sm"
                     , attribute "value" (External.filterKey at.filter)
                     , Html.Events.on "cds-content-switcher-selected"

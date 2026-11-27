@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -1180,7 +1180,7 @@ view widget =
             switching "cds-tabs" "cds-tab" (\panel -> Html.text panel.label :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
 
         Switcher switcher ->
-            switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (selecting "cds-content-switcher-selected" switcher.onSelect)
+            switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (attribute "low-contrast" "" :: selecting "cds-content-switcher-selected" switcher.onSelect)
 
         Accordion accordion ->
             paged (List.length accordion.panels)
@@ -1502,21 +1502,9 @@ view widget =
 
         OverflowMenu items ->
             Html.node "cds-overflow-menu"
-                [ attribute "enable-v12-overflowmenu" "", attribute "label" "Options", attribute "size" "md" ]
+                [ attribute "enable-v12-overflowmenu" "", attribute "kind" "ghost", attribute "label" "Options", attribute "size" "md" ]
                 [ glyph "overflow-menu--vertical"
-                , Html.node "cds-menu"
-                    []
-                    (List.map
-                        (\item ->
-                            case item of
-                                Pressing pressing ->
-                                    Html.node "cds-menu-item" [ attribute "label" pressing.label, Html.Events.onClick pressing.onPress ] []
-
-                                Copying copying ->
-                                    Html.node "cds-menu-item" [ attribute "label" copying.label, attribute "data-copy" copying.text ] []
-                        )
-                        items
-                    )
+                , Html.node "cds-menu" [] (List.map menuEntry items)
                 ]
 
         MenuButton button ->
@@ -2288,6 +2276,26 @@ peek widget =
 
         decodedNode ->
             decodedNode
+
+
+menuEntries : Widget msg -> Maybe (List (Html msg))
+menuEntries widget =
+    case opened (Levels 1) widget of
+        OverflowMenu items ->
+            Just (List.map menuEntry items)
+
+        _ ->
+            Nothing
+
+
+menuEntry : MenuItem msg -> Html msg
+menuEntry item =
+    case item of
+        Pressing pressing ->
+            Html.node "cds-menu-item" [ attribute "label" pressing.label, Html.Events.onClick pressing.onPress ] []
+
+        Copying copying ->
+            Html.node "cds-menu-item" [ attribute "label" copying.label, attribute "data-copy" copying.text ] []
 
 
 opened : Depth -> Widget msg -> Widget msg
