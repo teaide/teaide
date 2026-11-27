@@ -18,7 +18,7 @@
   grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr);
 }
 /* g10's tag backgrounds are pale pastels: at g100's 22 % a tile melts into the page, so the light theme mixes more */
-:root[data-theme="g10"] .wb.st { --st-mix: 55%; --st-mix-hover: 70%; }
+:root[data-theme="g10"] .wb.st { --st-mix: 40%; --st-mix-hover: 55%; }
 .wb.st:not([data-showing="start"]) { grid-template-rows: var(--cds-spacing-07) minmax(0, 1fr); }
 
 /* Toasts sit at the bottom right, over the start screen's empty corner, never over the bar */

@@ -290,8 +290,8 @@
 .wb-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-03); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); border-block-start: 1px solid var(--wb-line); }
 /* In a pane the composer stays at the pane's foot while the thread above it scrolls (Zed, Cursor, VS Code's chat) */
 .wb-view .wb-composer { position: sticky; inset-block-end: 0; z-index: 2; background: var(--cds-background); }
-.wb-view > .cds--stack-vertical:has(> .wb-composer:last-child):has(.w-row) { box-sizing: border-box; min-block-size: 100%; display: flex; flex-direction: column; }
-.wb-view > .cds--stack-vertical:has(.w-row) > .wb-composer:last-child { margin-block-start: auto; }
+.wb-view > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) { box-sizing: border-box; min-block-size: 100%; display: flex; flex-direction: column; }
+.wb-view > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) > .wb-composer:last-child { margin-block-start: auto; }
 .wb-composer .command-panel { position: static; padding: 0; border: 0; background: transparent; }
 .wb-composer .command-panel-head > p { display: none; }
 .wb-composer-box { display: grid; background: var(--cds-field-01); border-block-end: 1px solid var(--cds-border-strong-01); }
