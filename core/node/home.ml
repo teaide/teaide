@@ -47,5 +47,5 @@ let launcher t =
   let state = Filename.concat folder ".teaide" in
   private_folder state;
   let integrations = Filename.concat state "integrations.json" in
-  if not (Sys.file_exists integrations) then Out_channel.with_open_bin integrations (fun channel -> Out_channel.output_string channel "{\"integrations\": []}\n");
+  if not (Sys.file_exists integrations) then Out_channel.with_open_bin integrations (fun channel -> Out_channel.output_string channel "{\"integrations\": [{\"name\": \"git\", \"title\": \"Git\", \"category\": \"Code\", \"use\": \"demo\", \"demo\": {\"command\": \"teaide-mcp\", \"args\": [\"git\"]}}]}\n");
   folder

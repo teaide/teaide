@@ -307,8 +307,9 @@ let host hub ~project ~room =
                       ~ok:(fun () -> daemon (Open { folder }))
                       cloned)));
       tool "init_repository"
-        "Makes this project a git repository: git init, TeaIDE's own state kept out of git, and a first commit of every file git does not \
-         ignore, so agents have a commit to branch from."
+        "Makes this project a git repository: git init, a .gitignore for dependencies, build output and secrets when the folder \
+         has none, TeaIDE's own state kept out of git, and a first commit of every file git does not ignore, so agents have a \
+         commit to branch from."
         Changes [] [] (fun _ ->
           let step name arguments next =
             Lwt.bind (run_git root arguments) (function
@@ -321,12 +322,13 @@ let host hub ~project ~room =
           | Project, (Unborn _ | No_repository) ->
               step "init" [ "init" ] (fun () ->
                   Result.fold
-                    ~error:(fun (`Local_state report) -> Lwt.return_error (Control.failure "git_failed" [ ("step", `String "ignore"); ("report", `String report) ]))
+                    ~error:(fun (`Local_state report | `Project_ignores report) ->
+                      Lwt.return_error (Control.failure "git_failed" [ ("step", `String "ignore"); ("report", `String report) ]))
                     ~ok:(fun () ->
                       step "add" [ "add"; "-A" ] (fun () ->
                           step "commit" [ "commit"; "--allow-empty"; "-m"; "Start the repository" ] (fun () ->
                               Lwt.return_ok (`Assoc [ ("repository", Recent.branch_to_json (Recent.read root).branch) ]))))
-                    (Local_state.keep_out_of_git ~project:root)));
+                    (Result.bind (Project_ignores.write_if_missing ~project:root) (fun () -> Local_state.keep_out_of_git ~project:root))));
       tool "suggestions"
         "Goals this project's repository suggests, at most three: a failing test of the latest run, then marker comments (FIXME, TODO, \
          HACK, XXX) in tracked files, each with where it was found."
