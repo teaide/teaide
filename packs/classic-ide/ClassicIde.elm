@@ -1,6 +1,6 @@
 module ClassicIde exposing (Model, Msg, main, starter)
 
-{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), named layouts that place them (three start surfaces: Chat only, the default, Projects and Setup; then Code, Review, Screens; with no project open only the start surfaces), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
+{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), named layouts that place them (in a project the two agent-first modes first: Agents, the default, a canvas of the agents' conversation that is the start prompt alone until the first goal, and Diff, a canvas of the change waiting for review; the code panel and the bottom panel come in by key or button; then the three start surfaces, Chat only, Projects and Setup, and Code, Review, Screens; with no project open only the start surfaces), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -26,7 +26,15 @@ type alias Model =
     , core : Layer.Core
     , here : Here
     , window : Window
+    , begun : Begun
     }
+
+
+{-| Whether the project has had a goal yet: until then the Agents canvas is the start prompt alone.
+-}
+type Begun
+    = NoGoalYet
+    | GoalsGiven
 
 
 {-| Whether this window has a project open: until node.here says, it is taken to have one.
@@ -82,6 +90,7 @@ type Msg
     | GotRemotes Decode.Value
     | GotCore Layer.Core
     | GotHere Decode.Value
+    | GotGoals (List Bus.Goal)
 
 
 main : Live.Program Model Msg (Desktop.Desktop Msg)
@@ -91,7 +100,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread, window = WithProject }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread, window = WithProject, begun = NoGoalYet }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -118,6 +127,7 @@ starter =
                 , Git.gitRemotesFeed (Encode.object []) GotRemotes
                 , Layer.listen GotCore
                 , Node.hereFeed (Encode.object []) GotHere
+                , Bus.on Bus.goals GotGoals
                 ]
     }
 
@@ -142,6 +152,19 @@ update msg model =
 
         GotCore core ->
             ( { model | core = core }, Cmd.none )
+
+        GotGoals goals ->
+            ( { model
+                | begun =
+                    case goals of
+                        [] ->
+                            NoGoalYet
+
+                        _ ->
+                            GoalsGiven
+              }
+            , Cmd.none
+            )
 
         GotHere value ->
             let
@@ -424,6 +447,7 @@ desktop context model =
             , view "start" "Start" Widget.CommentIcon (WidgetNamed "IdeStart")
             , view "projects" "Projects" Widget.FolderIcon (WidgetNamed "IdeProjects")
             , view "setup" "Setup" Widget.CheckIcon (WidgetNamed "IdeSetup")
+            , view "diff" "Diff" Widget.CompareIcon (System Diff)
             ]
 
         starting =
@@ -495,7 +519,36 @@ desktop context model =
         WithProject ->
             { views = views
             , layouts =
-                startLayouts { left = Desktop.hidden (outlined "explorer"), right = Desktop.hidden (Desktop.dock 400 [ "agent", "evidence" ]), bottom = Desktop.hidden bottom }
+                [ { name = "Agents"
+                  , frame =
+                        { rail = []
+                        , foot = []
+                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "outline" ]), size = 240, shown = Shown }
+                        , right = Desktop.hidden (Desktop.dock 320 [ "evidence", "threads" ])
+                        , bottom = Desktop.hidden bottom
+                        , center =
+                            Canvas
+                                (case model.begun of
+                                    NoGoalYet ->
+                                        "start"
+
+                                    GoalsGiven ->
+                                        "agent"
+                                )
+                        }
+                  }
+                , { name = "Diff"
+                  , frame =
+                        { rail = []
+                        , foot = []
+                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "outline" ]), size = 240, shown = Shown }
+                        , right = Desktop.dock 288 [ "evidence", "agent" ]
+                        , bottom = Desktop.hidden bottom
+                        , center = Canvas "diff"
+                        }
+                  }
+                ]
+                    ++ startLayouts { left = Desktop.hidden (outlined "explorer"), right = Desktop.hidden (Desktop.dock 400 [ "agent", "evidence" ]), bottom = Desktop.hidden bottom }
                     ++ [ { name = "Code"
                   , frame = { rail = rail, foot = foot, left = outlined "explorer", right = Desktop.dock 400 [ "agent", "evidence" ], bottom = bottom, center = Documents [] }
                   }
@@ -615,7 +668,10 @@ desktop context model =
             , commands =
                 List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always })
                     (startCommands
-                        ++ [ ( "layout-code", "Switch to the Code layout", Switch "Code" )
+                        ++ [ ( "mode-agents", "Switch to Agents", Switch "Agents" )
+                           , ( "mode-diff", "Switch to Diff", Switch "Diff" )
+                           , ( "toggle-code", "Show or hide the code panel", Toggle "code" )
+                           , ( "layout-code", "Switch to the Code layout", Switch "Code" )
                     , ( "layout-review", "Switch to the Review layout", Switch "Review" )
                     , ( "layout-screens", "Switch to the Screens layout", Switch "Screens" )
                     , ( "show-explorer", "Show the Explorer", Show "explorer" )
@@ -642,8 +698,13 @@ desktop context model =
                     ]
                     )
             , keys =
-                List.map (\( modifiers, key, run ) -> { chord = { key = key, modifiers = modifiers }, run = run, when = Always })
-                    [ ( [ Mod ], "b", Toggle "left" )
+                List.map (\( modifiers, key, run ) -> { chord = { key = key, modifiers = modifiers }, run = run, when = AnyOf [ InLayout "Agents", InLayout "Diff" ] })
+                    [ ( [ Mod ], "1", Switch "Agents" )
+                    , ( [ Mod ], "2", Switch "Diff" )
+                    ]
+                    ++ List.map (\( modifiers, key, run ) -> { chord = { key = key, modifiers = modifiers }, run = run, when = Always })
+                    [ ( [ Mod ], "e", Toggle "code" )
+                    , ( [ Mod ], "b", Toggle "left" )
                     , ( [ Mod ], "j", Toggle "bottom" )
                     , ( [ Mod, Alt ], "b", Toggle "right" )
                     , ( [ Mod ], "`", Toggle "terminal" )
@@ -692,7 +753,10 @@ desktop context model =
                                 branchName
                     , items = [ ( "Source control", Show "scm" ), ( "Run a command", Palette ">" ) ]
                     }
+                , Modes [ "Agents", "Diff" ]
                 , CommandCentre
+                , Summon { dock = "code", icon = Widget.CodeIcon, text = "Code" }
+                , Summon { dock = "bottom", icon = Widget.BottomPanelIcon, text = "Panel" }
                 , LayoutMenu
                 , ReviewQueue
                 , NoticePanel

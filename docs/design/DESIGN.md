@@ -304,3 +304,68 @@ answer. `setUpModel` in `shell/src/Main.elm` is the one function the key entry h
 a model in `.teaide/model.json` under the control that asked (the prompt's line, the setup's Model step, the agent
 pane's composer, or the palette's Set up a model, which the status bar's No model opens); wired to `model.configure`
 it opens the provider, model and key form there instead.
+
+## 13. Agent-first shell
+
+The default arrangement of the Classic IDE pack in a project (research in `docs/research/agent-first-ui.md`, the
+directions and their critique in the gallery of the change that brought it). Mode: Operate. The job is a loop: give a
+goal, watch the agents, review their diff, ask for changes or accept, and read the code underneath whenever a name
+needs it. Everything here is a layout of ordinary pack views (`packs/classic-ide/ClassicIde.elm`), so the Layout menu
+still offers Chat only, Projects, Setup, Code, Review and Screens, the Workspace items offer the Tiling WM and Live
+tiles, and every dock and size is the person's.
+
+### The canvas
+
+`Desktop.Canvas view` is a centre that one view always fills (`core/widgets/lib/Desktop.elm`); the documents (files,
+the board, screens) open in the **code panel** to its left instead, the dock `"code"`, hidden until the person summons
+it or goes to a definition. Two layouts use it, and they are the two modes:
+
+| Mode (header, key) | Canvas | Beside it |
+| --- | --- | --- |
+| Agents (`⌘1`), the default | `IdeStart` (the start prompt alone) until the project's first goal, then `IdeAgents`: the goal, its agents, the picked agent's thread, the composer pinned to the canvas's foot | nothing; the evidence and the threads wait in the right dock, hidden |
+| Diff (`⌘2`) | `System Diff`: the review the person picked, else the newest change waiting, with Ask for changes and Accept; "Nothing to review yet" when none waits | the agent's evidence (claims, checks, steps) in a 20 rem right dock |
+
+Opening a review from anywhere in a canvas layout goes to Diff and picks it; opening a file opens the code panel. The
+code panel's state is shared by both modes, so switching modes never moves it. A canvas layout has no rail and no
+status bar: the header carries the modes, Code and Panel, and the routine message stays a toast.
+
+### Keyboard map
+
+The map is discoverable three ways: the header's switch and buttons name their keys, one quiet line under the canvas
+names the panels' (`⌘E Code · ⌘J Panel · ⌘/ All keys`), and `⌘/` opens the whole map (the layout's bound commands,
+then the shell's).
+
+| Keys | What | Where |
+| --- | --- | --- |
+| `⌘1`, `⌘2` | Agents, Diff | the canvas layouts (elsewhere they focus editor groups 1–2, as before) |
+| `⌘E` | the code panel: explorer and editor | everywhere; a no-op in a layout with no canvas |
+| `⌘B` | the explorer; in a canvas layout it brings the code panel with it | everywhere |
+| `⌘J` | the bottom panel (terminal, problems, output, tests, timeline, threads) | everywhere |
+| `⌘K` | the palette (files, symbols, commands); `⌘P` files, `⇧⌘P` commands | everywhere, also from a field |
+| `⌘I` | the composer | everywhere |
+| `⌘/` | the keyboard map | outside the code editor, where `⌘/` comments a line |
+| `Esc` | back: to where the last jump came from, else the bottom panel away, else the code panel away | outside text fields; in the code editor when nothing of its own took it (a completion, a peek) |
+| `⌘[` | back | outside the code editor, where `⌘[` outdents |
+| hover / `⌥`-click / `⌘`-click | a name's type / its definition peeked in place / its definition in the code panel | in a diff, through the language server |
+| `⇧⌥`-click | the references, in the same peek | in a diff |
+| `F7`, `⇧F7` | the next and the previous change | in a diff |
+
+Checked against the shell's own keys (`⌘P`, `⇧⌘P`, `Space`, `Esc` are the system's and a layer may not bind them) and
+the browser's: Chrome reserves only `⌘N`, `⌘T`, `⌘W`, `⇧⌘N`, `⇧⌘T`, `⇧⌘W`, `⌘Q` and tab cycling; `⌘1`–`⌘9`, `⌘E`,
+`⌘J` and `⌘K` reach the page, which takes them. In the packaged app nothing is reserved.
+
+### Panels and motion
+
+| Moment | What moves | Duration and curve | Reduced motion |
+| --- | --- | --- | --- |
+| Agents ⇄ Diff | nothing: the canvas changes in place | instant; it happens a hundred times a day | the same |
+| The code panel comes | the canvas glides right from where it stood and uncovers the panel under it, which never moves (`shell/www/layer.js`, one transform on the canvas surface, opaque to its left while it moves) | 240 ms (`moderate-02`), standard productive `cubic-bezier(0.2, 0, 0.38, 0.9)` | the canvas fades from 60 % in 110 ms in place |
+| The code panel goes | the canvas glides left over where the panel stood | 150 ms (`moderate-01`), the same curve | the same fade |
+| The bottom panel, the right dock | they appear in place; the canvas gives them its height | instant | the same |
+| The keyboard map, the palette | fade and a 4 px drop | 150 ms, entrance productive | fade only |
+
+The core hears of a panel once per gesture (the arrangement's commit), never per frame. Nothing moves while the person
+reads: the diff keeps its scroll when the code panel comes and goes.
+
+### Measured geometry
+

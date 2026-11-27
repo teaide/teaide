@@ -73,6 +73,7 @@ let center =
       [
         map (fun refs -> Layout.Frame.Documents refs) (list_size (int_range 0 3) reference);
         map (fun view -> Layout.Frame.Welcome view) (oneof_list [ "start"; "projects"; "setup"; "a \"quoted\" view" ]);
+        map (fun view -> Layout.Frame.Canvas view) (oneof_list [ "agent"; "diff"; "a \"quoted\" view" ]);
         map (fun spaces -> Layout.Frame.Tiles spaces) (list_size (int_range 0 4) space);
         start;
       ])

@@ -141,6 +141,9 @@ type Icon
     | DataIcon
     | TableIcon
     | RemoveIcon
+    | LeftPanelIcon
+    | BottomPanelIcon
+    | KeyboardIcon
 
 
 type Empty
@@ -3263,6 +3266,9 @@ iconOf =
             , ( "DataIcon", DataIcon )
             , ( "TableIcon", TableIcon )
             , ( "RemoveIcon", RemoveIcon )
+            , ( "LeftPanelIcon", LeftPanelIcon )
+            , ( "BottomPanelIcon", BottomPanelIcon )
+            , ( "KeyboardIcon", KeyboardIcon )
             ]
     in
     Decode.string
@@ -3750,6 +3756,15 @@ iconName shape =
 
         RemoveIcon ->
             "subtract"
+
+        LeftPanelIcon ->
+            "open-panel--left"
+
+        BottomPanelIcon ->
+            "open-panel--bottom"
+
+        KeyboardIcon ->
+            "keyboard"
 
 
 iconTone : Icon -> List (Html.Attribute msg)

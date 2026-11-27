@@ -1,6 +1,6 @@
-// The start surfaces, end to end on real cores and real folders. TeaIDE started with no folder, and a project opened with
-// no layout picked, start on the prompt alone (the Classic IDE's Chat only layout): no table, no checklist, no rail, no
-// status bar with no project. With no project the prompt opens things: @ lists the recent projects (from a seeded
+// The start surfaces, end to end on real cores and real folders. TeaIDE started with no folder starts on the prompt alone
+// (the Classic IDE's Chat only layout), and a project opened with no layout picked on Agents, whose canvas is the same
+// prompt alone until the first goal: no table, no checklist, no rail, no status bar. With no project the prompt opens things: @ lists the recent projects (from a seeded
 // TEAIDE_HOME, the daemon's registry), a folder path lists folders, a git URL offers to clone (Enter clones a local
 // repository and opens it in the same tab), user@host offers SSH, ⌘O asks for a folder, ⌘K opens the palette. In a
 // project the prompt offers the repository's own TODO and FIXME comments as quiet completions while it is focused and
@@ -121,7 +121,7 @@ const palette = async (page, name) => {
   await page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }).first().click();
   await page.waitForSelector("#finder", { state: "detached", timeout: 10000 }).catch(() => null);
 };
-const chatOnly = () => !!document.querySelector(".wb-welcome #start-prompt") && !document.querySelector(".wb-welcome .hm-projects") && !document.querySelector(".wb-welcome .fr-setup") && !document.querySelector(".wb-rail");
+const chatOnly = () => !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt') && !document.querySelector(".wb-welcome .hm-projects") && !document.querySelector(".wb-welcome .fr-setup") && !document.querySelector(".wb-rail");
 const bottomShown = () => (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40;
 
 try {
@@ -236,14 +236,14 @@ try {
   }
   for (const theme of ["g10", "g100"]) {
     const page = await opened(projectUrl, { theme });
-    check(`${theme}: a project opened with no layout picked starts on the prompt alone (Chat only)`, await settled(page, chatOnly, null, 120000));
+    check(`${theme}: a project opened with no layout picked starts on the prompt alone (Agents, before the first goal)`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="start"] #start-prompt') && !document.querySelector(".wb-rail"), null, 120000));
     check(`${theme}: the prompt asks about this project and has the keyboard`, await settled(page, () => /What should change in alpha\?/.test(document.querySelector(".sp-heading")?.textContent ?? "") && document.activeElement?.id === "start-prompt", null, 30000));
     check(`${theme}: while it is focused and empty, it offers goals from the repository as quiet completions`, await settled(page, () => document.querySelectorAll(".sp-completions--on-focus .sp-option").length >= 2, null, 30000));
     const offered = await page.evaluate(() => [...document.querySelectorAll(".sp-option")].map((row) => ({ text: row.querySelector(".sp-option-title").textContent, source: row.querySelector(".sp-option-detail").textContent })));
     check(`${theme}: every completion is text the repository holds, with where it is`, offered.length <= 3 && offered.every((found) => repositoryText.includes(found.text.replace(/…$/, "")) && / · .+:\d+$/.test(found.source)), JSON.stringify(offered));
     check(`${theme}: code comes before docs`, offered.length > 0 && !offered[0].source.includes("docs/"), offered.map((found) => found.source).join(" | "));
     check(`${theme}: one quiet line says what is in the way, with the way to fix it`, await page.evaluate(() => /No model yet/.test(document.querySelector(".sp-state")?.textContent ?? "") && !!document.querySelector("#sp-set-up")));
-    check(`${theme}: the status bar is quiet at rest`, await page.evaluate(() => !/\b0 (running|need you|tokens|widgets)/.test(document.querySelector(".wb-status")?.textContent ?? "") && /No model/.test(document.querySelector('[data-status="model"]')?.textContent ?? "")));
+    check(`${theme}: there is no status bar to be quiet: the canvas's line holds the state`, await page.evaluate(() => !document.querySelector(".wb-status") && /No model yet/.test(document.querySelector(".sp-state")?.textContent ?? "")));
     await shot(page, `start-project-${theme}`);
     await page.locator(".sp-heading").click();
     check(`${theme}: away from the prompt the completions are gone`, await settled(page, () => getComputedStyle(document.querySelector(".sp-completions")).display === "none"));
@@ -264,14 +264,14 @@ try {
     await page.keyboard.press("Escape");
     check("Escape folds it and gives the focus back to Set up a model", await settled(page, () => !document.querySelector(".fr-explain") && document.activeElement?.id === "sp-set-up"));
     writeFileSync(join(alpha, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(alpha, "turns.json") }));
-    check("writing .teaide/model.json turns the wait into Ready to send; the line says where the change will go, the status bar names the model", await settled(page, () => document.querySelector(".fr-held")?.getAttribute("title") === "Ready to send" && /on a branch; you review the diff/.test(document.querySelector(".sp-state")?.textContent ?? "") && /Replay/.test(document.querySelector('[data-status="model"]')?.textContent ?? ""), null, 20000));
+    check("writing .teaide/model.json turns the wait into Ready to send; the line says where the change will go", await settled(page, () => document.querySelector(".fr-held")?.getAttribute("title") === "Ready to send" && /on a branch; you review the diff/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 20000));
     await page.locator(".sp-heading").click();
     await page.keyboard.press(`${mod}+i`);
     check("⌘I gives the prompt the keyboard", await settled(page, () => document.activeElement?.id === "start-prompt"));
     await palette(page, "Toggle the bottom panel");
     check("the start surface is a layout like any other: the bottom panel shows on it", await settled(page, bottomShown));
     await page.reload();
-    check("and the rearrangement is kept across a reload", await settled(page, () => !!document.querySelector(".wb-welcome #start-prompt") && (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40, null, 60000));
+    check("and the rearrangement is kept across a reload", await settled(page, () => !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt') && (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40, null, 60000));
     await palette(page, "Toggle the bottom panel");
     await palette(page, "Start: Setup");
     check("Start: Setup puts the setup under the prompt: repository, model, first goal, and the repository's goals", await settled(page, () => document.querySelectorAll(".wb-welcome .fr-setup .fr-step").length === 3 && document.querySelectorAll(".wb-welcome .fr-setup .fr-suggestion").length >= 2));

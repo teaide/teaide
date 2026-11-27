@@ -4,6 +4,7 @@
 type revision =
   | Stamped of int  (** An editor's buffer, stamped when that state of the buffer was made. *)
   | Unstamped  (** The file on disk, or a caller that keeps no order. *)
+  | Reviewing  (** A change under review: its text answers this call, and whoever held the document still holds it. *)
 
 (** Who wrote the text the server holds. *)
 type holder =

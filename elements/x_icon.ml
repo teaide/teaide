@@ -61,6 +61,10 @@ end = struct
       "plug";
       "notification/20";
       "task/20";
+      "code/20";
+      "open-panel--bottom/20";
+      "open-panel--left/20";
+      "keyboard/20";
       "add/20";
       "mobile/20";
       "arrow--left";
@@ -107,6 +111,9 @@ end = struct
       "list";
       "compare";
       "open-panel--right";
+      "open-panel--left";
+      "open-panel--bottom";
+      "keyboard";
       "collapse-all";
       "document--add";
       "folder--add";

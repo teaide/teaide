@@ -417,13 +417,23 @@ const switchTo = async (name) => {
 
 // The launcher (teaide with no folder) on a TEAIDE_HOME with no project yet: the first-ever state and the folder mode,
 // at every viewport of the walk (the phone's too).
-// The Classic IDE's start surfaces: a project opened with no layout picked starts on Chat only; the palette switches to
-// Projects and to Setup, and back to Code for the rest of the run (the pick is the person's, kept across loads).
+// The Classic IDE's default and its start surfaces: a project opened with no layout picked starts on Agents (a canvas:
+// the start prompt before the first goal, the conversation after it), Diff is the other canvas, the code panel comes
+// beside either; then the start surfaces, Chat only, Projects and Setup, and back to Code for the rest of the run (the
+// pick is the person's, kept across loads).
 if (chrome.workspace === "classic-ide" && !mobile) {
   const back = page.url();
   const fresh = new URL(back);
   fresh.searchParams.delete("layout");
   await page.goto(fresh.toString());
+  if (await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="start"] #start-prompt, #canvas[data-view="agent"]'), null, 60000)) await examine("agents-canvas");
+  await chrome.command(page, "Switch to Diff");
+  if (await settled(() => !!document.querySelector('#canvas[data-view="diff"] x-review, #canvas[data-view="diff"] .wb-canvas-empty'), null, 30000)) await examine("diff-canvas");
+  await chrome.command(page, "Show or hide the code panel");
+  if (await settled(() => document.querySelector(".wb")?.dataset.code === "shown", null, 30000)) await examine("diff-code-panel");
+  await chrome.command(page, "Show or hide the code panel");
+  await settled(() => document.querySelector(".wb")?.dataset.code === "hidden", null, 10000);
+  await chrome.command(page, "Start: Chat only");
   if (await settled(() => !!document.querySelector(".wb-welcome #start-prompt"), null, 60000)) await examine("start-chat");
   await chrome.command(page, "Start: Projects");
   if (await settled(() => !!document.querySelector(".wb-welcome .hm-projects"), null, 30000)) await examine("start-projects");

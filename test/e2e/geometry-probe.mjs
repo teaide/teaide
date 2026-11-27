@@ -1,0 +1,287 @@
+// The geometry of one pane, measured in the page (geometry.mjs passes it to page.evaluate): the four invariants of
+// docs/design/DESIGN.md §4 "Insets" on the text, icons and boxes a person sees.
+//   inset    no text closer than the pane's inset to its frame's left or right edge (a frame is the pane, a card in
+//            it, a pane of its grid or split), and the first line at least 8 px under the frame's top; a band (a
+//            row's background, an accordion's hairline) that reaches one side edge reaches the other.
+//   edge     the blocks of one column of a page share one left edge within 1 px: the title, its text, rows,
+//            accordions, tables, notifications, fields and buttons; and a table's header and the cells under it. A
+//            band that hangs one inset past the column, its glyph and text on the edge (a row, a ghost button), is
+//            measured by what it holds.
+//   words    no word broken across lines in a heading, a table header, a tab label or a button, and no cut label
+//            without its whole text as a title.
+//   rhythm   the gap between a title and what follows it is a step of the spacing scale.
+// Each finding names the element and its offsets in CSS pixels from its frame.
+export const probe = ({ pane: selector, inset, top }) => {
+  const scale = [0, 2, 4, 8, 12, 16, 24, 32, 40, 48];
+  const internals =
+    "x-editor, x-terminal, x-diff, .cm-editor, .xterm, .w-patch, svg, x-chart, .cds--chart-holder, iframe, x-canvas, canvas, cds-modal, cds-tooltip-content, cds-popover-content, cds-toggletip-content, cds-overflow-menu-body, cds-menu, [role=tooltip], .w-preview-frame";
+  const controls =
+    "input:not([type=hidden]), textarea, select, img, video, button, .cds--btn, cds-button, cds-icon-button, cds-content-switcher, cds-dropdown, cds-select, cds-search, cds-text-input, cds-textarea, cds-number-input, cds-combo-box, cds-multi-select, cds-date-picker, cds-overflow-menu, cds-code-snippet, cds-table-toolbar, cds-checkbox, cds-radio-button, cds-toggle, cds-slider, cds-progress-bar, cds-inline-notification, cds-actionable-notification, cds-file-uploader";
+  const frames = ".cds--tile, .w-split-pane, .w-cds-tabs > .w-panel, .wb-document-page .w-grid > .cds--css-grid-column";
+  const parentOf = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host ?? null;
+  const describe = (element) => {
+    const parts = [];
+    for (let at = element; at && parts.length < 3; at = parentOf(at)) {
+      const named = [...(at.classList ?? [])].find((name) => !/^(cds--(css-grid|stack|layer)|is-|has-)/.test(name));
+      parts.unshift(`${at.localName}${at.id ? `#${at.id}` : ""}${named ? `.${named}` : ""}`);
+      if (at.id) break;
+    }
+    return parts.join(" > ");
+  };
+  const words = (text) => text.replace(/\s+/g, " ").trim().slice(0, 40);
+  const panes = [...document.querySelectorAll(selector)].filter((pane) => pane.checkVisibility() && pane.getBoundingClientRect().width > 40);
+  const found = { inset: [], edge: [], words: [], rhythm: [], panes: panes.length, texts: 0 };
+  for (const pane of panes) {
+    const paneBox = pane.getBoundingClientRect();
+    const within = (element, stop) => {
+      for (let at = element; at; at = parentOf(at)) {
+        if (at === stop) return true;
+      }
+      return false;
+    };
+    const inside = (element, matching) => {
+      for (let at = element; at && at !== pane; at = parentOf(at)) if (at.matches?.(matching)) return at;
+      return null;
+    };
+    const frameOf = (element) => inside(parentOf(element), frames) ?? pane;
+    const shown = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
+    const clipOf = (element, frame) => {
+      let box = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+      for (let at = element; at && at !== frame.parentElement; at = parentOf(at)) {
+        const style = getComputedStyle(at);
+        if (/hidden|clip|auto|scroll/.test(style.overflowX + style.overflowY) || at === pane) {
+          const own = at.getBoundingClientRect();
+          box = { left: Math.max(box.left, own.left), right: Math.min(box.right, own.right), top: Math.max(box.top, own.top), bottom: Math.min(box.bottom, own.bottom) };
+        }
+        if (at === frame) break;
+      }
+      return box;
+    };
+    const texts = [];
+    const icons = [];
+    const boxes = [];
+    const visit = (root) => {
+      for (const node of root.childNodes) {
+        if (node.nodeType === 3) {
+          if (!node.textContent.trim()) continue;
+          const owner = node.parentElement ?? node.getRootNode().host;
+          if (!owner || !shown(owner) || inside(owner, internals) || owner.matches(".cds--assistive-text, .cds--visually-hidden")) continue;
+          const ownBox = owner.getBoundingClientRect();
+          if (ownBox.width <= 1 || ownBox.height <= 1) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const rects = [...range.getClientRects()].filter((rect) => rect.width > 0.5 && rect.height > 0.5);
+          if (rects.length) texts.push({ node, owner, rects, drawn: node.assignedSlot ?? owner });
+          continue;
+        }
+        if (node.nodeType !== 1) continue;
+        if (node.matches(internals)) {
+          if (node.localName === "svg" && shown(node) && !inside(node, internals.replace("svg, ", ""))) icons.push(node);
+          continue;
+        }
+        if (node.localName === "slot" && node.assignedNodes().length > 0) continue;
+        if (node.shadowRoot) visit(node.shadowRoot);
+        visit(node);
+      }
+    };
+    visit(pane);
+    found.texts += texts.length;
+    const ground = (() => {
+      const middle = { x: paneBox.left + paneBox.width / 2, y: paneBox.top + Math.min(paneBox.height / 2, 40) };
+      const under = document.elementsFromPoint(middle.x, middle.y).find((element) => !within(element, pane) && !/rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(element).backgroundColor));
+      return under ? getComputedStyle(under).backgroundColor : "none";
+    })();
+    const backgroundOf = (element) => {
+      for (let at = element; at; at = parentOf(at)) {
+        const colour = getComputedStyle(at).backgroundColor;
+        if (colour && !/rgba\(0, 0, 0, 0\)|transparent/.test(colour)) return colour;
+        if (at === pane) return ground;
+      }
+      return ground;
+    };
+    const everything = [];
+    const gather = (root) => {
+      for (const element of root.querySelectorAll("*")) {
+        everything.push(element);
+        if (element.shadowRoot) gather(element.shadowRoot);
+      }
+    };
+    gather(pane);
+    for (const element of everything) {
+      if (element.matches("slot, style, script") || !shown(element) || inside(element, internals)) continue;
+      const style = getComputedStyle(element);
+      const painted = !/rgba\(0, 0, 0, 0\)|transparent/.test(style.backgroundColor) && style.backgroundColor !== backgroundOf(parentOf(element));
+      const edged = parseFloat(style.borderLeftWidth) > 0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(style.borderLeftColor);
+      const lined = (parseFloat(style.borderTopWidth) > 0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(style.borderTopColor)) || (parseFloat(style.borderBottomWidth) > 0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(style.borderBottomColor));
+      const field = element.matches(controls);
+      if (painted || edged || lined || field) boxes.push({ element, painted, edged, lined, field });
+    }
+    const off = (value) => !scale.some((step) => Math.abs(value - step) < 0.6);
+    const px = (value) => Math.round(value * 10) / 10;
+
+    // inset
+    const firstLines = new Map();
+    for (const text of texts) {
+      const frame = frameOf(text.owner);
+      const edges = frame.getBoundingClientRect();
+      const clip = clipOf(text.drawn, frame);
+      let sideways = false;
+      for (let at = text.drawn; at && at !== frame && !sideways; at = parentOf(at)) {
+        const style = at.nodeType === 1 ? getComputedStyle(at) : null;
+        sideways = !!style && /auto|scroll/.test(style.overflowX) && at.scrollWidth > at.clientWidth + 1;
+      }
+      for (const rect of sideways ? [] : text.rects) {
+        if (rect.left < clip.left - 1 || rect.right > clip.right + 1) continue;
+        const left = rect.left - edges.left;
+        const right = edges.right - rect.right;
+        if (left < inset - 0.5 || right < inset - 0.5)
+          found.inset.push(`"${words(text.node.textContent)}" in ${describe(text.owner)} is ${px(left)} px from the ${frame === pane ? "pane" : describe(frame)}'s left edge and ${px(right)} px from its right (the inset is ${inset} px)`);
+        const first = firstLines.get(frame);
+        if (!first || rect.top < first.rect.top) firstLines.set(frame, { rect, text });
+      }
+    }
+    for (const [frame, { rect, text }] of firstLines) {
+      const edges = frame.getBoundingClientRect();
+      const gap = rect.top - edges.top;
+      const banded = boxes.some(({ element, painted }) => {
+        if (!painted || !within(text.owner, element)) return false;
+        const band = element.getBoundingClientRect();
+        return band.top <= edges.top + 1 && band.left <= edges.left + 1 && band.right >= edges.right - 1;
+      });
+      if (gap < top - 0.5 && gap > -rect.height && !banded)
+        found.inset.push(`the first line, "${words(text.node.textContent)}" in ${describe(text.owner)}, is ${px(gap)} px under the top of the ${frame === pane ? "pane" : describe(frame)} (at least ${top} px)`);
+    }
+    for (const { element, painted, lined } of boxes) {
+      if (!(painted || lined)) continue;
+      const frame = frameOf(element);
+      const edges = frame.getBoundingClientRect();
+      const own = element.getBoundingClientRect();
+      if (own.width < edges.width * 0.6 || own.height > 200 || inside(element, "cds-table, table, .cds--structured-list, .w-table")) continue;
+      const atLeft = own.left <= edges.left + 1;
+      const atRight = own.right >= edges.right - 1;
+      if (atLeft !== atRight && own.width < edges.width - 1)
+        found.inset.push(`${describe(element)} runs from ${px(own.left - edges.left)} px to ${px(edges.right - own.right)} px short of the ${frame === pane ? "pane" : describe(frame)}'s right edge: a band reaches both edges or neither`);
+    }
+
+    // edge: the blocks of each column of the page, nested columns flattened
+    const flows = ".cds--stack-vertical, .w-keyed";
+    const column = (stack) => {
+      const style = getComputedStyle(stack);
+      return style.display === "grid" || (style.display === "flex" && style.flexDirection === "column");
+    };
+    const roots = [...pane.querySelectorAll(flows)].filter((stack) => {
+      if (!shown(stack) || inside(stack, internals) || !column(stack)) return false;
+      const parent = parentOf(stack);
+      return !(parent?.matches?.(flows)) && stack.getBoundingClientRect().width >= frameOf(stack).getBoundingClientRect().width * 0.6;
+    });
+    const blocksOf = (stack) => [...stack.children].filter((child) => shown(child) && child.getBoundingClientRect().height > 0).flatMap((child) => (child.matches(flows) && column(child) ? blocksOf(child) : [child]));
+    const leftOf = (block, frame) => {
+      const edges = frame.getBoundingClientRect();
+      let least = Infinity;
+      const seen = (element, rect) => {
+        const clip = clipOf(element, frame);
+        if (rect.right <= clip.left + 1 || rect.left >= clip.right - 1 || rect.bottom <= clip.top || rect.top >= clip.bottom) return;
+        least = Math.min(least, Math.max(rect.left, clip.left));
+      };
+      for (const text of texts) if (within(text.owner, block)) for (const rect of text.rects) seen(text.drawn, rect);
+      for (const icon of icons) if (within(icon, block)) seen(icon, icon.getBoundingClientRect());
+      for (const { element, painted, edged, field } of boxes) {
+        if (!(painted || edged || field) || !within(element, block) || element.querySelector(frames)) continue;
+        const own = element.getBoundingClientRect();
+        if (own.left <= edges.left + 1 && (own.right >= edges.right - 1 || painted)) continue;
+        if (inside(element, "cds-tabs, [role=tablist], cds-content-switcher")) continue;
+        const home = frameOf(element).getBoundingClientRect();
+        if (own.left <= home.left + 1 && own.right >= home.right - 1) continue;
+        if (block.matches("cds-table-header-cell, cds-table-cell, .cds--structured-list-th, .cds--structured-list-td, th, td") && own.width >= block.getBoundingClientRect().width - 1) continue;
+        if (own.width < 2 || own.height < 2) continue;
+        const inner = Math.min(
+          ...texts.filter((text) => within(text.owner, element)).flatMap((text) => text.rects.map((rect) => rect.left)),
+          ...icons.filter((icon) => within(icon, element)).map((icon) => icon.getBoundingClientRect().left),
+        );
+        if ((painted || field) && Math.abs(inner - own.left - inset) <= 1) continue;
+        seen(element, own);
+      }
+      return least === Infinity ? null : least - edges.left;
+    };
+    for (const root of roots) {
+      const frame = frameOf(root);
+      const blocks = blocksOf(root)
+        .map((block) => ({ block, left: leftOf(block, frame) }))
+        .filter(({ left }) => left !== null);
+      if (blocks.length < 2) continue;
+      const counts = new Map();
+      for (const { left } of blocks) counts.set(Math.round(left), (counts.get(Math.round(left)) ?? 0) + 1);
+      const most = Math.max(...counts.values());
+      const edge = [...counts.entries()].filter(([, count]) => count === most).map(([left]) => left).sort((a, b) => Math.abs(a - inset) - Math.abs(b - inset))[0];
+      const reference = blocks.find(({ left }) => Math.round(left) === edge);
+      for (const { block, left } of blocks)
+        if (Math.abs(left - reference.left) > 1)
+          found.edge.push(
+            `${describe(block)} "${words(block.innerText ?? "")}" starts ${px(left)} px from the ${frame === pane ? "pane" : describe(frame)}'s edge, the column's edge, ${describe(reference.block)} "${words(reference.block.innerText ?? "")}" at ${px(reference.left)} px`,
+          );
+    }
+    // edge, within a table: a column's header and its cells start on one edge
+    const tables = everything.filter((element) => element.matches("cds-table, .cds--structured-list, table") && shown(element) && !inside(element, internals));
+    for (const table of tables) {
+      const frame = frameOf(table);
+      const rowsOf = (head) =>
+        table.matches("cds-table")
+          ? [...table.querySelectorAll(head ? "cds-table-header-row" : "cds-table-row")].map((row) => [...row.children].filter((cell) => cell.matches("cds-table-header-cell, cds-table-cell")))
+          : table.matches(".cds--structured-list")
+            ? [...table.querySelectorAll(head ? ".cds--structured-list-thead .cds--structured-list-row" : ".cds--structured-list-tbody .cds--structured-list-row")].map((row) => [...row.children])
+            : [...table.querySelectorAll(head ? "thead tr" : "tbody tr")].map((row) => [...row.cells]);
+      const [header] = rowsOf(true).filter((row) => row.some(shown));
+      if (!header) continue;
+      const body = rowsOf(false).filter((row) => row.length === header.length && row.some(shown)).slice(0, 12);
+      header.forEach((head, column) => {
+        const start = shown(head) ? leftOf(head, frame) : null;
+        if (start === null) return;
+        const lefts = body.map((row) => (shown(row[column]) ? leftOf(row[column], frame) : null)).filter((left) => left !== null);
+        const worst = lefts.reduce((far, left) => (Math.abs(left - start) > Math.abs(far - start) ? left : far), start);
+        if (Math.abs(worst - start) > 1)
+          found.edge.push(`${describe(table)} column "${words(head.textContent)}": its header starts ${px(start)} px from the ${frame === pane ? "pane" : describe(frame)}'s edge, a cell under it at ${px(worst)} px`);
+      });
+    }
+
+    // words
+    const labelled = "h1, h2, h3, h4, h5, h6, [role=heading], [class*='cds--type-heading'], [class*='cds--type-productive-heading'], th, cds-table-header-cell, .cds--structured-list-th, cds-tab, [role=tab], cds-content-switcher-item, cds-button, button, .cds--btn";
+    const checked = new Set();
+    for (const text of texts) {
+      const label = inside(text.owner, labelled) ?? (text.owner.matches(labelled) ? text.owner : null);
+      if (!label) continue;
+      const content = text.node.textContent;
+      for (const match of content.matchAll(/[\p{L}\p{N}]+/gu)) {
+        const range = document.createRange();
+        range.setStart(text.node, match.index);
+        range.setEnd(text.node, match.index + match[0].length);
+        const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0.5).map((rect) => Math.round(rect.top / 3)));
+        if (tops.size > 1) found.words.push(`"${match[0]}" breaks across lines in ${describe(label)} "${words(label.textContent)}" (${px(label.getBoundingClientRect().width)} px wide)`);
+      }
+      if (checked.has(label)) continue;
+      checked.add(label);
+      for (let at = text.owner; at && at !== parentOf(label); at = parentOf(at)) {
+        const style = getComputedStyle(at);
+        if (style.textOverflow === "ellipsis" && at.scrollWidth > at.clientWidth + 1) {
+          const whole = words(at.textContent);
+          let titled = false;
+          for (let up = at; up && !titled; up = parentOf(up)) titled = (up.getAttribute?.("title") ?? "").includes(whole.slice(0, 20)) || (up.getAttribute?.("aria-label") ?? "").includes(whole.slice(0, 20));
+          if (!titled) found.words.push(`${describe(at)} cuts "${whole}" with an ellipsis and no title`);
+        }
+      }
+    }
+
+    // rhythm: a title, then what follows it, a step of the scale apart
+    const titles = "h1, h2, h3, h4, h5, h6, [role=heading], .cds--type-heading-compact-01, .cds--type-heading-compact-02, .cds--type-heading-01, .cds--type-heading-02, .cds--type-heading-03";
+    for (const root of roots) {
+      const blocks = blocksOf(root);
+      for (let at = 0; at + 1 < blocks.length; at++) {
+        const block = blocks[at];
+        if (!(block.matches(titles) || (block.children.length === 1 && block.firstElementChild.matches(titles)))) continue;
+        const gap = blocks[at + 1].getBoundingClientRect().top - block.getBoundingClientRect().bottom;
+        if (off(gap)) found.rhythm.push(`${describe(blocks[at + 1])} follows the title "${words(block.textContent)}" ${px(gap)} px under it, off the spacing scale`);
+      }
+    }
+  }
+  for (const key of ["inset", "edge", "words", "rhythm"]) found[key] = [...new Set(found[key])];
+  return found;
+};

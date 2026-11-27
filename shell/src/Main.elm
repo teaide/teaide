@@ -162,6 +162,7 @@ type Overlay
     | Raising { goal : Protocol.GoalId, spent : Int, budget : Int, raise : Raise }
     | Halting Halt
     | Phones Devices.Offer
+    | Mapping
 
 
 {-| How the shell lays itself out: the workbench of a computer, or the Mobile arrangement of a phone or a tablet (a touch screen, or a window narrower than Carbon's md breakpoint).
@@ -222,6 +223,8 @@ type Hotkey
     | StartEditing
     | Invoke Action
     | Bound Msg
+    | Back
+    | ShowKeys
 
 
 {-| Whether a key came with Shift held.
@@ -267,6 +270,27 @@ type Field
 type Focus
     = InField
     | Elsewhere
+
+
+{-| Whether a field the key came from (a code editor's own keymap) already acted on it.
+-}
+type Handling
+    = Unhandled
+    | HandledInField
+
+
+{-| What had the keyboard when a key came: a text field, a code editor (CodeMirror's content), or nothing that types.
+-}
+type Target
+    = TextField
+    | CodeField
+    | NotTyping
+
+
+{-| Where the person was before a jump took them to code: the layout, whether the code panel showed, and the document in front.
+-}
+type alias Spot =
+    { layout : String, code : Arrange.Visibility, document : Maybe String }
 
 
 {-| Whether a key came with Command (or Control) held.
@@ -344,6 +368,7 @@ type alias Model =
     , homeTurn : Int
     , firstRun : FirstRun.Facts
     , askedLayout : String
+    , trail : List Spot
     }
 
 
@@ -915,6 +940,7 @@ main =
                   , homeTurn = 0
                   , firstRun = FirstRun.unread
                   , askedLayout = flag "layout" ""
+                  , trail = []
                   }
                 , Cmd.none
                 )
@@ -2324,6 +2350,51 @@ update msg model =
         Pressing (Summon prefix) ->
             summoned prefix model
 
+        Pressing Back ->
+            let
+                stepped =
+                    case ( model.trail, sceneOf model ) of
+                        ( spot :: rest, _ ) ->
+                            let
+                                restored =
+                                    { model | trail = rest, code = Maybe.withDefault model.code (Maybe.map (\key -> Code.select key model.code) spot.document) }
+
+                                ( switched, switching ) =
+                                    if layoutName model == spot.layout then
+                                        ( restored, Cmd.none )
+
+                                    else
+                                        acted (Widget.SwitchLayout spot.layout) restored
+
+                                ( folded, folding ) =
+                                    rearranged spot.layout [ Arrange.Toggled "code" spot.code ] switched
+                            in
+                            ( { folded | focusing = Just { id = "canvas", frames = 10 } }, Cmd.batch [ switching, folding ] )
+
+                        ( [], Just current ) ->
+                            case ( current.layout.frame.center, Chrome.dockVisibility current model.arranged "bottom", Chrome.dockVisibility current model.arranged "code" ) of
+                                ( Chrome.Canvassed _, Arrange.Shown, _ ) ->
+                                    rearranged current.layout.name [ Arrange.Toggled "bottom" Arrange.Hidden ] model
+
+                                ( Chrome.Canvassed _, Arrange.Hidden, Arrange.Shown ) ->
+                                    rearranged current.layout.name [ Arrange.Toggled "code" Arrange.Hidden ] model
+
+                                _ ->
+                                    ( model, Cmd.none )
+
+                        ( [], Nothing ) ->
+                            ( model, Cmd.none )
+            in
+            stepped
+
+        Pressing ShowKeys ->
+            case model.overlay of
+                Mapping ->
+                    ( { model | overlay = Bare }, Cmd.none )
+
+                _ ->
+                    ( { model | overlay = Mapping }, Cmd.none )
+
         Pressing (Bound bound) ->
             update bound model
 
@@ -3239,6 +3310,9 @@ centerRefs center =
         Chrome.Welcoming _ ->
             []
 
+        Chrome.Canvassed _ ->
+            []
+
         Chrome.Tiled spaces ->
             List.concatMap .refs spaces
 
@@ -3258,13 +3332,29 @@ layoutName model =
 
 rearranged : String -> List Arrange.Change -> Model -> ( Model, Cmd Msg )
 rearranged layout changes model =
-    if List.isEmpty changes then
-        ( model, Cmd.none )
+    let
+        ( shared, own ) =
+            List.partition
+                (\change ->
+                    case change of
+                        Arrange.Toggled "code" _ ->
+                            True
 
-    else
-        ( { model | arranged = List.foldl (Arrange.apply layout) model.arranged changes }
-        , send (Arrange.commit { device = model.viewer, form = model.form, layout = layout } changes)
-        )
+                        _ ->
+                            False
+                )
+                changes
+
+        applied sheet each ( done, commands ) =
+            if List.isEmpty each then
+                ( done, commands )
+
+            else
+                ( { done | arranged = List.foldl (Arrange.apply sheet) done.arranged each }
+                , send (Arrange.commit { device = model.viewer, form = model.form, layout = sheet } each) :: commands
+                )
+    in
+    Tuple.mapSecond Cmd.batch (applied layout own (applied "" shared ( model, [] )))
 
 
 rulings : Board -> Rulings
@@ -3731,14 +3821,27 @@ acted act model =
                             arranging (\current -> Chrome.toggling key current model.arranged)
 
                         Widget.OpenRef ref ->
-                            case ref of
-                                Widget.FileRef path ->
+                            case ( ref, canvasOf model ) of
+                                ( Widget.FileRef path, Just _ ) ->
+                                    jumped (OpenFile path Nothing Nothing) model
+
+                                ( Widget.LineRef path line, Just _ ) ->
+                                    jumped (OpenFile path (Just line) Nothing) model
+
+                                ( Widget.ReviewRef diff, Just _ ) ->
+                                    reviewing diff model
+
+                                ( Widget.NewestReviewRef, Just _ ) ->
+                                    Maybe.withDefault (Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\mode -> acted (Widget.SwitchLayout mode) model) (reviewMode model)))
+                                        (Maybe.map (\diff -> reviewing diff model) (List.head (List.reverse (pendingDiffs model))))
+
+                                ( Widget.FileRef path, Nothing ) ->
                                     update (OpenFile path Nothing Nothing) model
 
-                                Widget.LineRef path line ->
+                                ( Widget.LineRef path line, Nothing ) ->
                                     update (OpenFile path (Just line) Nothing) model
 
-                                Widget.ReviewRef diff ->
+                                ( Widget.ReviewRef diff, Nothing ) ->
                                     case ( model.workspace, List.filter (\( _, pending ) -> List.member (pendingKey pending) [ "diff:" ++ diff, "pull:" ++ diff ]) (List.indexedMap Tuple.pair (Board.queue model.board)) ) of
                                         ( Builtin, ( position, _ ) :: _ ) ->
                                             update (OpenQueue position) model
@@ -3746,24 +3849,24 @@ acted act model =
                                         _ ->
                                             ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
 
-                                Widget.HostedRef name ->
-                                    ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
+                                ( Widget.HostedRef name, _ ) ->
+                                    revealCode (( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none ))
 
-                                Widget.BoardRef ->
-                                    ( { model | code = Code.openDocument "board" model.code }, Cmd.none )
+                                ( Widget.BoardRef, _ ) ->
+                                    revealCode (( { model | code = Code.openDocument "board" model.code }, Cmd.none ))
 
-                                Widget.GalleryRef ->
-                                    ( { model | code = Code.openDocument "gallery" model.code }, Cmd.none )
+                                ( Widget.GalleryRef, _ ) ->
+                                    revealCode (( { model | code = Code.openDocument "gallery" model.code }, Cmd.none ))
 
-                                Widget.NewestReviewRef ->
+                                ( Widget.NewestReviewRef, Nothing ) ->
                                     Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\diff -> acted (Widget.OpenRef (Widget.ReviewRef diff)) model) (List.head (List.reverse (pendingDiffs model))))
 
-                                Widget.ProjectsRef ->
+                                ( Widget.ProjectsRef, _ ) ->
                                     let
                                         ( hosts, commands ) =
                                             Hosts.opened model.hosts
                                     in
-                                    ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
+                                    revealCode ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
 
                         Widget.OpenPalette prefix ->
                             summoned prefix model
@@ -3815,6 +3918,102 @@ acted act model =
                                 )
                                 switched
                                 entered
+
+
+canvasOf : Model -> Maybe String
+canvasOf model =
+    Maybe.andThen
+        (\current ->
+            case current.layout.frame.center of
+                Chrome.Canvassed viewId ->
+                    Just viewId
+
+                _ ->
+                    Nothing
+        )
+        (sceneOf model)
+
+
+reviewMode : Model -> Maybe String
+reviewMode model =
+    case model.workspace of
+        Packed name ->
+            Maybe.andThen Chrome.reviewMode (desktopOf name model)
+
+        Builtin ->
+            Nothing
+
+
+reviewing : String -> Model -> ( Model, Cmd Msg )
+reviewing diff model =
+    let
+        ( picked, picking ) =
+            rearranged "" [ Arrange.Picked "review" diff ] model
+    in
+    case reviewMode model of
+        Just mode ->
+            if layoutName model == mode then
+                ( picked, picking )
+
+            else
+                Tuple.mapSecond (\switching -> Cmd.batch [ picking, switching ]) (acted (Widget.SwitchLayout mode) picked)
+
+        Nothing ->
+            ( { picked | code = Code.openDocument ("review:" ++ diff) picked.code }, picking )
+
+
+revealCode : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+revealCode ( model, commands ) =
+    case canvasOf model of
+        Just _ ->
+            Tuple.mapSecond (\showing -> Cmd.batch [ commands, showing ]) (rearranged (layoutName model) [ Arrange.Toggled "code" Arrange.Shown ] model)
+
+        Nothing ->
+            ( model, commands )
+
+
+jumped : Msg -> Model -> ( Model, Cmd Msg )
+jumped opening model =
+    let
+        spot =
+            Maybe.map
+                (\current ->
+                    { layout = current.layout.name
+                    , code = Chrome.dockVisibility current model.arranged "code"
+                    , document = Code.activeDocument model.code
+                    }
+                )
+                (sceneOf model)
+
+        ( opened, commands ) =
+            update opening { model | trail = List.take 20 (Maybe.withDefault [] (Maybe.map List.singleton spot) ++ model.trail) }
+
+    in
+    revealCode ( opened, commands )
+
+
+
+canvasReview : Model -> Maybe String
+canvasReview model =
+    let
+        pending =
+            pendingDiffs model
+
+        newest =
+            List.head (List.reverse pending)
+    in
+    Maybe.withDefault newest
+        (Maybe.map
+            (\picked ->
+                if List.member picked pending then
+                    Just picked
+
+                else
+                    newest
+            )
+            (Arrange.picked "" "review" model.arranged)
+        )
+
 
 
 ruling : Rulings -> Widget.Ruling -> Html Msg
@@ -4066,15 +4265,20 @@ packView model name toasting =
                                     ]
 
                                 active =
-                                    Maybe.andThen
-                                        (\key ->
-                                            if String.startsWith "review:" key then
-                                                Just (String.dropLeft 7 key)
+                                    case layout.frame.center of
+                                        Chrome.Canvassed _ ->
+                                            canvasReview model
 
-                                            else
-                                                Nothing
-                                        )
-                                        (Code.activeDocument model.code)
+                                        _ ->
+                                            Maybe.andThen
+                                                (\key ->
+                                                    if String.startsWith "review:" key then
+                                                        Just (String.dropLeft 7 key)
+
+                                                    else
+                                                        Nothing
+                                                )
+                                                (Code.activeDocument model.code)
 
                                 counts =
                                     Code.tally model.code
@@ -4196,6 +4400,18 @@ packView model name toasting =
                                 }
                                 { editors = editing.area
                                 , opened = List.length (Code.documentKeys model.code)
+                                , diff =
+                                    Maybe.withDefault
+                                        (Html.div [ class "wb-canvas-empty", attribute "data-diff-empty" "" ]
+                                            [ Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Nothing to review yet" ]
+                                            , Html.p [ class "cds--type-body-compact-01 wb-canvas-empty-text" ] [ Html.text "When an agent finishes a change, its diff opens here, file by file, with what it checked. You accept it or ask for changes." ]
+                                            ]
+                                        )
+                                        (Maybe.map
+                                            (\key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board) } layout.name model.arranged model.board key)
+                                            (canvasReview model)
+                                        )
+                                , back = Maybe.map (\spot -> { label = "Back to " ++ spot.layout, run = Pressing Back }) (List.head model.trail)
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
                                     Maybe.map2
@@ -5673,9 +5889,19 @@ subscriptions model =
 
 hotkey : Overlay -> (Chrome.Chord -> Maybe Msg) -> Decode.Decoder Hotkey
 hotkey overlay bound =
-    Decode.map6
-        (\key tag editable held shifted alted ->
+    Decode.map7
+        (\key tag editable held shifted alted handling ->
             { key = key
+            , handling = handling
+            , target =
+                if List.member tag [ "INPUT", "TEXTAREA", "CDS-TEXT-INPUT", "CDS-SEARCH", "CDS-TEXTAREA", "CDS-NUMBER-INPUT", "CDS-COMBO-BOX", "CDS-MULTI-SELECT", "CDS-DATE-PICKER", "CDS-DATE-PICKER-INPUT" ] then
+                    TextField
+
+                else if tag == "X-EDITOR" || tag == "X-DIFF" || editable then
+                    CodeField
+
+                else
+                    NotTyping
             , alt =
                 if alted then
                     [ Chrome.Alt ]
@@ -5708,6 +5934,16 @@ hotkey overlay bound =
         (Decode.map2 (||) (Decode.oneOf [ Decode.field "metaKey" Decode.bool, Decode.succeed False ]) (Decode.oneOf [ Decode.field "ctrlKey" Decode.bool, Decode.succeed False ]))
         (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
         (Decode.oneOf [ Decode.field "altKey" Decode.bool, Decode.succeed False ])
+        (Decode.map
+            (\prevented ->
+                if prevented then
+                    HandledInField
+
+                else
+                    Unhandled
+            )
+            (Decode.oneOf [ Decode.field "defaultPrevented" Decode.bool, Decode.succeed False ])
+        )
         |> Decode.andThen
             (\press ->
                 let
@@ -5718,6 +5954,17 @@ hotkey overlay bound =
 
                             Elsewhere ->
                                 Decode.succeed chosen
+
+                    unhandled chosen =
+                        case press.handling of
+                            HandledInField ->
+                                Decode.fail "the field took it"
+
+                            Unhandled ->
+                                Decode.succeed chosen
+
+                    boundOr fallback =
+                        Maybe.withDefault (Decode.succeed fallback) (Maybe.map (\run -> Decode.succeed (Bound run)) (bound { key = String.toLower press.key, modifiers = [ Chrome.Mod ] }))
                 in
                 case ( overlay, String.toLower press.key, ( press.chord, press.shift ) ) of
                     ( Bare, "p", ( Command, Shifted ) ) ->
@@ -5751,13 +5998,42 @@ hotkey overlay bound =
                         Decode.succeed (Invoke (Arranged Code.SplitRight))
 
                     ( Bare, "1", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 1)))
+                        boundOr (Invoke (Arranged (Code.FocusGroup 1)))
 
                     ( Bare, "2", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 2)))
+                        boundOr (Invoke (Arranged (Code.FocusGroup 2)))
 
                     ( Bare, "3", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 3)))
+                        boundOr (Invoke (Arranged (Code.FocusGroup 3)))
+
+                    ( Bare, "k", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Summon "")
+
+                    ( Searching _, "k", ( Command, Unshifted ) ) ->
+                        Decode.succeed Leave
+
+                    ( Bare, "/", ( Command, _ ) ) ->
+                        unhandled ShowKeys
+
+                    ( Mapping, "/", ( Command, _ ) ) ->
+                        Decode.succeed ShowKeys
+
+                    ( Mapping, "escape", ( Plain, _ ) ) ->
+                        Decode.succeed Leave
+
+                    ( Bare, "[", ( Command, Unshifted ) ) ->
+                        unhandled Back
+
+                    ( Bare, "escape", ( Plain, Unshifted ) ) ->
+                        case press.target of
+                            TextField ->
+                                Decode.fail "a text field keeps Escape"
+
+                            CodeField ->
+                                unhandled Back
+
+                            NotTyping ->
+                                unhandled Back
 
                     ( Bare, " ", ( Plain, _ ) ) ->
                         plain (Summon "")
@@ -6384,6 +6660,70 @@ workbench model =
 
                     Phones offer ->
                         [ Devices.view { close = Pressing Leave, pair = Pair, revoke = Revoke, test = TestPush, back = OpenPhones } offer model.devices ]
+
+                    Mapping ->
+                        [ let
+                            keyMap =
+                                let
+                                    commands =
+                                        case model.workspace of
+                                            Packed name ->
+                                                Maybe.withDefault [] (Maybe.map (\desktop -> List.filter (\command -> not (String.isEmpty command.keys)) (Chrome.offered (layoutName model) desktop).commands) (desktopOf name model))
+
+                                            Builtin ->
+                                                []
+
+                                    chip keys =
+                                        Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) (String.words keys))
+
+                                    row ( title, keys ) =
+                                        Html.div [ class "wb-keymap-row" ] [ Html.span [ class "cds--type-body-compact-01 wb-keymap-title" ] [ Html.text title ], chip keys ]
+
+                                    group name rows =
+                                        if List.isEmpty rows then
+                                            Html.text ""
+
+                                        else
+                                            Html.section [ class "wb-keymap-group", attribute "data-keymap-group" name ]
+                                                (Html.h3 [ class "cds--type-label-01 wb-keymap-label" ] [ Html.text name ] :: List.map row rows)
+                                in
+                                Html.div [ class "wb-keymap-scrim", Html.Events.onClick (Pressing Leave) ]
+                                    [ Html.div
+                                        [ class "wb-keymap"
+                                        , id "keymap"
+                                        , attribute "role" "dialog"
+                                        , attribute "aria-label" "Keyboard map"
+                                        , Html.Events.stopPropagationOn "click" (Decode.succeed ( Focused, True ))
+                                        ]
+                                        [ Html.div [ class "wb-keymap-head" ]
+                                            [ Html.h2 [ class "cds--type-heading-compact-01" ] [ Html.text "Keyboard" ]
+                                            , Html.span [ class "cds--type-label-01 wb-keymap-hint" ] [ Html.text "Every key the layout offers, then the shell's own" ]
+                                            , Html.node "cds-icon-button" [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-keymap-close", Html.Events.onClick (Pressing Leave) ]
+                                                [ Widget.icon "close" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Close (Esc)" ] ]
+                                            ]
+                                        , Html.div [ class "wb-keymap-groups" ]
+                                            [ group "This layout" (List.map (\command -> ( command.title, command.keys )) commands)
+                                            , group "Everywhere"
+                                                [ ( "Search files, symbols and commands", "⌘K" )
+                                                , ( "Find a file", "⌘P" )
+                                                , ( "Run a command", "⇧⌘P" )
+                                                , ( "Give the agents a goal", "⌘I" )
+                                                , ( "Back to where you were", "Esc" )
+                                                , ( "Back, outside the editor", "⌘[" )
+                                                , ( "This map", "⌘/" )
+                                                ]
+                                            , group "In a diff"
+                                                [ ( "The type and its documentation", "Hover" )
+                                                , ( "Go to the definition", "⌘ Click" )
+                                                , ( "Peek the definition in place", "⌥ Click" )
+                                                , ( "Next and previous change", "F7 ⇧F7" )
+                                                ]
+                                            ]
+                                        ]
+                                    ]
+                          in
+                          keyMap
+                        ]
 
                     Bare ->
                         []

@@ -18,6 +18,7 @@
   start.css
   mobile.css
   first-run.css
+  canvas.css
   connect.js
   display.js
   layer.js

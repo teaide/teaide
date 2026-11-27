@@ -139,7 +139,7 @@ type Shows msg
     | Opens Ref
 
 
-{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, the Ask threads, the active editor's outline, the problems the language servers found in the open files, and the hints: the desktop's keys and the ways to open something (an empty editor's watermark; a file opened from it takes its tile over).
+{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, the Ask threads, the active editor's outline, the problems the language servers found in the open files, the hints: the desktop's keys and the ways to open something (an empty editor's watermark; a file opened from it takes its tile over), and the diff: the review the person picked, else the newest change waiting, with Accept and Ask for changes (a canvas's review mode).
 -}
 type System
     = Evidence
@@ -148,6 +148,7 @@ type System
     | Outline
     | Problems
     | Hints
+    | Diff
 
 
 {-| A named arrangement of the views.
@@ -175,11 +176,12 @@ type Shown
     | Hidden
 
 
-{-| The centre: the documents it opens the first time the person comes (the last one in front), the documents with a view of the desktop filling the centre while none is open (a start surface: the start prompt, the projects, the setup), tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them, or a start screen: groups of live tiles, each opening its thing full screen.
+{-| The centre: the documents it opens the first time the person comes (the last one in front), the documents with a view of the desktop filling the centre while none is open (a start surface: the start prompt, the projects, the setup), a canvas: a view that always fills the centre while the documents live in the code panel to its left (the dock `"code"`, hidden until the person summons it or goes to a definition), tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them, or a start screen: groups of live tiles, each opening its thing full screen.
 -}
 type Center
     = Documents (List Ref)
     | Welcome String
+    | Canvas String
     | Tiles (List Space)
     | Start (List Group)
 
@@ -280,10 +282,12 @@ type Indicator
     | Commands
 
 
-{-| What the header holds after TeaIDE's name: a menu the program fills, and the shell's own parts: the command centre (it opens the palette), the layout menu, the review queue with its count, the notification panel, and the people here. A desktop with no header items has no header: its status bar is its only bar.
+{-| What the header holds after TeaIDE's name: a menu the program fills, a switch between named layouts (the modes, each with its key and the second with the count of changes waiting), a button that summons and dismisses a dock (`"code"`, `"left"`, `"bottom"`, `"right"`), and the shell's own parts: the command centre (it opens the palette), the layout menu, the review queue with its count, the notification panel, and the people here. A desktop with no header items has no header: its status bar is its only bar.
 -}
 type HeaderItem msg
     = Menu { id : String, icon : Icon, text : String, items : List ( String, Action msg ) }
+    | Modes (List String)
+    | Summon { dock : String, icon : Icon, text : String }
     | CommandCentre
     | LayoutMenu
     | ReviewQueue

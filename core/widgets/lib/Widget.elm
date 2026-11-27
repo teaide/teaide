@@ -317,6 +317,9 @@ type Icon
     | DataIcon
     | TableIcon
     | RemoveIcon
+    | LeftPanelIcon
+    | BottomPanelIcon
+    | KeyboardIcon
 
 
 {-| What an empty state says is missing.
