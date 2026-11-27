@@ -264,7 +264,7 @@ view model =
         summary =
             case model.goals of
                 [] ->
-                    Widget.column [ Widget.label "No goal yet", Widget.muted "Open it to give the agents one." ]
+                    Widget.column [ Widget.label "No goal yet", Widget.muted "Write a goal" ]
 
                 _ ->
                     Widget.column
@@ -300,8 +300,8 @@ view model =
             (case List.head (List.reverse model.goals) of
                 Nothing ->
                     [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board"), Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads") ]
-                    , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Say what should change. Agents work on branches of their own and bring their questions and changes back to you for review; nothing lands without you." ]
-                    , Widget.composer "What should change? @ adds a file, a symbol or a problem."
+                    , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Agents work on branches of their own and bring their questions and changes back to you; nothing lands without your review." ]
+                    , Widget.composer "What should change?"
                     ]
 
                 Just latest ->

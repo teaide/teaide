@@ -179,7 +179,8 @@ Classic IDE's empty editor by `Code.workbench`, and with the goal composer every
 ### Principles
 
 1. **One primary action per screen.** The launcher's is Open a folder (Carbon primary button); the setup's is the
-   step in the way (tertiary), then Write a goal. Everything else is tertiary, ghost or a row.
+   first step in the way (Make it a repository, else Set up a model), and Write a goal once nothing is. Everything
+   else is tertiary, ghost or a row.
 2. **States in words, with an icon.** A step is done (`checkmark--filled`, `$support-success`), in the way
    (`warning--alt--filled`, `$support-warning`) or still to do (`circle-dash`, `$icon-secondary`), and says so in a
    sentence. Yellow means something blocks the person, never "nothing yet".
@@ -203,25 +204,26 @@ Classic IDE's empty editor by `Code.workbench`, and with the goal composer every
 | Top line, 48 px | TeaIDE | `heading-compact-01`, `$text-primary` |
 | Main column, `1fr` | the field; then This folder (when teaide started inside a repository), Recent | `cds-search` `lg` on `$field-01` |
 | Aside, 19 rem (below the main column under 64 rem) | Start: Open a folder (primary), Clone a repository, Connect over SSH (tertiary), their keys; Model · the active project; Machines | `cds-button` `md`, full width |
-| A recent project row, 48 px | folder icon, name over its path (front-truncated) or what waits there (`task` icon, "1 question · 2 changes to review", then the first one's title); right: agents running (`in-progress`, `$support-info`), branch (`code-01`), when (`label-01`) in fixed tracks so they align down the list | `body-compact-01`, `label-01` |
+| A recent project row, 48 px | folder icon, name over the folder it is in (`~/dev`, front-truncated) or what waits there (`task` icon, "1 question · 2 changes to review", then the first one's title); right: agents running (`in-progress`, `$support-info`), branch (`code-01`), when (`label-01`) in fixed tracks so they align down the list. The active row is `$background-selected` with the 3 px `$border-interactive` inner edge (section 7, Rows); a polite live region reads it out ("dream, ~/dev, 1 of 4") | `body-compact-01`, `label-01` |
 | First ever (no projects) | No projects yet (`heading-03`), one sentence, then How a project works here: You give a goal, They ask when the choice is yours, You review what changed | rows with 16 px icons, no tiles |
 
 The field understands what is typed: a project's name filters the list; a path (`/`, `~`, `./`) completes folders
 (Tab completes, Enter opens); a repository URL (`https://`, `git@`, `ssh://`, `file://`, `….git`) offers to clone
 it beside the latest project (the name gets -2, -3… when taken); `user@host` offers to connect over SSH. Keys:
-⌘K and ⌘P focus the field, ⌘O folder, ⇧⌘G clone, ⇧⌘S SSH, ↑↓ choose, Enter open here, ⌘Enter open in a new tab, Esc
-back. A project opened from the launcher replaces it in the same tab.
+⌘K and ⌘P focus the field, ⌘O folder, ⇧⌘G clone, ⇧⌘S SSH (each button's tooltip names its key), ↑↓ choose, Enter
+open here, ⌘Enter open in a new tab, Esc clear. A project opened from the launcher replaces it in the same tab. The
+field's placeholder names what it takes ("Project, folder, git URL or user@host"); how-to text is a hint line under it.
 
 ### Before the first goal
 
 | Preset | Where | What |
 | --- | --- | --- |
-| Classic IDE | the empty editor area | Set up *name* for agents (`heading-03`), three steps between hairlines (Repository, Model, First goal), Suggested goals from this repository, three key hints |
-| Classic IDE | the agent pane | Give the agents a goal, one sentence, the composer; beside Send, No model yet · Set up a model when that is so |
+| Classic IDE | the empty editor area | Set up *name* for agents (`heading-03`), three steps between hairlines (Repository, Model, First goal), From this repository, four key hints (⌘I first); the repository and the model are said here only |
+| Classic IDE | the agent pane | Give the agents a goal, one sentence, the composer ("What should change?") |
 | Tiling WM, Live tiles, built-in screens | the goal composer | the repository step above the field, the model beside Send, the suggestions under it |
 | Tiling WM | the first workspace's keys tile | Find a file, Run a command, Give the agents a goal, then the leader once and the keys after it |
 | Live tiles | the start screen | faces in words for an empty project |
-| Phone (Mobile arrangement) | the inbox | Give the agents a goal, with Start a goal as the primary button |
+| Phone (Mobile arrangement) | the inbox, then the compose screen | Give the agents a goal, with Start a goal as the primary button; on the compose screen, why a goal would wait (a low-contrast inline notification) |
 
 Keys: ⌘I gives the agent pane's composer the keyboard from anywhere (VS Code's and Cursor's chat key); the empty
 editor lists ⌘I, ⌘P, ⇧⌘P, ⇧⌘F, ⌘T. The review panel before anything waits says what will: each change as a diff,
@@ -265,7 +267,10 @@ Nothing loops; loading is Carbon's skeleton (the recent list) or inline loading 
 - Name the action, sentence case: Open a folder, Clone a repository, Connect over SSH, Make it a repository, Make the
   first commit, Set up a model, Write a goal. No slogans, no "AI", no exclamation marks.
 - Say what will come before it comes: "When agents finish a change, it waits here as a diff…".
-- A wait is a reason, not an error: "Your goal waits here until a model is set up."
+- A wait is a reason, not an error: a goal sent too early stays in the field under a low-contrast info notification,
+  "Not sent yet · Your goal waits here until a model is set up."
+- Set up a model unfolds next to the setup (focus moves to it; the control carries `aria-expanded`): the two
+  `.teaide/model.json` lines with Carbon copy buttons, and whether `ANTHROPIC_API_KEY` is set where TeaIDE runs.
 - Numbers only when they are not zero; counts carry their noun ("1 question · 2 changes to review").
 
 ### The model hook

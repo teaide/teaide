@@ -352,7 +352,15 @@ label item =
             path
 
         Lines lines ->
-            lines.path ++ ":" ++ String.fromInt lines.first ++ "–" ++ String.fromInt lines.last
+            lines.path
+                ++ ":"
+                ++ String.fromInt lines.first
+                ++ (if lines.last == lines.first then
+                        ""
+
+                    else
+                        "–" ++ String.fromInt lines.last
+                   )
 
         Selection selection ->
             spanned selection.path selection.first selection.last

@@ -1,4 +1,4 @@
-module FirstRun exposing (Facts, Msg(..), Placement(..), Source(..), Started(..), Suggestion, answered, blocked, checklist, explain, fold, held, opened, readyBar, refresh, repositoryBlock, suggestionsBlock, unread)
+module FirstRun exposing (Facts, Msg(..), Placement(..), Source(..), Started(..), Suggestion, answered, blocked, checklist, draftOf, explain, fold, held, opened, readyBar, refresh, repositoryBlock, suggestionsBlock, unread)
 
 {-| What comes before a project's first goal: its repository, the model its agents use, the goals its repository suggests.
 -}
@@ -77,8 +77,17 @@ type Placement
     | InComposer
 
 
+{-| Whether TeaIDE's environment holds an Anthropic key, as node.here reads ANTHROPIC_API_KEY.
+-}
+type Environment
+    = KeyUnread
+    | KeyInEnvironment
+    | NoKeyInEnvironment
+
+
 type alias Facts =
     { name : String
+    , environment : Environment
     , repository : Repository
     , model : Maybe ModelSetup.Setup
     , suggestions : List Suggestion
@@ -98,7 +107,7 @@ type Msg
 
 unread : Facts
 unread =
-    { name = "", repository = Unread, model = Nothing, suggestions = [], explaining = Folded, hold = Free, initializing = NotTried }
+    { name = "", environment = KeyUnread, repository = Unread, model = Nothing, suggestions = [], explaining = Folded, hold = Free, initializing = NotTried }
 
 
 call : String -> String -> Command
@@ -170,7 +179,7 @@ answered key outcome facts =
         ( "here", Ok value ) ->
             let
                 read =
-                    Decode.map3 (\name found setup -> { name = name, repository = found, model = setup })
+                    Decode.map4 (\name found setup environment -> { name = name, repository = found, model = setup, environment = environment })
                         (Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed "" ])
                         (Decode.field "repository"
                             (Decode.oneOf
@@ -182,12 +191,25 @@ answered key outcome facts =
                             )
                         )
                         (Decode.field "model" ModelSetup.decoder)
+                        (Decode.oneOf
+                            [ Decode.at [ "environment", "anthropic_key" ] Decode.string
+                                |> Decode.map
+                                    (\state ->
+                                        if state == "present" then
+                                            KeyInEnvironment
+
+                                        else
+                                            NoKeyInEnvironment
+                                    )
+                            , Decode.succeed KeyUnread
+                            ]
+                        )
             in
             case Decode.decodeValue read value of
                 Ok found ->
                     let
                         next =
-                            { facts | name = found.name, repository = found.repository, model = Just found.model }
+                            { facts | name = found.name, repository = found.repository, model = Just found.model, environment = found.environment }
                     in
                     ( { next
                         | hold =
@@ -278,22 +300,40 @@ refusal facts =
 
 explanation : (Msg -> msg) -> Facts -> List (Html msg)
 explanation wrap facts =
+    let
+        option title snippet =
+            [ Html.dt [ class "cds--type-label-01" ] [ Html.text title ]
+            , Html.dd [ class "fr-snippet" ]
+                [ Html.code [ class "cds--type-code-01" ] [ Html.text snippet ]
+                , Html.node "cds-copy-button" [ attribute "feedback" "Copied", attribute "button-label" "Copy" ] [ Html.text snippet ]
+                ]
+            ]
+    in
     case facts.explaining of
         Unfolded ->
-            [ Html.div [ class "fr-explain", attribute "role" "region", attribute "aria-label" "Setting up a model" ]
+            [ Html.div [ class "fr-explain", id "fr-explain", attribute "role" "region", attribute "aria-label" "Setting up a model", attribute "tabindex" "-1" ]
                 [ Html.div [ class "fr-explain-head" ]
                     [ Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Set up a model" ]
                     , Html.node "cds-icon-button"
                         [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "left", Html.Events.onClick (wrap FoldExplanation) ]
                         [ Widget.icon "close" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Close" ] ]
                     ]
-                , Html.p [ class "cds--type-body-compact-01 fr-explain-body" ] [ Html.text "The project's .teaide/model.json names the model its agents use. Write one of these into it; TeaIDE reads it within seconds." ]
+                , Html.p [ class "cds--type-body-compact-01 fr-explain-body" ] [ Html.text "The project's .teaide/model.json names the model its agents use. Save one of these as that file; TeaIDE reads it within seconds." ]
                 , Html.dl [ class "fr-explain-list" ]
-                    [ Html.dt [ class "cds--type-label-01" ] [ Html.text "Claude, with your Anthropic key in ANTHROPIC_API_KEY" ]
-                    , Html.dd [ class "cds--type-code-01" ] [ Html.text "{\"provider\": \"anthropic\",\n \"model\": \"claude-opus-5-5\"}" ]
-                    , Html.dt [ class "cds--type-label-01" ] [ Html.text "A program on this machine that reads the prompt on stdin" ]
-                    , Html.dd [ class "cds--type-code-01" ] [ Html.text "{\"provider\": \"command\",\n \"command\": \"claude\", \"args\": [\"-p\"]}" ]
-                    ]
+                    (option
+                        (case facts.environment of
+                            KeyInEnvironment ->
+                                "Claude: ANTHROPIC_API_KEY is set where TeaIDE runs"
+
+                            NoKeyInEnvironment ->
+                                "Claude: needs ANTHROPIC_API_KEY where TeaIDE runs; it is not set now"
+
+                            KeyUnread ->
+                                "Claude, with your key in ANTHROPIC_API_KEY"
+                        )
+                        "{\"provider\": \"anthropic\", \"model\": \"claude-opus-5-5\"}"
+                        ++ option "A program on this machine that reads the prompt on stdin" "{\"provider\": \"command\", \"command\": \"claude\", \"args\": [\"-p\"]}"
+                    )
                 ]
             ]
 
@@ -301,20 +341,22 @@ explanation wrap facts =
             []
 
 
-suggestionRows : (Msg -> msg) -> String -> Facts -> List (Html msg)
-suggestionRows wrap title facts =
+draftOf : Suggestion -> String
+draftOf suggestion =
+    case suggestion.source of
+        Marker _ ->
+            Maybe.withDefault suggestion.goal (List.head (String.split " (" suggestion.goal))
+
+        Failing _ ->
+            suggestion.goal
+
+        Issue _ ->
+            suggestion.goal
+
+
+suggestionRows : (Msg -> msg) -> Facts -> List (Html msg)
+suggestionRows wrap facts =
     let
-        said suggestion =
-            case suggestion.source of
-                Marker _ ->
-                    Maybe.withDefault suggestion.goal (List.head (String.split " (" suggestion.goal))
-
-                Failing _ ->
-                    suggestion.goal
-
-                Issue _ ->
-                    suggestion.goal
-
         whereFrom source =
             case source of
                 Marker marker ->
@@ -331,13 +373,13 @@ suggestionRows wrap title facts =
             []
 
         found ->
-            [ Html.div [ class "fr-suggestions", attribute "role" "group", attribute "aria-label" title ]
-                (Html.p [ class "fr-suggestions-label cds--type-label-01" ] [ Html.text title ]
+            [ Html.div [ class "fr-suggestions", attribute "role" "group", attribute "aria-label" "Goals this repository suggests" ]
+                (Html.p [ class "fr-suggestions-label cds--type-label-01" ] [ Html.text "From this repository" ]
                     :: List.map
                         (\suggestion ->
                             Html.button
                                 [ class "fr-suggestion", attribute "type" "button", Html.Events.onClick (wrap (UseSuggestion suggestion)) ]
-                                [ Html.span [ class "fr-suggestion-text cds--type-body-compact-01" ] [ Html.text (said suggestion) ]
+                                [ Html.span [ class "fr-suggestion-text cds--type-body-compact-01" ] [ Html.text (draftOf suggestion) ]
                                 , Html.span [ class "fr-suggestion-source cds--type-code-01" ] [ Html.text (whereFrom suggestion.source) ]
                                 ]
                         )
@@ -363,17 +405,32 @@ repositoryBlock wrap placement facts =
             []
 
 
-readyBar : (Msg -> msg) -> Facts -> List (Html msg)
-readyBar wrap facts =
-    case Maybe.andThen ModelSetup.blocker facts.model of
-        Just reason ->
+readyBar : (Msg -> msg) -> Placement -> Facts -> List (Html msg)
+readyBar wrap placement facts =
+    case ( placement, Maybe.andThen ModelSetup.blocker facts.model ) of
+        ( InComposer, Just reason ) ->
             [ Html.span [ class "fr-model cds--type-label-01" ]
                 [ Html.span [ class "fr-model-reason" ] [ Html.text reason ]
-                , Html.button [ class "fr-link cds--type-label-01", attribute "type" "button", id "fr-set-up", Html.Events.onClick (wrap SetUpModel) ] [ Html.text "Set up a model" ]
+                , Html.button
+                    [ class "fr-link cds--type-label-01"
+                    , attribute "type" "button"
+                    , id "fr-set-up"
+                    , attribute "aria-controls" "fr-explain"
+                    , attribute "aria-expanded"
+                        (case facts.explaining of
+                            Unfolded ->
+                                "true"
+
+                            Folded ->
+                                "false"
+                        )
+                    , Html.Events.onClick (wrap SetUpModel)
+                    ]
+                    [ Html.text "Set up a model" ]
                 ]
             ]
 
-        Nothing ->
+        _ ->
             []
 
 
@@ -381,7 +438,17 @@ suggestionsBlock : (Msg -> msg) -> Placement -> Started -> String -> Facts -> Li
 suggestionsBlock wrap placement started draft facts =
     (case facts.hold of
         Held reason ->
-            [ Html.p [ class "fr-held cds--type-label-01", attribute "role" "status" ] [ Html.text reason ] ]
+            [ Html.node "cds-inline-notification"
+                [ class "fr-held"
+                , attribute "kind" "info"
+                , attribute "low-contrast" ""
+                , attribute "hide-close-button" ""
+                , attribute "title" "Not sent yet"
+                , attribute "subtitle" reason
+                , attribute "role" "status"
+                ]
+                []
+            ]
 
         Free ->
             []
@@ -391,7 +458,7 @@ suggestionsBlock wrap placement started draft facts =
                     explanation wrap facts
                         ++ (case ( started, String.isEmpty (String.trim draft) ) of
                                 ( NoGoalYet, True ) ->
-                                    suggestionRows wrap "From this repository" facts
+                                    suggestionRows wrap facts
 
                                 _ ->
                                     []
@@ -433,6 +500,17 @@ checklist wrap facts =
         button kind label message extra =
             [ Html.node "cds-button" ([ attribute "kind" kind, attribute "size" "sm", Html.Events.onClick (wrap message) ] ++ extra) [ Html.text label ] ]
 
+        ( repositoryKind, modelKind, goalKind ) =
+            case ( repositoryAsk facts, Maybe.andThen ModelSetup.blocker facts.model ) of
+                ( Just _, _ ) ->
+                    ( "primary", "tertiary", "ghost" )
+
+                ( Nothing, Just _ ) ->
+                    ( "tertiary", "primary", "ghost" )
+
+                ( Nothing, Nothing ) ->
+                    ( "tertiary", "tertiary", "primary" )
+
         repository =
             case ( facts.repository, repositoryAsk facts ) of
                 ( Unread, _ ) ->
@@ -445,7 +523,7 @@ checklist wrap facts =
                     step Done "Repository" ("At commit " ++ commit ++ "; agents branch from here.") []
 
                 ( _, Just ask ) ->
-                    step InTheWay "Repository" ask.title (button "tertiary" ask.action InitRepository [ id "fr-init" ])
+                    step InTheWay ask.title ask.body (button repositoryKind ask.action InitRepository [ id "fr-init" ])
 
                 ( _, Nothing ) ->
                     step Reading "Repository" "" []
@@ -457,14 +535,31 @@ checklist wrap facts =
 
                 Just setup ->
                     case ModelSetup.blocker setup of
-                        Just reason ->
-                            step InTheWay "Model" (reason ++ ". " ++ ModelSetup.detail setup) (button "tertiary" "Set up a model" SetUpModel [ id "fr-set-up-step" ])
+                        Just _ ->
+                            step InTheWay
+                                "Model"
+                                (ModelSetup.detail setup)
+                                (button modelKind
+                                    "Set up a model"
+                                    SetUpModel
+                                    [ id "fr-set-up-step"
+                                    , attribute "aria-controls" "fr-explain"
+                                    , attribute "aria-expanded"
+                                        (case facts.explaining of
+                                            Unfolded ->
+                                                "true"
+
+                                            Folded ->
+                                                "false"
+                                        )
+                                    ]
+                                )
 
                         Nothing ->
-                            step Done "Model" (ModelSetup.name setup ++ ". " ++ ModelSetup.detail setup) []
+                            step Done "Model" (String.join " " (List.filter (not << String.isEmpty) [ ModelSetup.name setup ++ ".", ModelSetup.detail setup ])) []
 
         goal =
-            step ToDo "First goal" "Say what should change; the change comes back to you as a diff to review." (button "ghost" "Write a goal" WriteGoal [ id "fr-write-goal", attribute "title" "Give the agents a goal (⌘I)" ])
+            step ToDo "First goal" "Say what should change; the change comes back to you as a diff to review." (button goalKind "Write a goal" WriteGoal [ id "fr-write-goal", attribute "title" "Write a goal (⌘I)" ])
     in
     Html.div [ class "fr-setup", attribute "data-setup" "" ]
         ([ Html.h2 [ class "fr-setup-title cds--type-heading-03" ]
@@ -480,11 +575,11 @@ checklist wrap facts =
          ]
             ++ refusal facts
             ++ explanation wrap facts
-            ++ suggestionRows wrap "Suggested goals, from this repository" facts
+            ++ suggestionRows wrap facts
             ++ [ Html.p [ class "fr-setup-keys cds--type-label-01" ]
                     (List.concatMap
                         (\( keys, text ) -> [ Html.span [ class "fr-setup-key" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys ++ [ Html.text text ]) ])
-                        [ ( [ "⌘", "P" ], "Find a file" ), ( [ "⇧", "⌘", "P" ], "Run a command" ), ( [ "⇧", "⌘", "F" ], "Find in files" ) ]
+                        [ ( [ "⌘", "I" ], "Write a goal" ), ( [ "⌘", "P" ], "Find a file" ), ( [ "⇧", "⌘", "P" ], "Run a command" ), ( [ "⇧", "⌘", "F" ], "Find in files" ) ]
                     )
                ]
         )

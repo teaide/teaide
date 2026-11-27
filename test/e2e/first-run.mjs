@@ -162,11 +162,20 @@ try {
   const project = core([alpha]);
   const projectUrl = await address(project);
   const repositoryText = [readFileSync(join(alpha, "src/sort.js"), "utf8"), readFileSync(join(alpha, "src/parse.ml"), "utf8"), readFileSync(join(alpha, "docs/notes.md"), "utf8")].join("\n");
+  for (const theme of ["g100", "g10"]) {
+    const phone = await opened(projectUrl, { theme, viewport: { width: 390, height: 844 }, mobile: true, query: { arrangement: "mobile" } });
+    check(`${theme}: a phone's inbox asks for the first goal`, await settled(phone, () => document.querySelector('clabs-empty-state[title="Give the agents a goal"]') && document.querySelector("#mobile-empty-compose"), null, 60000));
+    await shot(phone, `phone-${theme}`);
+    await phone.locator("#mobile-empty-compose").click();
+    check(`${theme}: the phone's compose screen says a goal would wait, and why`, await settled(phone, () => /Your goal waits here until/.test(document.querySelector(".mobile-waits")?.getAttribute("subtitle") ?? ""), null, 15000));
+    await shot(phone, `phone-compose-${theme}`);
+    await phone.context().close();
+  }
   for (const theme of ["g10", "g100"]) {
     const page = await opened(projectUrl, { theme });
     check(`${theme}: the empty editor shows the setup before the first goal`, await settled(page, () => document.querySelector("[data-setup] .fr-steps"), null, 120000));
     check(`${theme}: the repository step is done, on its branch`, await settled(page, () => /On main/.test(document.querySelector(".fr-step--done")?.textContent ?? "")));
-    check(`${theme}: the model step waits for a model`, await settled(page, () => /No model yet/.test(document.querySelector(".fr-step--blocked")?.textContent ?? "")));
+    check(`${theme}: the model step waits for a model, with Set up a model as the one primary action`, await settled(page, () => /Model/.test(document.querySelector(".fr-step--blocked")?.textContent ?? "") && /need a model/.test(document.querySelector(".fr-step--blocked")?.textContent ?? "") && document.querySelector("#fr-set-up-step")?.getAttribute("kind") === "primary"));
     check(`${theme}: suggestions come from the repository`, await settled(page, () => document.querySelectorAll("[data-setup] .fr-suggestion").length >= 2, null, 30000));
     const offered = await page.evaluate(() => [...document.querySelectorAll("[data-setup] .fr-suggestion")].map((row) => ({ text: row.querySelector(".fr-suggestion-text").textContent, source: row.querySelector(".fr-suggestion-source").textContent })));
     check(`${theme}: every suggestion is text the repository holds, with where it is`, offered.length <= 3 && offered.every((found) => repositoryText.includes(found.text.replace(/…$/, "")) && / · .+:\d+$/.test(found.source)), JSON.stringify(offered));
@@ -180,7 +189,7 @@ try {
     await page.locator("[data-setup] .fr-suggestion").first().click();
     check("a suggestion fills the composer and gives it the keyboard", await settled(page, (first) => document.querySelector("#pack-composer")?.value.includes(first) && document.activeElement?.closest?.("#pack-composer"), offered[0].text.replace(/…$/, "")));
     await page.keyboard.press("Enter");
-    check("a goal sent with no model waits in the composer with the reason", await settled(page, () => /until a model is set up/.test(document.querySelector(".fr-held")?.textContent ?? "") && document.querySelector("#pack-composer")?.value.length > 0));
+    check("a goal sent with no model waits in the composer with the reason", await settled(page, () => /until a model is set up/.test(document.querySelector(".fr-held")?.getAttribute("subtitle") ?? "") && document.querySelector("#pack-composer")?.value.length > 0));
     await page.locator("#fr-set-up-step").click();
     check("Set up a model says how", await settled(page, () => /model\.json/.test(document.querySelector(".fr-explain")?.textContent ?? "")));
     await shot(page, "classic-held");
@@ -205,12 +214,6 @@ try {
       await shot(page, `${workspace}-${theme}`);
       await page.context().close();
     }
-  for (const theme of ["g100", "g10"]) {
-    const phone = await opened(projectUrl, { theme, viewport: { width: 390, height: 844 }, mobile: true, query: { arrangement: "mobile" } });
-    check(`${theme}: a phone's inbox asks for the first goal`, await settled(phone, () => document.querySelector('clabs-empty-state[title="Give the agents a goal"]') && document.querySelector("#mobile-empty-compose"), null, 60000));
-    await shot(phone, `phone-${theme}`);
-    await phone.context().close();
-  }
 
   // A folder that is no git repository yet
   const folder = core([plain]);

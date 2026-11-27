@@ -127,7 +127,13 @@ face context key size =
 
                 Chrome.ProblemsView ->
                     { title = each.title
-                    , icon = icon
+                    , icon =
+                        case ( context.problems.errors, context.problems.warnings ) of
+                            ( 0, 0 ) ->
+                                "checkmark"
+
+                            _ ->
+                                icon
                     , tone = Start.Blue
                     , inner =
                         inner icon
@@ -205,7 +211,7 @@ face context key size =
                     }
 
                 Nothing ->
-                    { title = title, icon = icon, tone = tone, inner = inner icon counted [ [ note ("No widget named " ++ name) ] ], live = [] }
+                    { title = title, icon = icon, tone = tone, inner = inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ], live = [] }
 
         goals =
             List.reverse context.board.goals
@@ -316,7 +322,7 @@ face context key size =
                     (positive (List.foldl (\row sum -> sum + unread context.seen row) 0 context.threads))
                     (case context.threads of
                         [] ->
-                            [ [ heading "No threads yet", note "Ask about the code" ] ]
+                            [ [ heading "No threads yet", note "Ask the agents" ] ]
 
                         _ ->
                             [ figure (String.fromInt (List.length context.threads)) "threads", note (String.fromInt (List.length fresh) ++ " with news") ]

@@ -107,6 +107,7 @@ type alias Context msg =
     , device : Maybe { name : String, pushing : Phone.Pushing }
     , pages : List { id : String, title : String }
     , drawn : Html msg
+    , waits : Maybe String
     , actions : Actions msg
     }
 
@@ -1359,7 +1360,12 @@ compose ctx =
                ]
         )
     , bar
-        [ Html.div [ class "mobile-bar-row" ]
+        [ Maybe.withDefault (Html.text "")
+            (Maybe.map
+                (\reason -> Html.node "cds-inline-notification" [ class "mobile-waits", attribute "kind" "info", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "Not sent yet", attribute "subtitle" reason ] [])
+                ctx.waits
+            )
+        , Html.div [ class "mobile-bar-row" ]
             [ button "primary"
                 (case mode of
                     GoalMode ->

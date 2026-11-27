@@ -1493,7 +1493,7 @@ view handlers parts arrangement current desktop =
                     lifted widget
 
                 Named name ->
-                    Maybe.withDefault ( [], Widget.Notification { kind = Widget.Info, title = "No widget named " ++ name, subtitle = "Put widgets/" ++ name ++ ".elm in the project, or change the pack." } )
+                    Maybe.withDefault ( [], Widget.Skeleton 4 )
                         (Maybe.map lifted (parts.widget name))
 
                 Evidence ->

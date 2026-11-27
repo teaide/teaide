@@ -826,7 +826,7 @@ view model =
         rowLabel item =
             case item of
                 OpenRecent project ->
-                    ( project.name, shown model project.path )
+                    ( project.name, shown model (String.dropRight 1 (folderOf project.path)) )
 
                 OpenStartedIn path ->
                     ( "Open " ++ leaf path, shown model path )
@@ -835,7 +835,7 @@ view model =
                     ( beginLabel asking, "" )
 
                 OpenFolder path ->
-                    ( leaf path, shown model path )
+                    ( leaf path, "" )
 
                 CloneFrom url folder ->
                     ( "Clone " ++ url, "into " ++ shown model folder )
@@ -857,7 +857,7 @@ view model =
         placeholder =
             case model.asking of
                 Anything ->
-                    "Open a project, or paste a folder, a repository URL or user@host"
+                    "Project, folder, git URL or user@host"
 
                 AFolder ->
                     "A folder to open, such as ~/dev/project"
@@ -1323,8 +1323,6 @@ view model =
                 , action "primary" "Open a folder" "folder--open" AFolder "⌘O" "folder"
                 , action "tertiary" "Clone a repository" "download" ARepository "⇧⌘G" "clone"
                 , action "tertiary" "Connect over SSH" "virtual-machine" AHost "⇧⌘S" "connect"
-                , Html.p [ class "hm-start-keys cds--type-label-01" ]
-                    [ legend [ "⌘", "O" ] "folder", legend [ "⇧", "⌘", "G" ] "clone", legend [ "⇧", "⌘", "S" ] "SSH" ]
                 ]
 
         machines =
@@ -1415,7 +1413,16 @@ view model =
                         ++ hint
                         ++ status
                         ++ firstEver
-                        ++ [ Html.div [ class "hm-list", attribute "role" "listbox", attribute "aria-label" "Projects and actions" ] (loading ++ sections ++ nothing) ]
+                        ++ [ Html.div [ class "hm-list", attribute "role" "listbox", attribute "aria-label" "Projects and actions" ] (loading ++ sections ++ nothing)
+                   , Html.p [ class "hm-announce", attribute "aria-live" "polite" ]
+                        [ Html.text
+                            (Maybe.withDefault ""
+                                (Maybe.map (\item -> String.join ", " (List.filter (not << String.isEmpty) [ Tuple.first (rowLabel item), Tuple.second (rowLabel item) ]) ++ ", " ++ String.fromInt (model.active + 1) ++ " of " ++ String.fromInt (List.length (items model)))
+                                    (activeItem model)
+                                )
+                            )
+                        ]
+                   ]
                         ++ (case items model of
                                 [] ->
                                     []
@@ -1425,7 +1432,7 @@ view model =
                                         [ legend [ "↑", "↓" ] "choose"
                                         , legend [ "↵" ] "open"
                                         , legend [ "⌘", "↵" ] "in a new tab"
-                                        , legend [ "esc" ] "back"
+                                        , legend [ "esc" ] "clear"
                                         ]
                                     ]
                            )

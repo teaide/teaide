@@ -132,7 +132,7 @@ detail setup =
                     "A program on this machine answers; no key is needed."
 
                 ( Anthropic _, Present variable ) ->
-                    "The key comes from " ++ variable ++ "."
+                    "Its key comes from " ++ variable ++ "."
 
                 ( Anthropic _, Missing variable ) ->
                     variable ++ " is not set, so agents cannot start."
@@ -144,4 +144,4 @@ detail setup =
             "Agents need a model before they can start."
 
         Unreadable reason ->
-            ".teaide/model.json: " ++ reason
+            ".teaide/model.json has an error: " ++ reason

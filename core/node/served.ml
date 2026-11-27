@@ -173,6 +173,12 @@ let host hub ~project ~room =
                 ("daemon", `Bool (Option.is_some socket));
                 ("repository", Recent.branch_to_json checkout.branch);
                 ("model", Model_status.to_json (Model_status.read ~project:root));
+                ( "environment",
+                  `Assoc
+                    [
+                      ( "anthropic_key",
+                        `String (match Sys.getenv_opt "ANTHROPIC_API_KEY" with Some value when value <> "" -> "present" | Some _ | None -> "missing") );
+                    ] );
               ]));
       tool "recent"
         "The projects this machine's daemon knows, most recently worked on first: folder, branch, when TeaIDE last wrote its log, \

@@ -2242,7 +2242,7 @@ update msg model =
             case message of
                 FirstRun.UseSuggestion suggestion ->
                     ( { model
-                        | draft = suggestion.goal
+                        | draft = FirstRun.draftOf suggestion
                         , composer =
                             case suggestion.source of
                                 FirstRun.Marker marker ->
@@ -3152,7 +3152,7 @@ composing reads =
                                     [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
                                  , Html.span [ class "wb-spacer" ] []
                                  ]
-                                    ++ FirstRun.readyBar FromFirstRun reads.firstRun
+                                    ++ FirstRun.readyBar FromFirstRun reads.placement reads.firstRun
                                     ++ [ Html.node "cds-icon-button"
                                             [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", attribute "id" "pack-send", Html.Events.onClick Submitted ]
                                             [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
@@ -5048,7 +5048,7 @@ firstRunDid ( facts, commands ) model =
 
 setUpModel : Model -> ( Model, Cmd Msg )
 setUpModel model =
-    ( { model | firstRun = FirstRun.explain model.firstRun }, Cmd.none )
+    ( { model | firstRun = FirstRun.explain model.firstRun, focusing = Just { id = "fr-explain", frames = 10 } }, Cmd.none )
 
 
 browse : Int -> Model -> Model
@@ -5870,6 +5870,7 @@ workbench model =
                         _ ->
                             Nothing
                 , pages = List.map (\page -> { id = widgetIdToString page.id, title = page.title }) pages
+                , waits = FirstRun.blocked model.firstRun
                 , drawn =
                     case model.mobile.screen of
                         Mobile.Widgets ->
