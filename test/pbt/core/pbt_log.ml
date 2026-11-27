@@ -146,7 +146,9 @@ let () =
           let dir, log = opened () in
           List.iter (fun body -> ignore (Log.append log ~session body)) bodies;
           let hub = Integration.Hub.start ~project:dir ~path:[] in
-          ignore (Agents.create log ~session ~project:dir ~hub);
+          let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
+          let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
+          ignore (Agents.create log ~session ~project:dir ~hub ~skills ~studio);
           let after = Log.since log 0 in
           let ends_of key =
             List.filter_map
@@ -170,7 +172,7 @@ let () =
               after
           in
           let reopened = Result.get_ok (Log.open_ ~dir) in
-          ignore (Agents.create reopened ~session ~project:dir ~hub);
+          ignore (Agents.create reopened ~session ~project:dir ~hub ~skills ~studio);
           List.for_all (fun goal -> List.length (ends_of (`Goal goal)) = 1) launched
           && List.for_all
                (fun (agent, goal) ->

@@ -62,7 +62,7 @@ let problem (problem : Protocol.problem) =
   | `Assoc (("tag", tag) :: fields) -> `Assoc (("code", tag) :: fields)
   | other -> failed "refused" [ ("problem", other) ]
 
-let host log ~session ~project agents converse ~owner hub =
+let host log ~session ~project ~skills agents converse ~owner hub =
   let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources (Log.since log 0))) in
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let number key arguments =
@@ -519,6 +519,95 @@ let host log ~session ~project agents converse ~owner hub =
         Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments -> setting arguments Set_deleted);
       tool "export" "A thread as a Markdown document." Integration.Client.Reads [ thread_id ] [ "thread" ] (fun arguments ->
           needed "thread" arguments (fun thread -> Lwt.return (Result.map_error problem (Converse.exported converse (Conversation_id thread)))));
+      tool "skills" "Every skill agents can read: its name, description, where it comes from and its files; the skills a later place hides; folders that are not skills and why."
+        Integration.Client.Reads [] [] (fun _ ->
+          let catalog = Skills.Catalog.discover skills in
+          let described (skill : Skills.Skill.t) =
+            [ ("name", `String (Skills.Skill.name skill)); ("source", `String (Skills.Skill.Source.to_string skill.source)) ]
+          in
+          Lwt.return_ok
+            (`Assoc
+              [
+                ( "skills",
+                  `List
+                    (List.map
+                       (fun (skill : Skills.Skill.t) ->
+                         `Assoc
+                           (described skill
+                           @ [
+                               ("description", `String skill.manifest.description);
+                               ("globs", `List (List.map (fun glob -> `String (Assist.Glob.text glob)) skill.manifest.globs));
+                               ("files", `List (List.map (fun path -> `String path) (Skills.Skill.files skill)));
+                             ]))
+                       (Skills.Catalog.skills catalog)) );
+                ("hidden", `List (List.map (fun skill -> `Assoc (described skill)) (Skills.Catalog.hidden catalog)));
+                ( "rejected",
+                  `List
+                    (List.map
+                       (fun (rejected : Skills.Catalog.rejected) ->
+                         `Assoc
+                           [
+                             ("source", `String (Skills.Skill.Source.to_string rejected.source));
+                             ("folder", `String (Filename.basename rejected.folder));
+                             ( "error",
+                               `String
+                                 (match rejected.error with
+                                 | Unreadable _ -> "no readable SKILL.md"
+                                 | Misnamed { folder; name } -> Printf.sprintf "the folder %s holds the skill %s; name them alike" folder name
+                                 | Invalid No_front_matter -> "SKILL.md does not start with a --- line"
+                                 | Invalid Unterminated -> "no --- line closes the front matter"
+                                 | Invalid (Not_a_key line) -> "a front matter line is not key: value: " ^ line
+                                 | Invalid (Repeated key) -> "the key " ^ key ^ " is given twice"
+                                 | Invalid (Missing key) -> "the front matter has no " ^ key
+                                 | Invalid (Bad_name name) -> "the name " ^ name ^ " is not lowercase words joined by hyphens, at most 64 characters"
+                                 | Invalid (Long_description bytes) -> Printf.sprintf "the description is %d bytes, more than 1024" bytes
+                                 | Invalid (Bad_glob glob) -> "the glob " ^ glob ^ " does not parse") );
+                           ])
+                       (Skills.Catalog.rejected catalog)) );
+              ]));
+      tool "skill" "One skill to read before the work it describes: its SKILL.md text and the files beside it, which skill_file reads."
+        Integration.Client.Reads
+        [ ("name", Text, "The skill's name, such as carbon-design.") ]
+        [ "name" ]
+        (fun arguments ->
+          needed "name" arguments (fun name ->
+              let catalog = Skills.Catalog.discover skills in
+              Lwt.return
+                (Option.fold
+                   ~none:(Error (failed "unknown_skill" [ ("name", `String name); ("known", `List (List.map (fun skill -> `String (Skills.Skill.name skill)) (Skills.Catalog.skills catalog))) ]))
+                   ~some:(fun (skill : Skills.Skill.t) ->
+                     Ok
+                       (`Assoc
+                         [
+                           ("name", `String name);
+                           ("source", `String (Skills.Skill.Source.to_string skill.source));
+                           ("description", `String skill.manifest.description);
+                           ("text", `String skill.body);
+                           ("files", `List (List.map (fun path -> `String path) (Skills.Skill.files skill)));
+                         ]))
+                   (Skills.Catalog.find catalog name))));
+      tool "skill_file" "A file of a skill, by its path inside the skill's folder, such as reference/tokens.md. Text only; nothing outside the skill's folder."
+        Integration.Client.Reads
+        [ ("name", Text, "The skill's name."); ("path", Text, "The file's path inside the skill, as skill lists it.") ]
+        [ "name"; "path" ]
+        (fun arguments ->
+          needed "name" arguments (fun name ->
+              needed "path" arguments (fun path ->
+                  Lwt.return
+                    (Option.fold
+                       ~none:(Error (failed "unknown_skill" [ ("name", `String name) ]))
+                       ~some:(fun skill ->
+                         Result.fold
+                           ~ok:(fun text -> Ok (`Assoc [ ("name", `String name); ("path", `String path); ("text", `String text) ]))
+                           ~error:(fun (`Skill_file error) ->
+                             Error
+                               (match (error : Skills.Skill.file_error) with
+                               | Outside asked -> failed "outside_skill" [ ("path", `String asked) ]
+                               | Absent asked -> failed "no_such_file" [ ("path", `String asked) ]
+                               | Not_text asked -> failed "not_text" [ ("path", `String asked) ]
+                               | Too_large { path; bytes } -> failed "too_large" [ ("path", `String path); ("bytes", `Int bytes) ]))
+                           (Skills.Skill.file skill path))
+                       (Skills.Catalog.find (Skills.Catalog.discover skills) name)))));
       tool "questions" "Every question asked in Ask mode: its text, context, steps, and the answer with its sources or why it failed."
         Integration.Client.Reads [] [] (fun _ -> Lwt.return_ok (`Assoc [ ("questions", `List (questions (Log.since log 0))) ]));
       tool "rules" "Which project rules apply, and why: to a path, to the agents of a goal, or every rule in the project."

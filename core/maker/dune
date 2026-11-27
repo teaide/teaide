@@ -1,4 +1,4 @@
 (library
  (name maker)
  (public_name teaide.maker)
- (libraries protocol log model telemetry yojson lwt lwt.unix unix))
+ (libraries protocol log model skills telemetry yojson lwt lwt.unix unix))

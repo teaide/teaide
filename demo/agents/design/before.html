@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploys</title>
+<style>
+  body { margin: 0; background: #161616; color: #f4f4f4; font: 13px/1.3 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; }
+  h1 { margin: 0; font-size: 26px; font-weight: 700; }
+  header p { margin: 3px 0 0; color: #6f6f6f; font-size: 11px; }
+  header button { width: 18px; height: 18px; padding: 0; border: 0; background: #393939; color: #c6c6c6; font-size: 10px; }
+  .strip { display: flex; gap: 10px; padding: 0 22px 18px; }
+  .fact { flex: 1; padding: 14px; background: #262626; font-weight: 700; }
+  .fact span { display: block; color: #6f6f6f; font-size: 11px; font-weight: 400; }
+  h2 { margin: 6px 22px; font-size: 26px; font-weight: 700; }
+  table { width: 900px; margin: 0 22px; border-collapse: collapse; background: #262626; }
+  th, td { padding: 9px 11px; text-align: left; }
+  th { color: #6f6f6f; font-size: 11px; font-weight: 700; }
+  td { font-weight: 700; }
+  .branch { width: 140px; overflow: hidden; white-space: nowrap; }
+  td button { width: 16px; height: 16px; padding: 0; border: 0; background: #0f62fe; color: #fff; font-size: 10px; }
+  .ok { color: #24a148; } .running { color: #0f62fe; } .bad { color: #da1e28; }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Deploys</h1>
+      <p>Production, staging and previews of taxonomy</p>
+    </div>
+    <button title="Refresh">&#8635;</button>
+  </header>
+  <div class="strip">
+    <div class="fact"><span>Production</span><b class="ok">Healthy</b></div>
+    <div class="fact"><span>Staging</span><b class="running">Deploying</b></div>
+    <div class="fact"><span>Previews</span>3 open</div>
+  </div>
+  <h2>Recent deploys</h2>
+  <table>
+    <tr><th>Status</th><th>Branch</th><th>Commit</th><th>Author</th><th>Environment</th><th>Took</th><th>When</th><th></th></tr>
+    <tr><td class="running">Running</td><td><div class="branch">feature/prisma-migration-author-id-rename</div></td><td>a41f9c2</td><td>Lena</td><td>Staging</td><td>1 m 12 s</td><td>4 min ago</td><td><button>&#9656;</button></td></tr>
+    <tr><td class="ok">Done</td><td><div class="branch">main</div></td><td>9be03d1</td><td>Ravi</td><td>Production</td><td>3 m 40 s</td><td>1 h ago</td><td><button>&#9656;</button></td></tr>
+    <tr><td class="bad">Failed</td><td><div class="branch">fix/posts-503</div></td><td>77c1e0a</td><td>Maya</td><td>Preview</td><td>48 s</td><td>Yesterday</td><td><button>&#9656;</button></td></tr>
+  </table>
+  <h2>Rollbacks</h2>
+  <ul></ul>
+</body>
+</html>

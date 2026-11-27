@@ -263,6 +263,11 @@
 .wb-evidence-section { padding-block: var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
 .wb-evidence-section > h3 { padding: var(--cds-spacing-03) var(--cds-spacing-05); margin: 0; }
 .wb-evidence-section > p { padding: 0 var(--cds-spacing-05) var(--cds-spacing-03); margin: 0; }
+/* A screenshot the agent took and its critique: the picture at the pane's width, its label, viewport and target, then the findings as rows */
+.wb-shot { display: grid; gap: var(--cds-spacing-03); margin: 0; padding-block: var(--cds-spacing-03); }
+.wb-shot x-shot { display: block; padding-inline: var(--cds-spacing-05); }
+.wb-shot x-shot img { display: block; inline-size: 100%; block-size: auto; border: 1px solid var(--wb-line); background: var(--cds-background-inverse); }
+.wb-shot figcaption, .wb-shot .wb-shot-tally { padding-inline: var(--cds-spacing-05); margin: 0; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
 .wb-empty { display: grid; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); color: var(--cds-text-secondary); }
 .wb-empty > p { margin: 0; }
 

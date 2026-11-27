@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploys</title>
+<style>
+  :root {
+    --background: #161616; --layer: #262626; --line: #393939; --text: #f4f4f4; --secondary: #c6c6c6; --helper: #a8a8a8;
+    --interactive: #0f62fe; --good: #42be65; --info: #4589ff; --bad: #fa4d56;
+    --sans: "IBM Plex Sans", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body, h1, h2, p, table { margin: 0; }
+  body { background: var(--background); color: var(--text); font: 14px/18px var(--sans); }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 20px; line-height: 28px; font-weight: 400; }
+  header p { color: var(--helper); font-size: 12px; line-height: 16px; }
+  .actions { display: flex; gap: 8px; }
+  button { font: 14px/18px var(--sans); color: var(--text); border: 0; height: 32px; padding: 0 16px; cursor: pointer; }
+  button.primary { background: var(--interactive); color: #ffffff; }
+  button.ghost { background: transparent; border: 1px solid var(--line); }
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); border-bottom: 1px solid var(--line); }
+  .fact { display: flex; gap: 8px; padding: 12px 16px; border-right: 1px solid var(--line); min-width: 0; }
+  .fact .what { display: grid; gap: 2px; min-width: 0; }
+  .fact .label { font-size: 12px; line-height: 16px; color: var(--helper); }
+  .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+  main { display: grid; gap: 24px; padding: 24px 16px 48px; }
+  section { display: grid; gap: 8px; min-width: 0; }
+  h2 { font-size: 14px; line-height: 18px; font-weight: 600; }
+  .pane { background: var(--layer); border: 1px solid var(--line); min-width: 0; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { text-align: left; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--helper); padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  .state { display: flex; gap: 8px; }
+  .state .icon { margin-top: 1px; }
+  .branch { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  code { font: 12px/18px var(--mono); color: var(--secondary); }
+  .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--secondary); }
+  .empty { padding: 16px; display: grid; gap: 4px; }
+  .empty p:last-child { color: var(--helper); font-size: 12px; line-height: 16px; }
+  .w-status { width: 8rem; } .w-commit { width: 6rem; } .w-who { width: 6rem; } .w-env { width: 7rem; } .w-took { width: 6rem; } .w-when { width: 7rem; }
+  @media (max-width: 600px) {
+    .wide { display: none; }
+    .strip { grid-template-columns: minmax(0, 1fr); }
+    .w-status { width: 7rem; } .w-when { width: 6rem; }
+    .fact { border-right: 0; border-bottom: 1px solid var(--line); }
+    .fact:last-child { border-bottom: 0; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Deploys</h1>
+      <p>Production, staging and previews of taxonomy, newest first</p>
+    </div>
+    <div class="actions">
+      <button class="ghost" title="Check every environment again">Refresh</button>
+      <button class="primary">Deploy main</button>
+    </div>
+  </header>
+  <div class="strip" role="list">
+    <div class="fact" role="listitem">
+      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#42be65"/><path d="M5 8.2l2 2 4-4.4" stroke="#161616" stroke-width="1.6" fill="none"/></svg>
+      <div class="what"><span class="label">Production</span><span>Healthy, <code>9be03d1</code> since 1 h ago</span></div>
+    </div>
+    <div class="fact" role="listitem">
+      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#4589ff" stroke-width="2" stroke-dasharray="20 8"/></svg>
+      <div class="what"><span class="label">Staging</span><span role="status" aria-busy="true">Deploying <code>a41f9c2</code>, 2 of 3 steps</span></div>
+    </div>
+    <div class="fact" role="listitem">
+      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#8d8d8d"/></svg>
+      <div class="what"><span class="label">Previews</span><span>3 open, the oldest 2 days</span></div>
+    </div>
+  </div>
+  <main>
+    <section>
+      <h2>Recent deploys</h2>
+      <div class="pane">
+        <table>
+          <thead>
+            <tr><th class="w-status">Status</th><th>Branch</th><th class="w-commit wide">Commit</th><th class="w-who wide">Author</th><th class="w-env wide">Environment</th><th class="w-took number wide">Took</th><th class="w-when">When</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="state"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#4589ff" stroke-width="2" stroke-dasharray="20 8"/></svg>Running</span></td>
+              <td><span class="branch" title="feature/prisma-migration-author-id-rename">feature/prisma-migration-author-id-rename</span></td>
+              <td class="wide"><code>a41f9c2</code></td><td class="wide">Lena</td><td class="wide muted">Staging</td><td class="number wide">1 m 12 s</td><td class="muted">4 min ago</td>
+            </tr>
+            <tr>
+              <td><span class="state"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#42be65"/><path d="M5 8.2l2 2 4-4.4" stroke="#161616" stroke-width="1.6" fill="none"/></svg>Done</span></td>
+              <td><span class="branch" title="main">main</span></td>
+              <td class="wide"><code>9be03d1</code></td><td class="wide">Ravi</td><td class="wide muted">Production</td><td class="number wide">3 m 40 s</td><td class="muted">1 h ago</td>
+            </tr>
+            <tr>
+              <td><span class="state"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#fa4d56"/><path d="M5.5 5.5l5 5m0-5l-5 5" stroke="#161616" stroke-width="1.6"/></svg>Failed</span></td>
+              <td><span class="branch" title="fix/posts-503">fix/posts-503</span></td>
+              <td class="wide"><code>77c1e0a</code></td><td class="wide">Maya</td><td class="wide muted">Preview</td><td class="number wide">48 s</td><td class="muted">Yesterday</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>Rollbacks</h2>
+      <div class="pane empty">
+        <p>No rollbacks in the last 30 days</p>
+        <p>A rollback of production shows here with the deploy it undid.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

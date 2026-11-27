@@ -1,7 +1,7 @@
 (** How one written file fared in the host. *)
 type outcome = Runs | Breaks of Protocol.widget_failure | Silent
 
-let ask log ~project ~reply wish =
+let ask log ~project ~skills ~reply wish =
   let problem problem = reply (Protocol.Problem { problem }) in
   let info info = reply (Protocol.Info { info }) in
   let patience = 30 in
@@ -13,6 +13,9 @@ let ask log ~project ~reply wish =
         "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules).";
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules below; invent nothing.";
         "Start from the Auto module: first a widget that runs, such as `main = Auto.tool \"Title\" [ ... ] Jira.searchJiraIssuesUsingJqlFeed`, then customise only what the person asked for, reusing `Auto.view` for the parts you do not draw yourself.";
+        "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design skill below (density, the colour budget, every state with its copy, readable in a 17 rem dock).";
+        "";
+        Skills.Catalog.inlined ~cap:16_384 (Option.to_list (Skills.Catalog.find (Skills.Catalog.discover skills) "carbon-design"));
         "";
         (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "brief.md" ]) In_channel.input_all with
         | exception Sys_error _ -> "(the reference is not ready yet)"

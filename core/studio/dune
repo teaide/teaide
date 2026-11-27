@@ -1,0 +1,4 @@
+(library
+ (name studio)
+ (public_name teaide.studio)
+ (libraries protocol log design integration lwt lwt.unix unix yojson))

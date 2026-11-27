@@ -668,6 +668,88 @@ evidence board active =
                      else
                         List.map (\step -> row "checkmark--filled" "tone-good" step "a step the agent took before staging") checks
                     )
+                , let
+                    shots =
+                        case agent of
+                            Just found ->
+                                List.filter (\shot -> shot.agent == Just found.id) board.shots
+
+                            Nothing ->
+                                []
+                  in
+                  if List.isEmpty shots then
+                    Html.text ""
+
+                  else
+                    section "Design"
+                        (List.map
+                            (\shot ->
+                                let
+                                    findings =
+                                        Maybe.withDefault [] (Maybe.map .findings shot.critique)
+
+                                    counted severity =
+                                        List.length (List.filter (\finding -> finding.severity == severity) findings)
+
+                                    where_ =
+                                        case shot.target of
+                                            Protocol.ShotOfPage page ->
+                                                page.url
+
+                                            Protocol.ShotOfFile file ->
+                                                file.path
+
+                                            Protocol.ShotOfWidget widget ->
+                                                "widget " ++ widget.widget
+                                in
+                                Html.figure [ class "wb-shot", attribute "data-shot" (Protocol.shotIdToString shot.id) ]
+                                    (Html.node "x-shot" [ attribute "shot" (Protocol.shotIdToString shot.id), attribute "label" shot.label ] []
+                                        :: Html.figcaption [ class "cds--type-label-01" ]
+                                            [ Html.text
+                                                (String.join " · "
+                                                    (List.filter (not << String.isEmpty)
+                                                        [ shot.label, String.fromInt shot.width ++ "×" ++ String.fromInt shot.height, where_ ]
+                                                    )
+                                                )
+                                            ]
+                                        :: (case shot.critique of
+                                                Nothing ->
+                                                    []
+
+                                                Just critique ->
+                                                    Html.p [ class "cds--type-helper-text-01 wb-shot-tally" ]
+                                                        [ Html.text
+                                                            (String.join ", "
+                                                                [ String.fromInt (counted Protocol.MustFix) ++ " must fix"
+                                                                , String.fromInt (counted Protocol.ShouldFix) ++ " should fix"
+                                                                , String.fromInt (counted Protocol.ConsiderFixing) ++ " to consider"
+                                                                ]
+                                                                ++ " against the "
+                                                                ++ critique.scale
+                                                                ++ " scale"
+                                                            )
+                                                        ]
+                                                        :: List.map
+                                                            (\finding ->
+                                                                case finding.severity of
+                                                                    Protocol.MustFix ->
+                                                                        row "error--filled" "tone-danger" finding.summary (String.join ", " finding.places)
+
+                                                                    Protocol.ShouldFix ->
+                                                                        row "warning--alt--filled" "tone-caution" finding.summary (String.join ", " finding.places)
+
+                                                                    Protocol.ConsiderFixing ->
+                                                                        row "information" "tone-muted" finding.summary (String.join ", " finding.places)
+
+                                                                    Protocol.VerifyYourself ->
+                                                                        row "view" "tone-muted" finding.summary ""
+                                                            )
+                                                            critique.findings
+                                           )
+                                    )
+                            )
+                            shots
+                        )
                 , section "Decided with you"
                     (List.map (\( question, choice ) -> row "user" "" choice question) answers
                         ++ List.map (\rule -> row "rule" "" rule.path "a rule it was given") (Maybe.withDefault [] (Maybe.map .rules agent))

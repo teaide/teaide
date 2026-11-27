@@ -18,6 +18,7 @@ module Board exposing
     , Resolution(..)
     , Reviewed
     , Shown(..)
+    , Shot
     , agentsOf
     , apply
     , displayed
@@ -30,7 +31,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -144,6 +145,12 @@ type alias Frame =
     { surface : WidgetId, tree : Decode.Value }
 
 
+{-| A screenshot an agent or the person took, at one viewport, with its critique once there is one.
+-}
+type alias Shot =
+    { id : ShotId, agent : Maybe AgentId, target : DesignTarget, width : Int, height : Int, label : String, critique : Maybe { scale : String, findings : List DesignFinding } }
+
+
 type alias Board =
     { last : Int
     , goals : List Goal
@@ -161,12 +168,13 @@ type alias Board =
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
     , packs : Dict String String
+    , shots : List Shot
     }
 
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [] }
 
 
 apply : Event -> Board -> Board
@@ -437,6 +445,23 @@ settle body board =
 
         GoalAsked _ ->
             board
+
+        DesignShot shot ->
+            { board | shots = board.shots ++ [ { id = shot.shot, agent = shot.agent, target = shot.target, width = shot.width, height = shot.height, label = shot.label, critique = Nothing } ] }
+
+        DesignCritiqued critiqued ->
+            { board
+                | shots =
+                    List.map
+                        (\shot ->
+                            if shotIdToString shot.id == shotIdToString critiqued.shot then
+                                { shot | critique = Just { scale = critiqued.scale, findings = critiqued.findings } }
+
+                            else
+                                shot
+                        )
+                        board.shots
+            }
 
         InviteIssued _ ->
             board

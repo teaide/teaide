@@ -46,7 +46,7 @@ type started = { url : string; origin : string; stopped : unit Lwt.t }
     WebSocket whose path it routes gets the same origin and token checks as [/ws], then goes to it. With [pairing],
     [/pair], [/device] and [/unpair] pair phones, a paired device's cookie opens every socket a token opens, and its
     sockets close when it is revoked. With [lan], a second listener on that address admits only paired devices and
-    pairing. *)
+    pairing. With [shots], [/shots/<id>.png] answers a screenshot's PNG to whoever a token or a paired cookie admits. *)
 val start :
   ?callback:((string * string) list -> string Lwt.t) ->
   root:string ->
@@ -56,5 +56,6 @@ val start :
   ?pairing:Devices.Pairing.t ->
   ?lan:Devices.Lan.t ->
   ?notifier:notifier ->
+  ?shots:(string -> string option) ->
   commands ->
   started Lwt.t

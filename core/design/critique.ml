@@ -1,0 +1,315 @@
+type check = Contrast | Hierarchy | Spacing | Type_scale | Overflow | States | Density
+type severity = Must_fix | Should_fix | Consider | Verify
+type finding = { check : check; severity : severity; summary : string; places : string list }
+
+(** What lies under a text: a colour, or an image whose colour the browser does not say. *)
+type layer = Image | Paint of Colour.t
+
+type text = {
+  where : string;
+  words : string;
+  chars : int;
+  size : float;
+  weight : int;
+  line : float;
+  colour : Colour.t option;
+  layers : layer list;
+  heading : [ `Heading | `Text ];
+}
+
+type overflow = { where : string; cut : [ `Ellipsis | `Clipped ]; wide : float; room : float; named : [ `Titled | `Untitled ] }
+type target = { where : string; width : float; height : float }
+type spaced = { where : string; value : float }
+
+type measured = {
+  viewport : float * float;
+  page : float * float;
+  texts : text list;
+  spacing : spaced list;
+  overflows : overflow list;
+  targets : target list;
+  loading : int;
+  errors : int;
+  empty : int;
+  emptied : string list;
+}
+
+let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density ]
+
+let check_name = function
+  | Contrast -> "contrast"
+  | Hierarchy -> "hierarchy"
+  | Spacing -> "spacing"
+  | Type_scale -> "type_scale"
+  | Overflow -> "overflow"
+  | States -> "states"
+  | Density -> "density"
+
+let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
+
+let measured json =
+  let open Yojson.Safe.Util in
+  let number key item = Option.value ~default:0. (to_number_option (member key item)) in
+  let text key item = Option.value ~default:"" (to_string_option (member key item)) in
+  let items key json = Option.value ~default:[] (to_option to_list (member key json)) in
+  let pair key = (number "width" (member key json), number "height" (member key json)) in
+  let states = member "states" json in
+  {
+    viewport = pair "viewport";
+    page = pair "page";
+    texts =
+      List.map
+        (fun item ->
+          {
+            where = text "where" item;
+            words = text "text" item;
+            chars = int_of_float (number "chars" item);
+            size = number "size" item;
+            weight = int_of_float (number "weight" item);
+            line = number "line" item;
+            colour = Colour.of_css (text "color" item);
+            layers =
+              List.filter_map
+                (fun layer ->
+                  match to_string_option layer with
+                  | Some "image" -> Some Image
+                  | Some css -> Option.map (fun colour -> Paint colour) (Colour.of_css css)
+                  | None -> None)
+                (items "backgrounds" item);
+            heading = (match member "heading" item with `Bool true -> `Heading | _ -> `Text);
+          })
+        (items "texts" json);
+    spacing = List.map (fun item : spaced -> { where = text "where" item; value = number "value" item }) (items "spacing" json);
+    overflows =
+      List.map
+        (fun item : overflow ->
+          {
+            where = text "where" item;
+            cut = (match text "kind" item with "ellipsis" -> `Ellipsis | _ -> `Clipped);
+            wide = number "scroll" item;
+            room = number "client" item;
+            named = (match member "titled" item with `Bool true -> `Titled | _ -> `Untitled);
+          })
+        (items "overflows" json);
+    targets = List.map (fun item : target -> { where = text "where" item; width = number "width" item; height = number "height" item }) (items "targets" json);
+    loading = int_of_float (number "loading" states);
+    errors = int_of_float (number "errors" states);
+    empty = int_of_float (number "empty" states);
+    emptied = List.filter_map to_string_option (items "emptied" states);
+  }
+
+let judge (scale : Scale.t) measured =
+  let places wheres = List.filteri (fun at _ -> at < 5) (List.sort_uniq compare wheres) in
+  let px value = Printf.sprintf "%gpx" (Float.round (value *. 10.) /. 10.) in
+  let contrast =
+    let white = Colour.make ~red:255. ~green:255. ~blue:255. ~alpha:1. in
+    let failing =
+      List.filter_map
+        (fun (text : text) ->
+          Option.bind text.colour (fun colour ->
+              match List.exists (function Image -> true | Paint _ -> false) text.layers with
+              | true -> None
+              | false ->
+                  let below = List.fold_right (fun layer under -> match layer with Paint paint -> Colour.over paint under | Image -> under) text.layers white in
+                  let seen = Colour.over colour below in
+                  let ratio = Colour.contrast seen below in
+                  let needed = if text.size >= 24. || (text.size >= 18.66 && text.weight >= 700) then 3. else 4.5 in
+                  if ratio +. 0.005 < needed then Some (ratio, needed, text, seen, below) else None))
+        measured.texts
+      |> List.sort (fun (a, _, _, _, _) (b, _, _, _, _) -> Float.compare a b)
+    in
+    match failing with
+    | [] -> []
+    | (worst, _, text, seen, below) :: _ ->
+        [
+          {
+            check = Contrast;
+            severity = (if worst < 3. then Must_fix else Should_fix);
+            summary =
+              Printf.sprintf "%d of %d texts are under their contrast minimum (4.5:1, 3:1 for large text); the worst is %.1f:1, %s on %s: \"%s\""
+                (List.length failing) (List.length measured.texts) worst (Colour.to_hex seen) (Colour.to_hex below) text.words;
+            places = places (List.map (fun (_, _, (text : text), _, _) -> text.where) failing);
+          };
+        ]
+  in
+  let hierarchy =
+    match measured.texts with
+    | [] -> []
+    | texts ->
+        let by_size =
+          List.fold_left
+            (fun sizes (text : text) ->
+              let chars = Option.value ~default:0 (List.assoc_opt text.size sizes) in
+              (text.size, chars + text.chars) :: List.remove_assoc text.size sizes)
+            [] texts
+        in
+        let body = fst (List.fold_left (fun (best, most) (size, chars) -> if chars > most || (chars = most && size < best) then (size, chars) else (best, most)) (0., -1) by_size) in
+        let top = List.fold_left (fun top (text : text) -> Float.max top text.size) 0. texts in
+        let leading = List.filter (fun (text : text) -> text.size = top) texts in
+        let bold = List.filter (fun (text : text) -> text.weight >= 600) texts in
+        List.concat
+          [
+            (if List.length texts >= 3 && body > 0. && top /. body < 1.15 then
+               [ { check = Hierarchy; severity = Should_fix; summary = Printf.sprintf "Nothing stands out: the largest text is %s against %s body text" (px top) (px body); places = [] } ]
+             else []);
+            (if List.length leading >= 4 && top > body then
+               [
+                 {
+                   check = Hierarchy;
+                   severity = Consider;
+                   summary = Printf.sprintf "%d texts share the largest size (%s), so none of them leads" (List.length leading) (px top);
+                   places = places (List.map (fun (text : text) -> text.where) leading);
+                 };
+               ]
+             else []);
+            (if List.length texts >= 15 && not (List.exists (fun (text : text) -> text.heading = `Heading) texts) then
+               [ { check = Hierarchy; severity = Consider; summary = Printf.sprintf "No headings: %d texts and none is marked as one (h1–h6 or role=heading)" (List.length texts); places = [] } ]
+             else []);
+            (if List.length texts >= 10 && 2 * List.length bold > List.length texts then
+               [ { check = Hierarchy; severity = Consider; summary = Printf.sprintf "%d of %d texts are bold, which flattens emphasis" (List.length bold) (List.length texts); places = places (List.map (fun (text : text) -> text.where) bold) } ]
+             else []);
+          ]
+  in
+  let tally values =
+    List.fold_left
+      (fun counted (off : Scale.off) ->
+        let key = Float.round (off.value *. 10.) /. 10. in
+        match List.assoc_opt key counted with
+        | Some (nearest, times) -> (key, (nearest, times + 1)) :: List.remove_assoc key counted
+        | None -> (key, (off.nearest, 1)) :: counted)
+      [] values
+    |> List.sort (fun (_, (_, a)) (_, (_, b)) -> compare b a)
+    |> List.filteri (fun at _ -> at < 6)
+    |> List.map (fun (value, (nearest, times)) -> Printf.sprintf "%s ×%d (nearest %s)" (px value) times (px nearest))
+    |> String.concat ", "
+  in
+  let named = match scale.source with Carbon -> "Carbon" | Design_md -> "DESIGN.md" in
+  let spacing =
+    let off = List.filter_map (fun (spaced : spaced) -> Option.map (fun found -> (spaced, found)) (Scale.off scale.spacing spaced.value)) measured.spacing in
+    match off with
+    | [] -> []
+    | off ->
+        [
+          {
+            check = Spacing;
+            severity = (if 10 * List.length off >= List.length measured.spacing then Should_fix else Consider);
+            summary =
+              Printf.sprintf "%d of %d spacing values are off the %s scale: %s" (List.length off) (List.length measured.spacing) named (tally (List.map snd off));
+            places = places (List.map (fun ((spaced : spaced), _) -> spaced.where) off);
+          };
+        ]
+  in
+  let type_scale =
+    let sizes = List.sort_uniq Float.compare (List.map (fun (text : text) -> text.size) measured.texts) in
+    let off = List.filter_map (fun (text : text) -> Option.map (fun found -> (text, found)) (Scale.off scale.type_sizes text.size)) measured.texts in
+    let small = List.filter (fun (text : text) -> text.size > 0. && text.size < 12.) measured.texts in
+    List.concat
+      [
+        (match off with
+        | [] -> []
+        | off ->
+            [
+              {
+                check = Type_scale;
+                severity = Should_fix;
+                summary = Printf.sprintf "%d texts use sizes off the %s type scale: %s" (List.length off) named (tally (List.map snd off));
+                places = places (List.map (fun ((text : text), _) -> text.where) off);
+              };
+            ]);
+        (if List.length sizes > 6 then
+           [ { check = Type_scale; severity = Consider; summary = Printf.sprintf "%d text sizes in one view (%s); three or four read as a system" (List.length sizes) (String.concat ", " (List.map px sizes)); places = [] } ]
+         else []);
+        (match small with
+        | [] -> []
+        | (first : text) :: _ ->
+            [ { check = Type_scale; severity = Should_fix; summary = Printf.sprintf "%d texts are under 12px, such as \"%s\" at %s" (List.length small) first.words (px first.size); places = places (List.map (fun (text : text) -> text.where) small) } ]);
+      ]
+  in
+  let overflow =
+    let width, _ = measured.viewport and wide, _ = measured.page in
+    let clipped = List.filter (fun (cut : overflow) -> cut.cut = `Clipped) measured.overflows in
+    let untitled = List.filter (fun (cut : overflow) -> cut.cut = `Ellipsis && cut.named = `Untitled) measured.overflows in
+    List.concat
+      [
+        (if width > 0. && wide > width +. 1. then
+           [ { check = Overflow; severity = Must_fix; summary = Printf.sprintf "The page scrolls sideways: it is %s wide in a %s viewport" (px wide) (px width); places = [] } ]
+         else []);
+        (match clipped with
+        | [] -> []
+        | clipped ->
+            [
+              {
+                check = Overflow;
+                severity = Should_fix;
+                summary =
+                  Printf.sprintf "%d elements cut their content off, by up to %s (it is wider than their box and overflow hides it)" (List.length clipped)
+                    (px (List.fold_left (fun most (cut : overflow) -> Float.max most (cut.wide -. cut.room)) 0. clipped));
+                places = places (List.map (fun (cut : overflow) -> cut.where) clipped);
+              };
+            ]);
+        (match untitled with
+        | [] -> []
+        | untitled ->
+            [
+              {
+                check = Overflow;
+                severity = Consider;
+                summary = Printf.sprintf "%d truncated texts have no tooltip or label with the whole text" (List.length untitled);
+                places = places (List.map (fun (cut : overflow) -> cut.where) untitled);
+              };
+            ]);
+      ]
+  in
+  let states =
+    let seen = [ (measured.loading, "a loading state", "loading"); (measured.errors, "an error", "error"); (measured.empty, "an empty state", "empty") ] in
+    let shown = List.filter_map (fun (count, shown, _) -> if count > 0 then Some shown else None) seen
+    and unseen = List.filter_map (fun (count, _, state) -> if count > 0 then None else Some state) seen in
+    List.concat
+      [
+        (match (measured.emptied, measured.empty) with
+        | _ :: _, 0 ->
+            [ { check = States; severity = Should_fix; summary = "An empty list or table shows nothing and says nothing: give it an empty state"; places = places measured.emptied } ]
+        | _, _ -> []);
+        [
+          {
+            check = States;
+            severity = Verify;
+            summary =
+              Printf.sprintf "This capture shows %s. Shoot or check what it does not show (%s) before calling it done"
+                (match shown with [] -> "the loaded state only" | shown -> String.concat ", " shown)
+                (String.concat ", " (unseen @ [ "long text"; "narrow widths" ]));
+            places = [];
+          };
+        ];
+      ]
+  in
+  let density =
+    let small = List.filter (fun (target : target) -> target.width > 0. && target.height > 0. && (target.width < 24. || target.height < 24.)) measured.targets in
+    let tight = List.filter (fun (text : text) -> text.line > 0. && text.chars > 60 && text.line < 1.15 *. text.size) measured.texts in
+    List.concat
+      [
+        (match small with
+        | [] -> []
+        | small ->
+            [
+              {
+                check = Density;
+                severity = Should_fix;
+                summary = Printf.sprintf "%d of %d interactive targets are smaller than 24×24px (WCAG 2.5.8)" (List.length small) (List.length measured.targets);
+                places = places (List.map (fun (target : target) -> target.where) small);
+              };
+            ]);
+        (match tight with
+        | [] -> []
+        | tight ->
+            [
+              {
+                check = Density;
+                severity = Consider;
+                summary = Printf.sprintf "%d paragraphs set their line height under 1.15 times the size" (List.length tight);
+                places = places (List.map (fun (text : text) -> text.where) tight);
+              };
+            ]);
+      ]
+  in
+  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density ]

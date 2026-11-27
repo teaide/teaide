@@ -1,0 +1,7 @@
+(alias
+ (name default)
+ (deps
+  (source_tree impeccable)
+  (source_tree ui-ux-pro-max)
+  (source_tree carbon-design)
+  (source_tree design-workflow)))
