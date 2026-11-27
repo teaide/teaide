@@ -1,4 +1,4 @@
-module Design exposing (main)
+module DesignHandoff exposing (main)
 
 import Dict exposing (Dict)
 import Figma
