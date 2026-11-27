@@ -90,9 +90,40 @@ let () =
               ("add a shortcut that opens the terminal in TeaIDE", "workspace layer");
               ("стоп", "unclear");
               ("Profile the posts API", "unclear");
+              ("сделай видже с todomvc", "workspace widget");
+              ("сделай виджеты для тудушек", "workspace widget");
+              ("make a widjet with a clock", "workspace widget");
+              ("make a wdiget with a clock", "workspace widget");
+              ("покажи видео про миграцию", "project");
             ]
           in
           List.for_all (fun (text, wanted) -> route text = wanted || Test.fail_reportf "%s routes %s, not %s" text (route text) wanted) cases);
+      Test.make ~name:"a widget asked with a typo (one letter dropped, added, changed or two swapped) or by its stem is still a widget" ~count ~print:Fun.id
+        Gen.(
+          oneof_list [ "widget"; "виджет" ] >>= fun hint ->
+          let letters =
+            let rec go at found =
+              if at >= String.length hint then List.rev found
+              else
+                let decoded = String.get_utf_8_uchar hint at in
+                let length = Uchar.utf_decode_length decoded in
+                go (at + length) (String.sub hint at length :: found)
+            in
+            go 0 []
+          in
+          let n = List.length letters in
+          let joined = String.concat "" in
+          let typed =
+            oneof
+              [
+                map (fun at -> joined (List.filteri (fun i _ -> i <> at) letters)) (int_range 1 (n - 1));
+                map2 (fun at extra -> joined (List.concat (List.mapi (fun i letter -> if i = at then [ letter; extra ] else [ letter ]) letters))) (int_range 0 (n - 1)) (oneof_list [ "e"; "t"; "е"; "т" ]);
+                map (fun at -> joined (List.mapi (fun i letter -> if i = at then List.nth letters (at + 1) else if i = at + 1 then List.nth letters at else letter) letters)) (int_range 1 (n - 2));
+                map (fun cut -> joined (List.filteri (fun i _ -> i < cut) letters)) (int_range 4 n);
+              ]
+          in
+          map2 (fun words word -> String.concat " " (words @ [ word ])) (list_size (int_range 0 4) (oneof_list [ "please"; "make"; "a"; "сделай"; "мне"; "нужен" ])) typed)
+        (fun text -> route text = "workspace widget" || Test.fail_reportf "routed %s" (route text));
       Test.make ~name:"routing ignores letter case, Latin and Cyrillic" ~count ~print:Fun.id
         Gen.(oneof [ sentence ~with_:[ surfaces ]; sentence ~with_:[ codes ]; sentence ~with_:[ surfaces; codes ] ])
         (fun text -> route (upper text) = route text);

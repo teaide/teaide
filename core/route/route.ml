@@ -3,8 +3,10 @@ type t =
   | Project
   | Unclear
 
-(** How a word of the goal must match a hint: start with it, or be it (alone or with a plural s). *)
-type fit = Prefix | Whole
+(** How a word of the goal must match a hint: start with it, be it (alone or with a plural s), or be near it: start
+    with its first four letters, or be one edit from it (two when the word has more than six letters), a transposition
+    counting as one. *)
+type fit = Prefix | Whole | Near
 
 let hinted text =
   let lowered =
@@ -40,6 +42,35 @@ let hinted text =
   in
   let words = List.map (fun word -> if String.ends_with ~suffix:"." word then String.sub word 0 (String.length word - 1) else word) words in
   let spaced = " " ^ String.concat " " words ^ " " in
+  let letters word =
+    let rec go at found =
+      if at >= String.length word then Array.of_list (List.rev found)
+      else
+        let decoded = String.get_utf_8_uchar word at in
+        go (at + Uchar.utf_decode_length decoded) (Uchar.utf_decode_uchar decoded :: found)
+    in
+    go 0 []
+  in
+  let near hint word =
+    let a = letters hint and b = letters word in
+    let n = Array.length a and m = Array.length b in
+    let distance = Array.make_matrix (n + 1) (m + 1) 0 in
+    for i = 0 to n do distance.(i).(0) <- i done;
+    for j = 0 to m do distance.(0).(j) <- j done;
+    for i = 1 to n do
+      for j = 1 to m do
+        let cost = if Uchar.equal a.(i - 1) b.(j - 1) then 0 else 1 in
+        let best = min (min (distance.(i - 1).(j) + 1) (distance.(i).(j - 1) + 1)) (distance.(i - 1).(j - 1) + cost) in
+        distance.(i).(j) <-
+          (match i > 1 && j > 1 && Uchar.equal a.(i - 1) b.(j - 2) && Uchar.equal a.(i - 2) b.(j - 1) with
+          | true -> min best (distance.(i - 2).(j - 2) + 1)
+          | false -> best)
+      done
+    done;
+    let stem = Array.sub a 0 (min 4 n) in
+    (m >= Array.length stem && Array.for_all2 Uchar.equal stem (Array.sub b 0 (Array.length stem)))
+    || (m >= 4 && distance.(n).(m) <= if m > 6 then 2 else 1)
+  in
   let named hints =
     List.find_map
       (fun (hint, fit) ->
@@ -54,7 +85,8 @@ let hinted text =
               (fun word ->
                 match fit with
                 | Prefix -> String.starts_with ~prefix:hint word
-                | Whole -> word = hint || word = hint ^ "s")
+                | Whole -> word = hint || word = hint ^ "s"
+                | Near -> near hint word)
               words)
       hints
   in
@@ -68,7 +100,7 @@ let hinted text =
       words
   in
   let widget =
-    named [ ("widget", Prefix); ("виджет", Prefix); ("panel", Prefix); ("панел", Prefix); ("tile", Whole); ("плитк", Prefix) ]
+    named [ ("widget", Near); ("виджет", Near); ("panel", Prefix); ("панел", Prefix); ("tile", Whole); ("плитк", Prefix) ]
   and layer =
     named
       [
