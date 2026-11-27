@@ -109,7 +109,15 @@ type alias Rulings =
     , conflicts : Dict String Board.Conflict
     , pulls : Dict String Board.Pull
     , goals : List Board.Goal
+    , agents : Dict String Board.Agent
     }
+
+
+{-| What the person is about to stop, waiting for their yes: a running goal with its words and its agents still at work, or one agent with its title.
+-}
+type Halt
+    = HaltGoal { goal : Protocol.GoalId, text : String, working : Int }
+    | HaltAgent { agent : Protocol.AgentId, title : String }
 
 
 {-| How much a goal its budget stopped goes on with: half again, twice its budget, or a number the person types.
@@ -136,6 +144,7 @@ type Overlay
     | Renaming { id : String, title : String }
     | Deleting Threads.Row
     | Raising { goal : Protocol.GoalId, spent : Int, budget : Int, raise : Raise }
+    | Halting Halt
     | Phones Devices.Offer
 
 
@@ -393,6 +402,7 @@ type Msg
     | DeleteConfirmed Threads.Row
     | Raised Raise
     | RaiseConfirmed
+    | Halted Halt
     | Heard Phone.Heard
     | FromPhone Phone.Msg
     | FromMobile Mobile.Msg
@@ -1355,6 +1365,17 @@ update msg model =
                 ( True, _, _ ) ->
                     ( model, Cmd.none )
 
+                ( False, Nothing, ( GoalMode, [] ) ) ->
+                    case ( stopWord text, runningGoal model.board "" ) of
+                        ( Just _, Just halt ) ->
+                            ( { model | overlay = Halting halt }, Cmd.none )
+
+                        ( Just _, Nothing ) ->
+                            ( notice News "No goal is running, so there is nothing to stop." cleared, Cmd.none )
+
+                        ( Nothing, _ ) ->
+                            ( cleared, send (InputSubmit { text = text }) )
+
                 ( False, Just ( pins, command ), _ ) ->
                     ( { model | draft = "", pins = pins }, send command )
 
@@ -1362,9 +1383,6 @@ update msg model =
                     ( { cleared | overlay = Conversing (Conversation.Starting text), thread = Nothing }
                     , feed (ConversationAsk { question = text, context = Encode.list Composer.encode items })
                     )
-
-                ( False, Nothing, ( GoalMode, [] ) ) ->
-                    ( cleared, send (InputSubmit { text = text }) )
 
                 ( False, Nothing, ( GoalMode, items ) ) ->
                     ( cleared
@@ -1841,6 +1859,12 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        Halted (HaltGoal halt) ->
+            ( { model | overlay = Bare, draft = Maybe.withDefault model.draft (Maybe.map (\_ -> "") (stopWord model.draft)) }, send (GoalStop { goal = halt.goal }) )
+
+        Halted (HaltAgent halt) ->
+            ( { model | overlay = Bare }, send (AgentStop { agent = halt.agent }) )
+
         RaiseConfirmed ->
             case model.overlay of
                 Raising raising ->
@@ -2010,6 +2034,12 @@ update msg model =
 
                 Widget.AcceptPull pull ->
                     update (AcceptPull (Protocol.PullId pull)) model
+
+                Widget.StopGoal goal ->
+                    ( Maybe.withDefault model (Maybe.map (\halt -> { model | overlay = Halting halt }) (runningGoal model.board goal)), Cmd.none )
+
+                Widget.StopAgent agent ->
+                    ( Maybe.withDefault model (Maybe.map (\halt -> { model | overlay = Halting halt }) (runningAgent model.board agent)), Cmd.none )
 
                 Widget.Continue goal ->
                     ( Maybe.withDefault model
@@ -2327,7 +2357,7 @@ update msg model =
             update (Consent consent grant) model
 
         FromBoard (Agents.StoppedGoal goal) ->
-            ( model, send (GoalStop { goal = goal }) )
+            update (Ruled (Widget.StopGoal (Protocol.goalIdToString goal))) model
 
         FromBoard (Agents.RaisedGoal goal) ->
             update (Ruled (Widget.Continue (Protocol.goalIdToString goal))) model
@@ -2336,7 +2366,7 @@ update msg model =
             perform ShowThreads model
 
         FromBoard (Agents.StoppedAgent agent) ->
-            ( model, send (AgentStop { agent = agent }) )
+            update (Ruled (Widget.StopAgent (Protocol.agentIdToString agent))) model
 
         Dismissed number ->
             ( { model | toasts = List.filter (\toast -> toast.number /= number) model.toasts }, Cmd.none )
@@ -3021,7 +3051,74 @@ rearranged layout changes model =
 
 rulings : Board -> Rulings
 rulings board =
-    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals }
+    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals, agents = board.agents }
+
+
+runningGoal : Board -> String -> Maybe Halt
+runningGoal board goal =
+    List.head
+        (List.filterMap
+            (\found ->
+                case ( goal == "" || Protocol.goalIdToString found.id == goal, found.course ) of
+                    ( True, Board.Launched _ ) ->
+                        Just
+                            (HaltGoal
+                                { goal = found.id
+                                , text = found.text
+                                , working =
+                                    List.length
+                                        (List.filter
+                                            (\agent ->
+                                                case Maybe.map .phase (Dict.get (Protocol.agentIdToString agent) board.agents) of
+                                                    Just Board.Spawned ->
+                                                        True
+
+                                                    Just (Board.Working _) ->
+                                                        True
+
+                                                    _ ->
+                                                        False
+                                            )
+                                            found.agents
+                                        )
+                                }
+                            )
+
+                    _ ->
+                        Nothing
+            )
+            (List.reverse board.goals)
+        )
+
+
+runningAgent : Board -> String -> Maybe Halt
+runningAgent board agent =
+    Maybe.andThen
+        (\found ->
+            case found.phase of
+                Board.Spawned ->
+                    Just (HaltAgent { agent = found.id, title = found.title })
+
+                Board.Working _ ->
+                    Just (HaltAgent { agent = found.id, title = found.title })
+
+                _ ->
+                    Nothing
+        )
+        (Dict.get agent board.agents)
+
+
+stopWord : String -> Maybe String
+stopWord text =
+    let
+        bare =
+            String.toLower (String.trim (String.filter (\c -> not (List.member c [ '.', '!', '?', ',' ])) text))
+    in
+    if List.member bare [ "стоп", "stop", "cancel", "отмена", "отмени", "остановись", "хватит", "halt" ] then
+        Just bare
+
+    else
+        Nothing
 
 
 spentGoal : Rulings -> String -> Maybe { goal : Protocol.GoalId, spent : Int, budget : Int }
@@ -3442,7 +3539,7 @@ ruling pending decision =
             waitingConsent consent "primary" "Allow once"
 
         Widget.Deny consent ->
-            waitingConsent consent "danger--tertiary" "Deny"
+            waitingConsent consent "danger-tertiary" "Deny"
 
         Widget.KeepBranch diff ->
             waitingConflict diff "secondary" "Keep the goal branch"
@@ -3468,6 +3565,30 @@ ruling pending decision =
 
         Widget.Continue goal ->
             Maybe.withDefault (Html.text "") (Maybe.map (\_ -> pressed "primary" "Raise budget and continue") (spentGoal pending goal))
+
+        Widget.StopGoal goal ->
+            case List.filter (\found -> Protocol.goalIdToString found.id == goal) pending.goals of
+                found :: _ ->
+                    case found.course of
+                        Board.Launched _ ->
+                            pressed "danger-ghost" "Stop goal"
+
+                        _ ->
+                            Html.text ""
+
+                [] ->
+                    Html.text ""
+
+        Widget.StopAgent agent ->
+            case Maybe.map .phase (Dict.get agent pending.agents) of
+                Just Board.Spawned ->
+                    pressed "danger-ghost" "Stop agent"
+
+                Just (Board.Working _) ->
+                    pressed "danger-ghost" "Stop agent"
+
+                _ ->
+                    Html.text ""
 
 
 packView : Model -> String -> Html Msg -> List (Html Msg)
@@ -5647,6 +5768,81 @@ view model =
 
                     Raising raising ->
                         raiseModal raising
+
+                    Halting halt ->
+                        [ Html.node "cds-modal"
+                            [ id "halt", class "modal", attribute "open" "", attribute "size" "sm", attribute "danger" "", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
+                            [ Html.node "cds-modal-header"
+                                []
+                                [ Html.node "cds-modal-close-button" [] []
+                                , Html.node "cds-modal-label" []
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal stopping ->
+                                                "Goal " ++ Protocol.goalIdToString stopping.goal
+
+                                            HaltAgent stopping ->
+                                                "Agent " ++ Protocol.agentIdToString stopping.agent
+                                        )
+                                    ]
+                                , Html.node "cds-modal-heading"
+                                    []
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal _ ->
+                                                "Stop the running goal?"
+
+                                            HaltAgent stopping ->
+                                                "Stop " ++ stopping.title ++ "?"
+                                        )
+                                    ]
+                                ]
+                            , Html.node "cds-modal-body"
+                                []
+                                [ Html.p [ class "cds--type-body-01" ]
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal stopping ->
+                                                "“"
+                                                    ++ stopping.text
+                                                    ++ "” stops now"
+                                                    ++ (if stopping.working == 0 then
+                                                            "."
+
+                                                        else
+                                                            ", and its "
+                                                                ++ String.fromInt stopping.working
+                                                                ++ (if stopping.working == 1 then
+                                                                        " working agent stops where it is."
+
+                                                                    else
+                                                                        " working agents stop where they are."
+                                                                   )
+                                                       )
+                                                    ++ " What they committed stays on the goal's branch."
+
+                                            HaltAgent _ ->
+                                                "The agent stops where it is; the rest of its goal goes on. What it committed stays on its branch."
+                                        )
+                                    ]
+                                ]
+                            , Html.node "cds-modal-footer"
+                                []
+                                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (Pressing Leave) ] [ Html.text "Keep going" ]
+                                , Html.node "cds-modal-footer-button"
+                                    [ attribute "kind" "danger", id "halt-confirm", Html.Events.onClick (Halted halt) ]
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal _ ->
+                                                "Stop goal"
+
+                                            HaltAgent _ ->
+                                                "Stop agent"
+                                        )
+                                    ]
+                                ]
+                            ]
+                        ]
 
                     Deleting row ->
                         [ Html.node "cds-modal"

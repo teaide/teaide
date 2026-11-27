@@ -494,7 +494,7 @@ type Pick
     | Unpicked
 
 
-{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes, raise the budget of a goal its budget stopped and let it go on (the shell asks how much).
+{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes, raise the budget of a goal its budget stopped and let it go on (the shell asks how much), stop a running goal or one of its agents (the shell asks to confirm).
 -}
 type Ruling
     = Accept String
@@ -507,6 +507,8 @@ type Ruling
     | AcceptPull String
     | ReturnPull String
     | Continue String
+    | StopGoal String
+    | StopAgent String
 
 
 type Widget msg

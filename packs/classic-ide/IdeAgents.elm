@@ -229,6 +229,7 @@ view model =
                                     [ Widget.text said ]
                                )
                             ++ List.map waits (waitingFor agent)
+                            ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id) ] ]
                         )
             in
             Widget.column
@@ -260,6 +261,7 @@ view model =
 
                       else
                         Widget.none
+                    , Widget.line [ Widget.ruling (Widget.StopGoal goal.id) ]
                     ]
                 , standing
                 , Widget.column (List.map row mine)

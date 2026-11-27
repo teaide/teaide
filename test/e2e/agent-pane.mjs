@@ -186,6 +186,33 @@ check(
   JSON.stringify(logged("goal.routed").at(-1)),
 );
 check("nothing was written to the project", touched() === "", touched());
+
+// stopping: a bare stop word while a goal runs offers to stop it instead of starting a goal; the header's Stop asks first
+const typed = async (text) => {
+  await page.locator(".wb-composer-field").click();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+};
+const created = () => logged("goal.created").length;
+await typed("стоп");
+check("a stop word with no goal running starts nothing and says so", await settled(() => /nothing to stop/.test(document.body.innerText), null, 5000) && created() === goalsBefore + 2, String(created()));
+await typed("Fix the posts API crash after the Prisma migration");
+const crash = await until(() => logged("goal.created")[goalsBefore + 2]?.payload.goal, 10000);
+await until(() => logged("agent.spawned").filter((event) => event.payload.goal === crash).length >= 4, 30000);
+const before = created();
+await typed("стоп");
+check("a bare stop word while a goal runs offers to stop it", await settled(() => /Stop the running goal\?/.test(document.querySelector("#halt")?.innerText ?? ""), null, 5000));
+check("and starts no goal", created() === before, String(created()));
+await shoot("stop-confirm", "#halt");
+await page.keyboard.press("Escape");
+check("Keep going leaves it running", await settled(() => !document.querySelector("#halt"), null, 5000) && !logged("goal.ended").some((event) => event.payload.goal === crash));
+const headerStop = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "Stop goal" });
+check("a running goal has Stop in its header", (await headerStop.count()) >= 1);
+await headerStop.first().click();
+check("which asks first", await settled(() => !!document.querySelector("#halt-confirm"), null, 5000));
+await page.locator("#halt-confirm").click();
+check("and then stops the goal", !!(await until(() => logged("goal.ended").find((event) => event.payload.goal === crash && event.payload.ending.tag === "stopped"), 15000)));
+check("a stopped goal offers no Stop", await settled(() => !document.querySelector('.wb-view[data-view="agent"] .wb-ruling[data-ruling="Stop goal"]'), null, 5000));
 check("no page errors", errors.length === 0, errors.join("\n"));
 
 await browser.close();

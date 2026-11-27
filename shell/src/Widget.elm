@@ -321,6 +321,8 @@ type Ruling
     | AcceptPull String
     | ReturnPull String
     | Continue String
+    | StopGoal String
+    | StopAgent String
 
 
 {-| Which way a split lays its panes.
@@ -3108,6 +3110,12 @@ decoded depth wiring path =
 
                                             "Continue" ->
                                                 Decode.map Continue (at 1 Decode.string)
+
+                                            "StopGoal" ->
+                                                Decode.map StopGoal (at 1 Decode.string)
+
+                                            "StopAgent" ->
+                                                Decode.map StopAgent (at 1 Decode.string)
 
                                             _ ->
                                                 Decode.map Deny (at 1 Decode.string)
