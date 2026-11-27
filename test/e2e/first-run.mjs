@@ -102,12 +102,21 @@ const opened = async (url, { theme = "g100", viewport = { width: 1440, height: 9
   return page;
 };
 const settled = (page, fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
-const shot = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }));
+const shot = async (page, name) => {
+  if (!shots) return;
+  await page.evaluate(() =>
+    document.getAnimations().forEach((animation) => {
+      if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+    }),
+  );
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+};
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 
 const optionTitles = (page) => page.evaluate(() => [...document.querySelectorAll(".sp-option .sp-option-title")].map((node) => node.textContent));
 const palette = async (page, name) => {
-  await page.locator("#command-centre").click();
+  if (await page.locator("#command-centre").count()) await page.locator("#command-centre").click();
+  else await page.keyboard.press(`${mod}+k`);
   await page.locator("#file-search input").fill(`>${name}`);
   await page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }).first().click();
   await page.waitForSelector("#finder", { state: "detached", timeout: 10000 }).catch(() => null);
@@ -124,7 +133,7 @@ try {
     const page = await opened(launcherUrl, { theme });
     check(`${theme}: with no project open the start is the prompt alone (Chat only)`, await settled(page, chatOnly, null, 60000));
     check(`${theme}: the prompt has the keyboard`, await settled(page, () => document.activeElement?.id === "start-prompt", null, 15000));
-    check(`${theme}: it draws no status bar and no table until something is typed`, await page.evaluate(() => getComputedStyle(document.querySelector(".wb-status")).display === "none" && document.querySelectorAll(".sp-option").length === 0));
+    check(`${theme}: it draws no status bar, and while it is focused and empty it lists the recent projects as quiet completions, the most recently worked on first`, await settled(page, () => getComputedStyle(document.querySelector(".wb-status")).display === "none" && [...document.querySelectorAll(".sp-completions--on-focus .sp-option .sp-option-title")].map((node) => node.textContent).join() === "alpha,beta"));
     check(`${theme}: the theme is applied`, (await page.evaluate(() => document.documentElement.dataset.theme)) === theme);
     await shot(page, `start-home-${theme}`);
     if (theme === "g10") {
@@ -132,18 +141,18 @@ try {
       continue;
     }
     await page.keyboard.type("@");
-    check("@ lists the recent projects, the most recently worked on first", await settled(page, () => [...document.querySelectorAll(".sp-option .sp-option-title")].map((node) => node.textContent).join() === "alpha,beta"), (await optionTitles(page)).join());
+    check("@ lists the recent projects", await settled(page, () => [...document.querySelectorAll(".sp-option .sp-option-title")].map((node) => node.textContent).join() === "alpha,beta"), (await optionTitles(page)).join());
     await page.keyboard.type("bet");
     check("@ and a name narrow the recent projects", await settled(page, () => [...document.querySelectorAll(".sp-option .sp-option-title")].map((node) => node.textContent).join() === "beta"));
     await shot(page, "start-home-mention");
     await page.keyboard.press("Escape");
-    check("Escape clears the prompt and keeps it focused", await settled(page, () => document.querySelector("#start-prompt").value === "" && document.querySelectorAll(".sp-option").length === 0 && document.activeElement?.id === "start-prompt"));
+    check("Escape clears the prompt and keeps it focused", await settled(page, () => document.querySelector("#start-prompt").value === "" && document.querySelectorAll(".sp-option").length === 2 && document.activeElement?.id === "start-prompt"));
     await page.keyboard.type(`${work}/`);
     check("a folder path lists the folders there to open", await settled(page, () => ["alpha", "beta", "plain"].every((name) => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === name))), (await optionTitles(page)).join());
     await shot(page, "start-home-path");
     await page.keyboard.press("Escape");
     await page.keyboard.type("git@github.com:owner/thing.git");
-    check("a git URL offers to clone it beside the latest project", await settled(page, () => /^Clone git@github.com:owner\/thing.git$/.test(document.querySelector(".sp-option .sp-option-title")?.textContent ?? "") && /thing$/.test(document.querySelector(".sp-option .sp-option-detail")?.textContent ?? "")));
+    check("a git URL offers to clone it beside the latest project, naming the folder it makes", await settled(page, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "Clone owner/thing" && /^into .*\/thing$/.test(document.querySelector(".sp-option .sp-option-detail")?.textContent ?? "")));
     await shot(page, "start-home-url");
     await page.keyboard.press("Escape");
     await page.keyboard.type("me@build-box");
@@ -224,7 +233,7 @@ try {
     await page.keyboard.press("Escape");
     check("Escape folds it and gives the focus back to Set up a model", await settled(page, () => !document.querySelector(".fr-explain") && document.activeElement?.id === "sp-set-up"));
     writeFileSync(join(alpha, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(alpha, "turns.json") }));
-    check("writing .teaide/model.json turns the wait into Ready to send, and the line names the model", await settled(page, () => document.querySelector(".fr-held")?.getAttribute("title") === "Ready to send" && /Replay/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 20000));
+    check("writing .teaide/model.json turns the wait into Ready to send; the line says where the change will go, the status bar names the model", await settled(page, () => document.querySelector(".fr-held")?.getAttribute("title") === "Ready to send" && /on a branch; you review the diff/.test(document.querySelector(".sp-state")?.textContent ?? "") && /Replay/.test(document.querySelector('[data-status="model"]')?.textContent ?? ""), null, 20000));
     await page.locator(".sp-heading").click();
     await page.keyboard.press(`${mod}+i`);
     check("⌘I gives the prompt the keyboard", await settled(page, () => document.activeElement?.id === "start-prompt"));

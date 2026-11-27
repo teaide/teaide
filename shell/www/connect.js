@@ -171,6 +171,7 @@ app.ports.browser.subscribe(async (order) => {
       }
       if (typeof order.value === "string") field.value = order.value;
       if (order.wait && tries > 0 && document.activeElement !== null && document.activeElement !== document.body) return;
+      if (order.wait && coarse.matches) return;
       (field.shadowRoot?.querySelector("input") ?? field).focus();
     };
     apply(0);
@@ -271,6 +272,11 @@ document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "p" || (launcher && (key === "o" || key === "k")))) event.preventDefault();
 });
+// The start prompt's pointed completion stays in view while the arrows walk a long list.
+new MutationObserver((records) => {
+  for (const record of records)
+    if (record.target.id === "start-prompt") document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
+}).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-activedescendant"] });
 const wide = matchMedia("(min-width: 66rem)");
 const fold = () => {
   for (const nav of document.querySelectorAll("cds-side-nav")) if (!wide.matches) nav.expanded = false;

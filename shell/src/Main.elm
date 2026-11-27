@@ -3287,7 +3287,7 @@ composing reads =
                         , tools =
                             [ Html.node "cds-icon-button"
                                 [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-left", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
-                                [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Add a file, a symbol or a problem (@)" ] ]
+                                [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem (@)" ] ]
                             ]
                         , send = [ sendButton "start-send" "bottom-right" ]
                         , completions =
@@ -3302,9 +3302,18 @@ composing reads =
                                                 List.map
                                                     (\suggestion ->
                                                         { key = FirstRun.whereFrom suggestion.source
-                                                        , icon = "idea"
+                                                        , icon =
+                                                            case suggestion.source of
+                                                                FirstRun.Marker _ ->
+                                                                    "code"
+
+                                                                FirstRun.Failing _ ->
+                                                                    "error--outline"
+
+                                                                FirstRun.Issue _ ->
+                                                                    "chat"
                                                         , title = FirstRun.draftOf suggestion
-                                                        , detail = FirstRun.whereFrom suggestion.source
+                                                        , detail = Just (Prompt.Place (FirstRun.whereFrom suggestion.source))
                                                         , chord = []
                                                         , chosen = FromFirstRun (FirstRun.UseSuggestion suggestion)
                                                         }
@@ -6052,7 +6061,7 @@ workbench model =
                             Nothing
                 , pages = List.map (\page -> { id = widgetIdToString page.id, title = page.title }) pages
                 , waits = FirstRun.onPhone model.draft model.firstRun
-                , start = Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.prompt "Describe the change you want") model.composing.compositor)
+                , start = Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.prompt "One change, in a sentence") model.composing.compositor)
                 , drawn =
                     case model.mobile.screen of
                         Mobile.Widgets ->

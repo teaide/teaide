@@ -12,6 +12,6 @@ main =
     Live.program
         { init = ( (), Cmd.none )
         , update = \_ model -> ( model, Cmd.none )
-        , view = \_ -> Widget.column [ Widget.prompt "Describe the change you want", Widget.setup ]
+        , view = \_ -> Widget.column [ Widget.prompt "One change, in a sentence", Widget.setup ]
         , subscriptions = \_ -> Sub.none
         }

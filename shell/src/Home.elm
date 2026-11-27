@@ -125,6 +125,14 @@ type alias Problem =
     { text : String, retry : Maybe Item }
 
 
+{-| Whether the person has moved through the rows with the arrows since the field last changed: an empty field points at
+no row until they do, so Enter on it opens nothing.
+-}
+type Walk
+    = Resting
+    | Walking
+
+
 type alias Model =
     { here : Load Here
     , projects : Load (List Project)
@@ -133,6 +141,7 @@ type alias Model =
     , query : String
     , asking : Asking
     , active : Int
+    , walk : Walk
     , folders : Dict String (Load (List Folder))
     , remote : Maybe ( Host, Load (List Remote) )
     , busy : Busy
@@ -179,6 +188,7 @@ empty =
     , query = ""
     , asking = Anything
     , active = 0
+    , walk = Resting
     , folders = Dict.empty
     , remote = Nothing
     , busy = Idle
@@ -405,7 +415,7 @@ groups model =
                             []
 
                 exact =
-                    if String.endsWith "/" path && String.length path > 1 then
+                    if String.endsWith "/" path && String.length path > 1 && path /= home model ++ "/" then
                         [ OpenFolder (String.dropRight 1 path) ]
 
                     else
@@ -451,7 +461,7 @@ groups model =
 
                     _ ->
                         if String.isEmpty query then
-                            Maybe.withDefault [] (Maybe.map List.singleton startedIn) ++ remoteGroup
+                            Maybe.withDefault [] (Maybe.map List.singleton startedIn) ++ [ ( "Recent projects", List.map OpenRecent (List.take 5 recents) ) ] ++ remoteGroup
 
                         else
                             [ ( "Recent projects", List.map OpenRecent (List.filter matching recents) )
@@ -479,7 +489,12 @@ items model =
 
 activeItem : Model -> Maybe Item
 activeItem model =
-    List.head (List.drop model.active (items model))
+    case ( model.asking, String.isEmpty (String.trim model.query), model.walk ) of
+        ( Anything, True, Resting ) ->
+            Nothing
+
+        _ ->
+            List.head (List.drop model.active (items model))
 
 
 foldersFor : Model -> ( Model, List Order )
@@ -603,7 +618,7 @@ update : Msg -> Model -> ( Model, List Order )
 update msg model =
     case msg of
         Typed text ->
-            foldersFor { model | query = text, active = 0, problem = Nothing }
+            foldersFor { model | query = text, active = 0, walk = Resting, problem = Nothing }
 
         Moved by ->
             case List.length (items model) of
@@ -611,7 +626,22 @@ update msg model =
                     ( model, [] )
 
                 count ->
-                    ( { model | active = modBy count (model.active + by) }, [] )
+                    case ( model.asking, String.isEmpty (String.trim model.query), model.walk ) of
+                        ( Anything, True, Resting ) ->
+                            ( { model
+                                | walk = Walking
+                                , active =
+                                    if by > 0 then
+                                        0
+
+                                    else
+                                        count - 1
+                              }
+                            , []
+                            )
+
+                        _ ->
+                            ( { model | active = modBy count (model.active + by), walk = Walking }, [] )
 
         Ran tab ->
             Maybe.withDefault ( model, [] ) (Maybe.map (\item -> run tab item model) (activeItem model))
@@ -633,10 +663,10 @@ update msg model =
 
         Escaped ->
             if String.isEmpty model.query then
-                ( { model | asking = Anything, remote = Nothing, active = 0, problem = Nothing }, [ SetField "", FocusField ] )
+                ( { model | asking = Anything, remote = Nothing, active = 0, walk = Resting, problem = Nothing }, [ SetField "", FocusField ] )
 
             else
-                ( { model | query = "", active = 0, problem = Nothing }, [ SetField "", FocusField ] )
+                ( { model | query = "", active = 0, walk = Resting, problem = Nothing }, [ SetField "", FocusField ] )
 
         Visited host ->
             run SameTab (OnHost host) model
@@ -829,7 +859,7 @@ answered key outcome model =
                 failed refusal Nothing
 
 
-rowLabel : Model -> Item -> ( String, String )
+rowLabel : Model -> Item -> ( String, Maybe Prompt.Detail )
 rowLabel model item =
     let
         loadedFolders load =
@@ -842,64 +872,92 @@ rowLabel model item =
 
                 Broken _ ->
                     []
+
+        named url =
+            let
+                parts =
+                    String.split "/"
+                        (String.replace ":"
+                            "/"
+                            (if String.endsWith ".git" url then
+                                String.dropRight 4 url
+
+                             else
+                                url
+                            )
+                        )
+            in
+            String.join "/" (List.drop (List.length parts - 2) parts)
+
+        lastTwo path =
+            let
+                parts =
+                    String.split "/" path
+            in
+            if List.length parts > 3 then
+                "…/" ++ String.join "/" (List.drop (List.length parts - 2) parts)
+
+            else
+                path
     in
     case item of
         OpenRecent project ->
-            let
-                parent =
-                    shown model (String.dropRight 1 (folderOf project.path))
-
-                parts =
-                    String.split "/" parent
-            in
-            ( project.name
-            , if String.length parent > 40 && List.length parts > 3 then
-                "…/" ++ String.join "/" (List.drop (List.length parts - 3) parts)
-
-              else
-                parent
-            )
+            ( project.name, Just (Prompt.Place (lastTwo (shown model (String.dropRight 1 (folderOf project.path))))) )
 
         OpenStartedIn path ->
-            ( "Open " ++ leaf path, "where TeaIDE started · " ++ shown model path )
+            ( "Open " ++ leaf path, Just (Prompt.Said "where TeaIDE started") )
 
         Begin asking ->
-            ( beginLabel asking, "" )
+            ( beginLabel asking, Nothing )
 
         OpenFolder path ->
             ( leaf path
-            , case List.head (List.filter (\folder -> folder.path == path) (List.concatMap loadedFolders (Dict.values model.folders))) of
-                Just folder ->
+            , Maybe.andThen
+                (\folder ->
                     case folder.kind of
                         TeaideProject ->
-                            "TeaIDE project"
+                            Just (Prompt.Said "TeaIDE project")
 
                         Repository ->
-                            "git repository"
+                            Just (Prompt.Said "git repository")
 
                         PlainFolder ->
-                            "folder, no git yet"
-
-                Nothing ->
-                    shown model path
+                            Nothing
+                )
+                (List.head (List.filter (\folder -> folder.path == path) (List.concatMap loadedFolders (Dict.values model.folders))))
             )
 
         CloneFrom url folder ->
-            ( "Clone " ++ url, "into " ++ shown model folder )
+            ( "Clone " ++ named url
+            , Just (Prompt.Place ("into " ++ lastTwo (shown model folder)))
+            )
 
         ConnectTo target trust ->
             case trust of
                 KnownHosts ->
-                    ( "Connect to " ++ target, "over SSH, with your keys" )
+                    ( "Connect to " ++ target, Just (Prompt.Said "over SSH, with your keys") )
 
                 AcceptNew ->
-                    ( "Trust the host's key and connect", target )
+                    ( "Trust the host's key and connect", Just (Prompt.Place target) )
 
         OnHost host ->
-            ( host.name, host.state )
+            ( host.name, Just (Prompt.Said host.state) )
 
         OpenRemote host remote ->
-            ( leaf remote.path, host.name ++ ":" ++ remote.path )
+            ( leaf remote.path, Just (Prompt.Place (host.name ++ ":" ++ lastTwo remote.path)) )
+
+
+detailText : Maybe Prompt.Detail -> String
+detailText detail =
+    case detail of
+        Just (Prompt.Place text) ->
+            text
+
+        Just (Prompt.Said text) ->
+            text
+
+        Nothing ->
+            ""
 
 
 held : Decode.Decoder Bool
@@ -981,7 +1039,7 @@ prompt model =
                                             ( title, detail ) =
                                                 rowLabel model item
                                         in
-                                        { key = title ++ ":" ++ detail, icon = glyph item, title = title, detail = detail, chord = chordOf item, chosen = Chose (offset + at) SameTab }
+                                        { key = title ++ ":" ++ detailText detail, icon = glyph item, title = title, detail = detail, chord = chordOf item, chosen = Chose (offset + at) SameTab }
                                     )
                                     entries
                              }
@@ -1002,20 +1060,42 @@ prompt model =
                     []
 
                 AFolder ->
-                    [ "Tab completes a folder, Enter opens it. A folder that is not a git repository yet can become one inside." ]
+                    [ "Tab completes a folder, Enter opens it. A folder without git can become a repository once it is open." ]
 
                 ARepository ->
                     [ "Your own git and credentials clone it; it opens as a project when done." ]
 
                 AHost ->
-                    [ "Your ssh keys and config are used; TeaIDE installs itself on the host and its agents run there." ]
+                    [ "Your SSH keys and config are used; TeaIDE installs itself on the host and its agents run there." ]
+
+        unread =
+            List.filterMap
+                (\( dir, load ) ->
+                    case load of
+                        Broken reason ->
+                            Just ("Could not read " ++ shown model dir ++ ": " ++ reason)
+
+                        _ ->
+                            Nothing
+                )
+                (Dict.toList model.folders)
+                ++ (case model.projects of
+                        Broken reason ->
+                            [ "Could not read the recent projects: " ++ reason ]
+
+                        _ ->
+                            []
+                   )
 
         nothing =
-            case ( groups model, model.asking, String.isEmpty (String.trim model.query) ) of
-                ( [], AHost, True ) ->
+            case ( ( groups model, unread ), model.asking, String.isEmpty (String.trim model.query) ) of
+                ( ( _, _ :: _ ), _, _ ) ->
+                    unread
+
+                ( ( [], [] ), AHost, True ) ->
                     [ "No host yet. Type one to connect." ]
 
-                ( [], _, False ) ->
+                ( ( [], [] ), _, False ) ->
                     [ "Nothing matches. A path opens a folder, a git URL clones it, user@host connects." ]
 
                 _ ->
@@ -1056,7 +1136,12 @@ prompt model =
         , placeholder =
             case model.asking of
                 Anything ->
-                    "Paste a folder path or a git URL"
+                    case model.projects of
+                        Loaded (_ :: _) ->
+                            "A project's name, a folder path or a git URL"
+
+                        _ ->
+                            "Paste a folder path or a git URL"
 
                 AFolder ->
                     "A folder to open, such as ~/dev/project"
@@ -1112,16 +1197,22 @@ prompt model =
             , tool "Clone a repository (⇧⌘G)" "download" ARepository "clone"
             , tool "Connect over SSH (⇧⌘S)" "virtual-machine" AHost "connect"
             ]
-        , send = []
+        , send =
+            [ Html.node "cds-icon-button"
+                ([ attribute "kind" "primary", attribute "size" "sm", attribute "align" "bottom-right", attribute "id" "start-open", Html.Events.onClick (Ran SameTab) ]
+                    ++ (case activeItem model of
+                            Just _ ->
+                                []
+
+                            Nothing ->
+                                [ attribute "disabled" "" ]
+                       )
+                )
+                [ Widget.icon "arrow--right" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Open (Enter)" ] ]
+            ]
         , completions =
             { groups = grouped
-            , active =
-                case items model of
-                    [] ->
-                        Nothing
-
-                    _ ->
-                        Just model.active
+            , active = Maybe.map (\_ -> model.active) (activeItem model)
             , showing =
                 case ( model.asking, String.isEmpty (String.trim model.query) ) of
                     ( Anything, True ) ->
@@ -1132,15 +1223,7 @@ prompt model =
             }
         , after = List.map (\text -> Html.p [ class "sp-hint cds--type-label-01" ] [ Html.text text ]) (hint ++ nothing) ++ status
         , state = []
-        , keys =
-            (case model.projects of
-                Loaded (_ :: _) ->
-                    [ ( [ "@" ], "Recent projects" ) ]
-
-                _ ->
-                    []
-            )
-                ++ [ ( [ "⌘", "O" ], "Open a folder" ), ( [ "⌘", "K" ], "Commands" ) ]
+        , keys = [ ( [ "⌘", "O" ], "Open a folder" ), ( [ "⌘", "K" ], "Commands" ) ]
         }
 
 
@@ -1212,8 +1295,11 @@ projects model =
 
         row project =
             let
-                ( title, sub ) =
+                ( title, detail ) =
                     rowLabel model (OpenRecent project)
+
+                sub =
+                    detailText detail
             in
             ( "recent:" ++ project.path
             , Html.button

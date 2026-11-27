@@ -489,7 +489,7 @@ desktop context model =
             , commands = List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always }) startCommands
             , keys = []
             , rules = []
-            , header = [ CommandCentre, LayoutMenu, NoticePanel ]
+            , header = [ LayoutMenu, NoticePanel ]
             }
 
         WithProject ->

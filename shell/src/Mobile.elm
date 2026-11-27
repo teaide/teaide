@@ -565,7 +565,7 @@ inbox ctx =
     in
     case ( pending, ctx.board.goals ) of
         ( [], [] ) ->
-            [ body [ Html.div [ class "mobile-start" ] [ ctx.start ] ] ]
+            [ Html.div [ class "mobile-start" ] [ ctx.start ] ]
 
         _ ->
             [ top

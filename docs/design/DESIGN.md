@@ -166,118 +166,133 @@ Every interactive thing has hover, focus (2 px `$focus` inset), active, disabled
 
 ## 12. First run and empty states
 
-The first screens: TeaIDE with no project (the launcher), a project before its first goal in each preset, and the empty
-states the person meets before agents have done anything. Mode: Operate. The job: in a few seconds, open the right
-project and give its agents a first goal, knowing what is missing (a repository, a model) and where the result will
-come back (the review). Everything is IBM Carbon v11 (g100 and g10) and IBM Plex; nothing here is a new component.
+What the person meets before anything has happened: TeaIDE with no project, a project just opened, and the empty
+states before agents have done anything. Mode: Operate. The job: in a few seconds, give the agents a first goal (or
+open the project to give it in), knowing what is missing (a repository, a model) and where the result will come back
+(the review). Everything is IBM Carbon v11 (g100 and g10) and IBM Plex; nothing here is a new component.
 
-Code: the launcher `shell/src/Home.elm`; the setup before the first goal `shell/src/FirstRun.elm` (drawn in the
-Classic IDE's empty editor by `Code.workbench`, and with the goal composer everywhere else); the model's state
-`shell/src/ModelSetup.elm`; styles `shell/www/first-run.css`; data from the core's `node` integration (`here`,
-`recent`, `folders`, `clone`, `init_repository`, `suggestions`, `core/node/served.ml`).
+### The start surface is a layout
+
+The default start is the prompt alone. It is not a screen of the shell: it is the Classic IDE's **Chat only**
+layout, whose centre is `Welcome "start"` (`core/widgets/lib/Desktop.elm`: the documents area, showing a view of the
+desktop while no document is open), and that view is an ordinary pack widget, `packs/classic-ide/IdeStart.elm`:
+
+```elm
+view = \_ -> Widget.prompt "One change, in a sentence"
+```
+
+`Widget.prompt` places the shell's start prompt, as `Widget.composer` places the agent pane's composer;
+`Widget.projects` places this machine's recent projects and `Widget.setup` what stands before the first goal. The
+two variants are two more layouts of two more widgets:
+
+| Layout (palette) | Widget | What is under the prompt |
+| --- | --- | --- |
+| Chat only (Start: Chat only), the default | `IdeStart` | nothing: one quiet line |
+| Projects (Start: Projects) | `IdeProjects`: `Widget.column [ Widget.prompt …, Widget.projects ]` | the recent projects, 48 px rows |
+| Setup (Start: Setup) | `IdeSetup`: `Widget.column [ Widget.prompt …, Widget.setup ]` | in a project: Repository, Model, First goal and the repository's goals; with no project: the ways to start, the model, the machines |
+
+So everything the workspace does to a layout works here: the Layout menu and the palette switch them, the choice and
+any dock shown on them are kept per person and device (the layout store), Save the layout as code writes them out,
+and editing the widgets' Elm (or a layer's) changes them; Code, Review and Screens are the layouts for work. A project
+opened with no layout picked, and the window with no project, open on Chat only; with no project open the pack offers
+only the three starts (`ClassicIde.elm`, `Window`), no status items (so no status bar) and a header of the Layout
+menu and notifications. A phone's first inbox is the same prompt. A suite that drives the IDE asks for `layout=Code`
+in the address, which counts until the person picks a layout.
+
+Code: the prompt `shell/src/Prompt.elm`; with no project its answers `shell/src/Home.elm` (what was typed is read by
+`shell/src/Asked.elm`, property-tested in `test/pbt/layout/pbt_asked.ml`); in a project `shell/src/FirstRun.elm`;
+styles `shell/www/first-run.css`; data from the core's `node` integration (`here`, `recent`, `folders`, `clone`,
+`init_repository`, `suggestions`).
 
 ### Principles
 
-1. **One primary action per screen.** The launcher's is Open a folder (Carbon primary button); the setup's is the
-   first step in the way (Make it a repository, else Set up a model), and Write a goal once nothing is. Everything
-   else is tertiary, ghost or a row.
-2. **States in words, with an icon.** A step is done (`checkmark--filled`, `$support-success`), in the way
-   (`warning--alt--filled`, `$support-warning`) or still to do (`circle-dash`, `$icon-secondary`), and says so in a
-   sentence. Yellow means something blocks the person, never "nothing yet".
-3. **No zeros as content.** At rest the status bar keeps the branch, No problems, Agents, the model and the core;
-   running, waiting, widgets and tokens appear when they are not zero, sync when the branch is ahead or behind. Live
-   tiles say No goal yet, Nothing to review yet, No threads yet, No problems, No changes.
-4. **Never invent.** A suggested goal quotes the repository: a failing test of the latest run, then a FIXME, TODO,
-   HACK or XXX comment in a tracked file (code before tests before docs, one per file, at most three), always with
-   its place (`TODO · src/sort.js:1`). No suggestion when the repository has none. Recent projects, branches, times
-   and models are read from disk and the daemon; nothing is sample data.
-5. **A missing piece is a step, not an error.** No repository, no first commit, no model: the setup says what is
-   missing and offers the one action; a goal sent before the model is set waits in the composer with the reason.
+1. **The prompt is the hero; nothing competes with it.** No table, no checklist, no cards by default. At most one
+   quiet line under the field. The variants add one block under the prompt, never beside it.
+2. **One accent.** The field's focus outline is the only colour on the start; the send button turns primary only when
+   there is something to send, and is disabled before.
+3. **Never invent.** A completion in a project quotes the repository: a failing test of the latest run, then a
+   FIXME, TODO, HACK or XXX comment in a tracked file (code before tests before docs, one per file, at most three),
+   with its place (`TODO · src/sort.js:1`). None when the repository has none. Projects, branches, times and models
+   are read from disk and the daemon.
+4. **A missing piece is a line, not an error.** Not a git repository yet · Make it one; No model yet · Set up a model.
+   A goal sent before then stays in the field, says why, and turns into Ready to send when nothing is in the way.
+5. **No zeros as content.** The status bar at rest keeps the branch, No problems, Agents, the model and the core; with
+   no project there is no status bar. Live tiles say No goal yet, Nothing to review yet, No problems, No changes.
 
-### The launcher
+### The prompt
 
-`teaide` with no folder starts a core in `$TEAIDE_HOME/launcher` (no integrations) and prints an address with
-`launcher=1`; the shell draws `Home.view` as the whole window. Composition, on `$background`:
-
-| Part | What | Carbon |
+| Part | Carbon | Measure |
 | --- | --- | --- |
-| Top line, 48 px | TeaIDE | `heading-compact-01`, `$text-primary` |
-| Main column, `1fr` | the field; then This folder (when teaide started inside a repository), Recent | `cds-search` `lg` on `$field-01` |
-| Aside, 19 rem (below the main column under 64 rem) | Start: Open a folder (primary), Clone a repository, Connect over SSH (tertiary), their keys; Model · the active project; Machines | `cds-button` `md`, full width |
-| A recent project row, 48 px | folder icon, name over the folder it is in (`~/dev`, front-truncated) or what waits there (`task` icon, "1 question · 2 changes to review", then the first one's title); right: agents running (`in-progress`, `$support-info`), branch (`code-01`), when (`label-01`) in fixed tracks so they align down the list. The active row is `$background-selected` with the 3 px `$border-interactive` inner edge (section 7, Rows); a polite live region reads it out ("dream, ~/dev, 1 of 4") | `body-compact-01`, `label-01` |
-| First ever (no projects) | No projects yet (`heading-03`), one sentence, then How a project works here: You give a goal, They ask when the choice is yours, You review what changed | rows with 16 px icons, no tiles |
+| Question | `heading-03` (20/28, 400), `$text-primary`: "What should change in *name*?" in a project, "Open a project" with none | 24 px (`spacing-06`) above the field |
+| Field | a `body-02` (16/24) textarea on `$layer-01`, a 1 px `$border-subtle-01` edge with Carbon's `$border-strong-01` bottom edge (both inset, so text and rows share one edge); focus: a 2 px `$focus` edge inside, caret `$focus`; the placeholder in `$text-helper` (Carbon's `$text-placeholder` is 3.4:1 in g100 and 2.5:1 in g10, and here the placeholder is the invitation); grows with its text up to 40 vh | 16 px padding, two lines tall at rest; 44 rem wide at most |
+| Tools, inside the field | ghost `sm` icon buttons with tooltips naming their keys: @ (a file, a symbol, a problem) in a project; Open a folder (⌘O), Clone a repository (⇧⌘G), Connect over SSH (⇧⌘S) with none | 8 px from the field's edges |
+| Send | primary `sm` icon button, disabled while the field is empty (with no project: Open, enabled while a row is pointed) | bottom right; 48 px on a coarse pointer, as the tools and the line's link |
+| Quiet line | `label-01`: the state in `$text-secondary` with its one link (`$text-primary`, underline in `$border-strong-01`), the keys in `$text-helper` | 12 px under the field, on its left edge; it never moves |
+| Completions | rows on the surface itself under the line, no card: the source's 16 px glyph (a comment `code`, a failing test `error--outline`, an issue `chat`, a project `folder`), a `body-compact-01` title, then one trailing cell: a place in `code-01` or words in `label-01`, `$text-helper` (`$text-secondary` on the hovered and the pointed row), and a key; hover `$background-hover`; the pointed one `$background-selected` with the 3 px `$border-interactive` inner edge; a `label-01` group label | 40 px rows, 16 px inset; at most 20 rem, then they scroll by themselves and keep the pointed row in view |
 
-The field understands what is typed: a project's name filters the list; a path (`/`, `~`, `./`) completes folders
-(Tab completes, Enter opens); a repository URL (`https://`, `git@`, `ssh://`, `file://`, `….git`) offers to clone
-it beside the latest project (the name gets -2, -3… when taken); `user@host` offers to connect over SSH. Keys:
-⌘K and ⌘P focus the field, ⌘O folder, ⇧⌘G clone, ⇧⌘S SSH (each button's tooltip names its key), ↑↓ choose, Enter
-open here, ⌘Enter open in a new tab, Esc clear. A project opened from the launcher replaces it in the same tab. The
-field's placeholder names what it takes ("Project, folder, git URL or user@host"); how-to text is a hint line under it.
+The column is 44 rem (704 px) at most, centred, its top `clamp(32px, 22vh, 192px)` below the header, on
+`$background`; on a phone it is the page's width with the 16 px gutter. Measured (left edges, CSS px): question,
+field, line and completions share one edge (368 at 1440, 160 at 1024, 16 at 390, where the column is 358 wide); the
+field's text and a completion's glyph sit 16 px in; a completion's title 44 px in (16 + 16 px glyph + 12). No word
+breaks across lines in any state.
 
-### Before the first goal
+With no project open, the focused empty prompt lists the five most recent projects as completions (no row is pointed
+until the arrows move, so Enter on an empty field opens nothing), and it reads what is typed (`Asked.read`): `@` and a
+name narrows the recent projects; a path
+(`/`, `~`, `./`, `../`) lists the folders there (Tab completes one, Enter opens it; the home folder and `/` are never
+offered themselves); a git URL (`https://`, `http://`,
+`ssh://`, `git://`, `git@`, `file://`, anything ending in `.git`) offers "Clone owner/name" into the folder beside the
+latest project (the name gets -2, -3… when taken); `user@host` offers to connect over SSH; other words match the recent projects. ⌘O,
+⇧⌘G and ⇧⌘S put it in folder, clone and SSH mode; ⌘K opens the palette; ↑↓ choose, Enter opens here, ⌘Enter in a new
+tab, Esc clears. In a project, while the field is focused and empty, the repository's goals are its completions (↓
+points, Enter fills the field and adds the place as context); Enter sends; ⌘I gives the field the keyboard from
+anywhere; ⌘P files, ⇧⌘P commands.
 
-| Preset | Where | What |
-| --- | --- | --- |
-| Classic IDE | the empty editor area | Set up *name* for agents (`heading-03`), three steps between hairlines (Repository, Model, First goal), From this repository, four key hints (⌘I first); the repository and the model are said here only |
-| Classic IDE | the agent pane | Give the agents a goal, one sentence, the composer ("What should change?") |
-| Tiling WM, Live tiles, built-in screens | the goal composer | the repository step above the field, the model beside Send, the suggestions under it |
-| Tiling WM | the first workspace's keys tile | Find a file, Run a command, Give the agents a goal, then the leader once and the keys after it |
-| Live tiles | the start screen | faces in words for an empty project |
-| Phone (Mobile arrangement) | the inbox, then the compose screen | Give the agents a goal, with Start a goal as the primary button; on the compose screen, why a goal would wait (a low-contrast inline notification) |
+### Before the first goal, elsewhere
 
-Keys: ⌘I gives the agent pane's composer the keyboard from anywhere (VS Code's and Cursor's chat key); the empty
-editor lists ⌘I, ⌘P, ⇧⌘P, ⇧⌘F, ⌘T. The review panel before anything waits says what will: each change as a diff,
-file by file, with what was checked, accepted or returned with a note.
+| Where | What |
+| --- | --- |
+| Start: Setup | Before *name*'s first goal (`heading-compact-01`, `$text-secondary`), three steps between hairlines (Repository, Model, First goal), each with its state in an icon and words and its one action in a fixed 11 rem track (the first step in the way is the primary button), then From this repository |
+| The agent pane (Code) | Give the agents a goal, one sentence, the composer ("What should change?"); the repository step above the field, the model beside Send, the suggestions under it while nothing has been asked |
+| Tiling WM | the first workspace's keys tile: Find a file, Run a command, Give the agents a goal, then the leader once and the keys after it |
+| Live tiles | faces in words for an empty project |
+| Phone | the inbox is the prompt until something waits (no page title, the page's 16 px gutter, no autofocus so the keyboard stays down); the compose screen says why a goal would wait |
 
-### Tokens and type
-
-| Surface | Type | Colour |
-| --- | --- | --- |
-| Launcher rows | name `body-compact-01`, path and facts `label-01`, branch `code-01` | `$text-primary`, `$text-secondary`; hover `$background-hover`, active `$background-selected` |
-| Group labels | `label-01` | `$text-helper` |
-| Setup title | `heading-03` (20/28) | `$text-primary` on `$layer-01` |
-| Setup steps | title `heading-compact-01`, detail `body-compact-01` | detail `$text-secondary`; hairlines `$border-subtle-01` |
-| Suggestions | goal `body-compact-01`, place `code-01` | `$text-primary`, `$text-secondary` |
-| Model explanation, repository block | `body-compact-01`, JSON `code-01` on `$layer-02` | block on `$layer-01`, no border |
-| Inline reasons | `label-01` | `$text-secondary`; a refused git step `$text-error` |
-
-Focus is Carbon's 2 px `$focus` inside the element (rows, suggestions, buttons, the field). Contrast: every text
-token above is Carbon's and passes AA on its layer in g100 and g10; placeholders carry no instructions.
-
-### Spacing
-
-Carbon's scale only. The launcher keeps one left edge: icons on the field's magnifier (16 px), text on the field's
-text (48 px). Rows 48 px (`spacing-08`) with 8/16 px padding; 24 px (`spacing-06`) between the field and the list,
-16 px between groups, 48 px (`spacing-09`) between the columns, 32 px between the aside's sections; the body starts
-`clamp(24px, 12vh, 144px)` from the top. The setup column is 38 rem, 24 px between its parts, 16 px row padding.
+The review panel before anything waits says what will: each change as a diff, file by file, with what was checked,
+accepted or returned with a note.
 
 ### Motion
 
 | Moment | Duration | Easing | Reduced motion |
 | --- | --- | --- | --- |
-| The launcher's body appears | 240 ms (`moderate-02`), opacity and a 4 px rise | entrance `cubic-bezier(0, 0, 0.38, 0.9)` | opacity only |
-| The setup appears in the empty editor | 240 ms, the same | entrance | opacity only |
-| How to set up a model unfolds | 150 ms (`moderate-01`) | entrance | opacity only |
-| Row and suggestion hover | 70 ms (`fast-01`) background | standard `cubic-bezier(0.2, 0, 0.38, 0.9)` | none |
+| The prompt appears | 150 ms (`moderate-01`), opacity and a 4 px rise | entrance `cubic-bezier(0, 0, 0.38, 0.9)` | opacity only |
+| The field takes the focus | 70 ms (`fast-01`), its edge to 2 px `$focus` | standard | none |
+| Completions, the projects, the setup appear | 110–150 ms, opacity | entrance | opacity only |
+| Set up a model unfolds | 150 ms, opacity and a 4 px rise | entrance | opacity only |
+| Field edge, row and link hover | 70 ms (`fast-01`) | standard `cubic-bezier(0.2, 0, 0.38, 0.9)` | none |
 
-Nothing loops; loading is Carbon's skeleton (the recent list) or inline loading (Opening…, Cloning…).
+Nothing loops; loading is inline (Opening…, Cloning…, Making it a repository…) or Carbon's skeleton rows.
 
 ### Copy
 
-- Name the action, sentence case: Open a folder, Clone a repository, Connect over SSH, Make it a repository, Make the
-  first commit, Set up a model, Write a goal. No slogans, no "AI", no exclamation marks.
-- Say what will come before it comes: "When agents finish a change, it waits here as a diff…".
-- A wait is a reason, not an error: a goal sent too early stays in the field under a low-contrast info notification,
-  "Not sent yet · Your goal waits here until a model is set up."
-- Set up a model unfolds next to the setup (focus moves to it; the control carries `aria-expanded`): the two
-  `.teaide/model.json` lines with Carbon copy buttons, and whether `ANTHROPIC_API_KEY` is set where TeaIDE runs.
+- The question names the project; the placeholder invites one action: "One change, in a sentence"; with no project
+  "A project's name, a folder path or a git URL" ("Paste a folder path or a git URL" before any). Placeholders carry
+  no instructions; the keys are in the quiet line and the tooltips.
+- When nothing is in the way, the line says what happens next: "Agents make it on a branch; you review the diff".
+- Name the action, sentence case: Open a folder, Clone a repository, Connect over SSH, Make it one, Make the first
+  commit, Set up a model, Write a goal. No slogans, no "AI", no exclamation marks.
+- A wait is a reason, not an error: "Not sent yet · It stays here until a model is set up; then send it.", then
+  "Ready to send · Nothing is in the way any more: press Enter to send it."
+- Set up a model unfolds under what opened it (focus moves into it, the control carries `aria-expanded`, Escape folds
+  it and gives the focus back): the two `.teaide/model.json` lines as Carbon single-line code snippets, and whether
+  `ANTHROPIC_API_KEY` is set where TeaIDE runs, with what to do when it is not.
 - Numbers only when they are not zero; counts carry their noun ("1 question · 2 changes to review").
 
 ### The model hook
 
-`ModelSetup.decoder` reads the model as `node.here` and `node.recent` give it today (`state`, `provider`, `model`,
-`command`, `script`, `key`: `not_needed`, `present` with its `variable`, `missing`), the shape `model.status` is
-expected to answer. `setUpModel` in `shell/src/Main.elm` is the one function the key entry hangs on: today it
-unfolds how to name a model in `.teaide/model.json`; wired to `model.configure`, it opens the provider, model and key
-form. The setup's Model step and the composer's Set up a model both call it; the status bar's No model item shows
-the agent pane, where they are.
+`ModelSetup.decoder` reads the model as `node.here` and `node.recent` give it (`state`, `provider`, `model`, `command`,
+`script`, `key`: `not_needed`, `present` with its `variable`, `missing`), the shape `model.status` is expected to
+answer. `setUpModel` in `shell/src/Main.elm` is the one function the key entry hangs on: today it unfolds how to name
+a model in `.teaide/model.json` under the control that asked (the prompt's line, the setup's Model step, the agent
+pane's composer, or the palette's Set up a model, which the status bar's No model opens); wired to `model.configure`
+it opens the provider, model and key form there instead.

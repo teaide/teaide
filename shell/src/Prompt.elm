@@ -1,6 +1,6 @@
-module Prompt exposing (Completion, Group, Showing(..), view)
+module Prompt exposing (Completion, Detail(..), Group, Showing(..), view)
 
-{-| The start prompt: a greeting, one wide field to begin with, what the field completes to, and one quiet line under it. A project's start surface draws it for a goal; the start surface with no project open draws it for a project to open.
+{-| The start prompt: a question, one wide field to begin with, one quiet line under it, and what the field completes to. A project's start surface draws it for a goal; the start surface with no project open draws it for a project to open.
 -}
 
 import Html exposing (Html)
@@ -10,8 +10,15 @@ import Json.Decode as Decode
 import Widget
 
 
+{-| A completion's second fact: a place (a path, a file and line, set in mono) or words.
+-}
+type Detail
+    = Place String
+    | Said String
+
+
 type alias Completion msg =
-    { key : String, icon : String, title : String, detail : String, chord : List String, chosen : msg }
+    { key : String, icon : String, title : String, detail : Maybe Detail, chord : List String, chosen : msg }
 
 
 type alias Group msg =
@@ -70,8 +77,25 @@ view config =
                 ]
                 [ Widget.icon row.icon [ class "sp-option-icon" ]
                 , Html.span [ class "sp-option-title cds--type-body-compact-01" ] [ Html.text row.title ]
-                , Html.span [ class "sp-option-detail cds--type-label-01" ] [ Html.text row.detail ]
-                , Html.span [ class "sp-option-chord" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) row.chord)
+                , Html.span [ class "sp-option-end" ]
+                    ((case row.detail of
+                        Just (Place text) ->
+                            [ Html.span [ class "sp-option-detail cds--type-code-01" ] [ Html.text text ] ]
+
+                        Just (Said text) ->
+                            [ Html.span [ class "sp-option-detail cds--type-label-01" ] [ Html.text text ] ]
+
+                        Nothing ->
+                            []
+                     )
+                        ++ (case row.chord of
+                                [] ->
+                                    []
+
+                                chord ->
+                                    [ Html.span [ class "sp-option-chord" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) chord) ]
+                           )
+                    )
                 ]
 
         ( _, groups ) =
@@ -97,13 +121,26 @@ view config =
                 Steadily ->
                     "sp-completions"
 
-        listed =
+        ( listed, controls ) =
             case rows of
                 [] ->
-                    []
+                    ( [], [] )
 
                 _ ->
-                    [ Html.div [ class showing, id "sp-completions", attribute "role" "listbox", attribute "aria-label" config.label ] groups ]
+                    ( [ Html.div [ class showing, id "sp-completions", attribute "role" "listbox", attribute "aria-label" (String.join ", " (List.map .label config.completions.groups)) ] groups
+                      , Html.p [ class "sp-announce", attribute "role" "status" ]
+                            [ Html.text
+                                (case List.length rows of
+                                    1 ->
+                                        "1 option. Down arrow to choose it."
+
+                                    count ->
+                                        String.fromInt count ++ " options. Down arrow to choose one."
+                                )
+                            ]
+                      ]
+                    , [ attribute "aria-controls" "sp-completions" ]
+                    )
 
         described =
             Maybe.withDefault [] (Maybe.map (\at -> [ attribute "aria-activedescendant" (optionId at) ]) config.completions.active)
@@ -131,11 +168,11 @@ view config =
                                  , attribute "rows" "1"
                                  , attribute "aria-label" config.label
                                  , attribute "placeholder" config.placeholder
-                                 , attribute "aria-controls" "sp-completions"
                                  , attribute "aria-autocomplete" "list"
                                  , attribute "autocomplete" "off"
                                  , attribute "spellcheck" "false"
                                  ]
+                                    ++ controls
                                     ++ described
                                     ++ config.field
                                 )
@@ -143,12 +180,11 @@ view config =
                            , Html.div [ class "sp-bar" ] (config.tools ++ [ Html.span [ class "sp-spacer" ] [] ] ++ config.send)
                            ]
                     )
-               ]
-            ++ listed
-            ++ config.after
-            ++ [ Html.p [ class "sp-line cds--type-label-01" ]
+               , Html.p [ class "sp-line cds--type-label-01" ]
                     [ Html.span [ class "sp-state" ] config.state
                     , Html.span [ class "sp-keys" ] keys
                     ]
                ]
+            ++ listed
+            ++ config.after
         )

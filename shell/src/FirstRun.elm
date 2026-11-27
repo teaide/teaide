@@ -421,9 +421,7 @@ explanation wrap from facts =
         option title snippet =
             [ Html.dt [ class "cds--type-label-01" ] [ Html.text title ]
             , Html.dd [ class "fr-snippet" ]
-                [ Html.code [ class "cds--type-code-01" ] [ Html.text snippet ]
-                , Html.node "cds-copy-button" [ attribute "feedback" "Copied", attribute "button-label" "Copy" ] [ Html.text snippet ]
-                ]
+                [ Html.node "cds-code-snippet" [ attribute "type" "single", attribute "feedback" "Copied", attribute "copy-text" snippet ] [ Html.text snippet ] ]
             ]
 
         key =
@@ -635,7 +633,7 @@ standing wrap facts =
 
         ( Nothing, _, Nothing ) ->
             Maybe.withDefault []
-                (Maybe.map (\setup -> [ Widget.icon "machine-learning-model" [ class "sp-state-icon" ], Html.span [ class "sp-state-text" ] [ Html.text (ModelSetup.name setup) ] ]) facts.model)
+                (Maybe.map (\_ -> [ Widget.icon "branch" [ class "sp-state-icon" ], Html.span [ class "sp-state-text" ] [ Html.text "Agents make it on a branch; you review the diff" ] ]) facts.model)
 
 
 repositoryBlock : (Msg -> msg) -> Facts -> List (Html msg)
