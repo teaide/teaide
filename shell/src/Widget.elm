@@ -903,7 +903,34 @@ view widget =
             stack direction children
 
         Text tone text ->
-            Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+            let
+                lines =
+                    String.lines text
+            in
+            if String.length text <= 480 && List.length lines <= 6 then
+                Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+
+            else
+                Html.div [ class "w-bounded" ]
+                    [ Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ]
+                        [ Html.text
+                            (let
+                                first =
+                                    Maybe.withDefault "" (List.head (List.filter (not << String.isEmpty << String.trim) lines))
+                             in
+                             if String.length first > 160 then
+                                String.left 157 first ++ "…"
+
+                             else
+                                first
+                            )
+                        ]
+                    , Html.node "details"
+                        [ class "w-bounded-details" ]
+                        [ Html.node "summary" [ class "cds--type-label-01" ] [ Html.text ("Show details (" ++ String.fromInt (List.length lines) ++ " lines)") ]
+                        , Html.pre [ class "w-bounded-text cds--type-code-01" ] [ Html.text (String.left 20000 text) ]
+                        ]
+                    ]
 
         Label text ->
             Html.span [ class "cds--type-heading-compact-01" ] [ Html.text text ]
