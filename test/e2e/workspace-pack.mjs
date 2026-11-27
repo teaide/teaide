@@ -64,7 +64,7 @@ process.on("uncaughtException", (error) => {
   process.exit(1);
 });
 const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
-const packed = `${url}&workspace=classic-ide`;
+const packed = `${url}&workspace=classic-ide&layout=Code`;
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
@@ -329,7 +329,7 @@ await page.locator(".invite-modal cds-modal-close-button").click().catch(() => n
 const guestContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const guest = await guestContext.newPage();
 guest.on("pageerror", (e) => errors.push(`guest: ${e}`));
-await guest.goto(`${invite}&workspace=classic-ide`);
+await guest.goto(`${invite}&workspace=classic-ide&layout=Code`);
 await guest.waitForFunction((rows) => document.querySelectorAll(rows).length >= 3, agentRows, { timeout: 60000 }).catch(() => null);
 const guestDefault = await pickedIn(guest);
 const rowTitles = await page.locator(agentRows).locator(".w-row-title").allTextContents();

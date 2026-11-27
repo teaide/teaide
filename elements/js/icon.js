@@ -107,6 +107,7 @@ import wDownload16 from "@carbon/icons/es/download/16.js";
 import wVirtualMachine16 from "@carbon/icons/es/virtual-machine/16.js";
 import wMachineLearningModel16 from "@carbon/icons/es/machine-learning-model/16.js";
 import wLaptop16 from "@carbon/icons/es/laptop/16.js";
+import wIdea16 from "@carbon/icons/es/idea/16.js";
 
 const icons = {
   "folder": folder,
@@ -216,6 +217,7 @@ const icons = {
   "virtual-machine": wVirtualMachine16,
   "machine-learning-model": wMachineLearningModel16,
   "laptop": wLaptop16,
+  "idea": wIdea16,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

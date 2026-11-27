@@ -417,6 +417,23 @@ const switchTo = async (name) => {
 
 // The launcher (teaide with no folder) on a TEAIDE_HOME with no project yet: the first-ever state and the folder mode,
 // at every viewport of the walk (the phone's too).
+// The Classic IDE's start surfaces: a project opened with no layout picked starts on Chat only; the palette switches to
+// Projects and to Setup, and back to Code for the rest of the run (the pick is the person's, kept across loads).
+if (chrome.workspace === "classic-ide" && !mobile) {
+  const back = page.url();
+  const fresh = new URL(back);
+  fresh.searchParams.delete("layout");
+  await page.goto(fresh.toString());
+  if (await settled(() => !!document.querySelector(".wb-welcome #start-prompt"), null, 60000)) await examine("start-chat");
+  await chrome.command(page, "Start: Projects");
+  if (await settled(() => !!document.querySelector(".wb-welcome .hm-projects"), null, 30000)) await examine("start-projects");
+  await chrome.command(page, "Start: Setup");
+  if (await settled(() => !!document.querySelector(".wb-welcome .fr-setup"), null, 30000)) await examine("start-setup");
+  await chrome.command(page, "Switch to the Code layout");
+  await page.goto(back);
+  await chrome.drawn(page);
+}
+
 if (!chrome.tiled && !chrome.tiles) {
   const nowhere = realpathSync(mkdtempSync(join(tmpdir(), "teaide-layout-launcher-")));
   const launcher = start(join(root, "_build/default/core/bin/main.exe"), ["--shell", join(root, "_build/default/shell/www"), "--packs", join(root, "packs")], {
@@ -431,9 +448,10 @@ if (!chrome.tiled && !chrome.tiles) {
   );
   const back = page.url();
   await page.goto(`${launcherUrl}${mobile ? "&arrangement=mobile" : ""}`);
-  if (await settled(() => !!document.querySelector("#home .hm-first"), null, 60000)) await examine("launcher-first");
+  if (await settled(() => !!document.querySelector("#start-prompt"), null, 60000)) await examine("launcher-start");
+  await page.locator("#start-prompt").focus();
   await page.keyboard.press(`${mod}+o`);
-  if (await settled(() => document.querySelectorAll("#home .hm-row").length > 0, null, 10000)) await examine("launcher-folder");
+  if (await settled(() => document.querySelectorAll(".sp-option").length > 0, null, 10000)) await examine("launcher-folder");
   await page.goto(back);
   if (mobile) await page.waitForSelector("cds-side-nav-link", { state: "attached", timeout: 120000 });
   else await chrome.drawn(page);

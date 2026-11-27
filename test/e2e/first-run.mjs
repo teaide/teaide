@@ -1,14 +1,14 @@
-// The first screens, end to end on real cores and real folders: TeaIDE started with no folder shows the launcher, whose
-// recent projects come from a seeded TEAIDE_HOME (the daemon's registry) with their branch, when they were last worked
-// on and the model each names; it is driven by keyboard (the field, arrows, filter, ⌘O folder mode with completions,
-// a repository URL, user@host, Escape, Enter cloning a local repository that then opens as a project in the same tab)
-// and by mouse (the Start buttons, a project's row). Before a project's first goal: the Classic IDE's empty editor
-// shows the setup (repository, model, first goal) and goals derived from the repository's own TODO and FIXME comments,
-// never text the repository does not hold; a suggestion fills the composer; a goal sent with no model waits with the
-// reason; Set up a model explains; writing .teaide/model.json clears it; a folder that is no git repository is made one
-// (and TeaIDE's own state stays out of git); the review panel teaches what will wait there; the status bar is quiet at
-// rest; the Tiling WM's keys tile and the Live tiles start screen say what is there instead of zeros; a phone's inbox
-// asks for a goal. Both g100 and g10, no page errors.
+// The start surfaces, end to end on real cores and real folders. TeaIDE started with no folder, and a project opened with
+// no layout picked, start on the prompt alone (the Classic IDE's Chat only layout): no table, no checklist, no rail, no
+// status bar with no project. With no project the prompt opens things: @ lists the recent projects (from a seeded
+// TEAIDE_HOME, the daemon's registry), a folder path lists folders, a git URL offers to clone (Enter clones a local
+// repository and opens it in the same tab), user@host offers SSH, ⌘O asks for a folder, ⌘K opens the palette. In a
+// project the prompt offers the repository's own TODO and FIXME comments as quiet completions while it is focused and
+// empty, never text the repository does not hold; a goal sent with no model waits with the reason, Set up a model
+// unfolds and folds with Escape, writing .teaide/model.json turns the wait into Ready to send. The variants (Start:
+// Projects, Start: Setup) switch from the palette or the Layout menu and are kept across a reload, as is a dock shown on
+// the start; a phone's first inbox is the prompt; a folder with no git is made a repository with a .gitignore for what
+// must stay out. The Tiling WM and Live tiles say what is there instead of zeros. Both g100 and g10, no page errors.
 // Usage: node first-run.mjs [build dir] [screenshots dir]
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -105,102 +105,145 @@ const settled = (page, fn, arg, timeout = 15000) => page.waitForFunction(fn, arg
 const shot = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }));
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 
+const optionTitles = (page) => page.evaluate(() => [...document.querySelectorAll(".sp-option .sp-option-title")].map((node) => node.textContent));
+const palette = async (page, name) => {
+  await page.locator("#command-centre").click();
+  await page.locator("#file-search input").fill(`>${name}`);
+  await page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }).first().click();
+  await page.waitForSelector("#finder", { state: "detached", timeout: 10000 }).catch(() => null);
+};
+const chatOnly = () => !!document.querySelector(".wb-welcome #start-prompt") && !document.querySelector(".wb-welcome .hm-projects") && !document.querySelector(".wb-welcome .fr-setup") && !document.querySelector(".wb-rail");
+const bottomShown = () => (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40;
+
 try {
-  // The launcher: teaide with no folder, started in a folder that is no repository
+  // The start surface with no project open: teaide with no folder, started in a folder that is no repository
   const launcher = core([], join(scratch, "elsewhere"));
   const launcherUrl = await address(launcher);
-  check("teaide with no folder starts the launcher", /launcher=1/.test(launcherUrl), launcherUrl.replace(/token=[^&]+/, "token=…"));
+  check("teaide with no folder starts on the start surface", /launcher=1/.test(launcherUrl), launcherUrl.replace(/token=[^&]+/, "token=…"));
   for (const theme of ["g10", "g100"]) {
     const page = await opened(launcherUrl, { theme });
-    check(`${theme}: the launcher draws its recent projects`, await settled(page, () => document.querySelectorAll("#home .hm-row[data-key^='recent:']").length === 2, null, 30000));
-    const keys = await page.evaluate(() => [...document.querySelectorAll("#home .hm-row[data-key^='recent:']")].map((row) => row.dataset.key));
-    check(`${theme}: the most recently worked on comes first`, keys[0] === `recent:${alpha}` && keys[1] === `recent:${beta}`, keys.join(", "));
-    check(`${theme}: rows tell the branch and when`, await page.evaluate(() => /main/.test(document.querySelector("#home .hm-row .hm-branch")?.textContent ?? "") && /min ago|just now/.test(document.querySelector("#home .hm-row .hm-when")?.textContent ?? "")));
+    check(`${theme}: with no project open the start is the prompt alone (Chat only)`, await settled(page, chatOnly, null, 60000));
+    check(`${theme}: the prompt has the keyboard`, await settled(page, () => document.activeElement?.id === "start-prompt", null, 15000));
+    check(`${theme}: it draws no status bar and no table until something is typed`, await page.evaluate(() => getComputedStyle(document.querySelector(".wb-status")).display === "none" && document.querySelectorAll(".sp-option").length === 0));
     check(`${theme}: the theme is applied`, (await page.evaluate(() => document.documentElement.dataset.theme)) === theme);
-    await shot(page, `launcher-${theme}`);
+    await shot(page, `start-home-${theme}`);
     if (theme === "g10") {
       await page.context().close();
       continue;
     }
-    check("the field has the keyboard", await settled(page, () => document.activeElement?.id === "home-query", null, 10000));
-    check("the first project is the active row", await page.evaluate(() => document.querySelector("#home .hm-row--active")?.dataset.key?.startsWith("recent:") === true));
-    check("Open a folder is the one primary action", (await page.locator('#home cds-button[kind="primary"]').count()) === 1);
-    check("the model slot names the active project's model", await settled(page, () => /No model yet/.test(document.querySelector("#home .hm-aside")?.textContent ?? "")));
-    await page.keyboard.press("ArrowDown");
-    check("arrow down moves to the next project and the model follows it", await settled(page, () => document.querySelector("#home .hm-row--active")?.dataset.key?.endsWith("/beta") && /Replay/.test(document.querySelector("#home .hm-aside")?.textContent ?? "")));
+    await page.keyboard.type("@");
+    check("@ lists the recent projects, the most recently worked on first", await settled(page, () => [...document.querySelectorAll(".sp-option .sp-option-title")].map((node) => node.textContent).join() === "alpha,beta"), (await optionTitles(page)).join());
     await page.keyboard.type("bet");
-    check("typing narrows the projects", await settled(page, () => [...document.querySelectorAll("#home .hm-row")].map((row) => row.dataset.key).join() === document.querySelector("#home .hm-row")?.dataset.key && /beta/.test(document.querySelector("#home .hm-row")?.dataset.key ?? "")));
+    check("@ and a name narrow the recent projects", await settled(page, () => [...document.querySelectorAll(".sp-option .sp-option-title")].map((node) => node.textContent).join() === "beta"));
+    await shot(page, "start-home-mention");
     await page.keyboard.press("Escape");
-    check("Escape clears the field and keeps it focused", await settled(page, () => document.querySelectorAll("#home .hm-row[data-key^='recent:']").length === 2 && document.activeElement?.id === "home-query"));
-    await page.keyboard.press(`${mod}+o`);
-    check("⌘O asks for a folder and completes the folders beside the latest project", await settled(page, (alpha) => document.querySelector("#home .hm-hint") && [...document.querySelectorAll("#home .hm-row")].some((row) => row.dataset.key === `folder:${alpha}`), alpha));
-    await shot(page, "launcher-folder");
-    await page.keyboard.press("Escape");
+    check("Escape clears the prompt and keeps it focused", await settled(page, () => document.querySelector("#start-prompt").value === "" && document.querySelectorAll(".sp-option").length === 0 && document.activeElement?.id === "start-prompt"));
+    await page.keyboard.type(`${work}/`);
+    check("a folder path lists the folders there to open", await settled(page, () => ["alpha", "beta", "plain"].every((name) => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === name))), (await optionTitles(page)).join());
+    await shot(page, "start-home-path");
     await page.keyboard.press("Escape");
     await page.keyboard.type("git@github.com:owner/thing.git");
-    check("a repository URL offers to clone it beside the latest project", await settled(page, () => /^clone:/.test(document.querySelector("#home .hm-row")?.dataset.key ?? "") && /thing/.test(document.querySelector("#home .hm-row .hm-sub")?.textContent ?? "")));
+    check("a git URL offers to clone it beside the latest project", await settled(page, () => /^Clone git@github.com:owner\/thing.git$/.test(document.querySelector(".sp-option .sp-option-title")?.textContent ?? "") && /thing$/.test(document.querySelector(".sp-option .sp-option-detail")?.textContent ?? "")));
+    await shot(page, "start-home-url");
     await page.keyboard.press("Escape");
     await page.keyboard.type("me@build-box");
-    check("user@host offers to connect over SSH", await settled(page, () => document.querySelector("#home .hm-row")?.dataset.key === "connect:me@build-box"));
+    check("user@host offers to connect over SSH", await settled(page, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "Connect to me@build-box"));
     await page.keyboard.press("Escape");
-    await page.locator('#home cds-button[data-start="clone"]').click();
-    check("the Clone button asks for a repository's URL", await settled(page, () => /URL/.test(document.querySelector("#home-query")?.getAttribute("placeholder") ?? "")));
-    await page.locator("#home-query input").fill(`file://${alpha}`);
-    await page.locator("#home-query input").press("Enter");
-    check("Enter clones the repository and goes to the new project in the same tab", await settled(page, () => !/launcher=1/.test(location.href) && document.querySelector(".wb-rail"), null, 120000), page.url().replace(/token=[^&]+/, "token=…"));
+    await page.keyboard.press(`${mod}+o`);
+    check("⌘O asks for a folder and completes the folders beside the latest project", await settled(page, () => /folder to open/.test(document.querySelector("#start-prompt")?.getAttribute("placeholder") ?? "") && [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === "alpha")));
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press(`${mod}+k`);
+    check("⌘K opens the palette", await settled(page, () => !!document.querySelector("#finder"), null, 5000));
+    await page.keyboard.press("Escape");
+    await palette(page, "Start: Projects");
+    check("Start: Projects puts the recent projects under the prompt", await settled(page, (keys) => [...document.querySelectorAll(".wb-welcome .hm-projects .hm-row")].map((row) => row.dataset.key).join() === keys, [`recent:${alpha}`, `recent:${beta}`].join()));
+    await shot(page, "start-home-projects");
+    await page.reload();
+    check("the variant is kept for the person on this device", await settled(page, () => !!document.querySelector(".wb-welcome .hm-projects .hm-row"), null, 60000));
+    await page.locator("#layout-menu").click();
+    await page.locator('[data-layout="Setup"]').click();
+    check("the Layout menu switches to Setup: the ways to start and the machines", await settled(page, () => !!document.querySelector(".wb-welcome .hm-setup [data-start='folder']") && /Machines/.test(document.querySelector(".wb-welcome .hm-setup")?.textContent ?? "")));
+    await shot(page, "start-home-setup");
+    await palette(page, "Start: Chat only");
+    check("Start: Chat only brings the prompt back alone", await settled(page, chatOnly));
+    await page.locator('cds-icon-button[data-start="clone"]').click();
+    check("the clone tool asks for a repository's URL", await settled(page, () => /URL/.test(document.querySelector("#start-prompt")?.getAttribute("placeholder") ?? "")));
+    await page.locator("#start-prompt").fill(`file://${alpha}`);
+    await page.locator("#start-prompt").press("Enter");
+    check("Enter clones the repository and opens the new project in the same tab, on its own start", await settled(page, () => !/launcher=1/.test(location.href) && !!document.querySelector(".wb-welcome #start-prompt"), null, 120000), page.url().replace(/token=[^&]+/, "token=…"));
     check("the clone is a project of the machine's daemon", existsSync(join(work, "alpha-2", ".git")) || readFileSync(join(home, "projects.json"), "utf8").includes("alpha"), readFileSync(join(home, "projects.json"), "utf8").slice(0, 200));
     await page.context().close();
     const again = await opened(launcherUrl);
-    await settled(again, () => document.querySelectorAll("#home .hm-row[data-key^='recent:']").length >= 2, null, 30000);
-    await again.locator(`#home .hm-row[data-key="recent:${beta}"]`).click();
-    check("a click on a project opens it in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && document.querySelector(".wb-rail"), null, 120000));
+    await settled(again, () => document.activeElement?.id === "start-prompt", null, 60000);
+    await again.keyboard.type("@beta");
+    await settled(again, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "beta");
+    await again.keyboard.press("Enter");
+    check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector(".wb-welcome #start-prompt, .wb-rail"), null, 120000));
     await again.context().close();
   }
   stopDaemon();
 
-  // A project before its first goal, in each preset
+  // A project before its first goal
   const project = core([alpha]);
   const projectUrl = await address(project);
   const repositoryText = [readFileSync(join(alpha, "src/sort.js"), "utf8"), readFileSync(join(alpha, "src/parse.ml"), "utf8"), readFileSync(join(alpha, "docs/notes.md"), "utf8")].join("\n");
   for (const theme of ["g100", "g10"]) {
     const phone = await opened(projectUrl, { theme, viewport: { width: 390, height: 844 }, mobile: true, query: { arrangement: "mobile" } });
-    check(`${theme}: a phone's inbox asks for the first goal`, await settled(phone, () => document.querySelector('clabs-empty-state[title="Give the agents a goal"]') && document.querySelector("#mobile-empty-compose"), null, 60000));
+    check(`${theme}: a phone's inbox before the first goal is the start prompt`, await settled(phone, () => !!document.querySelector(".mobile-start #start-prompt") && /What should change in alpha\?/.test(document.querySelector(".mobile-start .sp-heading")?.textContent ?? ""), null, 60000));
     await shot(phone, `phone-${theme}`);
-    await phone.locator("#mobile-empty-compose").click();
-    check(`${theme}: the phone's compose screen says a goal would wait, and why`, await settled(phone, () => /Your goal waits here until/.test(document.querySelector(".mobile-waits")?.getAttribute("subtitle") ?? ""), null, 15000));
-    await shot(phone, `phone-compose-${theme}`);
     await phone.context().close();
   }
   for (const theme of ["g10", "g100"]) {
     const page = await opened(projectUrl, { theme });
-    check(`${theme}: the empty editor shows the setup before the first goal`, await settled(page, () => document.querySelector("[data-setup] .fr-steps"), null, 120000));
-    check(`${theme}: the repository step is done, on its branch`, await settled(page, () => /On main/.test(document.querySelector(".fr-step--done")?.textContent ?? "")));
-    check(`${theme}: the model step waits for a model, with Set up a model as the one primary action`, await settled(page, () => /Model/.test(document.querySelector(".fr-step--blocked")?.textContent ?? "") && /need a model/.test(document.querySelector(".fr-step--blocked")?.textContent ?? "") && document.querySelector("#fr-set-up-step")?.getAttribute("kind") === "primary"));
-    check(`${theme}: suggestions come from the repository`, await settled(page, () => document.querySelectorAll("[data-setup] .fr-suggestion").length >= 2, null, 30000));
-    const offered = await page.evaluate(() => [...document.querySelectorAll("[data-setup] .fr-suggestion")].map((row) => ({ text: row.querySelector(".fr-suggestion-text").textContent, source: row.querySelector(".fr-suggestion-source").textContent })));
-    check(`${theme}: every suggestion is text the repository holds, with where it is`, offered.length <= 3 && offered.every((found) => repositoryText.includes(found.text.replace(/…$/, "")) && / · .+:\d+$/.test(found.source)), JSON.stringify(offered));
+    check(`${theme}: a project opened with no layout picked starts on the prompt alone (Chat only)`, await settled(page, chatOnly, null, 120000));
+    check(`${theme}: the prompt asks about this project and has the keyboard`, await settled(page, () => /What should change in alpha\?/.test(document.querySelector(".sp-heading")?.textContent ?? "") && document.activeElement?.id === "start-prompt", null, 30000));
+    check(`${theme}: while it is focused and empty, it offers goals from the repository as quiet completions`, await settled(page, () => document.querySelectorAll(".sp-completions--on-focus .sp-option").length >= 2, null, 30000));
+    const offered = await page.evaluate(() => [...document.querySelectorAll(".sp-option")].map((row) => ({ text: row.querySelector(".sp-option-title").textContent, source: row.querySelector(".sp-option-detail").textContent })));
+    check(`${theme}: every completion is text the repository holds, with where it is`, offered.length <= 3 && offered.every((found) => repositoryText.includes(found.text.replace(/…$/, "")) && / · .+:\d+$/.test(found.source)), JSON.stringify(offered));
     check(`${theme}: code comes before docs`, offered.length > 0 && !offered[0].source.includes("docs/"), offered.map((found) => found.source).join(" | "));
+    check(`${theme}: one quiet line says what is in the way, with the way to fix it`, await page.evaluate(() => /No model yet/.test(document.querySelector(".sp-state")?.textContent ?? "") && !!document.querySelector("#sp-set-up")));
     check(`${theme}: the status bar is quiet at rest`, await page.evaluate(() => !/\b0 (running|need you|tokens|widgets)/.test(document.querySelector(".wb-status")?.textContent ?? "") && /No model/.test(document.querySelector('[data-status="model"]')?.textContent ?? "")));
-    await shot(page, `classic-setup-${theme}`);
+    await shot(page, `start-project-${theme}`);
+    await page.locator(".sp-heading").click();
+    check(`${theme}: away from the prompt the completions are gone`, await settled(page, () => getComputedStyle(document.querySelector(".sp-completions")).display === "none"));
     if (theme === "g10") {
       await page.context().close();
       continue;
     }
-    await page.locator("[data-setup] .fr-suggestion").first().click();
-    check("a suggestion fills the composer and gives it the keyboard", await settled(page, (first) => document.querySelector("#pack-composer")?.value.includes(first) && document.activeElement?.closest?.("#pack-composer"), offered[0].text.replace(/…$/, "")));
+    await page.locator("#start-prompt").focus();
+    await page.keyboard.press("ArrowDown");
+    check("arrow down points at the first completion", await settled(page, () => document.querySelector(".sp-option--active") === document.querySelector(".sp-option") && document.querySelector("#start-prompt").getAttribute("aria-activedescendant") === "sp-option-0"));
     await page.keyboard.press("Enter");
-    check("a goal sent with no model waits in the composer with the reason", await settled(page, () => /until a model is set up/.test(document.querySelector(".fr-held")?.getAttribute("subtitle") ?? "") && document.querySelector("#pack-composer")?.value.length > 0));
-    await page.locator("#fr-set-up-step").click();
-    check("Set up a model says how", await settled(page, () => /model\.json/.test(document.querySelector(".fr-explain")?.textContent ?? "")));
-    await shot(page, "classic-held");
+    check("Enter fills the prompt with it and adds its place as context", await settled(page, (first) => document.querySelector("#start-prompt")?.value === first && !!document.querySelector(".sp-box .command-context"), offered[0].text.replace(/…$/, "")));
+    await page.keyboard.press("Enter");
+    check("a goal sent with no model stays in the prompt, with why", await settled(page, () => /until a model is set up/.test(document.querySelector(".fr-held")?.getAttribute("subtitle") ?? "") && document.querySelector("#start-prompt")?.value.length > 0));
+    await page.locator("#sp-set-up").click();
+    check("Set up a model unfolds under the prompt and takes the focus", await settled(page, () => /model\.json/.test(document.querySelector(".sp .fr-explain")?.textContent ?? "") && document.activeElement?.id === "fr-explain" && document.querySelector("#sp-set-up")?.getAttribute("aria-expanded") === "true"));
+    await shot(page, "start-project-model");
+    await page.keyboard.press("Escape");
+    check("Escape folds it and gives the focus back to Set up a model", await settled(page, () => !document.querySelector(".fr-explain") && document.activeElement?.id === "sp-set-up"));
     writeFileSync(join(alpha, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(alpha, "turns.json") }));
-    check("writing .teaide/model.json clears the model step and the hold", await settled(page, () => { const model = document.querySelectorAll("[data-setup] .fr-step")[1]; return model?.classList.contains("fr-step--done") && /Replay/.test(model.textContent) && !document.querySelector(".fr-held"); }, null, 20000));
-    await page.locator("[data-setup]").click({ position: { x: 4, y: 4 } });
+    check("writing .teaide/model.json turns the wait into Ready to send, and the line names the model", await settled(page, () => document.querySelector(".fr-held")?.getAttribute("title") === "Ready to send" && /Replay/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 20000));
+    await page.locator(".sp-heading").click();
     await page.keyboard.press(`${mod}+i`);
-    check("⌘I gives the composer the keyboard", await settled(page, () => document.activeElement?.closest?.("#pack-composer") !== null));
-    await page.locator("#command-centre").click();
-    await page.locator("#file-search input").fill(">Show the agents' review");
-    await page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: /^\s*Show the agents' review\s*$/ }) }).first().click();
+    check("⌘I gives the prompt the keyboard", await settled(page, () => document.activeElement?.id === "start-prompt"));
+    await palette(page, "Toggle the bottom panel");
+    check("the start surface is a layout like any other: the bottom panel shows on it", await settled(page, bottomShown));
+    await page.reload();
+    check("and the rearrangement is kept across a reload", await settled(page, () => !!document.querySelector(".wb-welcome #start-prompt") && (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40, null, 60000));
+    await palette(page, "Toggle the bottom panel");
+    await palette(page, "Start: Setup");
+    check("Start: Setup puts the setup under the prompt: repository, model, first goal, and the repository's goals", await settled(page, () => document.querySelectorAll(".wb-welcome .fr-setup .fr-step").length === 3 && document.querySelectorAll(".wb-welcome .fr-setup .fr-suggestion").length >= 2));
+    await shot(page, "start-project-setup");
+    await page.reload();
+    check("the variant is kept across a reload", await settled(page, () => !!document.querySelector(".wb-welcome .fr-setup"), null, 60000));
+    await palette(page, "Start: Projects");
+    check("Start: Projects puts this machine's projects under the prompt", await settled(page, () => document.querySelectorAll(".wb-welcome .hm-projects .hm-row").length >= 1, null, 30000));
+    await page.locator("#layout-menu").click();
+    await page.locator('[data-layout="Code"]').click();
+    check("the Layout menu goes to Code, whose empty editor lists the keys", await settled(page, () => !!document.querySelector(".wb-watermark") && !!document.querySelector(".wb-rail")));
+    await palette(page, "Show the agents' review");
     check("the review panel teaches what will wait there", await settled(page, () => /waits here as a diff, file by file/.test(document.querySelector('.wb-view[data-view="agents"]')?.textContent ?? "") && /nothing reaches your branch without you/.test(document.querySelector('.wb-view[data-view="agents"]')?.textContent ?? "")));
     await page.context().close();
   }
@@ -219,12 +262,16 @@ try {
   const folder = core([plain]);
   const folderUrl = await address(folder);
   const page = await opened(folderUrl);
-  check("a folder with no repository says so in the setup", await settled(page, () => /not a git repository/.test(document.querySelector(".fr-step--blocked")?.textContent ?? ""), null, 120000));
+  check("a folder with no repository says so in the prompt's line, with the way to make it one", await settled(page, () => /Not a git repository yet/.test(document.querySelector(".sp-state")?.textContent ?? "") && !!document.querySelector("#sp-init"), null, 120000));
   check("the branch menu and the status bar say No repository", await page.evaluate(() => /No repository/.test(document.querySelector('[data-status="branch"]')?.textContent ?? "")));
-  await shot(page, "classic-no-repository");
-  await page.locator("[data-setup] #fr-init").click();
-  check("Make it a repository runs git init and the first commit", await settled(page, () => /On (main|master)/.test(document.querySelector(".fr-step--done")?.textContent ?? ""), null, 30000));
-  check("the repository has its first commit and TeaIDE's own state stays out of git", git(plain, "log", "--oneline").trim().split("\n").length === 1 && git(plain, "status", "--porcelain").trim() === "" && existsSync(join(plain, ".teaide/.gitignore")), git(plain, "status", "--porcelain"));
+  await shot(page, "start-no-repository");
+  await page.locator("#sp-init").click();
+  check("Make it a repository runs git init and the first commit, then the line moves on to the model", await settled(page, () => /No model yet/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 30000));
+  check(
+    "the first commit leaves dependencies and secrets out (a .gitignore written as there was none) and TeaIDE's own state out of git",
+    git(plain, "log", "--oneline").trim().split("\n").length === 1 && git(plain, "status", "--porcelain").trim() === "" && existsSync(join(plain, ".teaide/.gitignore")) && /^\.env$/m.test(readFileSync(join(plain, ".gitignore"), "utf8")) && /\.gitignore/.test(git(plain, "show", "--stat", "HEAD")),
+    git(plain, "status", "--porcelain"),
+  );
   await page.context().close();
 } catch (error) {
   check("the journey ran to its end", false, String(error).split("\n")[0]);

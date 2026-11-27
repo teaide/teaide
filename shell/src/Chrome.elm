@@ -109,10 +109,11 @@ type alias Frame =
     { rail : List String, foot : List String, left : Dock, right : Dock, bottom : Dock, center : Center }
 
 
-{-| The centre: the documents it opens first, or a tiling of views and documents over workspaces.
+{-| The centre: the documents it opens first, the documents with a view filling the centre while none is open (a start surface), or a tiling of views and documents over workspaces.
 -}
 type Center
     = Opened (List Widget.Ref)
+    | Welcoming String
     | Tiled (List Tiles.Space)
     | Started (List Mosaic.Group)
 
@@ -215,6 +216,7 @@ type alias Parts msg =
     , language : Maybe String
     , tiled : Maybe (TiledParts msg)
     , start : Maybe (StartParts msg)
+    , opened : Int
     }
 
 
@@ -515,6 +517,9 @@ decoder wiring =
 
                                     "Start" ->
                                         Decode.map Started (Decode.index 1 (Decode.list groupOf))
+
+                                    "Welcome" ->
+                                        Decode.map Welcoming (Decode.index 1 Decode.string)
 
                                     _ ->
                                         Decode.map Opened (Decode.index 1 (Decode.list Widget.refOf))
@@ -1075,18 +1080,26 @@ visible viewId current arrangement =
             Hidden
 
         Opened _ ->
-            Maybe.withDefault Hidden
-                (Maybe.map
-                    (\place ->
-                        case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
-                            ( Shown, True ) ->
-                                Shown
+            docked viewId current arrangement
 
-                            _ ->
-                                Hidden
-                    )
-                    (placeOf viewId current)
-                )
+        Welcoming _ ->
+            docked viewId current arrangement
+
+
+docked : String -> Scene -> Arrangement -> Visibility
+docked viewId current arrangement =
+    Maybe.withDefault Hidden
+        (Maybe.map
+            (\place ->
+                case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
+                    ( Shown, True ) ->
+                        Shown
+
+                    _ ->
+                        Hidden
+            )
+            (placeOf viewId current)
+        )
 
 
 toggling : String -> Scene -> Arrangement -> List Change
@@ -1288,6 +1301,9 @@ saved current arrangement center =
           , case frame.center of
                 Opened _ ->
                     Encode.list identity [ Encode.string "Documents", Encode.list reference center ]
+
+                Welcoming welcome ->
+                    Encode.list identity [ Encode.string "Welcome", Encode.string welcome ]
 
                 Started declared ->
                     Encode.list identity
@@ -1697,7 +1713,31 @@ view handlers parts arrangement current desktop =
                     tiledNow
                 )
 
+        welcome viewId =
+            Html.div [ class "wb-welcome", attribute "data-welcome" viewId ]
+                (Maybe.withDefault []
+                    (Maybe.andThen
+                        (\each ->
+                            case each.shows of
+                                Named name ->
+                                    Just (Widget.surface name :: Maybe.withDefault [] (Maybe.map (\widget -> [ Widget.view widget ]) (parts.widget name)))
+
+                                _ ->
+                                    Just [ Widget.view (Tuple.second (content each)) ]
+                        )
+                        (viewOf viewId)
+                    )
+                )
+
         centre =
+            case ( frame.center, parts.opened ) of
+                ( Welcoming viewId, 0 ) ->
+                    welcome viewId
+
+                _ ->
+                    documentsOrTiles
+
+        documentsOrTiles =
             Maybe.withDefault parts.editors
                 (Maybe.map
                     (\( found, spaces ) ->

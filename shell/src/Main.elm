@@ -33,6 +33,7 @@ import Notices
 import Palette
 import Phone
 import Pin
+import Prompt
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
@@ -92,7 +93,7 @@ type alias Composing =
     { reads : Composition, compositor : Maybe (Widget.Compositor Msg) }
 
 
-{-| What the compositor reads: the person's arrangement, what waits for a ruling, and the agent pane's composer.
+{-| What the compositor reads: the person's arrangement, what waits for a ruling, the agent pane's composer, and what the start surface shows: the prompt, the projects, the setup.
 -}
 type alias Composition =
     { arranged : Arrange.Arrangement
@@ -102,15 +103,17 @@ type alias Composition =
     , draft : String
     , firstRun : FirstRun.Facts
     , started : FirstRun.Started
-    , placement : FirstRun.Placement
+    , room : Room
+    , home : Home.Model
+    , homeTurn : Int
     }
 
 
-{-| Where this window is: the launcher, with no project open, or a project.
+{-| Where this window is: no project open (the start surface opens one), or a project.
 -}
 type Room
     = InProject
-    | InLauncher Home.Model
+    | InLauncher
 
 
 {-| What a ruling's buttons read from the board: whether the diff, decision, consent, conflict or pull still waits.
@@ -318,7 +321,10 @@ type alias Model =
     , start : Start.Session
     , composing : Composing
     , room : Room
+    , home : Home.Model
+    , homeTurn : Int
     , firstRun : FirstRun.Facts
+    , askedLayout : String
     }
 
 
@@ -415,6 +421,8 @@ type Msg
     | FromHosts Hosts.Msg
     | FromHome Home.Msg
     | FromFirstRun FirstRun.Msg
+    | PointSuggestion Int
+    | SetUpTheModel
     | HomeTick
     | FirstRunTick
     | FocusComposer
@@ -439,13 +447,9 @@ main =
 
                             _ ->
                                 FirstRun.GoalsGiven
-                    , placement =
-                        case ( model.workspace, model.board.goals, Code.documentKeys model.code ) of
-                            ( Packed "classic-ide", [], [] ) ->
-                                FirstRun.InEditor
-
-                            _ ->
-                                FirstRun.InComposer
+                    , room = model.room
+                    , home = model.home
+                    , homeTurn = model.homeTurn
                     }
                 kept =
                     model.composing.reads
@@ -458,9 +462,10 @@ main =
                     && (reads.composer.items == kept.composer.items)
                     && (Composer.mentioning reads.composer == Composer.mentioning kept.composer)
                     && (reads.draft == kept.draft)
-                    && (reads.firstRun == kept.firstRun)
+                    && (reads.firstRun.turn == kept.firstRun.turn)
                     && (reads.started == kept.started)
-                    && (reads.placement == kept.placement)
+                    && (reads.room == kept.room)
+                    && (reads.homeTurn == kept.homeTurn)
             then
                 model
 
@@ -791,12 +796,7 @@ main =
                   , recent = []
                   , arguments = Dict.empty
                   , closed = []
-                  , focusing =
-                        if flag "launcher" "" == "1" then
-                            Just { id = "home-query", frames = 90 }
-
-                        else
-                            Nothing
+                  , focusing = Nothing
                   , viewer = flag "viewer" "viewer"
                   , composer = Composer.empty
                   , questions = Ask.empty
@@ -854,14 +854,29 @@ main =
                   , ruled = { seen = Rules.unseen, at = Nothing }
                   , tiles = Tiles.idle
                   , start = Start.idle
-                  , composing = composing { arranged = Arrange.empty, rulings = rulings Board.empty, diagnoses = Code.diagnoses Code.empty, composer = Composer.empty, draft = "", firstRun = FirstRun.unread, started = FirstRun.NoGoalYet, placement = FirstRun.InComposer }
+                  , composing =
+                        composing
+                            { arranged = Arrange.empty
+                            , rulings = rulings Board.empty
+                            , diagnoses = Code.diagnoses Code.empty
+                            , composer = Composer.empty
+                            , draft = ""
+                            , firstRun = FirstRun.unread
+                            , started = FirstRun.NoGoalYet
+                            , room = InProject
+                            , home = Home.empty
+                            , homeTurn = 0
+                            }
                   , room =
                         if flag "launcher" "" == "1" then
-                            InLauncher Home.empty
+                            InLauncher
 
                         else
                             InProject
+                  , home = Home.empty
+                  , homeTurn = 0
                   , firstRun = FirstRun.unread
+                  , askedLayout = flag "layout" ""
                   }
                 , Cmd.none
                 )
@@ -878,11 +893,11 @@ update msg model =
             ( { model | connection = Live }
             , Cmd.batch
                 ((case model.room of
-                    InLauncher _ ->
+                    InLauncher ->
                         homeOrders Home.opened
 
                     InProject ->
-                        Cmd.batch (List.map send FirstRun.opened)
+                        Cmd.batch (homeOrders Home.refresh :: browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ]) :: List.map send FirstRun.opened)
                  )
                     :: [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
@@ -1181,7 +1196,7 @@ update msg model =
             else if String.startsWith "firstrun:" answered.call then
                 case ( answered.call, Decode.decodeValue (Decode.field "kind" Decode.string) answered.result, model.room ) of
                     ( "firstrun:here", Ok "launcher", InProject ) ->
-                        ( { model | room = InLauncher Home.empty }, homeOrders Home.opened )
+                        ( { model | room = InLauncher }, homeOrders Home.opened )
 
                     _ ->
                         firstRunDid (FirstRun.answered answered.call (Ok answered.result) model.firstRun) model
@@ -1306,7 +1321,20 @@ update msg model =
                     model
 
             else if String.startsWith "firstrun:" refused.call then
-                firstRunDid (FirstRun.answered refused.call (Err (problemText refused.problem)) model.firstRun) model
+                firstRunDid
+                    (FirstRun.answered refused.call
+                        (Err
+                            (case refused.problem of
+                                Protocol.ToolFailed failed ->
+                                    failed.report
+
+                                other ->
+                                    problemText other
+                            )
+                        )
+                        model.firstRun
+                    )
+                    model
 
             else if String.startsWith "hosts:" refused.call then
                 hostsDid (Hosts.answered refused.call (Err (problemText refused.problem)) model.hosts) model
@@ -1426,7 +1454,15 @@ update msg model =
                     String.trim model.draft
 
                 cleared =
-                    { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, calls = model.calls + 1 }
+                    { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, calls = model.calls + 1, firstRun = FirstRun.sent model.firstRun }
+
+                begun ( next, command ) =
+                    case startOn next of
+                        Just _ ->
+                            Tuple.mapSecond (\shown -> Cmd.batch [ command, shown ]) (acted (Widget.ShowView "agent") next)
+
+                        Nothing ->
+                            ( next, command )
             in
             case ( String.isEmpty text, Pin.asked text model.pins, ( FirstRun.blocked model.firstRun, model.composer.mode, model.composer.items ) ) of
                 ( True, _, _ ) ->
@@ -1444,19 +1480,20 @@ update msg model =
                     )
 
                 ( False, Nothing, ( Nothing, GoalMode, [] ) ) ->
-                    ( cleared, send (InputSubmit { text = text }) )
+                    begun ( cleared, send (InputSubmit { text = text }) )
 
                 ( False, Nothing, ( Nothing, GoalMode, items ) ) ->
-                    ( cleared
-                    , send
-                        (ToolCall
-                            { call = "compose:" ++ String.fromInt cleared.calls
-                            , integration = "agents"
-                            , tool = "start_goal"
-                            , arguments = Encode.object [ ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
-                            }
+                    begun
+                        ( cleared
+                        , send
+                            (ToolCall
+                                { call = "compose:" ++ String.fromInt cleared.calls
+                                , integration = "agents"
+                                , tool = "start_goal"
+                                , arguments = Encode.object [ ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
+                                }
+                            )
                         )
-                    )
 
         Composed message ->
             let
@@ -2259,24 +2296,41 @@ update msg model =
                         |> Tuple.first
                         |> update FocusComposer
 
-                FirstRun.SetUpModel ->
-                    setUpModel model
+                FirstRun.SetUpModel from ->
+                    setUpModel from model
 
                 FirstRun.FoldExplanation ->
-                    ( { model | firstRun = FirstRun.fold model.firstRun }, Cmd.none )
+                    ( { model | firstRun = FirstRun.fold model.firstRun, focusing = Maybe.map (\from -> { id = from, frames = 6 }) (FirstRun.opener model.firstRun) }, Cmd.none )
 
                 FirstRun.InitRepository ->
-                    ( model, send (ToolCall { call = "firstrun:init", integration = "node", tool = "init_repository", arguments = Encode.object [] }) )
+                    ( { model | firstRun = FirstRun.initializing model.firstRun }, send (ToolCall { call = "firstrun:init", integration = "node", tool = "init_repository", arguments = Encode.object [] }) )
 
                 FirstRun.WriteGoal ->
                     update FocusComposer model
 
+        PointSuggestion by ->
+            ( { model | firstRun = FirstRun.point by model.firstRun }, Cmd.none )
+
+        SetUpTheModel ->
+            case startOn model of
+                Just "setup" ->
+                    setUpModel "fr-set-up-step" model
+
+                Just _ ->
+                    setUpModel "sp-set-up" model
+
+                Nothing ->
+                    Tuple.mapFirst (\next -> { next | focusing = Just { id = "fr-explain", frames = 30 } }) (acted (Widget.ShowView "agent") (Tuple.first (setUpModel "fr-set-up" model)))
+
         FocusComposer ->
-            case model.workspace of
-                Packed _ ->
+            case ( model.workspace, startOn model ) of
+                ( Packed _, Just _ ) ->
+                    ( { model | focusing = Just { id = "start-prompt", frames = 6 } }, Cmd.none )
+
+                ( Packed _, Nothing ) ->
                     acted (Widget.ShowView "agent") { model | focusing = Just { id = "pack-composer", frames = 30 } }
 
-                Builtin ->
+                ( Builtin, _ ) ->
                     ( { model | focusing = Just { id = "command-line", frames = 30 } }, Cmd.none )
 
         Paletted message ->
@@ -3093,6 +3147,9 @@ centerRefs center =
         Chrome.Opened refs ->
             refs
 
+        Chrome.Welcoming _ ->
+            []
+
         Chrome.Tiled spaces ->
             List.concatMap .refs spaces
 
@@ -3107,7 +3164,7 @@ packId name =
 
 layoutName : Model -> String
 layoutName model =
-    Maybe.withDefault "" (Arrange.picked "" "layout" model.arranged)
+    Maybe.withDefault model.askedLayout (Arrange.picked "" "layout" model.arranged)
 
 
 rearranged : String -> List Arrange.Change -> Model -> ( Model, Cmd Msg )
@@ -3131,7 +3188,7 @@ composing reads =
     let
         composer placeholder =
             Html.div [ class "wb-composer" ]
-                (FirstRun.repositoryBlock FromFirstRun reads.placement reads.firstRun
+                (FirstRun.repositoryBlock FromFirstRun reads.firstRun
                     ++ [ Composer.view reads.diagnoses Composed reads.composer
                        , Html.div [ class "wb-composer-box" ]
                             [ Html.node "cds-textarea"
@@ -3152,16 +3209,116 @@ composing reads =
                                     [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
                                  , Html.span [ class "wb-spacer" ] []
                                  ]
-                                    ++ FirstRun.readyBar FromFirstRun reads.placement reads.firstRun
-                                    ++ [ Html.node "cds-icon-button"
-                                            [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", attribute "id" "pack-send", Html.Events.onClick Submitted ]
-                                            [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
-                                       ]
+                                    ++ FirstRun.readyBar FromFirstRun reads.firstRun
+                                    ++ [ sendButton "pack-send" "top-right" ]
                                 )
                             ]
                        ]
-                    ++ FirstRun.suggestionsBlock FromFirstRun reads.placement reads.started reads.draft reads.firstRun
+                    ++ FirstRun.suggestionsBlock FromFirstRun reads.started reads.draft reads.firstRun
                 )
+
+        sendButton identity align =
+            Html.node "cds-icon-button"
+                ([ attribute "kind" "primary", attribute "size" "sm", attribute "align" align, attribute "id" identity, Html.Events.onClick Submitted ]
+                    ++ (if String.isEmpty (String.trim reads.draft) then
+                            [ attribute "disabled" "" ]
+
+                        else
+                            []
+                       )
+                )
+                [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
+
+        prompt placeholder =
+            case reads.room of
+                InLauncher ->
+                    Html.map FromHome (Home.prompt reads.home)
+
+                InProject ->
+                    let
+                        facts =
+                            reads.firstRun
+
+                        suggestions =
+                            case ( reads.started, String.isEmpty (String.trim reads.draft) ) of
+                                ( FirstRun.NoGoalYet, True ) ->
+                                    facts.suggestions
+
+                                _ ->
+                                    []
+
+                        keys =
+                            Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
+                                |> Decode.andThen
+                                    (\( key, shifted ) ->
+                                        case ( key, suggestions, FirstRun.pointed facts ) of
+                                            ( "ArrowDown", _ :: _, _ ) ->
+                                                Decode.succeed ( PointSuggestion 1, True )
+
+                                            ( "ArrowUp", _ :: _, _ ) ->
+                                                Decode.succeed ( PointSuggestion -1, True )
+
+                                            ( "Enter", _ :: _, Just chosen ) ->
+                                                if shifted then
+                                                    Decode.fail key
+
+                                                else
+                                                    Decode.succeed ( FromFirstRun (FirstRun.UseSuggestion chosen), True )
+
+                                            _ ->
+                                                Decode.fail key
+                                    )
+                    in
+                    Prompt.view
+                        { heading =
+                            if String.isEmpty facts.name then
+                                "What should change?"
+
+                            else
+                                "What should change in " ++ facts.name ++ "?"
+                        , label = "A goal for the agents"
+                        , placeholder = placeholder
+                        , field =
+                            [ property "value" (Encode.string reads.draft)
+                            , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
+                            , Html.Events.preventDefaultOn "keydown" (Decode.oneOf [ keys, composerKeys reads.diagnoses reads.composer ])
+                            ]
+                        , context = Composer.context reads.diagnoses Composed reads.composer
+                        , tools =
+                            [ Html.node "cds-icon-button"
+                                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-left", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
+                                [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Add a file, a symbol or a problem (@)" ] ]
+                            ]
+                        , send = [ sendButton "start-send" "bottom-right" ]
+                        , completions =
+                            { groups =
+                                case suggestions of
+                                    [] ->
+                                        []
+
+                                    _ ->
+                                        [ { label = "From this repository"
+                                          , rows =
+                                                List.map
+                                                    (\suggestion ->
+                                                        { key = FirstRun.whereFrom suggestion.source
+                                                        , icon = "idea"
+                                                        , title = FirstRun.draftOf suggestion
+                                                        , detail = FirstRun.whereFrom suggestion.source
+                                                        , chord = []
+                                                        , chosen = FromFirstRun (FirstRun.UseSuggestion suggestion)
+                                                        }
+                                                    )
+                                                    suggestions
+                                          }
+                                        ]
+                            , active = facts.pointed
+                            , showing = Prompt.OnFocus
+                            }
+                        , after = FirstRun.notice reads.draft facts ++ FirstRun.explanation FromFirstRun "sp-set-up" facts ++ FirstRun.refusal facts
+                        , state = FirstRun.standing FromFirstRun facts
+                        , keys = [ ( [ "⌘", "P" ], "Files" ), ( [ "⇧", "⌘", "P" ], "Commands" ) ]
+                        }
     in
     { reads = reads
     , compositor =
@@ -3172,6 +3329,15 @@ composing reads =
             , act = Acted
             , ruled = ruling reads.rulings
             , composer = composer
+            , prompt = prompt
+            , projects = Html.map FromHome (Home.projects reads.home)
+            , setup =
+                case reads.room of
+                    InLauncher ->
+                        Html.map FromHome (Home.setup reads.home)
+
+                    InProject ->
+                        FirstRun.checklist FromFirstRun reads.firstRun
             }
     }
 
@@ -3647,16 +3813,7 @@ packView model name toasting =
                                     Code.tally model.code
 
                                 editing =
-                                    Code.workbench FromCode
-                                        documents
-                                        (case model.board.goals of
-                                            [] ->
-                                                Just (FirstRun.checklist FromFirstRun model.firstRun)
-
-                                            _ ->
-                                                Nothing
-                                        )
-                                        model.code
+                                    Code.workbench FromCode documents model.code
 
                                 tiling =
                                     case layout.frame.center of
@@ -3771,6 +3928,7 @@ packView model name toasting =
                                         [ ( "Classic IDE", Packed "classic-ide" ), ( "Tiling WM", Packed "tiled" ), ( "Live tiles", Packed "tiles" ), ( "Built-in screens", Builtin ) ]
                                 }
                                 { editors = editing.area
+                                , opened = List.length (Code.documentKeys model.code)
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
                                     Maybe.map2
@@ -4437,6 +4595,8 @@ paletteContext model =
         , command "code" "Show Code" "" (Navigate OnCode)
         , command "projects" "Show Projects" "" (Navigate OnHosts)
         , command "phones" "Pair a phone or a tablet" "" PairPhones
+        , command "goal" "Give the agents a goal" "⌘I" (Running FocusComposer)
+        , command "model-setup" "Set up a model" "" (Running SetUpTheModel)
         ]
             ++ List.map (\screen -> command ("screen:" ++ widgetIdToString screen.id) ("Show " ++ screen.title) "" (Navigate (OnScreen screen.id))) (screens model.board)
             ++ Maybe.withDefault [] (Maybe.map (\current -> layoutCommands current) (sceneOf model))
@@ -5022,10 +5182,10 @@ homeOrders orders =
                         browser (Encode.object [ ( "action", Encode.string "open" ), ( "url", Encode.string url ) ])
 
                     Home.FocusField ->
-                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "home-query" ) ])
+                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ])
 
                     Home.SetField text ->
-                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "home-query" ), ( "value", Encode.string text ) ])
+                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "value", Encode.string text ) ])
             )
             orders
         )
@@ -5033,12 +5193,21 @@ homeOrders orders =
 
 homeDid : (Home.Model -> ( Home.Model, List Home.Order )) -> Model -> ( Model, Cmd Msg )
 homeDid step model =
-    case model.room of
-        InLauncher home ->
-            Tuple.mapBoth (\next -> { model | room = InLauncher next }) homeOrders (step home)
+    Tuple.mapBoth (\next -> { model | home = next, homeTurn = model.homeTurn + 1 }) homeOrders (step model.home)
 
-        InProject ->
-            ( model, Cmd.none )
+
+startOn : Model -> Maybe String
+startOn model =
+    Maybe.andThen
+        (\current ->
+            case ( current.layout.frame.center, Code.documentKeys model.code ) of
+                ( Chrome.Welcoming view_, [] ) ->
+                    Just view_
+
+                _ ->
+                    Nothing
+        )
+        (sceneOf model)
 
 
 firstRunDid : ( FirstRun.Facts, List Command ) -> Model -> ( Model, Cmd Msg )
@@ -5046,9 +5215,9 @@ firstRunDid ( facts, commands ) model =
     ( { model | firstRun = facts }, Cmd.batch (List.map send commands) )
 
 
-setUpModel : Model -> ( Model, Cmd Msg )
-setUpModel model =
-    ( { model | firstRun = FirstRun.explain model.firstRun, focusing = Just { id = "fr-explain", frames = 10 } }, Cmd.none )
+setUpModel : String -> Model -> ( Model, Cmd Msg )
+setUpModel from model =
+    ( { model | firstRun = FirstRun.explain from model.firstRun, focusing = Just { id = "fr-explain", frames = 10 } }, Cmd.none )
 
 
 browse : Int -> Model -> Model
@@ -5167,43 +5336,60 @@ subscriptions model =
                                 Garbled (Decode.errorToString error)
                         )
 
-    in
-    case model.room of
-        InLauncher _ ->
-            Sub.batch
-                (inbound socket
-                    :: Browser.Events.onKeyDown (Decode.map FromHome Home.keys)
-                    :: Time.every 15000 (\_ -> HomeTick)
-                    :: Maybe.withDefault [] (Maybe.map (\_ -> [ Browser.Events.onAnimationFrame (\_ -> Refocus) ]) model.focusing)
-                )
+        launcherKeys =
+            Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool))
+                |> Decode.andThen
+                    (\( key, held ) ->
+                        case ( model.overlay, String.toLower key, held ) of
+                            ( Bare, "k", True ) ->
+                                Decode.succeed (Pressing (Summon ">"))
 
-        InProject ->
-            Sub.batch
-                (inbound socket
-                    :: (case FirstRun.blocked model.firstRun of
+                            ( Bare, _, _ ) ->
+                                Decode.map FromHome Home.keys
+
+                            _ ->
+                                Decode.fail key
+                    )
+    in
+    Sub.batch
+        (inbound socket
+            :: (case model.room of
+                    InLauncher ->
+                        Time.every 15000 (\_ -> HomeTick)
+
+                    InProject ->
+                        case FirstRun.blocked model.firstRun of
                             Just _ ->
                                 Time.every 8000 (\_ -> FirstRunTick)
 
                             Nothing ->
                                 Sub.none
-                       )
-                    :: Browser.Events.onKeyDown
-                        (Decode.map Pressing
-                            (hotkey model.overlay
-                                (\chord ->
-                                    case model.workspace of
-                                        Packed name ->
-                                            Maybe.andThen
-                                                (\desktop -> Chrome.pressed chord (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (sceneOf model))) desktop)
-                                                (desktopOf name model)
+               )
+            :: Browser.Events.onKeyDown
+                (Decode.oneOf
+                    [ case model.room of
+                        InLauncher ->
+                            launcherKeys
 
-                                        Builtin ->
-                                            Nothing
-                                )
+                        InProject ->
+                            Decode.fail "a project"
+                    , Decode.map Pressing
+                        (hotkey model.overlay
+                            (\chord ->
+                                case model.workspace of
+                                    Packed name ->
+                                        Maybe.andThen
+                                            (\desktop -> Chrome.pressed chord (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (sceneOf model))) desktop)
+                                            (desktopOf name model)
+
+                                    Builtin ->
+                                        Nothing
                             )
                         )
-                    :: Maybe.withDefault [] (Maybe.map (\_ -> [ Browser.Events.onAnimationFrame (\_ -> Refocus) ]) model.focusing)
+                    ]
                 )
+            :: Maybe.withDefault [] (Maybe.map (\_ -> [ Browser.Events.onAnimationFrame (\_ -> Refocus) ]) model.focusing)
+        )
 
 
 hotkey : Overlay -> (Chrome.Chord -> Maybe Msg) -> Decode.Decoder Hotkey
@@ -5372,12 +5558,7 @@ frame =
 
 view : Model -> Html Msg
 view model =
-    case model.room of
-        InLauncher home ->
-            Html.map FromHome (Home.view home)
-
-        InProject ->
-            workbench model
+    workbench model
 
 
 workbench : Model -> Html Msg
@@ -5870,7 +6051,8 @@ workbench model =
                         _ ->
                             Nothing
                 , pages = List.map (\page -> { id = widgetIdToString page.id, title = page.title }) pages
-                , waits = FirstRun.blocked model.firstRun
+                , waits = FirstRun.onPhone model.draft model.firstRun
+                , start = Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.prompt "Describe the change you want") model.composing.compositor)
                 , drawn =
                     case model.mobile.screen of
                         Mobile.Widgets ->
@@ -5931,11 +6113,14 @@ workbench model =
                     , rulePull = \pull ruling -> Then Mobile.Inbox (RulePull pull ruling)
                     , drafted = Drafted
                     , submitted =
-                        case model.composer.mode of
-                            GoalMode ->
+                        case ( FirstRun.blocked model.firstRun, model.composer.mode ) of
+                            ( Just _, _ ) ->
+                                Submitted
+
+                            ( Nothing, GoalMode ) ->
                                 Then Mobile.Goals Submitted
 
-                            AskMode ->
+                            ( Nothing, AskMode ) ->
                                 Then Mobile.Threads Submitted
                     , composed = Composed
                     , sought = Sought

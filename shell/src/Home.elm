@@ -1,7 +1,9 @@
-module Home exposing (Model, Msg, Order(..), Refusal, answered, empty, keys, opened, refresh, update, view)
+module Home exposing (Model, Msg, Order(..), Refusal, answered, empty, keys, opened, projects, prompt, refresh, setup, update)
 
-{-| The launcher, shown when TeaIDE runs with no project: one field, the recent projects, the ways to start, the model.
+{-| The start surface's parts that know this machine: with no project open, the prompt that opens, clones or connects; in any window, the recent projects, the ways to start and the machines.
 -}
+
+import Asked exposing (Asked(..))
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -11,6 +13,7 @@ import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import ModelSetup
+import Prompt
 import Protocol exposing (Command(..))
 import Widget
 
@@ -148,6 +151,7 @@ type Msg
     | Asked Asking
     | Visited Host
     | Focus
+    | Picked Item Tab
 
 
 {-| What the launcher asks of the shell: a call to the core, a project's address here or in a new tab, the field's focus or text.
@@ -189,12 +193,12 @@ call key tool fields =
 
 opened : List Order
 opened =
-    [ call "here" "here" [], call "recent" "recent" [], call "hosts" "hosts" [], FocusField ]
+    refresh ++ [ FocusField ]
 
 
 refresh : List Order
 refresh =
-    [ call "recent" "recent" [], call "hosts" "hosts" [] ]
+    [ call "here" "here" [], call "recent" "recent" [], call "hosts" "hosts" [] ]
 
 
 keys : Decode.Decoder Msg
@@ -208,9 +212,6 @@ keys =
         |> Decode.andThen
             (\press ->
                 case ( press.key, ( press.held, press.shifted, press.alted ) ) of
-                    ( "k", ( True, False, False ) ) ->
-                        Decode.succeed Focus
-
                     ( "p", ( True, False, False ) ) ->
                         Decode.succeed Focus
 
@@ -279,21 +280,21 @@ leaf path =
 
 looksLike : String -> Asking
 looksLike text =
-    let
-        trimmed =
-            String.trim text
-    in
-    if List.any (\prefix -> String.startsWith prefix trimmed) [ "https://", "http://", "ssh://", "git@", "file://" ] || String.endsWith ".git" trimmed then
-        ARepository
+    case Asked.read text of
+        GitUrl _ ->
+            ARepository
 
-    else if List.any (\prefix -> String.startsWith prefix trimmed) [ "/", "~", "./", "../" ] then
-        AFolder
+        FolderPath _ ->
+            AFolder
 
-    else if String.contains "@" trimmed && not (String.contains " " trimmed) then
-        AHost
+        SshTarget _ ->
+            AHost
 
-    else
-        Anything
+        Mention _ ->
+            Anything
+
+        Words _ ->
+            Anything
 
 
 beginLabel : Asking -> String
@@ -444,25 +445,30 @@ groups model =
                 [ ( "Connect", [ ConnectTo query KnownHosts ] ) ]
 
             ( Anything, Anything ) ->
-                if String.isEmpty query then
-                    Maybe.withDefault [] (Maybe.map List.singleton startedIn) ++ [ ( "Recent", List.map OpenRecent recents ) ] ++ remoteGroup
+                case Asked.read query of
+                    Mention name ->
+                        [ ( "Recent projects", List.map OpenRecent (List.filter (\project -> String.contains (String.toLower name) (String.toLower project.name)) recents) ) ]
 
-                else
-                    [ ( "Recent", List.map OpenRecent (List.filter matching recents) )
-                    , ( "Start"
-                      , List.filter
-                            (\item ->
-                                case item of
-                                    Begin asking ->
-                                        String.contains lower (String.toLower (beginLabel asking))
+                    _ ->
+                        if String.isEmpty query then
+                            Maybe.withDefault [] (Maybe.map List.singleton startedIn) ++ remoteGroup
 
-                                    _ ->
-                                        False
-                            )
-                            starts
-                      )
-                    , ( "Hosts", List.map OnHost (List.filter (\host -> String.contains lower (String.toLower host.name)) remoteHosts) )
-                    ]
+                        else
+                            [ ( "Recent projects", List.map OpenRecent (List.filter matching recents) )
+                            , ( "Start"
+                              , List.filter
+                                    (\item ->
+                                        case item of
+                                            Begin asking ->
+                                                String.contains lower (String.toLower (beginLabel asking))
+
+                                            _ ->
+                                                False
+                                    )
+                                    starts
+                              )
+                            , ( "Hosts", List.map OnHost (List.filter (\host -> String.contains lower (String.toLower host.name)) remoteHosts) )
+                            ]
         )
 
 
@@ -640,6 +646,9 @@ update msg model =
 
         Focus ->
             ( model, [ FocusField ] )
+
+        Picked item tab ->
+            run tab item model
 
 
 answered : String -> Result Refusal Decode.Value -> Model -> ( Model, List Order )
@@ -820,57 +829,234 @@ answered key outcome model =
                 failed refusal Nothing
 
 
-view : Model -> Html Msg
-view model =
+rowLabel : Model -> Item -> ( String, String )
+rowLabel model item =
     let
-        rowLabel item =
+        loadedFolders load =
+            case load of
+                Loaded folders ->
+                    folders
+
+                Loading ->
+                    []
+
+                Broken _ ->
+                    []
+    in
+    case item of
+        OpenRecent project ->
+            let
+                parent =
+                    shown model (String.dropRight 1 (folderOf project.path))
+
+                parts =
+                    String.split "/" parent
+            in
+            ( project.name
+            , if String.length parent > 40 && List.length parts > 3 then
+                "…/" ++ String.join "/" (List.drop (List.length parts - 3) parts)
+
+              else
+                parent
+            )
+
+        OpenStartedIn path ->
+            ( "Open " ++ leaf path, "where TeaIDE started · " ++ shown model path )
+
+        Begin asking ->
+            ( beginLabel asking, "" )
+
+        OpenFolder path ->
+            ( leaf path
+            , case List.head (List.filter (\folder -> folder.path == path) (List.concatMap loadedFolders (Dict.values model.folders))) of
+                Just folder ->
+                    case folder.kind of
+                        TeaideProject ->
+                            "TeaIDE project"
+
+                        Repository ->
+                            "git repository"
+
+                        PlainFolder ->
+                            "folder, no git yet"
+
+                Nothing ->
+                    shown model path
+            )
+
+        CloneFrom url folder ->
+            ( "Clone " ++ url, "into " ++ shown model folder )
+
+        ConnectTo target trust ->
+            case trust of
+                KnownHosts ->
+                    ( "Connect to " ++ target, "over SSH, with your keys" )
+
+                AcceptNew ->
+                    ( "Trust the host's key and connect", target )
+
+        OnHost host ->
+            ( host.name, host.state )
+
+        OpenRemote host remote ->
+            ( leaf remote.path, host.name ++ ":" ++ remote.path )
+
+
+held : Decode.Decoder Bool
+held =
+    Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool)
+
+
+tabOf : Bool -> Tab
+tabOf found =
+    if found then
+        NewTab
+
+    else
+        SameTab
+
+
+prompt : Model -> Html Msg
+prompt model =
+    let
+        glyph item =
             case item of
-                OpenRecent project ->
-                    let
-                        parent =
-                            shown model (String.dropRight 1 (folderOf project.path))
+                OpenRecent _ ->
+                    "folder"
 
-                        parts =
-                            String.split "/" parent
-                    in
-                    ( project.name
-                    , if String.length parent > 40 && List.length parts > 3 then
-                        "…/" ++ String.join "/" (List.drop (List.length parts - 3) parts)
+                OpenStartedIn _ ->
+                    "folder--open"
 
-                      else
-                        parent
+                Begin AFolder ->
+                    "folder--open"
+
+                Begin ARepository ->
+                    "download"
+
+                Begin AHost ->
+                    "virtual-machine"
+
+                Begin Anything ->
+                    "search"
+
+                OpenFolder _ ->
+                    "folder"
+
+                CloneFrom _ _ ->
+                    "download"
+
+                ConnectTo _ _ ->
+                    "virtual-machine"
+
+                OnHost _ ->
+                    "virtual-machine"
+
+                OpenRemote _ _ ->
+                    "folder"
+
+        chordOf item =
+            case item of
+                Begin AFolder ->
+                    [ "⌘", "O" ]
+
+                Begin ARepository ->
+                    [ "⇧", "⌘", "G" ]
+
+                Begin AHost ->
+                    [ "⇧", "⌘", "S" ]
+
+                _ ->
+                    []
+
+        ( _, grouped ) =
+            List.foldl
+                (\( label, entries ) ( offset, built ) ->
+                    ( offset + List.length entries
+                    , built
+                        ++ [ { label = label
+                             , rows =
+                                List.indexedMap
+                                    (\at item ->
+                                        let
+                                            ( title, detail ) =
+                                                rowLabel model item
+                                        in
+                                        { key = title ++ ":" ++ detail, icon = glyph item, title = title, detail = detail, chord = chordOf item, chosen = Chose (offset + at) SameTab }
+                                    )
+                                    entries
+                             }
+                           ]
                     )
+                )
+                ( 0, [] )
+                (groups model)
 
-                OpenStartedIn path ->
-                    ( "Open " ++ leaf path, shown model path )
+        tool label shape asking key =
+            Html.node "cds-icon-button"
+                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", attribute "data-start" key, Html.Events.onClick (Asked asking) ]
+                [ Widget.icon shape [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
 
-                Begin asking ->
-                    ( beginLabel asking, "" )
-
-                OpenFolder path ->
-                    ( leaf path, "" )
-
-                CloneFrom url folder ->
-                    ( "Clone " ++ url, "into " ++ shown model folder )
-
-                ConnectTo target trust ->
-                    case trust of
-                        KnownHosts ->
-                            ( "Connect to " ++ target, "over SSH, with your keys" )
-
-                        AcceptNew ->
-                            ( "Trust the host's key and connect", target )
-
-                OnHost host ->
-                    ( host.name, host.state )
-
-                OpenRemote host remote ->
-                    ( leaf remote.path, host.name ++ ":" ++ remote.path )
-
-        placeholder =
+        hint =
             case model.asking of
                 Anything ->
-                    "Project, folder, git URL or user@host"
+                    []
+
+                AFolder ->
+                    [ "Tab completes a folder, Enter opens it. A folder that is not a git repository yet can become one inside." ]
+
+                ARepository ->
+                    [ "Your own git and credentials clone it; it opens as a project when done." ]
+
+                AHost ->
+                    [ "Your ssh keys and config are used; TeaIDE installs itself on the host and its agents run there." ]
+
+        nothing =
+            case ( groups model, model.asking, String.isEmpty (String.trim model.query) ) of
+                ( [], AHost, True ) ->
+                    [ "No host yet. Type one to connect." ]
+
+                ( [], _, False ) ->
+                    [ "Nothing matches. A path opens a folder, a git URL clones it, user@host connects." ]
+
+                _ ->
+                    []
+
+        status =
+            case ( model.busy, model.problem ) of
+                ( Working text, _ ) ->
+                    [ Html.div [ class "sp-status", attribute "role" "status" ] [ Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text text ] ] ]
+
+                ( Idle, Just problem ) ->
+                    [ Html.node "cds-inline-notification"
+                        [ class "sp-problem"
+                        , attribute "kind" "error"
+                        , attribute "low-contrast" ""
+                        , attribute "hide-close-button" ""
+                        , attribute "title" problem.text
+                        ]
+                        (Maybe.withDefault []
+                            (Maybe.map
+                                (\item ->
+                                    [ Html.node "cds-button"
+                                        [ attribute "slot" "action", attribute "kind" "ghost", attribute "size" "sm", Html.Events.onClick Retried ]
+                                        [ Html.text (Tuple.first (rowLabel model item)) ]
+                                    ]
+                                )
+                                problem.retry
+                            )
+                        )
+                    ]
+
+                ( Idle, Nothing ) ->
+                    []
+    in
+    Prompt.view
+        { heading = "Open a project"
+        , label = "Open a project"
+        , placeholder =
+            case model.asking of
+                Anything ->
+                    "Paste a folder path or a git URL"
 
                 AFolder ->
                     "A folder to open, such as ~/dev/project"
@@ -880,83 +1066,87 @@ view model =
 
                 AHost ->
                     "user@host, user@host:port or a host from ~/.ssh/config"
+        , field =
+            [ Html.Events.on "input" (Decode.map Typed (Decode.at [ "target", "value" ] Decode.string))
+            , Html.Events.preventDefaultOn "keydown"
+                (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) held
+                    |> Decode.andThen
+                        (\( key, chorded ) ->
+                            case key of
+                                "ArrowDown" ->
+                                    Decode.succeed ( Moved 1, True )
 
-        hint =
-            case model.asking of
-                Anything ->
-                    []
+                                "ArrowUp" ->
+                                    Decode.succeed ( Moved -1, True )
 
-                AFolder ->
-                    [ Html.p [ class "hm-hint cds--type-label-01" ] [ Html.text "Tab completes a folder, Enter opens it. A folder that is not a git repository yet can become one inside." ] ]
+                                "Enter" ->
+                                    Decode.succeed ( Ran (tabOf chorded), True )
 
-                ARepository ->
-                    [ Html.p [ class "hm-hint cds--type-label-01" ] [ Html.text "Your own git and credentials clone it; it opens as a project when done." ] ]
+                                "Tab" ->
+                                    case activeItem model of
+                                        Just (OpenFolder _) ->
+                                            Decode.succeed ( Completed, True )
 
-                AHost ->
-                    [ Html.p [ class "hm-hint cds--type-label-01" ] [ Html.text "Your ssh keys and config are used; TeaIDE installs itself on the host and its agents run there." ] ]
+                                        _ ->
+                                            Decode.fail key
 
-        held =
-            Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool)
-
-        tabOf found =
-            if found then
-                NewTab
-
-            else
-                SameTab
-
-        field =
-            Html.node "cds-search"
-                [ id "home-query"
-                , attribute "size" "lg"
-                , attribute "label-text" "Open a project"
-                , attribute "placeholder" placeholder
-                , attribute "close-button-label-text" "Clear"
-                , attribute "autocomplete" "off"
-                , Html.Events.on "cds-search-input" (Decode.map Typed (Decode.at [ "detail", "value" ] Decode.string))
-                , Html.Events.preventDefaultOn "keydown"
-                    (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) held
-                        |> Decode.andThen
-                            (\( key, chord ) ->
-                                case key of
-                                    "ArrowDown" ->
-                                        Decode.succeed ( Moved 1, True )
-
-                                    "ArrowUp" ->
-                                        Decode.succeed ( Moved -1, True )
-
-                                    "Enter" ->
-                                        Decode.succeed ( Ran (tabOf chord), True )
-
-                                    "Tab" ->
-                                        case activeItem model of
-                                            Just (OpenFolder _) ->
-                                                Decode.succeed ( Completed, True )
-
-                                            _ ->
-                                                Decode.fail key
-
-                                    _ ->
-                                        Decode.fail key
-                            )
-                    )
-                , Html.Events.on "keyup"
-                    (Decode.field "key" Decode.string
-                        |> Decode.andThen
-                            (\key ->
-                                if key == "Escape" then
-                                    Decode.succeed Escaped
-
-                                else
+                                _ ->
                                     Decode.fail key
-                            )
-                    )
-                ]
-                []
+                        )
+                )
+            , Html.Events.on "keyup"
+                (Decode.field "key" Decode.string
+                    |> Decode.andThen
+                        (\key ->
+                            if key == "Escape" then
+                                Decode.succeed Escaped
 
-        chord list =
-            List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) list
+                            else
+                                Decode.fail key
+                        )
+                )
+            ]
+        , context = []
+        , tools =
+            [ tool "Open a folder (⌘O)" "folder--open" AFolder "folder"
+            , tool "Clone a repository (⇧⌘G)" "download" ARepository "clone"
+            , tool "Connect over SSH (⇧⌘S)" "virtual-machine" AHost "connect"
+            ]
+        , send = []
+        , completions =
+            { groups = grouped
+            , active =
+                case items model of
+                    [] ->
+                        Nothing
 
+                    _ ->
+                        Just model.active
+            , showing =
+                case ( model.asking, String.isEmpty (String.trim model.query) ) of
+                    ( Anything, True ) ->
+                        Prompt.OnFocus
+
+                    _ ->
+                        Prompt.Steadily
+            }
+        , after = List.map (\text -> Html.p [ class "sp-hint cds--type-label-01" ] [ Html.text text ]) (hint ++ nothing) ++ status
+        , state = []
+        , keys =
+            (case model.projects of
+                Loaded (_ :: _) ->
+                    [ ( [ "@" ], "Recent projects" ) ]
+
+                _ ->
+                    []
+            )
+                ++ [ ( [ "⌘", "O" ], "Open a folder" ), ( [ "⌘", "K" ], "Commands" ) ]
+        }
+
+
+projects : Model -> Html Msg
+projects model =
+    let
         ago activity =
             case activity of
                 Never ->
@@ -1020,265 +1210,107 @@ view model =
                     ++ named Conflict "conflict" "conflicts"
                 )
 
-        two glyph title facts line =
-            [ Widget.icon glyph [ class "hm-icon" ]
-            , Html.span [ class "hm-main" ]
-                [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ]
-                , case line of
-                    Path "" ->
-                        Html.text ""
-
-                    Path text ->
-                        Html.span [ class "hm-sub cds--type-label-01", attribute "title" text ] [ Html.text text ]
-
-                    Waiting counted text ->
-                        Html.span [ class "hm-sub hm-sub--waiting cds--type-label-01" ]
-                            [ Widget.icon "task" [ class "hm-icon" ]
-                            , Html.span [ class "hm-waits" ] [ Html.text counted ]
-                            , Html.span [ class "hm-said" ] [ Html.text text ]
-                            ]
-                ]
-            , Html.span [ class "hm-facts cds--type-label-01" ] facts
-            ]
-
-        rowBody item =
+        row project =
             let
                 ( title, sub ) =
-                    rowLabel item
+                    rowLabel model (OpenRecent project)
             in
-            case item of
-                OpenRecent project ->
-                    ( "recent:" ++ project.path
-                    , two "folder"
-                        title
-                        [ if project.running > 0 then
-                            Html.span [ class "hm-fact hm-fact--running", attribute "title" (String.fromInt project.running ++ " agents running") ] [ Widget.icon "in-progress" [ class "hm-icon hm-icon--running" ], Html.span [] [ Html.text (String.fromInt project.running ++ " running") ] ]
-
-                          else
-                            Html.span [ class "hm-fact" ] []
-                        , Html.span [ class "hm-fact hm-branch cds--type-code-01" ]
-                            [ Html.text
-                                (case project.branch of
-                                    OnBranch name ->
-                                        name
-
-                                    Detached commit ->
-                                        commit
-
-                                    Unborn name ->
-                                        name ++ ", no commit"
-
-                                    NoRepository ->
-                                        "no repository"
-                                )
-                            ]
-                        , Html.span [ class "hm-fact hm-when" ] [ Html.text (ago project.activity) ]
-                        ]
-                        (case project.waiting of
-                            [] ->
-                                Path sub
-
-                            ( _, first ) :: _ ->
-                                Waiting (summary project.waiting) first
-                        )
-                    )
-
-                OpenStartedIn path ->
-                    ( "here:" ++ path, two "folder--open" title [ Html.span [ class "hm-fact" ] [ Html.text "where teaide started" ] ] (Path sub) )
-
-                Begin asking ->
-                    ( "begin:" ++ title
-                    , [ Widget.icon
-                            (case asking of
-                                AFolder ->
-                                    "folder--open"
-
-                                ARepository ->
-                                    "download"
-
-                                AHost ->
-                                    "virtual-machine"
-
-                                Anything ->
-                                    "search"
-                            )
-                            [ class "hm-icon" ]
-                      , Html.span [ class "hm-main" ] [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ] ]
-                      , Html.span [ class "hm-chord" ]
-                            (chord
-                                (case asking of
-                                    AFolder ->
-                                        [ "⌘", "O" ]
-
-                                    ARepository ->
-                                        [ "⇧", "⌘", "G" ]
-
-                                    AHost ->
-                                        [ "⇧", "⌘", "S" ]
-
-                                    Anything ->
-                                        []
-                                )
-                            )
-                      ]
-                    )
-
-                OpenFolder path ->
-                    ( "folder:" ++ path
-                    , two "folder"
-                        title
-                        [ Html.span [ class "hm-fact" ]
-                            [ Html.text
-                                (case List.head (List.filter (\folder -> folder.path == path) (List.concatMap loadedFolders (Dict.values model.folders))) of
-                                    Just folder ->
-                                        case folder.kind of
-                                            TeaideProject ->
-                                                "TeaIDE project"
-
-                                            Repository ->
-                                                "git repository"
-
-                                            PlainFolder ->
-                                                ""
-
-                                    Nothing ->
-                                        "this folder"
-                                )
-                            ]
-                        ]
-                        (Path sub)
-                    )
-
-                CloneFrom url _ ->
-                    ( "clone:" ++ url, two "download" title [] (Path sub) )
-
-                ConnectTo target _ ->
-                    ( "connect:" ++ target, two "virtual-machine" title [] (Path sub) )
-
-                OnHost host ->
-                    ( "host:" ++ host.id, two "virtual-machine" title [] (Path sub) )
-
-                OpenRemote host remote ->
-                    ( "remote:" ++ host.id ++ ":" ++ remote.id, two "folder" title [] (Path sub) )
-
-        loadedFolders load =
-            case load of
-                Loaded folders ->
-                    folders
-
-                Loading ->
-                    []
-
-                Broken _ ->
-                    []
-
-        row index item =
-            let
-                ( key, body ) =
-                    rowBody item
-
-                selected =
-                    if index == model.active then
-                        "true"
-
-                    else
-                        "false"
-            in
-            ( key
-            , Html.div
-                [ class
-                    (if index == model.active then
-                        "hm-row hm-row--active"
-
-                     else
-                        "hm-row"
-                    )
-                , id ("home-item-" ++ String.fromInt index)
-                , attribute "role" "option"
-                , attribute "aria-selected" selected
-                , attribute "data-key" key
-                , Html.Events.on "click" (Decode.map (\chosen -> Chose index (tabOf chosen)) held)
+            ( "recent:" ++ project.path
+            , Html.button
+                [ class "hm-row"
+                , attribute "type" "button"
+                , attribute "data-key" ("recent:" ++ project.path)
+                , Html.Events.on "click" (Decode.map (\chorded -> Picked (OpenRecent project) (tabOf chorded)) held)
                 ]
-                body
+                [ Widget.icon "folder" [ class "hm-icon" ]
+                , Html.span [ class "hm-main" ]
+                    [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ]
+                    , case project.waiting of
+                        [] ->
+                            Html.span [ class "hm-sub cds--type-label-01", attribute "title" sub ] [ Html.text sub ]
+
+                        ( _, first ) :: _ ->
+                            Html.span [ class "hm-sub hm-sub--waiting cds--type-label-01" ]
+                                [ Widget.icon "task" [ class "hm-icon" ]
+                                , Html.span [ class "hm-waits" ] [ Html.text (summary project.waiting) ]
+                                , Html.span [ class "hm-said" ] [ Html.text first ]
+                                ]
+                    ]
+                , Html.span [ class "hm-facts cds--type-label-01" ]
+                    [ if project.running > 0 then
+                        Html.span [ class "hm-fact hm-fact--running", attribute "title" (String.fromInt project.running ++ " agents running") ] [ Widget.icon "in-progress" [ class "hm-icon hm-icon--running" ], Html.span [] [ Html.text (String.fromInt project.running ++ " running") ] ]
+
+                      else
+                        Html.span [ class "hm-fact" ] []
+                    , Html.span [ class "hm-fact hm-branch cds--type-code-01" ]
+                        [ Html.text
+                            (case project.branch of
+                                OnBranch name ->
+                                    name
+
+                                Detached commit ->
+                                    commit
+
+                                Unborn name ->
+                                    name ++ ", no commit"
+
+                                NoRepository ->
+                                    "no git yet"
+                            )
+                        ]
+                    , Html.span [ class "hm-fact hm-when" ] [ Html.text (ago project.activity) ]
+                    ]
+                ]
             )
 
-        all =
-            groups model
+        heading =
+            Html.h2 [ class "hm-group-label cds--type-label-01" ] [ Html.text "Recent projects" ]
+    in
+    Html.section [ class "hm-projects", attribute "aria-label" "Recent projects" ]
+        (case model.projects of
+            Loading ->
+                [ heading
+                , Html.div [ class "hm-rows", attribute "aria-busy" "true" ] (List.map (\_ -> Html.div [ class "hm-row hm-row--skeleton" ] [ Html.span [ class "cds--skeleton__text" ] [] ]) [ 1, 2, 3 ])
+                ]
 
-        ( _, sections ) =
-            List.foldl
-                (\( title, entries ) ( offset, built ) ->
-                    ( offset + List.length entries
-                    , built
-                        ++ [ Html.section [ class "hm-group", attribute "role" "group", attribute "aria-label" title ]
-                                [ Html.h2 [ class "hm-group-label cds--type-label-01" ] [ Html.text title ]
-                                , Html.Keyed.node "div" [ class "hm-rows" ] (List.indexedMap (\at item -> row (offset + at) item) entries)
-                                ]
-                           ]
-                    )
-                )
-                ( 0, [] )
-                all
+            Broken reason ->
+                [ heading, Html.p [ class "hm-none cds--type-body-compact-01" ] [ Html.text ("The projects did not load: " ++ reason) ] ]
 
-        loading =
-            case ( model.projects, model.asking, String.isEmpty model.query ) of
-                ( Loading, Anything, True ) ->
-                    [ Html.section [ class "hm-group", attribute "aria-label" "Recent", attribute "aria-busy" "true" ]
-                        [ Html.h2 [ class "hm-group-label cds--type-label-01" ] [ Html.text "Recent" ]
-                        , Html.div [ class "hm-rows" ] (List.map (\_ -> Html.div [ class "hm-row hm-row--skeleton" ] [ Html.span [ class "cds--skeleton__text" ] [] ]) [ 1, 2, 3 ])
-                        ]
+            Loaded [] ->
+                [ Html.div [ class "hm-first" ]
+                    [ Html.h2 [ class "hm-first-title cds--type-heading-compact-01" ] [ Html.text "No projects yet" ]
+                    , Html.p [ class "hm-first-body cds--type-body-01" ] [ Html.text "Open a folder with code, clone a repository, or connect to another machine over SSH." ]
                     ]
-
-                _ ->
-                    []
-
-        nothing =
-            case ( all, model.asking, String.isEmpty (String.trim model.query) ) of
-                ( [], ARepository, True ) ->
-                    []
-
-                ( [], AHost, True ) ->
-                    [ Html.p [ class "hm-none cds--type-body-compact-01" ] [ Html.text "No host yet. Type one to connect." ] ]
-
-                ( [], _, False ) ->
-                    [ Html.p [ class "hm-none cds--type-body-compact-01" ] [ Html.text "Nothing matches. A path, a repository URL or user@host opens, clones or connects instead." ] ]
-
-                _ ->
-                    []
-
-        status =
-            case ( model.busy, model.problem ) of
-                ( Working text, _ ) ->
-                    [ Html.div [ class "hm-status", attribute "role" "status" ] [ Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text text ] ] ]
-
-                ( Idle, Just problem ) ->
-                    [ Html.node "cds-inline-notification"
-                        [ class "hm-problem"
-                        , attribute "kind" "error"
-                        , attribute "low-contrast" ""
-                        , attribute "hide-close-button" ""
-                        , attribute "title" problem.text
-                        ]
-                        (Maybe.withDefault []
-                            (Maybe.map
-                                (\item ->
-                                    [ Html.node "cds-button"
-                                        [ attribute "slot" "action", attribute "kind" "ghost", attribute "size" "sm", Html.Events.onClick Retried ]
-                                        [ Html.text (Tuple.first (rowLabel item)) ]
+                , Html.ul [ class "hm-how-list", attribute "aria-label" "How a project works here" ]
+                    (List.map
+                        (\( glyph, title, detail ) ->
+                            Html.li [ class "hm-side-row hm-how-row" ]
+                                [ Widget.icon glyph [ class "hm-icon" ]
+                                , Html.span [ class "hm-main" ]
+                                    [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ]
+                                    , Html.span [ class "hm-sub hm-sub--wrap cds--type-label-01" ] [ Html.text detail ]
                                     ]
-                                )
-                                problem.retry
-                            )
+                                ]
                         )
-                    ]
+                        [ ( "bot", "You give a goal", "Agents plan it and work on it in branches of their own, never in your checkout." )
+                        , ( "chat", "They ask when the choice is yours", "Questions and calls to outside services wait for your answer." )
+                        , ( "compare", "You review what changed", "Each change comes back as a diff with what was checked. Accept it, or return it with a note." )
+                        ]
+                    )
+                ]
 
-                ( Idle, Nothing ) ->
-                    []
+            Loaded found ->
+                [ heading, Html.Keyed.node "div" [ class "hm-rows" ] (List.map row found) ]
+        )
 
+
+setup : Model -> Html Msg
+setup model =
+    let
         recents =
             case model.projects of
-                Loaded projects ->
-                    projects
+                Loaded found ->
+                    found
 
                 Loading ->
                     []
@@ -1381,76 +1413,5 @@ view model =
                         )
                         (List.filter (\host -> host.id /= "local") model.hosts)
                 )
-
-        firstEver =
-            case ( model.projects, model.asking, String.isEmpty model.query ) of
-                ( Loaded [], Anything, True ) ->
-                    [ Html.div [ class "hm-first" ]
-                        [ Html.h1 [ class "hm-first-title cds--type-heading-03" ] [ Html.text "No projects yet" ]
-                        , Html.p [ class "hm-first-body cds--type-body-01" ]
-                            [ Html.text "Open a folder with code, clone a repository, or connect to another machine over SSH." ]
-                        ]
-                    , Html.section [ class "hm-group hm-how", attribute "aria-label" "How a project works here" ]
-                        [ Html.h2 [ class "hm-group-label cds--type-label-01" ] [ Html.text "How a project works here" ]
-                        , Html.ul [ class "hm-how-list" ]
-                            (List.map
-                                (\( glyph, title, detail ) ->
-                                    Html.li [ class "hm-side-row hm-how-row" ]
-                                        [ Widget.icon glyph [ class "hm-icon" ]
-                                        , Html.span [ class "hm-main" ]
-                                            [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ]
-                                            , Html.span [ class "hm-sub hm-sub--wrap cds--type-label-01" ] [ Html.text detail ]
-                                            ]
-                                        ]
-                                )
-                                [ ( "bot", "You give a goal", "Agents plan it and work on it in branches of their own, never in your checkout." )
-                                , ( "chat", "They ask when the choice is yours", "Questions and calls to outside services wait for your answer." )
-                                , ( "compare", "You review what changed", "Each change comes back as a diff with what was checked. Accept it, or return it with a note." )
-                                ]
-                            )
-                        ]
-                    ]
-
-                _ ->
-                    []
-
-        legend key text =
-            Html.span [ class "hm-key" ] (chord key ++ [ Html.text text ])
     in
-    Html.div [ class "hm", id "home" ]
-        [ Html.header [ class "hm-top" ] [ Html.span [ class "hm-brand cds--type-heading-compact-01" ] [ Html.text "TeaIDE" ] ]
-        , Html.div [ class "hm-frame" ]
-            [ Html.div [ class "hm-body" ]
-                [ Html.main_ [ class "hm-column", attribute "aria-label" "Open a project" ]
-                    ([ Html.div [ class "hm-field" ] [ field ] ]
-                        ++ hint
-                        ++ status
-                        ++ firstEver
-                        ++ [ Html.div [ class "hm-list", attribute "role" "listbox", attribute "aria-label" "Projects and actions" ] (loading ++ sections ++ nothing)
-                   , Html.p [ class "hm-announce", attribute "aria-live" "polite" ]
-                        [ Html.text
-                            (Maybe.withDefault ""
-                                (Maybe.map (\item -> String.join ", " (List.filter (not << String.isEmpty) [ Tuple.first (rowLabel item), Tuple.second (rowLabel item) ]) ++ ", " ++ String.fromInt (model.active + 1) ++ " of " ++ String.fromInt (List.length (items model)))
-                                    (activeItem model)
-                                )
-                            )
-                        ]
-                   ]
-                        ++ (case items model of
-                                [] ->
-                                    []
-
-                                _ ->
-                                    [ Html.footer [ class "hm-keys cds--type-label-01" ]
-                                        [ legend [ "↑", "↓" ] "choose"
-                                        , legend [ "↵" ] "open"
-                                        , legend [ "⌘", "↵" ] "in a new tab"
-                                        , legend [ "esc" ] "clear"
-                                        ]
-                                    ]
-                           )
-                    )
-                , Html.aside [ class "hm-aside" ] [ startSection, modelSection, machines ]
-                ]
-            ]
-        ]
+    Html.div [ class "hm-setup" ] [ startSection, modelSection, machines ]
