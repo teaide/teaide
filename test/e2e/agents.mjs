@@ -256,6 +256,7 @@ for (let i = 0; i < 12 && !denied; i++) {
 check("Deny answers the consent card", !!asked && denied);
 await page.keyboard.press("Escape");
 await page.locator(`#g-${second} .goal-stop`).evaluate((button) => button.click());
+await page.locator("#halt-confirm").click();
 check("Stop ends the goal", !!(await until(async () => /Stopped/.test(await goalText(second)), 15000)), await goalText(second));
 const stoppedAgents = await until(async () => {
   const texts = await page.evaluate(
