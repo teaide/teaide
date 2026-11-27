@@ -149,6 +149,8 @@ x-terminal [hidden] { display: none !important; }
 .w-terminal-body { flex: 1; min-block-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .w-terminal-body[data-split="2"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .w-terminal-pane { min-inline-size: 0; min-block-size: 0; padding: var(--cds-spacing-03); background: var(--cds-background); }
+/* xterm.css paints its viewport black; the pane's own background shows through instead (a black sliver under the rows) */
+x-terminal .xterm .xterm-viewport { background-color: transparent; }
 .w-terminal-pane + .w-terminal-pane { border-inline-start: 1px solid var(--cds-border-subtle); }
 .w-terminal-pane .xterm { block-size: 100%; }
 
