@@ -1,0 +1,5 @@
+(test
+ (name pbt_design)
+ (deps
+  (source_tree ../../../skills))
+ (libraries pbt design yojson unix qcheck-core))
