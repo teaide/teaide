@@ -1,4 +1,4 @@
-module Home exposing (Model, Msg, Order(..), Refusal, answered, empty, keys, opened, projects, prompt, refresh, setup, update)
+module Home exposing (Listing(..), Model, Msg, Order(..), Refusal, answered, empty, keys, listed, opened, projects, prompt, refresh, setup, update)
 
 {-| The start surface's parts that know this machine: with no project open, the prompt that opens, clones or connects; in any window, the recent projects, the ways to start and the machines.
 -}
@@ -125,8 +125,16 @@ type alias Problem =
     { text : String, retry : Maybe Item }
 
 
-{-| Whether the person has moved through the rows with the arrows since the field last changed: an empty field points at
-no row until they do, so Enter on it opens nothing.
+{-| Where the recent projects show with the prompt empty: as its completions, or in a list of their own under it (the
+Projects start), where the completions would repeat them.
+-}
+type Listing
+    = RecentsOnFocus
+    | RecentsBelow
+
+
+{-| Whether the person has moved through the rows with the arrows since the field last changed: a field with nothing
+typed after its last / or @ points at no row until they do, so Enter on it opens nothing nobody chose.
 -}
 type Walk
     = Resting
@@ -142,6 +150,7 @@ type alias Model =
     , asking : Asking
     , active : Int
     , walk : Walk
+    , listing : Listing
     , folders : Dict String (Load (List Folder))
     , remote : Maybe ( Host, Load (List Remote) )
     , busy : Busy
@@ -189,6 +198,7 @@ empty =
     , asking = Anything
     , active = 0
     , walk = Resting
+    , listing = RecentsOnFocus
     , folders = Dict.empty
     , remote = Nothing
     , busy = Idle
@@ -403,16 +413,8 @@ groups model =
                             query
                         )
 
-                start =
-                    String.toLower (leaf path)
-
                 completions =
-                    case Dict.get (folderOf path) model.folders of
-                        Just (Loaded folders) ->
-                            List.filter (\folder -> String.startsWith start (String.toLower folder.name)) folders
-
-                        _ ->
-                            []
+                    folderMatches model path
 
                 exact =
                     if String.endsWith "/" path && String.length path > 1 && path /= home model ++ "/" then
@@ -421,7 +423,7 @@ groups model =
                     else
                         []
             in
-            [ ( "Folders", exact ++ List.map (\folder -> OpenFolder folder.path) (List.take 40 completions) ) ]
+            [ ( "Folders", exact ++ List.map (\folder -> OpenFolder folder.path) (List.take shownFolders completions) ) ]
 
         matching project =
             String.contains lower (String.toLower project.name) || String.contains lower (String.toLower (shown model project.path))
@@ -439,20 +441,20 @@ groups model =
                     []
 
                 else
-                    [ ( "Clone", [ CloneFrom query (cloneInto query) ] ) ]
+                    [ ( "Git URL", [ CloneFrom query (cloneInto query) ] ) ]
 
             ( Anything, ARepository ) ->
-                [ ( "Clone", [ CloneFrom query (cloneInto query) ] ) ]
+                [ ( "Git URL", [ CloneFrom query (cloneInto query) ] ) ]
 
             ( AHost, _ ) ->
                 if String.isEmpty query then
                     ( "Hosts", List.map OnHost remoteHosts ) :: remoteGroup
 
                 else
-                    ( "Connect", [ ConnectTo query KnownHosts ] ) :: remoteGroup
+                    ( "Host", [ ConnectTo query KnownHosts ] ) :: remoteGroup
 
             ( Anything, AHost ) ->
-                [ ( "Connect", [ ConnectTo query KnownHosts ] ) ]
+                [ ( "Host", [ ConnectTo query KnownHosts ] ) ]
 
             ( Anything, Anything ) ->
                 case Asked.read query of
@@ -461,7 +463,15 @@ groups model =
 
                     _ ->
                         if String.isEmpty query then
-                            Maybe.withDefault [] (Maybe.map List.singleton startedIn) ++ [ ( "Recent projects", List.map OpenRecent (List.take 5 recents) ) ] ++ remoteGroup
+                            Maybe.withDefault [] (Maybe.map List.singleton startedIn)
+                                ++ (case model.listing of
+                                        RecentsOnFocus ->
+                                            [ ( "Recent projects", List.map OpenRecent (List.take 5 recents) ) ]
+
+                                        RecentsBelow ->
+                                            []
+                                   )
+                                ++ remoteGroup
 
                         else
                             [ ( "Recent projects", List.map OpenRecent (List.filter matching recents) )
@@ -487,14 +497,52 @@ items model =
     List.concatMap Tuple.second (groups model)
 
 
+shownFolders : Int
+shownFolders =
+    8
+
+
+folderMatches : Model -> String -> List Folder
+folderMatches model path =
+    case Dict.get (folderOf path) model.folders of
+        Just (Loaded folders) ->
+            List.filter (\folder -> String.startsWith (String.toLower (leaf path)) (String.toLower folder.name)) folders
+
+        _ ->
+            []
+
+
 activeItem : Model -> Maybe Item
 activeItem model =
-    case ( model.asking, String.isEmpty (String.trim model.query), model.walk ) of
-        ( Anything, True, Resting ) ->
+    let
+        typed =
+            case Asked.read model.query of
+                Mention name ->
+                    name
+
+                FolderPath path ->
+                    leaf path
+
+                GitUrl url ->
+                    url
+
+                SshTarget target ->
+                    target
+
+                Words words ->
+                    words
+    in
+    case ( model.walk, String.isEmpty typed ) of
+        ( Resting, True ) ->
             Nothing
 
         _ ->
             List.head (List.drop model.active (items model))
+
+
+listed : Listing -> Model -> Model
+listed listing model =
+    { model | listing = listing }
 
 
 foldersFor : Model -> ( Model, List Order )
@@ -626,8 +674,8 @@ update msg model =
                     ( model, [] )
 
                 count ->
-                    case ( model.asking, String.isEmpty (String.trim model.query), model.walk ) of
-                        ( Anything, True, Resting ) ->
+                    case activeItem model of
+                        Nothing ->
                             ( { model
                                 | walk = Walking
                                 , active =
@@ -640,7 +688,7 @@ update msg model =
                             , []
                             )
 
-                        _ ->
+                        Just _ ->
                             ( { model | active = modBy count (model.active + by), walk = Walking }, [] )
 
         Ran tab ->
@@ -929,7 +977,7 @@ rowLabel model item =
 
         CloneFrom url folder ->
             ( "Clone " ++ named url
-            , Just (Prompt.Place ("into " ++ lastTwo (shown model folder)))
+            , Just (Prompt.Place (lastTwo (shown model folder)))
             )
 
         ConnectTo target trust ->
@@ -1087,6 +1135,30 @@ prompt model =
                             []
                    )
 
+        more =
+            let
+                path =
+                    expanded model
+                        (if String.isEmpty (String.trim model.query) then
+                            "~/"
+
+                         else
+                            String.trim model.query
+                        )
+
+                count =
+                    List.length (folderMatches model path)
+            in
+            case ( model.asking, looksLike model.query, count > shownFolders ) of
+                ( AFolder, _, True ) ->
+                    [ String.fromInt shownFolders ++ " of " ++ String.fromInt count ++ " folders; type a name to narrow them." ]
+
+                ( Anything, AFolder, True ) ->
+                    [ String.fromInt shownFolders ++ " of " ++ String.fromInt count ++ " folders; type a name to narrow them." ]
+
+                _ ->
+                    []
+
         nothing =
             case ( ( groups model, unread ), model.asking, String.isEmpty (String.trim model.query) ) of
                 ( ( _, _ :: _ ), _, _ ) ->
@@ -1221,8 +1293,8 @@ prompt model =
                     _ ->
                         Prompt.Steadily
             }
-        , after = List.map (\text -> Html.p [ class "sp-hint cds--type-label-01" ] [ Html.text text ]) (hint ++ nothing) ++ status
-        , state = []
+        , after = List.map (\text -> Html.p [ class "sp-hint cds--type-label-01" ] [ Html.text text ]) (more ++ hint ++ nothing) ++ status
+        , state = [ Widget.icon "branch" [ class "sp-state-icon" ], Html.span [ class "sp-state-text" ] [ Html.text "Agents work on a branch; you review the diff" ] ]
         , keys = [ ( [ "⌘", "O" ], "Open a folder" ), ( [ "⌘", "K" ], "Commands" ) ]
         }
 
@@ -1313,7 +1385,7 @@ projects model =
                     [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ]
                     , case project.waiting of
                         [] ->
-                            Html.span [ class "hm-sub cds--type-label-01", attribute "title" sub ] [ Html.text sub ]
+                            Html.span [ class "hm-sub cds--type-code-01", attribute "title" sub ] [ Html.text sub ]
 
                         ( _, first ) :: _ ->
                             Html.span [ class "hm-sub hm-sub--waiting cds--type-label-01" ]

@@ -214,8 +214,11 @@ styles `shell/www/first-run.css`; data from the core's `node` integration (`here
    FIXME, TODO, HACK or XXX comment in a tracked file (code before tests before docs, one per file, at most three),
    with its place (`TODO · src/sort.js:1`). None when the repository has none. Projects, branches, times and models
    are read from disk and the daemon.
-4. **A missing piece is a line, not an error.** Not a git repository yet · Make it one; No model yet · Set up a model.
-   A goal sent before then stays in the field, says why, and turns into Ready to send when nothing is in the way.
+4. **A missing piece is a line, not an error.** The quiet line's left is what is in the way of the next step, with its
+   fix (Not a git repository yet · Make it a repository; No model yet · Set up a model), or else what will happen: "Agents
+   make it on a branch; you review the diff" in a project, "Agents work on a branch; you review the diff" with none
+   (the model is set per project, so nothing is in the way of opening one). A goal sent too early stays in the field,
+   says why, and turns into Ready to send when nothing is in the way.
 5. **No zeros as content.** The status bar at rest keeps the branch, No problems, Agents, the model and the core; with
    no project there is no status bar. Live tiles say No goal yet, Nothing to review yet, No problems, No changes.
 
@@ -228,19 +231,23 @@ styles `shell/www/first-run.css`; data from the core's `node` integration (`here
 | Tools, inside the field | ghost `sm` icon buttons with tooltips naming their keys: @ (a file, a symbol, a problem) in a project; Open a folder (⌘O), Clone a repository (⇧⌘G), Connect over SSH (⇧⌘S) with none | 8 px from the field's edges |
 | Send | primary `sm` icon button, disabled while the field is empty (with no project: Open, enabled while a row is pointed) | bottom right; 48 px on a coarse pointer, as the tools and the line's link |
 | Quiet line | `label-01`: the state in `$text-secondary` with its one link (`$text-primary`, underline in `$border-strong-01`), the keys in `$text-helper` | 12 px under the field, on its left edge; it never moves |
-| Completions | rows on the surface itself under the line, no card: the source's 16 px glyph (a comment `code`, a failing test `error--outline`, an issue `chat`, a project `folder`), a `body-compact-01` title, then one trailing cell: a place in `code-01` or words in `label-01`, `$text-helper` (`$text-secondary` on the hovered and the pointed row), and a key; hover `$background-hover`; the pointed one `$background-selected` with the 3 px `$border-interactive` inner edge; a `label-01` group label | 40 px rows, 16 px inset; at most 20 rem, then they scroll by themselves and keep the pointed row in view |
+| Completions | rows on the surface itself under the line, no card: the source's 16 px glyph (a comment `code`, a failing test `error--outline`, an issue `chat`, a project `folder`), a `body-compact-01` title, then one trailing cell: a place in `code-01` or words in `label-01`, `$text-helper` (`$text-secondary` on the hovered and the pointed row), and a key; hover `$background-hover`; the pointed one `$background-selected` with the 3 px `$border-interactive` inner edge; a `label-01` group label | 40 px rows, 16 px inset; they never scroll by themselves (one scroll owner per region): at most 3 goals, 5 recent projects or 8 folders, with "8 of N folders; type a name to narrow them" |
 
-The column is 44 rem (704 px) at most, centred, its top `clamp(32px, 22vh, 192px)` below the header, on
-`$background`; on a phone it is the page's width with the 16 px gutter. Measured (left edges, CSS px): question,
-field, line and completions share one edge (368 at 1440, 160 at 1024, 16 at 390, where the column is 358 wide); the
-field's text and a completion's glyph sit 16 px in; a completion's title 44 px in (16 + 16 px glyph + 12). No word
-breaks across lines in any state.
+The column is 44 rem (704 px) at most, centred, its top `clamp(32px, 20vh, 256px)` below the header, on
+`$background`; on a phone it is the page's width with the 16 px gutter. The field never moves when completions come
+and go; measured at 1440 × 900 the block's centre sits at 43.5 % of the surface with a project's 3 goals, 42.3 % with
+5 recent projects, 55.6 % with 8 folders and the hint, 32.9 % with no list. Measured (left edges, CSS px): question,
+field, line and the completions' block share the outer edge (368 at 1440, 160 at 1024, 16 at 390, where the column is
+358 wide). Everything inside the field and the list sits on its inner edge, 16 px in, as Carbon's menus sit inside their
+field: the placeholder, the list's label and the rows' glyphs (384, 176, 32; measured 0 px apart); a row's title 44 px
+in (16 + 16 px glyph + 12). No word breaks across lines in any state.
 
-With no project open, the focused empty prompt lists the five most recent projects as completions (no row is pointed
-until the arrows move, so Enter on an empty field opens nothing), and it reads what is typed (`Asked.read`): `@` and a
-name narrows the recent projects; a path
+With no project open, the focused empty prompt lists the five most recent projects as completions (not in Start:
+Projects, whose list is right under it), and it reads what is typed (`Asked.read`): `@` and a name narrows the recent
+projects; a path
 (`/`, `~`, `./`, `../`) lists the folders there (Tab completes one, Enter opens it; the home folder and `/` are never
-offered themselves); a git URL (`https://`, `http://`,
+offered themselves; no row is pointed until a name follows the last / or @ or the arrows move, so Enter on `~/` opens
+nothing nobody chose); a git URL (`https://`, `http://`,
 `ssh://`, `git://`, `git@`, `file://`, anything ending in `.git`) offers "Clone owner/name" into the folder beside the
 latest project (the name gets -2, -3… when taken); `user@host` offers to connect over SSH; other words match the recent projects. ⌘O,
 ⇧⌘G and ⇧⌘S put it in folder, clone and SSH mode; ⌘K opens the palette; ↑↓ choose, Enter opens here, ⌘Enter in a new
@@ -279,8 +286,8 @@ Nothing loops; loading is inline (Opening…, Cloning…, Making it a repository
   "A project's name, a folder path or a git URL" ("Paste a folder path or a git URL" before any). Placeholders carry
   no instructions; the keys are in the quiet line and the tooltips.
 - When nothing is in the way, the line says what happens next: "Agents make it on a branch; you review the diff".
-- Name the action, sentence case: Open a folder, Clone a repository, Connect over SSH, Make it one, Make the first
-  commit, Set up a model, Write a goal. No slogans, no "AI", no exclamation marks.
+- Name the action, sentence case: Open a folder, Clone a repository, Connect over SSH, Make it a repository, Make the
+  first commit, Set up a model, Write a goal. No slogans, no "AI", no exclamation marks.
 - A wait is a reason, not an error: "Not sent yet · It stays here until a model is set up; then send it.", then
   "Ready to send · Nothing is in the way any more: press Enter to send it."
 - Set up a model unfolds under what opened it (focus moves into it, the control carries `aria-expanded`, Escape folds

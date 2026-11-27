@@ -133,6 +133,7 @@ try {
     const page = await opened(launcherUrl, { theme });
     check(`${theme}: with no project open the start is the prompt alone (Chat only)`, await settled(page, chatOnly, null, 60000));
     check(`${theme}: the prompt has the keyboard`, await settled(page, () => document.activeElement?.id === "start-prompt", null, 15000));
+    check(`${theme}: its one quiet line says what happens to a goal, then the keys`, await page.evaluate(() => /Agents work on a branch; you review the diff/.test(document.querySelector(".sp-state")?.textContent ?? "") && /Open a folder/.test(document.querySelector(".sp-keys")?.textContent ?? "")));
     check(`${theme}: it draws no status bar, and while it is focused and empty it lists the recent projects as quiet completions, the most recently worked on first`, await settled(page, () => getComputedStyle(document.querySelector(".wb-status")).display === "none" && [...document.querySelectorAll(".sp-completions--on-focus .sp-option .sp-option-title")].map((node) => node.textContent).join() === "alpha,beta"));
     check(`${theme}: the theme is applied`, (await page.evaluate(() => document.documentElement.dataset.theme)) === theme);
     await shot(page, `start-home-${theme}`);
@@ -148,11 +149,13 @@ try {
     await page.keyboard.press("Escape");
     check("Escape clears the prompt and keeps it focused", await settled(page, () => document.querySelector("#start-prompt").value === "" && document.querySelectorAll(".sp-option").length === 2 && document.activeElement?.id === "start-prompt"));
     await page.keyboard.type(`${work}/`);
-    check("a folder path lists the folders there to open", await settled(page, () => ["alpha", "beta", "plain"].every((name) => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === name))), (await optionTitles(page)).join());
+    check("a folder path lists the folders there to open, none of them chosen until the arrows move", await settled(page, () => ["alpha", "beta", "plain"].every((name) => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === name)) && !document.querySelector(".sp-option--active") && document.querySelector("#start-open")?.hasAttribute("disabled")), (await optionTitles(page)).join());
+    await page.keyboard.press("Enter");
+    check("Enter on a bare folder path opens nothing nobody chose", await settled(page, () => /launcher=1/.test(location.href) && !document.querySelector(".sp-status"), null, 3000));
     await shot(page, "start-home-path");
     await page.keyboard.press("Escape");
     await page.keyboard.type("git@github.com:owner/thing.git");
-    check("a git URL offers to clone it beside the latest project, naming the folder it makes", await settled(page, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "Clone owner/thing" && /^into .*\/thing$/.test(document.querySelector(".sp-option .sp-option-detail")?.textContent ?? "")));
+    check("a git URL offers to clone it beside the latest project, naming the folder it makes", await settled(page, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "Clone owner/thing" && /\/thing$/.test(document.querySelector(".sp-option .sp-option-detail")?.textContent ?? "")));
     await shot(page, "start-home-url");
     await page.keyboard.press("Escape");
     await page.keyboard.type("me@build-box");

@@ -76,7 +76,7 @@ view config =
                 , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( row.chosen, True ))
                 ]
                 [ Widget.icon row.icon [ class "sp-option-icon" ]
-                , Html.span [ class "sp-option-title cds--type-body-compact-01" ] [ Html.text row.title ]
+                , Html.span [ class "sp-option-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ]
                 , Html.span [ class "sp-option-end" ]
                     ((case row.detail of
                         Just (Place text) ->
@@ -127,20 +127,24 @@ view config =
                     ( [], [] )
 
                 _ ->
-                    ( [ Html.div [ class showing, id "sp-completions", attribute "role" "listbox", attribute "aria-label" (String.join ", " (List.map .label config.completions.groups)) ] groups
-                      , Html.p [ class "sp-announce", attribute "role" "status" ]
-                            [ Html.text
-                                (case List.length rows of
-                                    1 ->
-                                        "1 option. Down arrow to choose it."
-
-                                    count ->
-                                        String.fromInt count ++ " options. Down arrow to choose one."
-                                )
-                            ]
-                      ]
+                    ( [ Html.div [ class showing, id "sp-completions", attribute "role" "listbox", attribute "aria-label" (String.join ", " (List.map .label config.completions.groups)) ] groups ]
                     , [ attribute "aria-controls" "sp-completions" ]
                     )
+
+        announced =
+            Html.p [ class "sp-announce", id "sp-announce", attribute "role" "status" ]
+                [ Html.text
+                    (case List.length rows of
+                        0 ->
+                            ""
+
+                        1 ->
+                            "1 option. Down arrow to choose it."
+
+                        count ->
+                            String.fromInt count ++ " options. Down arrow to choose one."
+                    )
+                ]
 
         described =
             Maybe.withDefault [] (Maybe.map (\at -> [ attribute "aria-activedescendant" (optionId at) ]) config.completions.active)
@@ -158,7 +162,7 @@ view config =
                 []
 
             heading ->
-                [ Html.h1 [ class "sp-heading cds--type-heading-03" ] [ Html.text heading ] ]
+                [ Html.h1 [ class "sp-heading cds--type-heading-03", id "sp-heading" ] [ Html.text heading ] ]
          )
             ++ [ Html.div [ class "sp-box" ]
                     (config.context
@@ -166,7 +170,8 @@ view config =
                                 ([ id "start-prompt"
                                  , class "sp-field cds--type-body-02"
                                  , attribute "rows" "1"
-                                 , attribute "aria-label" config.label
+                                 , attribute "aria-label" (String.join ": " (List.filter (not << String.isEmpty) [ config.heading, config.label ]))
+                                 , attribute "aria-describedby" "sp-announce"
                                  , attribute "placeholder" config.placeholder
                                  , attribute "aria-autocomplete" "list"
                                  , attribute "autocomplete" "off"
@@ -187,4 +192,5 @@ view config =
                ]
             ++ listed
             ++ config.after
+            ++ [ announced ]
         )

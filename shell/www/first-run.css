@@ -11,7 +11,7 @@
   display: grid;
   align-content: start;
   justify-items: center;
-  padding: clamp(var(--cds-spacing-07), 28vh, 16rem) var(--cds-spacing-05) var(--cds-spacing-10);
+  padding: clamp(var(--cds-spacing-07), 20vh, 16rem) var(--cds-spacing-05) var(--cds-spacing-10);
   background: var(--cds-background);
   color: var(--cds-text-primary);
 }
@@ -30,8 +30,9 @@
   display: grid;
   background: var(--cds-layer-01);
   box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01);
-  transition: box-shadow 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
+  transition: box-shadow 70ms cubic-bezier(0.2, 0, 0.38, 0.9), background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
 }
+.sp-box:hover:not(:has(.sp-field:focus)) { background: var(--cds-layer-hover-01); }
 .sp-box:has(.sp-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus); }
 .sp-box > .command-context { padding: var(--cds-spacing-04) var(--cds-spacing-05) 0; }
 .sp-box > .command-mentions { position: absolute; inset-block-start: 100%; inset-inline: -1px; z-index: 8; margin: 0; }
@@ -58,7 +59,7 @@
 
 /* What the field completes to: rows on the surface itself, no card; the chosen one on $background-selected with the 3 px
    inner edge of section 7. Suggestions for an empty field show only while the prompt has the focus. */
-.sp-completions { display: grid; align-content: start; max-block-size: 20rem; overflow-y: auto; overscroll-behavior: contain; margin-block-start: var(--cds-spacing-04); animation: sp-fade 110ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.sp-completions { display: grid; align-content: start; margin-block-start: var(--cds-spacing-04); animation: sp-fade 110ms cubic-bezier(0, 0, 0.38, 0.9) both; }
 .sp:not(:focus-within) .sp-completions--on-focus, .sp:has(.fr-explain) .sp-completions--on-focus { display: none; }
 .sp-announce { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 .sp-group + .sp-group { margin-block-start: var(--cds-spacing-03); }
@@ -179,7 +180,7 @@
 @container home (max-width: 26rem) { .hm-facts { grid-template-columns: auto auto; } }
 
 /* With no project open, the setup: the ways to start, the model, the machines, side by side where there is room. */
-.hm-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.hm-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--cds-spacing-07); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
 .hm-side { display: grid; align-content: start; }
 .hm-side .hm-side-label { padding-inline: 0; }
 .hm-side .hm-side-row { padding-inline: 0; }

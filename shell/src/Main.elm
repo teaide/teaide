@@ -422,6 +422,7 @@ type Msg
     | FromHome Home.Msg
     | FromFirstRun FirstRun.Msg
     | PointSuggestion Int
+    | Unpointed
     | SetUpTheModel
     | HomeTick
     | FirstRunTick
@@ -766,6 +767,21 @@ main =
 
                             Nothing ->
                                 ( stood, issued )
+        startListed model =
+            let
+                wanted =
+                    case startOn model of
+                        Just "projects" ->
+                            Home.RecentsBelow
+
+                        _ ->
+                            Home.RecentsOnFocus
+            in
+            if model.home.listing == wanted then
+                model
+
+            else
+                { model | home = Home.listed wanted model.home, homeTurn = model.homeTurn + 1 }
     in
     Browser.element
         { init =
@@ -880,7 +896,7 @@ main =
                   }
                 , Cmd.none
                 )
-        , update = \msg model -> Tuple.mapFirst recomposed (observed model (followed model (update msg (expecting msg model))))
+        , update = \msg model -> Tuple.mapFirst (recomposed << startListed) (observed model (followed model (update msg (expecting msg model))))
         , view = view
         , subscriptions = subscriptions
         }
@@ -2311,6 +2327,9 @@ update msg model =
         PointSuggestion by ->
             ( { model | firstRun = FirstRun.point by model.firstRun }, Cmd.none )
 
+        Unpointed ->
+            ( { model | firstRun = FirstRun.unpoint model.firstRun }, Cmd.none )
+
         SetUpTheModel ->
             case startOn model of
                 Just "setup" ->
@@ -3257,6 +3276,9 @@ composing reads =
 
                                             ( "ArrowUp", _ :: _, _ ) ->
                                                 Decode.succeed ( PointSuggestion -1, True )
+
+                                            ( "Escape", _ :: _, Just _ ) ->
+                                                Decode.succeed ( Unpointed, True )
 
                                             ( "Enter", _ :: _, Just chosen ) ->
                                                 if shifted then

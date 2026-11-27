@@ -1,4 +1,4 @@
-module FirstRun exposing (Facts, Msg(..), Source(..), Started(..), Suggestion, answered, blocked, checklist, draftOf, explain, explanation, fold, held, initializing, notice, onPhone, opened, opener, point, pointed, readyBar, refresh, refusal, repositoryBlock, sent, standing, suggestionsBlock, unread, whereFrom)
+module FirstRun exposing (Facts, Msg(..), Source(..), Started(..), Suggestion, answered, blocked, checklist, draftOf, explain, explanation, fold, held, initializing, notice, onPhone, opened, opener, point, pointed, unpoint, readyBar, refresh, refusal, repositoryBlock, sent, standing, suggestionsBlock, unread, whereFrom)
 
 {-| What comes before a project's first goal: its repository, the model its agents use, the goals its repository suggests.
 -}
@@ -160,6 +160,11 @@ sent facts =
 initializing : Facts -> Facts
 initializing facts =
     turned { facts | initializing = Trying }
+
+
+unpoint : Facts -> Facts
+unpoint facts =
+    turned { facts | pointed = Nothing }
 
 
 point : Int -> Facts -> Facts
@@ -451,7 +456,7 @@ explanation wrap from facts =
     in
     if opener facts == Just from then
         [ Html.div
-            [ class "fr-explain"
+            [ class "fr-explain cds--layer-two"
             , id "fr-explain"
             , attribute "role" "region"
             , attribute "aria-label" "Set up a model"
@@ -614,6 +619,7 @@ standing wrap facts =
                             "Not a git repository yet"
                     )
                 ]
+            , Html.span [ attribute "aria-hidden" "true", class "sp-dot" ] [ Html.text "·" ]
             , link "sp-init" ask.action InitRepository
             ]
 
