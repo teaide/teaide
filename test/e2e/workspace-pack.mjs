@@ -252,7 +252,7 @@ check("the dock keeps the dragged size across a reload", Math.abs(widthReloaded 
 check("the open tabs and their order come back after a reload", await settled(() => [...document.querySelectorAll("#code-tabs cds-tab")].map((tab) => tab.getAttribute("value")).join(",") === "components/ui/button.tsx,app/api/posts/route.ts", null, 15000), (await order()).join(","));
 
 // the agent pane: a goal from its composer, the question answered with a decision only the person makes
-check("the status bar says nobody waits yet", await settled(() => /^0 need you/.test(document.querySelector('[data-status="waiting"]')?.textContent ?? ""), null, 5000), await page.locator('[data-status="waiting"]').innerText());
+check("the status bar shows no waiting count while nothing waits", await settled(() => !document.querySelector('[data-status="waiting"]') && /Agents/.test(document.querySelector('[data-status="running"]')?.textContent ?? ""), null, 5000), (await page.locator(".wb-status").innerText()).replace(/\s+/g, " "));
 await page.locator(".wb-composer-field").click();
 await page.keyboard.type("Fix the posts API crash after the Prisma migration");
 await page.keyboard.press("Enter");

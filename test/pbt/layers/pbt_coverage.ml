@@ -25,6 +25,19 @@ gitRemotesFeed _ toMsg =
     Live.listen "git.remotes" toMsg
 |elm}
 
+let node =
+  {elm|module Node exposing (hereFeed)
+
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Live
+
+
+hereFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg
+hereFeed _ toMsg =
+    Live.listen "node.here" toMsg
+|elm}
+
 let libraries =
   [
     ("Action", Widgets.Library.action);
@@ -35,6 +48,7 @@ let libraries =
     ("Desktop", Widgets.Library.desktop);
     ("Layer", Layers.Library.layer);
     ("Git", git);
+    ("Node", node);
   ]
 
 (** A layer as the core tells it: its scope, whether this program applies it, and its state. *)
