@@ -1368,7 +1368,26 @@ view model =
                     [ Html.div [ class "hm-first" ]
                         [ Html.h1 [ class "hm-first-title cds--type-heading-03" ] [ Html.text "No projects yet" ]
                         , Html.p [ class "hm-first-body cds--type-body-01" ]
-                            [ Html.text "Open a folder with code, clone a repository, or connect to another machine over SSH. Each project gets agents of its own: they work on branches and bring every change back to you for review." ]
+                            [ Html.text "Open a folder with code, clone a repository, or connect to another machine over SSH." ]
+                        ]
+                    , Html.section [ class "hm-group hm-how", attribute "aria-label" "How a project works here" ]
+                        [ Html.h2 [ class "hm-group-label cds--type-label-01" ] [ Html.text "How a project works here" ]
+                        , Html.ul [ class "hm-how-list" ]
+                            (List.map
+                                (\( glyph, title, detail ) ->
+                                    Html.li [ class "hm-side-row hm-how-row" ]
+                                        [ Widget.icon glyph [ class "hm-icon" ]
+                                        , Html.span [ class "hm-main" ]
+                                            [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ]
+                                            , Html.span [ class "hm-sub hm-sub--wrap cds--type-label-01" ] [ Html.text detail ]
+                                            ]
+                                        ]
+                                )
+                                [ ( "bot", "You give a goal", "Agents plan it and work on it in branches of their own, never in your checkout." )
+                                , ( "chat", "They ask when the choice is yours", "Questions and calls to outside services wait for your answer." )
+                                , ( "compare", "You review what changed", "Each change comes back as a diff with what was checked. Accept it, or return it with a note." )
+                                ]
+                            )
                         ]
                     ]
 
@@ -1388,13 +1407,19 @@ view model =
                         ++ status
                         ++ firstEver
                         ++ [ Html.div [ class "hm-list", attribute "role" "listbox", attribute "aria-label" "Projects and actions" ] (loading ++ sections ++ nothing) ]
-                        ++ [ Html.footer [ class "hm-keys cds--type-label-01" ]
-                                [ legend [ "↑", "↓" ] "choose"
-                                , legend [ "↵" ] "open"
-                                , legend [ "⌘", "↵" ] "in a new tab"
-                                , legend [ "esc" ] "back"
-                                ]
-                           ]
+                        ++ (case items model of
+                                [] ->
+                                    []
+
+                                _ ->
+                                    [ Html.footer [ class "hm-keys cds--type-label-01" ]
+                                        [ legend [ "↑", "↓" ] "choose"
+                                        , legend [ "↵" ] "open"
+                                        , legend [ "⌘", "↵" ] "in a new tab"
+                                        , legend [ "esc" ] "back"
+                                        ]
+                                    ]
+                           )
                     )
                 , Html.aside [ class "hm-aside" ] [ startSection, modelSection, machines ]
                 ]
