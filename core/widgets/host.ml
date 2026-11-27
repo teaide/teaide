@@ -315,7 +315,7 @@ let ran bus program task =
                           (to_string_option (member "tool" json)))))
            else
              match Integration.Hub.bound bus.host.hub ~name argument with
-             | Some { access = Changes; side = `Live; integration; tool; arguments; run } ->
+             | Some { access = Changes; side = `Live; integration; tool; arguments; run; _ } ->
                  Lwt.bind
                    (Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget)
                       (Integration_call { integration; tool; arguments }))

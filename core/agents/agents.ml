@@ -135,6 +135,34 @@ let briefed t ~context ~task ~touching system =
            Assist.Context.prompt context;
          ]) )
 
+let answering hub ~apis ~asked question =
+  let marker = " out with " in
+  let called at =
+    match String.sub question at (String.length marker) = marker with
+    | false -> None
+    | true -> (
+        match Yojson.Safe.from_string (String.sub question (at + String.length marker) (String.length question - at - String.length marker)) with
+        | exception Yojson.Json_error _ -> None
+        | json -> Result.to_option (Value.tool_of_json json))
+  in
+  let served =
+    Option.bind
+      (List.find_map called (List.init (max 0 (String.length question - String.length marker + 1)) Fun.id))
+      (function
+        | Value.Call { name; argument } ->
+            Option.bind (Integration.Hub.bound hub ~name argument) (fun (bound : Integration.Hub.bound) ->
+                match bound.answered_by with `Core -> Some bound | `Server -> None)
+        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> None)
+  in
+  let posted =
+    List.find_opt
+      (fun api -> List.exists (fun meth -> String.starts_with ~prefix:(meth ^ " " ^ Api.base api) question) [ "POST"; "PUT"; "PATCH"; "DELETE" ])
+      apis
+  in
+  match (served, posted) with
+  | Some _, _ | _, Some _ -> Lwt.return Device.Agrees
+  | None, None -> asked question
+
 let usable t settings =
   List.filter
     (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name settings.skipped)))
@@ -316,18 +344,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned } ~cue ~calls
                        })
                      changes;
                }));
-      person =
-        (fun question ->
-          match
-            List.find_opt
-              (fun api ->
-                List.exists
-                  (fun meth -> String.starts_with ~prefix:(meth ^ " " ^ Api.base api) question)
-                  [ "POST"; "PUT"; "PATCH"; "DELETE" ])
-              apis
-          with
-          | Some _ -> Lwt.return Device.Agrees
-          | None -> consent (Teagent_question { question }));
+      person = answering t.hub ~apis ~asked:(fun question -> consent (Teagent_question { question }));
       handler =
         Handler.asking
           (fun ~question answers ->
@@ -618,7 +635,7 @@ let ask t ~thread ~recalled ~context text =
                       Error (`Llm (Llm.Transport "model")))
                 (Model.turn model ~cue:(Asking { question = text }) ~system history));
           approve = (fun _ -> Lwt.return Driver.Discard);
-          person = (fun _ -> Lwt.return Device.Declines);
+          person = answering t.hub ~apis ~asked:(fun _ -> Lwt.return Device.Declines);
           handler = reading (Handler.staged workspace Contained);
           commit = (fun _ -> Lwt.return_ok ());
           keep = (fun ~name:_ _ -> Lwt.return_ok ());
