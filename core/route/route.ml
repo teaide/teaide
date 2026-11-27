@@ -1,0 +1,112 @@
+type t =
+  | Workspace of { place : Protocol.workspace_place; surface : Protocol.workspace_surface }
+  | Project
+  | Unclear
+
+(** How a word of the goal must match a hint: start with it, or be it (alone or with a plural s). *)
+type fit = Prefix | Whole
+
+let hinted text =
+  let lowered =
+    let buffer = Buffer.create (String.length text) in
+    let n = String.length text in
+    let rec walk i =
+      match (i < n, i + 1 < n) with
+      | false, _ -> ()
+      | true, true when text.[i] = '\xD0' ->
+          let next = Char.code text.[i + 1] in
+          (match next with
+          | _ when next >= 0x90 && next <= 0x9F -> Buffer.add_string buffer (Printf.sprintf "\xD0%c" (Char.chr (next + 0x20)))
+          | _ when next >= 0xA0 && next <= 0xAF -> Buffer.add_string buffer (Printf.sprintf "\xD1%c" (Char.chr (next - 0x20)))
+          | 0x81 -> Buffer.add_string buffer "\xD1\x91"
+          | _ -> Buffer.add_string buffer (String.sub text i 2));
+          walk (i + 2)
+      | true, _ ->
+          Buffer.add_char buffer (Char.lowercase_ascii text.[i]);
+          walk (i + 1)
+    in
+    walk 0;
+    Buffer.contents buffer
+  in
+  let words =
+    List.filter
+      (fun word -> word <> "")
+      (String.split_on_char ' '
+         (String.map
+            (function
+              | ',' | ';' | ':' | '!' | '?' | '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | '\n' | '\t' | '`' -> ' '
+              | c -> c)
+            lowered))
+  in
+  let words = List.map (fun word -> if String.ends_with ~suffix:"." word then String.sub word 0 (String.length word - 1) else word) words in
+  let spaced = " " ^ String.concat " " words ^ " " in
+  let named hints =
+    List.find_map
+      (fun (hint, fit) ->
+        match String.contains hint ' ' with
+        | true ->
+            let piece = " " ^ hint in
+            let n = String.length piece in
+            let rec at i = i + n <= String.length spaced && (String.sub spaced i n = piece || at (i + 1)) in
+            Option.map (fun () -> hint) (if at 0 then Some () else None)
+        | false ->
+            List.find_opt
+              (fun word ->
+                match fit with
+                | Prefix -> String.starts_with ~prefix:hint word
+                | Whole -> word = hint || word = hint ^ "s")
+              words)
+      hints
+  in
+  let pathlike =
+    List.find_opt
+      (fun word ->
+        (String.contains word '/' && String.length word > 2)
+        || List.exists
+             (fun suffix -> String.ends_with ~suffix word && String.length word > String.length suffix)
+             [ ".ml"; ".mli"; ".ts"; ".tsx"; ".js"; ".py"; ".go"; ".rs"; ".md"; ".json"; ".elm"; ".sql"; ".opam" ])
+      words
+  in
+  let widget =
+    named [ ("widget", Prefix); ("виджет", Prefix); ("panel", Prefix); ("панел", Prefix); ("tile", Whole); ("плитк", Prefix) ]
+  and layer =
+    named
+      [
+        ("layout", Prefix); ("раскладк", Prefix); ("theme", Whole); ("shortcut", Prefix); ("keybinding", Prefix); ("хоткей", Prefix); ("горяч", Prefix);
+        ("status bar", Prefix); ("statusbar", Prefix); ("статусбар", Prefix); ("строк состояния", Prefix); ("строку состояния", Prefix);
+      ]
+  and ide = named [ ("ide", Whole); ("teaide", Prefix); ("иде", Whole); ("workspace", Prefix); ("воркспейс", Prefix) ]
+  and app =
+    named
+      [
+        ("page", Whole); ("страниц", Prefix); ("app", Whole); ("приложен", Prefix); ("site", Whole); ("сайт", Prefix); ("component", Prefix);
+        ("компонент", Prefix); ("landing", Prefix); ("лендинг", Prefix); ("frontend", Prefix); ("фронтенд", Prefix); ("react", Prefix); ("html", Whole); ("css", Whole);
+      ]
+  and code =
+    Option.fold ~some:Option.some pathlike
+      ~none:
+        (named
+         [
+           ("test", Prefix); ("тест", Prefix); ("cram", Whole); ("qcheck", Prefix); ("fix", Prefix); ("почин", Prefix); ("исправ", Prefix);
+           ("refactor", Prefix); ("рефактор", Prefix); ("bug", Prefix); ("баг", Prefix); ("migrat", Prefix); ("миграц", Prefix); ("compile", Prefix);
+           ("компил", Prefix); ("build", Prefix); ("сборк", Prefix); ("endpoint", Prefix); ("route", Prefix); ("роут", Prefix); ("function", Prefix);
+           ("функци", Prefix); ("module", Prefix); ("модул", Prefix); ("library", Prefix); ("библиотек", Prefix); ("opam", Whole); ("dune", Whole);
+           ("readme", Prefix); ("commit", Prefix); ("коммит", Prefix);
+         ])
+  in
+  let place : Protocol.workspace_place =
+    Option.fold ~none:Protocol.Personal
+      ~some:(fun _ -> Protocol.Shared)
+      (named
+         [
+           ("for the team", Prefix); ("for my team", Prefix); ("для команды", Prefix); ("for this project", Prefix); ("для проекта", Prefix);
+           ("для этого проекта", Prefix); ("for everyone", Prefix); ("для всех", Prefix);
+         ])
+  in
+  let surface : Protocol.workspace_surface option =
+    match (widget, layer) with Some _, _ -> Some Widget | None, Some _ -> Some Layer | None, None -> None
+  in
+  match (surface, code, app, ide) with
+  | Some surface, None, None, _ | Some surface, None, Some _, Some _ -> Workspace { place; surface }
+  | None, Some _, _, _ -> Project
+  | Some _, Some _, _, _ | Some _, None, Some _, None | None, None, _, _ -> Unclear

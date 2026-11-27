@@ -43,10 +43,10 @@ type State
     | Stopped
 
 
-{-| An agent; `parent` is the agent that planned it, "" for a goal's planner.
+{-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it ("" for a goal's planner or a goal's only agent).
 -}
 type alias Agent =
-    { id : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int }
+    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int }
 
 
 type Waiting
@@ -62,10 +62,10 @@ type alias Decision =
     { id : String, agent : String, title : String, waiting : Waiting, options : List String }
 
 
-{-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs.
+{-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs (else done, stopped, over-budget, no-work or failed), `target` is "workspace" for the person's TeaIDE, "project" for its code, "" until known.
 -}
 type alias Goal =
-    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String }
+    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String }
 
 
 {-| What one agent did: its steps in order, its summary when it finished, the rules it was given, the files it changed, and the person's answers to its questions.
@@ -154,9 +154,11 @@ agents : Source (List Agent)
 agents =
     Source "agents"
         (Decode.list
-            (Decode.map8 Agent
+            (Decode.map8 (\id ( title, task ) goal parent state step doing tokens -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens })
                 (Decode.field "id" Decode.string)
-                (Decode.field "task" Decode.string)
+                (Decode.field "task" Decode.string
+                    |> Decode.andThen (\task -> Decode.map (\title -> ( title, task )) (Decode.oneOf [ Decode.field "title" Decode.string, Decode.succeed task ]))
+                )
                 (Decode.field "goal" Decode.string)
                 (Decode.oneOf [ Decode.field "parent" Decode.string, Decode.succeed "" ])
                 (Decode.field "state" state)
@@ -208,7 +210,7 @@ goals : Source (List Goal)
 goals =
     Source "goals"
         (Decode.list
-            (Decode.map8 (\id text count done failed tokens budget ( branch, ended ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended })
+            (Decode.map8 (\id text count done failed tokens budget ( branch, ended, target ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended, target = target })
                 (Decode.field "id" Decode.string)
                 (Decode.field "text" Decode.string)
                 (Decode.field "agents" Decode.int)
@@ -216,9 +218,10 @@ goals =
                 (Decode.field "failed" Decode.int)
                 (Decode.field "tokens" Decode.int)
                 (Decode.oneOf [ Decode.field "budget" Decode.int, Decode.succeed 0 ])
-                (Decode.map2 Tuple.pair
+                (Decode.map3 (\branch ended target -> ( branch, ended, target ))
                     (Decode.oneOf [ Decode.field "branch" Decode.string, Decode.succeed "" ])
                     (Decode.oneOf [ Decode.field "ended" Decode.string, Decode.succeed "" ])
+                    (Decode.oneOf [ Decode.field "target" Decode.string, Decode.succeed "" ])
                 )
             )
         )

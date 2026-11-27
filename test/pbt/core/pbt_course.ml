@@ -32,7 +32,7 @@ let step model (action, number) =
   | 1, `Written -> told { model with phase = `Launched; budget = 100 + number } (Goal_launched { goal; budget = 100 + number; branch = "teaide/g1"; model = "replay" })
   | 2, `Launched when planner = None ->
       told { model with agents = model.agents @ [ (agent_named, (None, "Plan the goal", Working)) ] }
-        (Agent_spawned { agent = Agent_id agent_named; goal; parent = None; task = "Plan the goal" })
+        (Agent_spawned { agent = Agent_id agent_named; goal; parent = None; task = "Plan the goal"; title = None })
   | 3, `Launched -> (
       match picked with
       | Some (agent, _) -> told { model with spent = model.spent + number } (Budget_tick { agent = Agent_id agent; input_tokens = number; output_tokens = 0 })
@@ -49,7 +49,7 @@ let step model (action, number) =
       match (planner, List.find_opt (fun part -> not (List.mem part begun)) model.parts) with
       | Some (parent, (_, _, Finished)), Some task ->
           told { model with agents = model.agents @ [ (agent_named, (Some parent, task, Working)) ] }
-            (Agent_spawned { agent = Agent_id agent_named; goal; parent = Some (Agent_id parent); task })
+            (Agent_spawned { agent = Agent_id agent_named; goal; parent = Some (Agent_id parent); task; title = None })
       | _ -> model)
   | 6, `Launched -> (
       match picked with
@@ -115,7 +115,7 @@ let () =
               && List.for_all2
                    (fun (part : Agents.Course.part) task ->
                      match (part, List.find_opt (fun (_, (_, child_task, _)) -> child_task = task) children) with
-                     | Unstarted unstarted, None -> unstarted = task
+                     | Unstarted unstarted, None -> unstarted.brief = task
                      | Resumable stopped, Some (agent, (_, _, Budget)) -> stopped.agent = Agent_id agent && stopped.task = task
                      | Settled (Agent_id settled), Some (agent, (_, _, (Finished | Other))) -> settled = agent
                      | _ -> false)

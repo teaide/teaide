@@ -126,7 +126,7 @@ let () =
       in
       let spawn goal parent task acts =
         let agent = Protocol.Agent_id (fresh "a") in
-        append (Agent_spawned { agent; goal; parent; task });
+        append (Agent_spawned { agent; goal; parent; task; title = None });
         Lwt.bind (pause 0.5 1.5) (fun () -> run agent acts)
       in
       let worker task =
@@ -151,7 +151,7 @@ let () =
         append (Goal_created { goal; text });
         Lwt.bind (pause 0.5 1.) (fun () ->
             let planner = Protocol.Agent_id (fresh "a") in
-            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner" });
+            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner"; title = None });
             Lwt.bind
               (run planner [ Step "reads the task"; Step "splits it into subtasks" ])
               (fun () ->
@@ -188,7 +188,7 @@ let () =
       in
       let studio = Studio.create log ~session ~project ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
       ignore (Studio.host studio hub);
-      let agents = Agents.create log ~session ~project ~hub ~skills ~studio in
+      let agents = Agents.create log ~session ~project ~hub ~skills ~studio ~person:(Filename.concat project ".teaide-person") in
       Result.iter
         (fun converse ->
           ignore

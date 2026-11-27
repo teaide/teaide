@@ -21,7 +21,7 @@ let succeeded ~cwd arguments =
 let ignored ~common =
   let exclude = List.fold_left Filename.concat common [ "info"; "exclude" ] in
   let listed = match In_channel.with_open_bin exclude In_channel.input_all with text -> text | exception Sys_error _ -> "" in
-  let ours = [ "/.teaide/*"; "!/.teaide/threads/" ] in
+  let ours = [ "/.teaide/*"; "!/.teaide/threads/"; "!/.teaide/workspace/" ] in
   let others =
     List.filter
       (fun line -> not (List.mem (String.trim line) ([ ".teaide/"; ".teaide"; "/.teaide/"; "/.teaide"; ".teaide/*" ] @ ours)))

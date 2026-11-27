@@ -46,6 +46,7 @@ type t = {
   agents : (string, halt) Hashtbl.t;
   skills : Skills.Catalog.roots;
   studio : Studio.t;
+  person : string;  (** The person's own TeaIDE folder, where their widgets live. *)
 }
 
 let halted () =
@@ -62,7 +63,7 @@ let stopped halts key cause =
       | Return _ | Fail _ -> Error ())
     (Hashtbl.find_opt halts key)
 
-let create log ~session ~project ~hub ~skills ~studio =
+let create log ~session ~project ~hub ~skills ~studio ~person =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -87,7 +88,7 @@ let create log ~session ~project ~hub ~skills ~studio =
     (fun (agent, goal) -> if List.mem goal launched then ignore (Log.append log ~session (Agent_stopped { agent; cause = Core_restarted })))
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
-  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio }
+  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; person }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
@@ -426,21 +427,18 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
       Option.iter Out_channel.close kept;
       Lwt.return_unit)
 
-let parts_of answer =
-  List.filter_map
-    (fun line ->
-      let line = String.trim line in
-      List.find_map
-        (fun prefix ->
-          match String.starts_with ~prefix line with
-          | true -> Some (String.trim (String.sub line (String.length prefix) (String.length line - String.length prefix)))
-          | false -> None)
-        [ "- "; "* " ])
-    (String.split_on_char '\n' answer)
-
 module Course = struct
-  type stopped = { agent : Protocol.agent_id; task : string; steps : string list; read : string list; changed : string list; notes : string list }
-  type part = Unstarted of string | Resumable of stopped | Settled of Protocol.agent_id
+  type stopped = {
+    agent : Protocol.agent_id;
+    title : string;
+    task : string;
+    steps : string list;
+    read : string list;
+    changed : string list;
+    notes : string list;
+  }
+
+  type part = Unstarted of Plan.Task.t | Resumable of stopped | Settled of Protocol.agent_id
   type plan = Unplanned of stopped option | Planned of { planner : Protocol.agent_id; parts : part list }
   type spent = { goal : Protocol.goal_id; text : string; budget : int; spent : int; merged : int; plan : plan }
   type t = Unknown | Starting | Running of { budget : int; spent : int } | Spent of spent | Ended of Protocol.goal_ending
@@ -454,6 +452,7 @@ module Course = struct
   type tracked = {
     id : Protocol.agent_id;
     parent : Protocol.agent_id option;
+    title : string;
     task : string;
     ending : ending;
     did : string list;
@@ -496,7 +495,19 @@ module Course = struct
                 folded with
                 tracked =
                   folded.tracked
-                  @ [ { id = spawned.agent; parent = spawned.parent; task = spawned.task; ending = Open; did = []; looked = []; wrote = []; returned = [] } ];
+                  @ [
+                      {
+                        id = spawned.agent;
+                        parent = spawned.parent;
+                        title = Option.value ~default:(Plan.Task.title_of spawned.task) spawned.title;
+                        task = spawned.task;
+                        ending = Open;
+                        did = [];
+                        looked = [];
+                        wrote = [];
+                        returned = [];
+                      };
+                    ];
               }
           | Budget_tick tick when mine tick.agent -> { folded with used = folded.used + tick.input_tokens + tick.output_tokens }
           | Agent_step stepped when mine stepped.agent -> changed stepped.agent (fun known -> { known with did = known.did @ [ stepped.description ] })
@@ -517,7 +528,7 @@ module Course = struct
         events
     in
     let stopped (known : tracked) =
-      { agent = known.id; task = known.task; steps = known.did; read = known.looked; changed = known.wrote; notes = known.returned }
+      { agent = known.id; title = known.title; task = known.task; steps = known.did; read = known.looked; changed = known.wrote; notes = known.returned }
     in
     let plan () =
       match List.find_opt (fun (known : tracked) -> Option.is_none known.parent) folded.tracked with
@@ -526,13 +537,14 @@ module Course = struct
           let children = List.filter (fun (known : tracked) -> known.parent = Some planner.id) folded.tracked in
           let parts, _ =
             List.fold_left
-              (fun (parts, left) task ->
-                match List.find_opt (fun (known : tracked) -> known.task = task) left with
+              (fun (parts, left) (task : Plan.Task.t) ->
+                match List.find_opt (fun (known : tracked) -> known.task = task.brief) left with
                 | None -> (parts @ [ Unstarted task ], left)
                 | Some child ->
                     ( parts @ [ (match child.ending with Budget | Open -> Resumable (stopped child) | Finished _ | Over -> Settled child.id) ],
                       List.filter (fun (known : tracked) -> known.id <> child.id) left ))
-              ([], children) (parts_of summary)
+              ([], children)
+              (Result.fold ~ok:Plan.tasks ~error:(fun _ -> Plan.legacy summary) (Plan.read summary))
           in
           Planned { planner = planner.id; parts }
       | Some planner -> Unplanned (Some (stopped planner))
@@ -557,8 +569,8 @@ let launch t ~model ~settings ~context ~goal ~text ~opening =
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
   Hashtbl.replace t.goals goal_key halt;
-  let spent = ref (match opening with `Fresh -> 0 | `Raised (raised : Course.raised) -> raised.from.spent)
-  and merged = ref (match opening with `Fresh -> 0 | `Raised (raised : Course.raised) -> raised.from.merged)
+  let spent = ref (match opening with `Fresh _ -> 0 | `Raised (raised : Course.raised) -> raised.from.spent)
+  and merged = ref (match opening with `Fresh _ -> 0 | `Raised (raised : Course.raised) -> raised.from.merged)
   and merging = Lwt_mutex.create () in
   let ending () : Protocol.goal_ending =
     match Lwt.state halt.cause with
@@ -566,14 +578,18 @@ let launch t ~model ~settings ~context ~goal ~text ~opening =
     | Return Budget_spent -> Over_budget { spent = !spent; budget = settings.budget }
     | Sleep -> Completed { merged = !merged }
   in
+  let ended body =
+    append t (Goal_ended { goal; ending = body });
+    Lwt.return_unit
+  in
   let held (Protocol.Agent_id agent_key) =
     let own = halted () in
     Hashtbl.replace t.agents agent_key own;
     Lwt.choose [ halt.cause; own.cause ]
   in
-  let spawned ~parent task =
+  let spawned ~parent (task : Plan.Task.t) =
     let agent = Protocol.Agent_id (fresh t "a") in
-    append t (Agent_spawned { agent; goal; parent; task });
+    append t (Agent_spawned { agent; goal; parent; task = task.brief; title = Some task.title });
     (agent, held agent, [])
   in
   let resumed (stopped : Course.stopped) =
@@ -634,135 +650,295 @@ let launch t ~model ~settings ~context ~goal ~text ~opening =
   let steps_of agent =
     List.length (List.filter (fun (event : Protocol.event) -> match event.body with Agent_step stepped -> stepped.agent = agent | _ -> false) (Log.since t.log 0))
   in
+  let decided agent cancelled question options =
+    let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
+    append t (Decision_asked { decision; agent; question; options });
+    Lwt.pick
+      [
+        Log.awaited t.log ~from (function
+          | Decision_answered { decision = answered; choice } when answered = decision -> Some (`Chose choice)
+          | _ -> None);
+        Lwt.map (fun cause -> `Stopped cause) (Lwt.no_cancel cancelled);
+      ]
+  in
+  let routed target by = append t (Goal_routed { goal; target; by }) in
+  let widget ~place (task : Plan.Task.t) =
+    let ((Protocol.Agent_id agent_key as agent), cancelled, _) = spawned ~parent:None task in
+    let steps = ref (steps_of agent) in
+    let step description =
+      incr steps;
+      append t (Agent_step { agent; step = !steps; description });
+      Lwt.return_unit
+    in
+    let folder =
+      match (place : Protocol.workspace_place) with
+      | Personal -> Filename.concat t.person "widgets"
+      | Shared -> List.fold_left Filename.concat t.project [ ".teaide"; "workspace"; "widgets" ]
+    in
+    let* made =
+      Maker.made t.log ~project:t.project ~skills:t.skills ~folder
+        ~on:(function
+          | Asked { attempt = 1 } -> step "Writing the widget"
+          | Asked { attempt } -> step (Printf.sprintf "Writing it again, attempt %d" attempt)
+          | Answered { input; output; _ } ->
+              spent := !spent + input + output;
+              append t (Budget_tick { agent; input_tokens = input; output_tokens = output });
+              if !spent >= settings.budget then ignore (stopped t.goals goal_key Budget_spent);
+              Lwt.return_unit
+          | Wrote { widget = Widget_id name; _ } -> step ("Building " ^ name)
+          | Broke { widget = Widget_id name; _ } -> step (name ^ " did not build; the model fixes it"))
+        model task.brief
+    in
+    let* () =
+      match made with
+      | Error problem ->
+          append t
+            (Agent_failed
+               {
+                 agent;
+                 reason =
+                   (match problem with
+                   | Model_failed _ -> "The model did not answer."
+                   | Model_sent_no_module { attempts } -> Printf.sprintf "The model sent no widget after %d attempts." attempts
+                   | Widget_unanswered { widget = Widget_id name; seconds } -> Printf.sprintf "%s did not start within %d s." name seconds
+                   | Widget_build_failed { widget = Widget_id name; attempts; _ } -> Printf.sprintf "%s did not build after %d attempts." name attempts
+                   | _ -> "The widget could not be made.");
+               });
+          Lwt.return_unit
+      | Ok (Needs integration) ->
+          append t
+            (Agent_finished
+               {
+                 agent;
+                 summary =
+                   "This widget needs an integration first: " ^ integration
+                   ^ ". Add one from Integrations, then ask for the widget again; nothing was written to the project.";
+               });
+          Lwt.return_unit
+      | Ok (Made (Widget_id name)) -> (
+          let where =
+            match place with
+            | Personal -> "your own TeaIDE"
+            | Shared -> "this project's shared workspace (.teaide/workspace/widgets; commit it to share it)"
+          in
+          let* choice = decided agent cancelled (name ^ " runs in " ^ where ^ ". Keep it?") [ "Keep"; "Discard" ] in
+          match choice with
+          | `Chose "Discard" ->
+              (try Sys.remove (Filename.concat folder (name ^ ".elm")) with Sys_error _ -> ());
+              append t (Agent_finished { agent; summary = "Discarded " ^ name ^ "; nothing of it is left." });
+              Lwt.return_unit
+          | `Chose _ ->
+              append t (Agent_finished { agent; summary = name ^ " is in " ^ where ^ ". Open it from Widgets." });
+              Lwt.return_unit
+          | `Stopped cause ->
+              append t (Agent_stopped { agent; cause });
+              Lwt.return_unit)
+    in
+    Hashtbl.remove t.agents agent_key;
+    ended (ending ())
+  in
   Lwt.async (fun () ->
       Lwt.finalize
         (fun () ->
           Telemetry.Span.lwt Entry "agents.goal" [ ("teaide.goal", `String goal_key) ] @@ fun _ ->
           let* () = Integration.Hub.connected t.hub in
-          let* opened =
-            match opening with
-            | `Fresh -> Worktree.opened ~project:t.project ~name:goal_key
-            | `Raised _ -> Worktree.reopened ~project:t.project ~name:goal_key
-          in
-          match opened with
-          | Error (`Worktree error) ->
-              append t (Goal_ended { goal; ending = Isolation_failed { report = Worktree.report error } });
-              Lwt.return_unit
-          | Ok goal_tree -> (
-              (match opening with
-              | `Fresh -> append t (Goal_launched { goal; budget = settings.budget; branch = Worktree.branch goal_tree; model = Model.name model })
-              | `Raised _ -> ());
-              let merge ~diff ~cancelled tree =
-                Lwt_mutex.with_lock merging (fun () ->
-                    let open Lwt_result.Syntax in
-                    let* outcome = Worktree.merged ~into:goal_tree tree in
-                    let+ commit =
-                      match outcome with
-                      | Merged commit -> Lwt.return_ok commit
-                      | Conflicted files ->
-                          let from = Log.last t.log in
-                          append t (Merge_conflicted { diff; goal; files });
-                          Lwt.bind
-                            (Lwt.pick
-                               [
-                                 Log.awaited t.log ~from (function
-                                   | Merge_resolved { diff = settled; side } when settled = diff -> Some (Ok side)
-                                   | _ -> None);
-                                 Lwt.map (fun _ -> Error `Stopped) (Lwt.no_cancel cancelled);
-                               ])
-                            (function
-                              | Ok side -> Worktree.resolved ~into:goal_tree tree side
-                              | Error `Stopped -> Lwt.return_error `Stopped)
-                    in
-                    incr merged;
-                    append t (Diff_merged { diff; goal; commit }))
-              in
-              let run = { model; settings; context; goal; trunk = goal_tree; spent; merge } in
-              let planned (planner, cancelled, recorded) =
-                let+ planned =
-                  solved t run
-                    { agent = planner; tree = run.trunk; cancelled; steps = ref (steps_of planner); returned = ref None; recorded }
-                    ~cue:(Planning { goal = text }) ~calls:[ Os.Read; Grep; Person ]
-                    (String.concat "\n\n"
-                       [
-                         "Plan this goal for a team of coding agents: " ^ text;
-                         "Look at the project first. Then reply in plain text, without a program: one line per part, each \
-                          starting with \"- \", at most four parts. Each part is one agent's whole job, written so that \
-                          the agent can do it alone in its own copy of the project.";
-                       ])
-                in
-                finished planner cancelled planned;
-                match planned with
-                | { ending = Ok answer; _ }, _ -> Ok (planner, List.map (fun part -> Course.Unstarted part) (parts_of answer))
-                | { ending = Error _; _ }, _ -> Error ()
-              in
-              let* plan =
+          match opening with
+          | `Fresh (Route.Workspace { place; surface = Widget }) ->
+              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
+              Option.fold ~none:(ended (No_work { reason = "The goal says nothing to make." })) ~some:(widget ~place)
+                (Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text)
+          | `Fresh (Route.Workspace { surface = Layer; _ } | Project | Unclear) | `Raised _ -> (
+              let* opened =
                 match opening with
-                | `Fresh | `Raised { Course.from = { plan = Unplanned None; _ }; _ } -> planned (spawned ~parent:None "Plan the goal")
-                | `Raised { Course.from = { plan = Unplanned (Some planner); _ }; _ } -> planned (resumed planner)
-                | `Raised { Course.from = { plan = Planned { planner; parts }; _ }; _ } -> Lwt.return (Ok (planner, parts))
+                | `Fresh _ -> Worktree.opened ~project:t.project ~name:goal_key
+                | `Raised _ -> Worktree.reopened ~project:t.project ~name:goal_key
               in
-              match (plan, Lwt.state halt.cause) with
-              | _, (Return _ | Fail _) ->
-                  append t (Goal_ended { goal; ending = ending () });
-                  Lwt.return_unit
-              | Error (), Sleep ->
-                  append t (Goal_ended { goal; ending = Plan_failed });
-                  Lwt.return_unit
-              | Ok (_, []), Sleep ->
-                  append t (Goal_ended { goal; ending = Plan_empty });
-                  Lwt.return_unit
-              | Ok (planner, parts), Sleep ->
-                  let+ () =
-                    Lwt_list.iter_p
-                      (fun (part : Course.part) ->
-                        let begun =
-                          match part with
-                          | Settled _ -> None
-                          | Unstarted task ->
-                              let ((Protocol.Agent_id agent_key, _, _) as worker) = spawned ~parent:(Some planner) task in
-                              Some (worker, task, 0, Worktree.branched run.trunk ~name:(goal_key ^ "-" ^ agent_key))
-                          | Resumable stopped ->
-                              let ((Protocol.Agent_id agent_key as agent), _, recorded) as worker = resumed stopped in
-                              Some (worker, again stopped recorded, steps_of agent, Worktree.reopened ~project:t.project ~name:(goal_key ^ "-" ^ agent_key))
+              match opened with
+              | Error (`Worktree error) -> ended (Isolation_failed { report = Worktree.report error })
+              | Ok goal_tree -> (
+                  (match opening with
+                  | `Fresh _ -> append t (Goal_launched { goal; budget = settings.budget; branch = Worktree.branch goal_tree; model = Model.name model })
+                  | `Raised _ -> ());
+                  let merge ~diff ~cancelled tree =
+                    Lwt_mutex.with_lock merging (fun () ->
+                        let open Lwt_result.Syntax in
+                        let* outcome = Worktree.merged ~into:goal_tree tree in
+                        let+ commit =
+                          match outcome with
+                          | Merged commit -> Lwt.return_ok commit
+                          | Conflicted files ->
+                              let from = Log.last t.log in
+                              append t (Merge_conflicted { diff; goal; files });
+                              Lwt.bind
+                                (Lwt.pick
+                                   [
+                                     Log.awaited t.log ~from (function
+                                       | Merge_resolved { diff = settled; side } when settled = diff -> Some (Ok side)
+                                       | _ -> None);
+                                     Lwt.map (fun _ -> Error `Stopped) (Lwt.no_cancel cancelled);
+                                   ])
+                                (function
+                                  | Ok side -> Worktree.resolved ~into:goal_tree tree side
+                                  | Error `Stopped -> Lwt.return_error `Stopped)
                         in
-                        Option.fold ~none:Lwt.return_unit
-                          ~some:(fun (((Protocol.Agent_id agent_key as agent), cancelled, recorded), task, taken, tree_opening) ->
-                            let* opened = tree_opening in
-                            match opened with
-                            | Error (`Worktree error) ->
-                                Hashtbl.remove t.agents agent_key;
-                                append t (Agent_faulted { agent; fault = Merge_failed { report = Worktree.report error } });
-                                Lwt.return_unit
-                            | Ok tree ->
-                                let steps = ref taken in
-                                let rec worked round notes recorded =
-                                  let returned = ref None in
-                                  let* outcome =
-                                    solved t run { agent; tree; cancelled; steps; returned; recorded }
-                                      ~cue:(Doing { goal = text; part = task; round })
-                                      ~calls:[ Os.Bash; Read; Write; Edit; Grep; Person ]
-                                      (String.concat "\n\n"
-                                         ([
-                                            "Your part of the goal \"" ^ text ^ "\": " ^ task;
-                                            "Other agents do the other parts, each in its own copy of the project. Change only \
-                                             what your part needs. When a choice is the person's to make, ask them with \
-                                             Person.ask. Integrations are modules such as Sentry or Slack; a call that changes \
-                                             something outside waits for the person's yes.";
-                                          ]
-                                         @ List.map (fun note -> "The person returned your earlier diff with this note: " ^ note) notes))
-                                  in
-                                  match (outcome, !returned) with
-                                  | ({ ending = Error Discarded; _ }, _), Some note when round < 2 -> worked (round + 1) (notes @ [ note ]) []
-                                  | outcome, _ ->
-                                      finished agent cancelled outcome;
-                                      Lwt.return_unit
-                                in
-                                worked 0 [] recorded)
-                          begun)
-                      parts
+                        incr merged;
+                        append t (Diff_merged { diff; goal; commit }))
                   in
-                  append t (Goal_ended { goal; ending = ending () })))
+                  let run = { model; settings; context; goal; trunk = goal_tree; spent; merge } in
+                  let worked agent cancelled recorded tree (task : Plan.Task.t) ~taken ~calls ~told =
+                    let steps = ref taken in
+                    let rec round number notes recorded =
+                      let returned = ref None in
+                      let* outcome =
+                        solved t run
+                          { agent; tree; cancelled; steps; returned; recorded }
+                          ~cue:(Doing { goal = text; part = task.brief; round = number })
+                          ~calls
+                          (String.concat "\n\n"
+                             ([ "Your task, part of the goal \"" ^ text ^ "\": " ^ task.title ^ "\n\n" ^ task.brief; told ]
+                             @ List.map (fun note -> "The person returned your earlier diff with this note: " ^ note) notes))
+                      in
+                      match (outcome, !returned) with
+                      | ({ ending = Error Discarded; _ }, _), Some note when number < 2 -> round (number + 1) (notes @ [ note ]) []
+                      | outcome, _ ->
+                          finished agent cancelled outcome;
+                          Lwt.return_unit
+                    in
+                    round 0 [] recorded
+                  in
+                  let parted planner parts =
+                    let+ () =
+                      Lwt_list.iter_p
+                        (fun (part : Course.part) ->
+                          let begun =
+                            match part with
+                            | Settled _ -> None
+                            | Unstarted task ->
+                                let ((Protocol.Agent_id agent_key, _, _) as worker) = spawned ~parent:(Some planner) task in
+                                Some (worker, task, 0, Worktree.branched run.trunk ~name:(goal_key ^ "-" ^ agent_key))
+                            | Resumable stopped ->
+                                let ((Protocol.Agent_id agent_key as agent), _, recorded) as worker = resumed stopped in
+                                Option.map
+                                  (fun task -> (worker, task, steps_of agent, Worktree.reopened ~project:t.project ~name:(goal_key ^ "-" ^ agent_key)))
+                                  (Plan.Task.make ~title:stopped.title ~brief:(again stopped recorded))
+                          in
+                          Option.fold ~none:Lwt.return_unit
+                            ~some:(fun (((Protocol.Agent_id agent_key as agent), cancelled, recorded), task, taken, tree_opening) ->
+                              let* opened = tree_opening in
+                              match opened with
+                              | Error (`Worktree error) ->
+                                  Hashtbl.remove t.agents agent_key;
+                                  append t (Agent_faulted { agent; fault = Merge_failed { report = Worktree.report error } });
+                                  Lwt.return_unit
+                              | Ok tree ->
+                                  worked agent cancelled recorded tree task ~taken
+                                    ~calls:[ Os.Bash; Read; Write; Edit; Grep; Person ]
+                                    ~told:
+                                      "Other agents may do other tasks of this goal, each in its own copy of the project; \
+                                       your brief says all you share with them. Change only what your task needs. When a \
+                                       choice is the person's to make, ask them with Person.ask. Integrations are modules \
+                                       such as Sentry or Slack; a call that changes something outside waits for the \
+                                       person's yes.")
+                            begun)
+                        parts
+                    in
+                    append t (Goal_ended { goal; ending = ending () })
+                  in
+                  let layered (task : Plan.Task.t) =
+                    let agent, cancelled, recorded = spawned ~parent:None task in
+                    let* () =
+                      worked agent cancelled recorded run.trunk task ~taken:0 ~calls:[ Os.Read; Grep; Person ]
+                        ~told:
+                          "This is a change to the person's own TeaIDE, not to the project: make it with the Os \
+                           integration (Os.proposeLayer), which the person reviews. You cannot change the project's \
+                           files, and you do not need to."
+                    in
+                    ended (ending ())
+                  in
+                  let planning ~told (planner, cancelled, recorded) =
+                    let+ planned =
+                      solved t run
+                        { agent = planner; tree = run.trunk; cancelled; steps = ref (steps_of planner); returned = ref None; recorded }
+                        ~cue:(Planning { goal = text }) ~calls:[ Os.Read; Grep; Person ]
+                        (String.concat "\n\n"
+                           ([ "Plan this goal for a team of coding agents: " ^ text ]
+                           @ told
+                           @ [
+                               "First decide where it belongs. workspace: a widget, a panel, a view, a layout, a theme or a \
+                                shortcut for the person's own TeaIDE, the IDE they work in; it changes none of this \
+                                project's files. project: a change to this project's code, tests, docs or build. \
+                                ambiguous: you cannot tell; then ask one short question.";
+                               "For the project, look at it first, then size the plan to the ask: a simple request that \
+                                touches one surface is one task for one agent. Split into more tasks, at most four, only \
+                                when they are independent and each is big, and say why in one line. Give each task a \
+                                short title of two to four words and a brief in Markdown that its agent can do alone: it \
+                                sees only its own brief, never the others', so write into every brief the whole of any \
+                                contract it shares with another task (names, formats, commands, paths), and never refer \
+                                to \"above\", \"the first part\" or \"the other task\". When there is nothing to change, \
+                                such as a request to stop, a greeting or a question, say there is no work.";
+                               "Then reply without a program: one ```json block and nothing after it, one of\n\
+                                {\"target\": \"project\", \"tasks\": [{\"title\": \"Health route\", \"brief\": \"Add GET \
+                                /health ...\"}]}\n\
+                                {\"target\": \"project\", \"tasks\": [ two to four tasks ], \"split\": \"why one agent is \
+                                not enough\"}\n\
+                                {\"target\": \"project\", \"no_work\": \"why there is nothing to do\"}\n\
+                                {\"target\": \"workspace\", \"surface\": \"widget\" or \"layer\", \"tasks\": [{\"title\": \
+                                \"...\", \"brief\": \"what the person wants\"}]}\n\
+                                {\"target\": \"ambiguous\", \"question\": \"one short question\"}";
+                             ]))
+                    in
+                    finished planner cancelled planned;
+                    match planned with
+                    | { ending = Ok answer; _ }, _ -> `Answered (planner, cancelled, Plan.read answer)
+                    | { ending = Error _; _ }, _ -> `Failed
+                  in
+                  let hinted = match opening with `Fresh route -> route | `Raised _ -> Route.Project in
+                  let rec settled outcome =
+                    match (outcome, Lwt.state halt.cause) with
+                    | _, (Return _ | Fail _) -> ended (ending ())
+                    | `Failed, Sleep -> ended Plan_failed
+                    | `Answered (_, _, Error refusal), Sleep -> ended (Plan_unreadable { report = Plan.explained refusal })
+                    | `Answered (_, _, Ok (Plan.No_work reason)), Sleep -> ended (No_work { reason })
+                    | `Answered (_, _, Ok (Workspace { surface; task })), Sleep -> (
+                        routed (Workspace { place = Personal; surface }) Planner;
+                        match surface with Widget -> widget ~place:Personal task | Layer -> layered task)
+                    | `Answered (planner, cancelled, Ok (Ambiguous question)), Sleep -> (
+                        let teaide = "Your TeaIDE: a widget or a view" in
+                        let* choice = decided planner cancelled question [ teaide; "The project's code" ] in
+                        match choice with
+                        | `Chose chosen when chosen = teaide ->
+                            routed (Workspace { place = Personal; surface = Widget }) Person;
+                            Option.fold ~none:(ended (No_work { reason = "The goal says nothing to make." })) ~some:(widget ~place:Personal)
+                              (Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text)
+                        | `Chose _ ->
+                            routed Project Person;
+                            let* outcome =
+                              planning ~told:[ "The person says it is a change to the project's code." ] (spawned ~parent:None Plan.Task.planner)
+                            in
+                            settled outcome
+                        | `Stopped _ -> ended (ending ()))
+                    | `Answered (planner, _, Ok ((One _ | Split _) as plan)), Sleep ->
+                        (match hinted with Unclear -> routed Project Planner | Project | Workspace _ -> ());
+                        parted planner (List.map (fun task -> Course.Unstarted task) (Plan.tasks plan))
+                  in
+                  match opening with
+                  | `Fresh (Route.Workspace { surface = Layer; _ }) ->
+                      Option.fold ~none:(ended (No_work { reason = "The goal says nothing to change." })) ~some:layered
+                        (Plan.Task.make ~title:"Change to your TeaIDE" ~brief:text)
+                  | `Fresh _ | `Raised { Course.from = { plan = Unplanned None; _ }; _ } ->
+                      let* outcome =
+                        planning
+                          ~told:(match hinted with Project -> [ "It is a change to the project." ] | Workspace _ | Unclear -> [])
+                          (spawned ~parent:None Plan.Task.planner)
+                      in
+                      settled outcome
+                  | `Raised { Course.from = { plan = Unplanned (Some planner); _ }; _ } ->
+                      let* outcome = planning ~told:[] (resumed planner) in
+                      settled outcome
+                  | `Raised { Course.from = { plan = Planned { planner; parts }; _ }; _ } -> (
+                      match (parts, Lwt.state halt.cause) with
+                      | [], _ | _, (Return _ | Fail _) -> ended (ending ())
+                      | _ :: _, Sleep -> parted planner parts))))
         (fun () ->
           Hashtbl.remove t.goals goal_key;
           Lwt.return_unit))
@@ -774,7 +950,12 @@ let start t ~context text =
       let goal = Protocol.Goal_id (fresh t "g") in
       append t (Goal_created { goal; text });
       (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
-      launch t ~model ~settings ~context ~goal ~text ~opening:`Fresh;
+      let route = Route.hinted text in
+      (match route with
+      | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
+      | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
+      | Unclear -> ());
+      launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route);
       goal)
     (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
 

@@ -3,6 +3,7 @@ type phase = Spawned | Working of { step : int; doing : string } | Finished | Br
 
 type agent = {
   id : string;
+  title : string;
   task : string;
   goal : string;
   parent : string;  (** The agent that planned this one, or "" for a goal's planner. *)
@@ -19,7 +20,14 @@ type waiting = {
 }
 
 (** A goal as the log tells it: its words, its token budget and branch once agents run it, and how it ended. *)
-type goal = { id : string; text : string; budget : int; branch : string; ended : string }
+type goal = {
+  id : string;
+  text : string;
+  budget : int;
+  branch : string;
+  ended : string;
+  target : string;  (** "workspace" for the person's TeaIDE, "project" for its code, "" until it is known. *)
+}
 
 (** What one agent did: its steps, how it ended, the rules it was given, the files it changed, and what the person
     answered it. *)
@@ -75,7 +83,10 @@ let fold events =
     in
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
-        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = "" } ] }
+        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = "" } ] }
+    | Goal_routed { goal = Goal_id id; target; _ } ->
+        let target = match target with Workspace _ -> "workspace" | Project -> "project" in
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with target } else g) folded.goals }
     | Goal_launched { goal = Goal_id id; budget; branch; _ } ->
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; branch } else g) folded.goals }
     | Goal_budget_raised { goal = Goal_id id; budget; _ } ->
@@ -94,12 +105,14 @@ let fold events =
           | Completed _ -> "done"
           | Stopped -> "stopped"
           | Over_budget _ -> "over-budget"
-          | Plan_failed | Plan_empty | Isolation_failed _ -> "failed"
+          | No_work _ -> "no-work"
+          | Plan_failed | Plan_empty | Isolation_failed _ | Plan_unreadable _ -> "failed"
         in
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended } else g) folded.goals }
-    | Agent_spawned { agent = Agent_id id; goal = Goal_id goal; task; parent } ->
+    | Agent_spawned { agent = Agent_id id; goal = Goal_id goal; task; parent; title } ->
         let parent = Option.fold ~none:"" ~some:(fun (Protocol.Agent_id parent) -> parent) parent in
-        { folded with agents = folded.agents @ [ { id; task; goal; parent; phase = Spawned; tokens = 0 } ] }
+        let title = Option.value ~default:(Plan.Task.title_of task) title in
+        { folded with agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0 } ] }
     | Agent_step { agent = Agent_id key as id; step; description } ->
         let working = agent id (fun a -> { a with phase = Working { step; doing = description } }) in
         { working with trails = traced key (fun t -> { t with steps = description :: t.steps }) working.trails }
@@ -194,6 +207,7 @@ let sources events =
         `Assoc
           [
             ("id", `String a.id);
+            ("title", `String a.title);
             ("task", `String a.task);
             ("goal", `String a.goal);
             ("parent", `String a.parent);
@@ -229,7 +243,7 @@ let sources events =
     ( "goals",
       `List
         (List.map
-           (fun ({ id = goal; text; budget; branch; ended } : goal) ->
+           (fun ({ id = goal; text; budget; branch; ended; target } : goal) ->
              `Assoc
                [
                  ("id", `String goal);
@@ -237,6 +251,7 @@ let sources events =
                  ("budget", `Int budget);
                  ("branch", `String branch);
                  ("ended", `String ended);
+                 ("target", `String target);
                  ("agents", `Int (count goal (fun _ -> true)));
                  ("done", `Int (count goal (fun a -> a.phase = Finished)));
                  ("failed", `Int (count goal (fun a -> a.phase = Broke)));

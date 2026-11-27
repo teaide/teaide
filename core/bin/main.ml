@@ -83,7 +83,7 @@ let () =
                 }
           in
           let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode; viewers = Organization.viewers ~door } in
-          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio in
+          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio ~person:config in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
             | Ok converse -> converse

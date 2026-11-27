@@ -60,7 +60,7 @@ let lifecycle =
               Some (Protocol.Goal_ended { goal; ending = Isolation_failed { report = "" } })
           | 3, Some `Launched, None ->
               Hashtbl.replace agents agent (goal, `Open);
-              Some (Protocol.Agent_spawned { agent; goal; parent = None; task = "" })
+              Some (Protocol.Agent_spawned { agent; goal; parent = None; task = ""; title = None })
           | (4 | 5 | 6 | 7), _, Some (owner, `Open) ->
               Hashtbl.replace agents agent (owner, `Ended);
               Some
@@ -127,7 +127,7 @@ let () =
         (fun (goals, past, asker, call) ->
           let _, log = opened () in
           List.iteri
-            (fun index goal -> ignore (Log.append log ~session (Agent_spawned { agent = Agent_id (Printf.sprintf "a%d" (index + 1)); goal; parent = None; task = "" })))
+            (fun index goal -> ignore (Log.append log ~session (Agent_spawned { agent = Agent_id (Printf.sprintf "a%d" (index + 1)); goal; parent = None; task = ""; title = None })))
             goals;
           let scope = function
             | Protocol.For_agent (Agent_id agent) -> `Goal (List.nth goals (int_of_string (String.sub agent 1 1) - 1))
@@ -157,7 +157,7 @@ let () =
           let hub = Integration.Hub.start ~project:dir ~path:[] in
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
           let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
-          ignore (Agents.create log ~session ~project:dir ~hub ~skills ~studio);
+          ignore (Agents.create log ~session ~project:dir ~hub ~skills ~studio ~person:dir);
           let after = Log.since log 0 in
           let begun key =
             List.fold_left
@@ -193,7 +193,7 @@ let () =
               after
           in
           let reopened = Result.get_ok (Log.open_ ~dir) in
-          ignore (Agents.create reopened ~session ~project:dir ~hub ~skills ~studio);
+          ignore (Agents.create reopened ~session ~project:dir ~hub ~skills ~studio ~person:dir);
           List.for_all (fun goal -> List.length (ends_of (`Goal goal)) = 1) launched
           && List.for_all
                (fun (agent, goal) ->

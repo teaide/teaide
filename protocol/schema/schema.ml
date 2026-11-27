@@ -332,8 +332,21 @@ let protocol =
               case "plan_failed" [];
               case "plan_empty" [];
               case "isolation_failed" [ field "report" String ];
+              case "no_work" [ field "reason" String ];
+              case "plan_unreadable" [ field "report" String ];
             ];
         };
+        { name = "workspace_place"; cases = [ case "personal" []; case "shared" [] ] };
+        { name = "workspace_surface"; cases = [ case "widget" []; case "layer" [] ] };
+        {
+          name = "goal_target";
+          cases =
+            [
+              case "workspace" [ field "place" (Variant "workspace_place"); field "surface" (Variant "workspace_surface") ];
+              case "project" [];
+            ];
+        };
+        { name = "routing"; cases = [ case "hints" []; case "planner" []; case "person" [] ] };
         {
           name = "problem";
           cases =
@@ -734,6 +747,7 @@ let protocol =
               field "goal" (Id "goal");
               field "parent" (Option (Id "agent"));
               field "task" String;
+              field "title" (Option String);
             ];
         };
         {
@@ -821,6 +835,10 @@ let protocol =
           fields = [ field "goal" (Id "goal"); field "previous" Int; field "budget" Int; field "by" String ];
         };
         { kind = "agent.resumed"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };
+        {
+          kind = "goal.routed";
+          fields = [ field "goal" (Id "goal"); field "target" (Variant "goal_target"); field "by" (Variant "routing") ];
+        };
         { kind = "agent.faulted"; fields = [ field "agent" (Id "agent"); field "fault" (Variant "agent_fault") ] };
         {
           kind = "consent.asked";

@@ -1274,6 +1274,8 @@ type GoalEnding
     | PlanFailed
     | PlanEmpty
     | IsolationFailed { report : String }
+    | NoWork { reason : String }
+    | PlanUnreadable { report : String }
 
 goalEndingDecoder : Decode.Decoder GoalEnding
 goalEndingDecoder =
@@ -1306,8 +1308,105 @@ goalEndingDecoder =
                             (\report -> IsolationFailed { report = report })
                             (Decode.field "report" Decode.string)
 
+                    "no_work" ->
+                        Decode.map
+                            (\reason -> NoWork { reason = reason })
+                            (Decode.field "reason" Decode.string)
+
+                    "plan_unreadable" ->
+                        Decode.map
+                            (\report -> PlanUnreadable { report = report })
+                            (Decode.field "report" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown goal_ending " ++ tag)
+            )
+
+type WorkspacePlace
+    = Personal
+    | Shared
+
+workspacePlaceDecoder : Decode.Decoder WorkspacePlace
+workspacePlaceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "personal" ->
+                        Decode.succeed Personal
+
+                    "shared" ->
+                        Decode.succeed Shared
+
+                    _ ->
+                        Decode.fail ("unknown workspace_place " ++ tag)
+            )
+
+type WorkspaceSurface
+    = Widget
+    | Layer
+
+workspaceSurfaceDecoder : Decode.Decoder WorkspaceSurface
+workspaceSurfaceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "widget" ->
+                        Decode.succeed Widget
+
+                    "layer" ->
+                        Decode.succeed Layer
+
+                    _ ->
+                        Decode.fail ("unknown workspace_surface " ++ tag)
+            )
+
+type GoalTarget
+    = Workspace { place : WorkspacePlace, surface : WorkspaceSurface }
+    | Project
+
+goalTargetDecoder : Decode.Decoder GoalTarget
+goalTargetDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "workspace" ->
+                        Decode.map2
+                            (\place surface -> Workspace { place = place, surface = surface })
+                            (Decode.field "place" workspacePlaceDecoder)
+                            (Decode.field "surface" workspaceSurfaceDecoder)
+
+                    "project" ->
+                        Decode.succeed Project
+
+                    _ ->
+                        Decode.fail ("unknown goal_target " ++ tag)
+            )
+
+type Routing
+    = Hints
+    | Planner
+    | Person
+
+routingDecoder : Decode.Decoder Routing
+routingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "hints" ->
+                        Decode.succeed Hints
+
+                    "planner" ->
+                        Decode.succeed Planner
+
+                    "person" ->
+                        Decode.succeed Person
+
+                    _ ->
+                        Decode.fail ("unknown routing " ++ tag)
             )
 
 type Problem
@@ -3579,7 +3678,7 @@ type alias Event =
 
 type Body
     = GoalCreated { goal : GoalId, text : String }
-    | AgentSpawned { agent : AgentId, goal : GoalId, parent : Maybe AgentId, task : String }
+    | AgentSpawned { agent : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, title : Maybe String }
     | AgentStep { agent : AgentId, step : Int, description : String }
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
@@ -3605,6 +3704,7 @@ type Body
     | AgentStopped { agent : AgentId, cause : StopCause }
     | GoalBudgetRaised { goal : GoalId, previous : Int, budget : Int, by : String }
     | AgentResumed { agent : AgentId, replayed : Int }
+    | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
     | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall }
     | ConsentAnswered { consent : ConsentId, grant : Grant }
@@ -3751,12 +3851,13 @@ bodyDecoder kind =
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "text" Decode.string)
         "agent.spawned" ->
-            Decode.map4
-                (\agent goal parent task -> AgentSpawned { agent = agent, goal = goal, parent = parent, task = task })
+            Decode.map5
+                (\agent goal parent task title -> AgentSpawned { agent = agent, goal = goal, parent = parent, task = task, title = title })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "parent" (Decode.nullable (Decode.map AgentId Decode.string)))
                 (Decode.field "task" Decode.string)
+                (Decode.field "title" (Decode.nullable Decode.string))
         "agent.step" ->
             Decode.map3
                 (\agent step description -> AgentStep { agent = agent, step = step, description = description })
@@ -3899,6 +4000,12 @@ bodyDecoder kind =
                 (\agent replayed -> AgentResumed { agent = agent, replayed = replayed })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "replayed" Decode.int)
+        "goal.routed" ->
+            Decode.map3
+                (\goal target by -> GoalRouted { goal = goal, target = target, by = by })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "target" goalTargetDecoder)
+                (Decode.field "by" routingDecoder)
         "agent.faulted" ->
             Decode.map2
                 (\agent fault -> AgentFaulted { agent = agent, fault = fault })

@@ -9,14 +9,17 @@ type goal = { goal : string; planner : turn list; parts : part list }
 (** A recorded question: found by a piece of its text. *)
 type question = { question : string; replies : turn list }
 
+(** A recorded widget the maker wrote: found by a piece of the person's words. *)
+type made = { wish : string; attempts : turn list }
+
 type t =
   | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
-  | Replay of { script : string; goals : goal list; questions : question list; received : string }
+  | Replay of { script : string; goals : goal list; questions : question list; widgets : made list; received : string }
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
 
-type cue = Widget | Planning of { goal : string } | Doing of { goal : string; part : string; round : int } | Asking of { question : string }
+type cue = Widget of { wish : string } | Planning of { goal : string } | Doing of { goal : string; part : string; round : int } | Asking of { question : string }
 
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
@@ -86,6 +89,10 @@ let read ~project =
                          (fun question ->
                            { question = Option.value ~default:"" (to_string_option (member "question" question)); replies = turns (member "turns" question) })
                          (Option.value ~default:[] (to_option to_list (member "questions" recorded)));
+                     widgets =
+                       List.map
+                         (fun made -> { wish = Option.value ~default:"" (to_string_option (member "widget" made)); attempts = turns (member "turns" made) })
+                         (Option.value ~default:[] (to_option to_list (member "widgets" recorded)));
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                    }))
       | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
@@ -146,7 +153,7 @@ let turn t ~cue ~system history =
         result)
   @@
   match t with
-  | Replay { goals; questions; received; _ } ->
+  | Replay { goals; questions; widgets; received; _ } ->
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -167,7 +174,7 @@ let turn t ~cue ~system history =
       let recorded text = List.find_opt (fun (goal : goal) -> within text goal.goal) goals in
       let label =
         match cue with
-        | Widget -> "widget"
+        | Widget { wish } -> "widget: " ^ wish
         | Planning { goal } -> "planner: " ^ goal
         | Doing { part; _ } -> "part: " ^ part
         | Asking { question } -> "question: " ^ question
@@ -196,7 +203,15 @@ let turn t ~cue ~system history =
        with Sys_error _ -> ());
       Lwt.return
         (match cue with
-        | Widget -> Error (`Model Protocol.Replay_for_agents_only)
+        | Widget { wish } ->
+            let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) in
+            Option.fold
+              ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
+              ~some:(fun (made : made) ->
+                Option.to_result
+                  ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked }))
+                  (Option.map (fun turn -> { Llm.text = turn.reply; usage = turn.usage }) (List.nth_opt made.attempts (asked - 1))))
+              (List.find_opt (fun (made : made) -> within wish made.wish) widgets)
         | Asking { question } ->
             found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
         | Planning { goal } -> found ("planner: " ^ goal) (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
@@ -311,5 +326,3 @@ let turn t ~cue ~system history =
                           Error (`Model (Protocol.Api_refused { code = text "type"; message = text "message" }))))))
         ()
 
-let answer t ~system prompt =
-  Lwt.map (Result.map (fun (reply : Llm.reply) -> reply.text)) (turn t ~cue:Widget ~system [ { Llm.role = User; text = prompt } ])

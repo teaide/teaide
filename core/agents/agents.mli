@@ -6,7 +6,14 @@
 type t
 
 val create :
-  Log.t -> session:Protocol.session_id -> project:string -> hub:Integration.Hub.t -> skills:Skills.Catalog.roots -> studio:Studio.t -> t
+  Log.t ->
+  session:Protocol.session_id ->
+  project:string ->
+  hub:Integration.Hub.t ->
+  skills:Skills.Catalog.roots ->
+  studio:Studio.t ->
+  person:string ->
+  t
 
 (** The thread a question belongs to, and the turn that asks it. *)
 type thread = { conversation : Protocol.conversation_id; turn : string }
@@ -29,10 +36,18 @@ val ask :
 module Course : sig
   (** An agent of the goal that may go on: what it was given, its steps, the files it read and changed, and the notes on
       its returned diffs. *)
-  type stopped = { agent : Protocol.agent_id; task : string; steps : string list; read : string list; changed : string list; notes : string list }
+  type stopped = {
+    agent : Protocol.agent_id;
+    title : string;
+    task : string;
+    steps : string list;
+    read : string list;
+    changed : string list;
+    notes : string list;
+  }
 
   (** One part of the plan: planned but never begun, stopped by the budget, or done with. *)
-  type part = Unstarted of string | Resumable of stopped | Settled of Protocol.agent_id
+  type part = Unstarted of Plan.Task.t | Resumable of stopped | Settled of Protocol.agent_id
 
   (** What the planner left: no plan yet (the planner to resume, if it ran), or its parts. *)
   type plan = Unplanned of stopped option | Planned of { planner : Protocol.agent_id; parts : part list }

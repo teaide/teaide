@@ -25,7 +25,18 @@
         {
           "reply": [
             "One agent can do this alone: it is one page with its design record.",
-            "- Design and build the deploy status page in status/index.html with its DESIGN.md, following the design workflow"
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Deploy status page\",",
+            "      \"brief\": \"Design and build the deploy status page in status/index.html with its DESIGN.md, following the design workflow\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
           ],
           "input": 5200,
           "output": 120

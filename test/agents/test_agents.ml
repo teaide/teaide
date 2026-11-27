@@ -104,8 +104,8 @@ let () =
         (match turn (Planning { goal = "something else" }) [ user ] with
         | Error (`Model (Protocol.Replay_unmatched _)) -> Ok ()
         | _ -> Error "matched");
-      check "a widget is not replayed"
-        (match turn Widget [ user ] with Error (`Model Protocol.Replay_for_agents_only) -> Ok () | _ -> Error "replayed"));
+      check "a widget the script does not record is unmatched"
+        (match turn (Widget { wish = "a clock" }) [ user ] with Error (`Model (Protocol.Replay_unmatched _)) -> Ok () | _ -> Error "replayed"));
   let repo = Filename.temp_dir "teaide-worktree" "" in
   git ~cwd:repo [ "init"; "-q"; "-b"; "main" ];
   write (Filename.concat repo "notes.txt") "one\ntwo\nthree\n";
@@ -145,8 +145,8 @@ let () =
   | Ok log ->
       let session = Protocol.Session_id "s" and agent = Protocol.Agent_id "a1" in
       ignore (Log.append log ~session (Goal_created { goal = Goal_id "g1"; text = "goal" }));
-      ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t" }));
-      ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t" }));
+      ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
+      ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
       let call = Protocol.Integration_call { integration = "slack"; tool = "slack_send_message"; arguments = `Assoc [] } in
       let asked = Consent.ask log ~session (For_agent agent) call in
       check "a call without a grant asks the person" (match Lwt.state asked with Sleep -> Ok () | _ -> Error "answered");

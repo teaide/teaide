@@ -202,7 +202,7 @@ view model =
                                     "waiting"
 
                         agentTitle id =
-                            Maybe.withDefault id (Maybe.map .task (List.head (List.filter (\agent -> agent.id == id) model.agents)))
+                            Maybe.withDefault id (Maybe.map .title (List.head (List.filter (\agent -> agent.id == id) model.agents)))
                     in
                     [ Widget.paneBar [ Widget.iconButton Widget.CodeIcon "Code layout" (Switch "Code") ]
                         , Widget.column [ Widget.label goal.text, Widget.muted (goal.branch ++ " · " ++ String.fromInt goal.agents ++ " agents") ]

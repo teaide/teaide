@@ -139,12 +139,7 @@ view model =
                 row agent =
                     Widget.row
                         { icon = Just (stateIcon agent.state)
-                        , title =
-                            if String.isEmpty agent.parent then
-                                "Plan the goal"
-
-                            else
-                                agent.task
+                        , title = agent.title
                         , detail = ""
                         , meta =
                             Maybe.withDefault (compact agent.tokens)
@@ -219,14 +214,7 @@ view model =
                                         ]
                     in
                     Widget.column
-                        ([ Widget.label
-                            (if String.isEmpty agent.parent then
-                                "Plan the goal"
-
-                             else
-                                agent.task
-                            )
-                         ]
+                        ([ Widget.label agent.title ]
                             ++ (if List.isEmpty rules then
                                     []
 

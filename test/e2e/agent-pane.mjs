@@ -34,6 +34,11 @@ repo("commit", "-qm", "Start");
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
+const touched = () =>
+  repo("status", "--porcelain")
+    .split("\n")
+    .filter((line) => line !== "" && !line.endsWith(" _build/"))
+    .join("\n");
 const events = () =>
   existsSync(join(project, ".teaide/log/events.jsonl"))
     ? readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
@@ -152,6 +157,35 @@ check(
   received.filter((turn) => turn.cue === "part: Measure the posts query: time GET /api/posts in app/api/posts/route.ts and say what a cache would save").length === 3,
   JSON.stringify(received.map((turn) => turn.cue)),
 );
+// a widget for the IDE goes to the widget maker in the person's own TeaIDE, never into the project
+const goalsBefore = logged("goal.created").length;
+const ask = async (text) => {
+  await page.locator(".wb-composer-field").click();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+  return until(() => logged("goal.created")[goalsBefore + (text === "make a 2048 widget for the IDE" ? 0 : 1)]?.payload.goal, 10000);
+};
+const widgetGoal = await ask("make a 2048 widget for the IDE");
+const routedTo = await until(() => logged("goal.routed").find((event) => event.payload.goal === widgetGoal), 10000);
+check("a widget for the IDE routes to the person's TeaIDE by its words", routedTo?.payload.target.tag === "workspace" && routedTo?.payload.target.place.tag === "personal" && routedTo?.payload.by.tag === "hints", JSON.stringify(routedTo));
+const keep = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "Keep" });
+check("the maker builds it and asks whether to keep it", await keep.first().waitFor({ timeout: 60000 }).then(() => true, () => false), await pane());
+const spawnedFor = (goal) => logged("agent.spawned").filter((event) => event.payload.goal === goal);
+check("no planner and no fan-out: one maker agent", spawnedFor(widgetGoal).length === 1 && spawnedFor(widgetGoal)[0].payload.title === "Widget for your TeaIDE", JSON.stringify(spawnedFor(widgetGoal).map((event) => event.payload.title)));
+await shoot("widget-keep", '.wb-pane[data-pane="right"]');
+await keep.first().click();
+check("kept, the agent says where the widget lives", !!(await until(() => logged("agent.finished").find((event) => event.payload.agent === spawnedFor(widgetGoal)[0].payload.agent && /Game2048 is in your own TeaIDE/.test(event.payload.summary)), 10000)));
+check("the widget is in the person's TeaIDE folder", existsSync(join(process.env.TEAIDE_CONFIG, "widgets/Game2048.elm")));
+check("and not in the project", !existsSync(join(project, "widgets/Game2048.elm")) && touched() === "", touched());
+check("the widget goal ends done", !!(await until(() => logged("goal.ended").find((event) => event.payload.goal === widgetGoal && event.payload.ending.tag === "completed"), 10000)));
+
+const databaseGoal = await ask("можешь сделать виджет чтобы можно было подключиться к локальной бд и видеть таблицы");
+check(
+  "the sqlgg sentence routes to the workspace, and with no database integration the maker says what it needs",
+  !!(await until(() => logged("agent.finished").find((event) => spawnedFor(databaseGoal).some((spawned) => spawned.payload.agent === event.payload.agent) && /needs an integration first: a SQLite or Postgres integration/.test(event.payload.summary)), 30000)),
+  JSON.stringify(logged("goal.routed").at(-1)),
+);
+check("nothing was written to the project", touched() === "", touched());
 check("no page errors", errors.length === 0, errors.join("\n"));
 
 await browser.close();

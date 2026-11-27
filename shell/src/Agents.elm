@@ -451,6 +451,12 @@ endingText ending =
         Protocol.PlanEmpty ->
             "The plan had no parts"
 
+        Protocol.NoWork none ->
+            "No work: " ++ none.reason
+
+        Protocol.PlanUnreadable unread ->
+            "The plan could not be read: " ++ unread.report
+
         Protocol.IsolationFailed failed ->
             "No worktree for the goal: " ++ failed.report
 
