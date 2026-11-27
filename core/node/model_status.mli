@@ -17,3 +17,6 @@ type t =
 
 val read : project:string -> t
 val to_json : t -> Yojson.Safe.t
+
+val environment : unit -> Yojson.Safe.t
+(** Whether the keys the providers read are set where TeaIDE runs, whatever the project names. *)

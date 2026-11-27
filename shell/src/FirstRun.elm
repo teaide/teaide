@@ -192,7 +192,7 @@ answered key outcome facts =
                         )
                         (Decode.field "model" ModelSetup.decoder)
                         (Decode.oneOf
-                            [ Decode.at [ "environment", "anthropic_key" ] Decode.string
+                            [ Decode.at [ "environment", "anthropic", "key" ] Decode.string
                                 |> Decode.map
                                     (\state ->
                                         if state == "present" then
