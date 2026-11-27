@@ -37,29 +37,29 @@ module Manifest = struct
     | long when String.length long > 1024 -> Error (`Manifest (Long_description (String.length long)))
     | description -> Ok { name; description; globs }
 
-  let unquoted value =
-    let length = String.length value in
-    let unescaped escape inner =
-      let buffer = Buffer.create length in
-      let rec walk at =
-        match (at < String.length inner, at + 1 < String.length inner) with
-        | false, _ -> Buffer.contents buffer
-        | true, true when inner.[at] = escape ->
-            Buffer.add_char buffer (match (escape, inner.[at + 1]) with '\\', 'n' -> '\n' | '\\', 't' -> '\t' | _, other -> other);
-            walk (at + 2)
-        | true, _ ->
-            Buffer.add_char buffer inner.[at];
-            walk (at + 1)
-      in
-      walk 0
-    in
-    match (length >= 2 && value.[0] = value.[length - 1], value.[0]) with
-    | exception Invalid_argument _ -> value
-    | true, '"' -> unescaped '\\' (String.sub value 1 (length - 2))
-    | true, '\'' -> unescaped '\'' (String.sub value 1 (length - 2))
-    | _, _ -> value
-
   let parse text =
+    let unquoted value =
+      let length = String.length value in
+      let unescaped escape inner =
+        let buffer = Buffer.create length in
+        let rec walk at =
+          match (at < String.length inner, at + 1 < String.length inner) with
+          | false, _ -> Buffer.contents buffer
+          | true, true when inner.[at] = escape ->
+              Buffer.add_char buffer (match (escape, inner.[at + 1]) with '\\', 'n' -> '\n' | '\\', 't' -> '\t' | _, other -> other);
+              walk (at + 2)
+          | true, _ ->
+              Buffer.add_char buffer inner.[at];
+              walk (at + 1)
+        in
+        walk 0
+      in
+      match (length >= 2 && value.[0] = value.[length - 1], value.[0]) with
+      | exception Invalid_argument _ -> value
+      | true, '"' -> unescaped '\\' (String.sub value 1 (length - 2))
+      | true, '\'' -> unescaped '\'' (String.sub value 1 (length - 2))
+      | _, _ -> value
+    in
     let lines = String.split_on_char '\n' text in
     let bare line = String.trim (match String.ends_with ~suffix:"\r" line with true -> String.sub line 0 (String.length line - 1) | false -> line) in
     match lines with
