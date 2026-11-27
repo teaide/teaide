@@ -9,7 +9,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(shell)
-      .then((cache) => cache.addAll(["./", "index.html", "main.js", "display.js", "layer.js", "leader.js", "start.js", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "mobile.css", "manifest.webmanifest", "icons/icon-192.png"]))
+      .then((cache) => cache.addAll(["./", "index.html", "main.js", "display.js", "layer.js", "leader.js", "start.js", "shot.js", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "mobile.css", "manifest.webmanifest", "icons/icon-192.png"]))
       .catch(() => null)
       .then(() => self.skipWaiting()),
   );
@@ -28,7 +28,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
   const page = event.request.mode === "navigate";
-  if (!page && !kept.test(url.pathname)) return;
+  if (!page && (!kept.test(url.pathname) || url.pathname.startsWith("/shots/"))) return;
   const key = page ? "index.html" : url.pathname.slice(1);
   event.respondWith(
     fetch(event.request)
