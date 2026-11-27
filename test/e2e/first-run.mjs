@@ -125,6 +125,30 @@ const chatOnly = () => !!document.querySelector(".wb-welcome #start-prompt") && 
 const bottomShown = () => (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40;
 
 try {
+  // The very first start on a clean machine: an empty TEAIDE_HOME and TEAIDE_CONFIG, and again over a launcher folder an
+  // older TeaIDE left with no integrations
+  for (const [name, prepare] of [
+    ["a brand-new home and config", () => {}],
+    ["a home whose launcher folder an older TeaIDE left without integrations", (fresh) => {
+      mkdirSync(join(fresh, "launcher/.teaide"), { recursive: true });
+      writeFileSync(join(fresh, "launcher/.teaide/integrations.json"), '{"integrations": []}\n');
+    }],
+  ]) {
+    const fresh = realpathSync(mkdtempSync(join(tmpdir(), "teaide-first-ever-")));
+    mkdirSync(join(fresh, "config"));
+    prepare(fresh);
+    const first = start(join(build, "core/bin/main.exe"), ["--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
+      cwd: join(scratch, "elsewhere"),
+      env: { ...process.env, TEAIDE_HOME: fresh, TEAIDE_CONFIG: join(fresh, "config"), GIT_CEILING_DIRECTORIES: scratch },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const firstUrl = await address(first);
+    const page = await opened(firstUrl);
+    check(`the first start with ${name} shows the prompt alone`, await settled(page, chatOnly, null, 90000) && /Open a project/.test(await page.evaluate(() => document.querySelector(".sp-heading")?.textContent ?? "")), await page.evaluate(() => document.querySelector(".wb-welcome, .wb-waiting")?.textContent?.slice(0, 160) ?? "nothing drawn"));
+    await page.context().close();
+    first.kill("SIGTERM");
+  }
+
   // The start surface with no project open: teaide with no folder, started in a folder that is no repository
   const launcher = core([], join(scratch, "elsewhere"));
   const launcherUrl = await address(launcher);
