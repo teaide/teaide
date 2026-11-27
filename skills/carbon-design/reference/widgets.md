@@ -1,0 +1,101 @@
+# The Widget library by purpose
+
+`core/widgets/lib/Widget.elm` is the catalog; every constructor draws a Carbon component or pattern. A widget is a
+`Live.program` whose view returns `Widget msg`; data comes from `Bus` sources and integration modules (`Jira`,
+`Git`, `Tests`…), and actions are `Action` values or the widget's own messages. Reach for a pattern first; drop to a
+component only when no pattern fits.
+
+## Whole views
+
+| You need | Constructor | Notes |
+| --- | --- | --- |
+| A document page | `page { title, subtitle, actions, body }` | title, a body-01 subtitle, actions at the right (one primary) |
+| A full-height view of its own | `screen title body` | a screen opens as a tab; its body fills it |
+| List on the left, the chosen item on the right | `masterDetail master detail` | collapses to one column in a dock |
+| Panes the person resizes | `split key axis panes`, `splitOn` | the shell keeps the sizes; hairlines between panes |
+| A strip of KPIs | `dashboard [ metric …, stat … ]` | use only for 2–5 figures that belong together |
+| A form | `form fields submitLabel onSubmit` | fields in one column; one submit |
+| A feed or history | `feed entries`, `timeline moments`, `timelineWith` | newest first; times relative |
+| A board of columns | `kanban lanes` | one lane per status |
+| A conversation | `conversation posts` | an agent's or a thread's messages |
+| A canvas of placed cards | `canvas nodes edges` | only when position means something |
+
+## Containers
+
+`panel title children` (a titled section; sections are 24 px apart), `column`, `line` (a wrapping row), `grid [ (span,
+body) ]` (spans in sixteenths; avoid spans that only work wide), `columns`, `card title body footer` (a widget's card on
+a page, not inside panes), `tile`, `clickableTile`, `tabs`, `tabsWith`, `tabsOn`, `tabNav`, `accordion…`,
+`switcher…` (prefer line tabs or icon toggles in panes), `details summary body`, `sticky support text`.
+
+## Rows, lists and tables
+
+| You need | Constructor |
+| --- | --- |
+| The dense IDE row: icon, title, a second line, a fact at the right | `row { icon, title, detail, meta, pick, run }` |
+| A list whose order changes | `keyed [ (key, widget) ]` |
+| A table | `table columns rows`; `keyedTable columns [ (key, cells) ]` when rows move |
+| Read-only rows of facts | `structuredList`, `keyValue [ (name, value) ]`, `keyValueWith` |
+| Checks with a state each | `statusList checks` |
+| A tree | `tree label branches onSelect`, `branch`, `folder`, `file`, `iconBranch`, `changed` (source-control letters) |
+| The project's files | `fileTree { … }` |
+| Search results | `excerpt`, `replacedExcerpt`, `findInFiles`, `searchable placeholder onQuery items` |
+| Paging | `pagination { page, size, total } onPage` (tables and lists page long before they scroll far) |
+
+## Text and figures
+
+`heading` (a section heading), `text`, `muted` (secondary), `toned tone text`, `label`, `code` (inline mono),
+`markdown`, `link`, `externalLink`, `copy`, `tooltip`, `avatar`, `tag color text` (categories only), `labelTag`,
+`stat name value`, `tonedStat`, `metric name number`, `tonedMetric tone name number unit`, `gauge`, `progress label
+done total`, `steps`, `chart kind title points`, `chartWith … marks` (`@carbon/charts`, sized to its pane).
+
+## State
+
+| State | Constructor |
+| --- | --- |
+| A first load | `skeleton lines` |
+| An action in progress, done, failed | `loading Active "Saving"`, `loading Finished "Saved"`, `loading Errored "Not saved"` |
+| Something running, queued, done, failed, waiting | `status state note` (icon plus word), or the status icons in a `row` |
+| Nothing to show | `emptyState NoData title text [ action ]` (`NotFound`, `Unexpected`, `Unauthorized`, `NoNotifications`, `NoTags`) |
+| An error in place | `notification Error title text`, `callout Error label [ … ]` |
+| Something that needs the person | `callout Warning label [ … ]`, or `ruling` (decisions only the shell draws) |
+
+## Actions
+
+`button label msg` (the one primary of a view), `tonedButton tone label msg`, `iconButton icon label action` (ghost,
+icon-only, tooltip), `act action label` (a ghost text action), `paneBar [ iconButton … ]` (the pane's header actions;
+the shell puts them in the pane's 32 px bar), `toolbar items`, `menu`, `menuOf`, `menuButton`, `dialog`,
+`dangerDialog` (destructive, Carbon's danger button), `breadcrumb`.
+
+## Inputs
+
+`field`, `textInput`, `textArea`, `search`, `select`, `dropdown`, `comboBox`, `multiSelect`, `radio`, `checkbox`,
+`toggle`, `controlledToggle`, `number`, `slider`, `date`. Labels always visible; errors next to the field.
+
+## Native surfaces
+
+`editor`, `editableEditor`, `diff`, `codeDiff`, `reviewDiff`, `terminal`, `terminalNew`, `preview { url, title }`,
+`embed name` (another widget, drawn as a card in a grid). They fill their box and scroll themselves.
+
+## Live tiles
+
+```elm
+Widget.liveTile
+    { badge = if failed > 0 then Just failed else Nothing
+    , faces =
+        [ ( Widget.Small, [ figure ] )
+        , ( Widget.Medium, [ figure, lastRun ] )
+        , ( Widget.Wide, figure :: failures 2 )
+        , ( Widget.Large, [ Widget.column (figure :: failures 5) ] )
+        ]
+    }
+    body
+```
+
+Each face lists frames the tile flips through. Small says one number with its word; Medium adds one line; Wide two or
+three frames; Large a short list. The body is what opens when the tile is pressed and what draws everywhere else.
+
+## Density and docks
+
+The compositor sets density (`Widget.Density`): in a pack, tables and trees draw `xs` rows and empty states drop
+their illustration. Container queries reflow a widget made for a page into a 17 rem dock. Design for both: first
+fact first, short labels, no fixed heights, no wide-only grids.

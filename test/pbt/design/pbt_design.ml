@@ -1,0 +1,262 @@
+open QCheck2
+
+let data = "../../../skills/ui-ux-pro-max/data"
+
+let words = [ "dark"; "dense"; "table"; "chart"; "focus"; "modal"; "error"; "form"; "minimal"; "glass"; "brutal"; "trend"; "time"; "series"; "é"; "a"; "the" ]
+
+let cell = Gen.(map (String.concat " ") (list_size (int_range 0 4) (oneof_list words)))
+
+let corpus =
+  Gen.(
+    int_range 1 4 >>= fun columns ->
+    map
+      (fun rows -> (List.init columns (fun at -> Printf.sprintf "C%d" at), rows))
+      (list_size (int_range 0 25) (list_size (pure columns) cell)))
+
+let table (header, rows) = Design.Search.Table.make ~header ~searched:header rows
+
+let csv_field = Gen.(oneof [ Pbt.utf8; oneof_list [ ""; ","; "\""; "\"\""; "a,b"; "line\nbreak"; "\r\n"; " spaced " ] ])
+let records = Gen.(list_size (int_range 0 6) (list_size (int_range 1 5) csv_field))
+
+let channel = Gen.(map float_of_int (int_range 0 255))
+let opaque = Gen.(map3 (fun red green blue -> Design.Colour.make ~red ~green ~blue ~alpha:1.) channel channel channel)
+let css (colour : Design.Colour.t) = Printf.sprintf "rgb(%g, %g, %g)" colour.red colour.green colour.blue
+let colour text = match Design.Colour.of_css text with Some colour -> colour | None -> Test.fail_reportf "%S is not a colour" text
+
+let shot_id =
+  Gen.(
+    map
+      (fun (seq, width) -> match Design.Shot.Id.of_string (Printf.sprintf "sh%d-%dx900" seq width) with Some id -> id | None -> Test.fail_report "an id")
+      (pair (int_range 0 9999) (int_range 200 4096)))
+
+let piece =
+  Gen.(
+    oneof
+      [
+        map (fun text -> Design.Shot.Words text) (oneof [ Pbt.utf8; oneof_list [ "<teaide-shot id=\"x"; "<teaide-shot"; "\"/ >"; "<teaide-shot id=\"BAD\"/>" ] ]);
+        map (fun id -> Design.Shot.Shown id) shot_id;
+      ])
+
+let rec merged = function
+  | Design.Shot.Words a :: Design.Shot.Words b :: rest -> merged (Design.Shot.Words (a ^ b) :: rest)
+  | Design.Shot.Words "" :: rest -> merged rest
+  | first :: rest -> first :: merged rest
+  | [] -> []
+
+let printed pieces = String.concat "" (List.map (function Design.Shot.Words text -> text | Shown id -> Design.Shot.marker id) pieces)
+
+let text_json ~where ~colour ~background =
+  `Assoc
+    [
+      ("where", `String where);
+      ("text", `String "words");
+      ("chars", `Int 30);
+      ("size", `Float 14.);
+      ("weight", `Int 400);
+      ("line", `Float 20.);
+      ("color", `String colour);
+      ("backgrounds", `List [ `String background ]);
+      ("heading", `Bool false);
+    ]
+
+let measured ~texts ~spacing ~page =
+  `Assoc
+    [
+      ("viewport", `Assoc [ ("width", `Int 1000); ("height", `Int 800) ]);
+      ("page", `Assoc [ ("width", `Int page); ("height", `Int 800) ]);
+      ("texts", `List texts);
+      ("spacing", `List (List.map (fun value -> `Assoc [ ("where", `String "div"); ("property", `String "gap"); ("value", `Float value) ]) spacing));
+      ("overflows", `List []);
+      ( "targets",
+        `List (List.map (fun (w, h) -> `Assoc [ ("where", `String "button"); ("width", `Float w); ("height", `Float h) ]) [ (16., 16.); (32., 32.) ]) );
+      ("states", `Assoc [ ("loading", `Int 0); ("errors", `Int 0); ("empty", `Int 0); ("emptied", `List []) ]);
+    ]
+
+let hosts =
+  [ "localhost"; "127.0.0.1"; "127.1.2.3"; "[::1]"; "localhost:3000"; "127.0.0.1:8080"; "127.0.0.1.example.com"; "localhost.example.com"; "example.com";
+    "user@example.com"; "localhost@example.com"; "example.com@localhost"; "127.0.0.256"; "[::2]"; "10.0.0.1"; "0.0.0.0"; "localhost:99999"; "localhost:";
+    "localhost:x" ]
+
+let () =
+  Pbt.run
+    [
+      Test.make ~name:"contrast is symmetric, between 1 and 21, 1 for a colour with itself and 21 for black on white" ~count:(Pbt.count 500)
+        ~print:Print.(pair string string)
+        Gen.(map (fun (a, b) -> (css a, css b)) (pair opaque opaque))
+        (fun (a, b) ->
+          let a = colour a and b = colour b in
+          let ratio = Design.Colour.contrast a b in
+          Float.abs (ratio -. Design.Colour.contrast b a) < 1e-9
+          && ratio >= 1. && ratio <= 21.0001
+          && Float.abs (Design.Colour.contrast a a -. 1.) < 1e-9
+          && Float.abs (Design.Colour.contrast (colour "#000") (colour "#ffffff") -. 21.) < 1e-6
+          && Design.Colour.of_css (Design.Colour.to_hex a) = Some a);
+      Test.make ~name:"an opaque colour over anything is itself; a transparent one changes nothing" ~count:(Pbt.count 300)
+        ~print:Print.(pair string string)
+        Gen.(map (fun (a, b) -> (css a, css b)) (pair opaque opaque))
+        (fun (a, b) ->
+          let a = colour a and b = colour b in
+          Design.Colour.over a b = a && Design.Colour.over (colour "transparent") b = b);
+      Test.make ~name:"a DESIGN.md tokens block round-trips its scales, and off finds exactly the values more than half a pixel from every step"
+        ~count:(Pbt.count 300) ~print:Print.(triple (list float) (list float) float)
+        Gen.(
+          triple
+            (list_size (int_range 1 8) (map float_of_int (int_range 4 96)))
+            (list_size (int_range 1 6) (map float_of_int (int_range 10 64)))
+            (map (fun tenth -> float_of_int tenth /. 10.) (int_range 0 1000)))
+        (fun (spacing, type_sizes, value) ->
+          let scale = Design.Scale.of_design_md ("# Design\n\nSome words.\n\n" ^ Design.Scale.tokens ~spacing ~type_sizes ^ "\nMore.\n") in
+          scale.source = Design.Scale.Design_md
+          && List.for_all (fun step -> List.mem step scale.spacing) spacing
+          && scale.type_sizes = List.sort_uniq Float.compare type_sizes
+          && Option.is_none (Design.Scale.off scale.type_sizes value) = List.exists (fun step -> Float.abs (step -. value) <= 0.5) scale.type_sizes
+          && (Design.Scale.of_design_md "no tokens here").source = Design.Scale.Carbon);
+      Test.make ~name:"a page target is only ever on loopback; files never climb out; widgets are module names" ~count:(Pbt.count 1000)
+        ~print:Print.string
+        Gen.(
+          map3
+            (fun scheme host rest -> scheme ^ host ^ rest)
+            (oneof_list [ "http://"; "https://"; "HTTP://"; "ftp://"; "file://"; "ws://"; ""; "javascript:" ])
+            (oneof_list hosts)
+            (oneof_list [ ""; "/"; "/page?x=1#y"; "/a/b"; "?q"; "#f"; "@example.com"; "\\@example.com" ]))
+        (fun url ->
+          let authority rest = List.hd (String.split_on_char '#' (List.hd (String.split_on_char '?' (List.hd (String.split_on_char '/' rest))))) in
+          (match Design.Target.page url with
+          | Some (Design.Target.Page _) ->
+              let lowered = String.lowercase_ascii url in
+              Option.fold ~none:false
+                ~some:(fun rest ->
+                  let written = authority rest in
+                  (not (String.contains written '@'))
+                  && List.exists (fun host -> written = host || String.starts_with ~prefix:(host ^ ":") written) [ "localhost"; "127.0.0.1"; "127.1.2.3"; "[::1]" ])
+                (List.find_map
+                   (fun scheme ->
+                     if String.starts_with ~prefix:scheme lowered then Some (String.sub lowered (String.length scheme) (String.length lowered - String.length scheme)) else None)
+                   [ "http://"; "https://" ])
+          | Some _ -> false
+          | None -> true)
+          && Option.is_none (Design.Target.file ("../" ^ url))
+          && Option.is_none (Design.Target.file ("/" ^ url))
+          && Option.is_none (Design.Target.widget ("a" ^ url)));
+      Test.make ~name:"shot markers round-trip: words and shots print and parse back, and nothing else becomes a shot" ~count:(Pbt.count 500)
+        ~print:printed
+        Gen.(list_size (int_range 0 6) piece)
+        (fun pieces -> merged (Design.Shot.pieces (printed pieces)) = merged pieces);
+      Test.make ~name:"the critique: a contrast finding exactly when a text is under its minimum, off-scale spacing counted, sideways scroll a must-fix"
+        ~count:(Pbt.count 300)
+        ~print:Print.(triple (list (pair string string)) (list float) int)
+        Gen.(triple (list_size (int_range 0 6) (pair (map css opaque) (map css opaque))) (list_size (int_range 0 8) (map float_of_int (int_range 1 50))) (int_range 900 1100))
+        (fun (pairs, spacing, page) ->
+          let texts = List.mapi (fun at (colour, background) -> text_json ~where:(Printf.sprintf "p%d" at) ~colour ~background) pairs in
+          let findings = Design.Critique.judge Design.Scale.carbon (Design.Critique.measured (measured ~texts ~spacing ~page)) in
+          let of_check check = List.filter (fun (finding : Design.Critique.finding) -> finding.check = check) findings in
+          let failing = List.filter (fun (one, other) -> Design.Colour.contrast (colour one) (colour other) +. 0.005 < 4.5) pairs in
+          let off = List.filter (fun value -> Option.is_some (Design.Scale.off Design.Scale.carbon.spacing value)) spacing in
+          List.length (of_check Contrast) = (match failing with [] -> 0 | _ :: _ -> 1)
+          && List.length (of_check Spacing) = (match off with [] -> 0 | _ :: _ -> 1)
+          && List.for_all (fun (finding : Design.Critique.finding) -> String.starts_with ~prefix:(string_of_int (List.length off) ^ " of ") finding.summary) (of_check Spacing)
+          && List.exists (fun (finding : Design.Critique.finding) -> finding.check = Overflow && finding.severity = Must_fix) findings = (page > 1001)
+          && List.length (List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Verify) (of_check States)) = 1
+          && List.exists (fun (finding : Design.Critique.finding) -> String.starts_with ~prefix:"1 of 2 interactive" finding.summary) (of_check Density));
+      Test.make ~name:"the design workflow applies to work whose words or files are visual, and only to that" ~count:(Pbt.count 300)
+        ~print:Print.(pair string (list string))
+        Gen.(
+          pair
+            (oneof_list [ "Fix the posts API crash"; "Redesign the settings page"; "Make the deploys widget prettier"; "Bump prisma"; "Add a dark-mode toggle" ])
+            (list_size (int_range 0 3) (oneof_list [ "app/api/route.ts"; "app/page.tsx"; "styles/main.css"; "lib/db.ts"; "widgets/Deploys.elm" ])))
+        (fun (task, touching) ->
+          let visual_task = List.mem task [ "Redesign the settings page"; "Make the deploys widget prettier"; "Add a dark-mode toggle" ] in
+          let visual_file = List.exists (fun path -> List.mem path [ "app/page.tsx"; "styles/main.css"; "widgets/Deploys.elm" ]) touching in
+          Option.is_some (Design.Workflow.evidence ~task ~touching) = (visual_task || visual_file));
+      Test.make ~name:"a message to the model shows each shot its markers name as an image, the rest as its words" ~count:(Pbt.count 200)
+        ~print:printed
+        Gen.(list_size (int_range 0 5) piece)
+        (fun pieces ->
+          let project = Filename.temp_dir "teaide-pbt-model" "" in
+          let kept =
+            List.filter_map (function Design.Shot.Shown id when String.length (Design.Shot.Id.to_string id) mod 2 = 0 -> Some id | _ -> None) pieces
+          in
+          List.iter
+            (fun id ->
+              let path = Design.Shot.path ~project id in
+              ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; Filename.dirname path ]));
+              Out_channel.with_open_bin path (fun channel -> output_string channel "\x89PNG"))
+            kept;
+          let text = printed pieces in
+          let shown = List.filter (function Design.Shot.Shown _ -> true | Words _ -> false) (Design.Shot.pieces text) in
+          let blocks kind = function
+            | `List items -> List.filter (fun item -> Yojson.Safe.Util.(member "type" item) = `String kind) items
+            | _ -> []
+          in
+          let sent = Model.content ~project { Llm.role = User; text } in
+          ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; project ]));
+          Model.content ~project { Llm.role = Assistant; text } = `String text
+          &&
+          match shown with
+          | [] -> sent = `String text
+          | _ :: _ ->
+              List.length (blocks "image" sent) = List.length (List.filter (fun piece -> match piece with Design.Shot.Shown id -> List.mem id kept | Words _ -> false) shown)
+              && List.length (blocks "image" sent) + List.length (List.filter (fun block -> String.starts_with ~prefix:"(the shot " (Yojson.Safe.Util.(to_string (member "text" block)))) (blocks "text" sent))
+                 = List.length shown);
+      Test.make ~name:"CSV records round-trip through print and parse" ~count:(Pbt.count 500) ~print:Print.(list (list string)) records (fun records ->
+          match Design.Csv.parse (Design.Csv.print records) with
+          | Ok parsed -> parsed = records
+          | Error (`Csv _) -> Test.fail_report "the printed CSV was refused");
+      Test.make ~name:"search ranks deterministically: best first, ties by row, the same for any order of the query's words"
+        ~count:(Pbt.count 400) ~print:Print.(pair (pair (list string) (list (list string))) (list string))
+        Gen.(pair corpus (list_size (int_range 0 5) (oneof_list words)))
+        (fun (corpus, asked) ->
+          let index = table corpus in
+          let query = String.concat " " asked in
+          let hits = Design.Search.rank index ~query ~limit:100 in
+          let again = Design.Search.rank (table corpus) ~query:(String.concat " " (List.rev asked)) ~limit:100 in
+          let rec ordered = function
+            | (a : Design.Search.hit) :: (b :: _ as rest) -> (a.score > b.score || (a.score = b.score && a.row < b.row)) && ordered rest
+            | [ _ ] | [] -> true
+          in
+          ordered hits
+          && List.map (fun (hit : Design.Search.hit) -> (hit.row, hit.score)) hits = List.map (fun (hit : Design.Search.hit) -> (hit.row, hit.score)) again
+          && List.for_all (fun (hit : Design.Search.hit) -> hit.score > 0.) hits);
+      Test.make ~name:"a row is found exactly when it shares a searched word with the query, and every row is reachable"
+        ~count:(Pbt.count 400) ~print:Print.(pair (pair (list string) (list (list string))) string)
+        Gen.(pair corpus (oneof_list words))
+        (fun ((header, rows), word) ->
+          let index = table (header, rows) in
+          let found = List.map (fun (hit : Design.Search.hit) -> hit.row) (Design.Search.rank index ~query:word ~limit:1000) in
+          let expected =
+            List.filter_map
+              (fun (at, fields) -> if List.exists (fun field -> List.mem word (Design.Search.tokens field)) fields then Some (at + 1) else None)
+              (List.mapi (fun at fields -> (at, fields)) rows)
+          in
+          List.sort compare found = expected
+          && List.for_all
+               (fun (at, fields) ->
+                 Option.is_some (Design.Search.row index (at + 1))
+                 && (Design.Search.tokens (String.concat " " fields) = []
+                    || List.mem (at + 1)
+                         (List.map (fun (hit : Design.Search.hit) -> hit.row) (Design.Search.rank index ~query:(String.concat " " fields) ~limit:1000))))
+               (List.mapi (fun at fields -> (at, fields)) rows)
+          && Design.Search.row index 0 = None
+          && Design.Search.row index (List.length rows + 1) = None);
+      Test.make ~name:"every row of the shipped data is reachable: by its number, and in the top ten for its own words" ~count:1 Gen.unit (fun () ->
+          let search = Design.Search.open_ ~data in
+          List.for_all
+            (fun domain ->
+              match Design.Search.table search domain with
+              | Error (`Search _) -> Test.fail_reportf "%s did not load" (Design.Search.Domain.to_string domain)
+              | Ok index ->
+                  Design.Search.Table.rows index > 0
+                  && List.for_all
+                       (fun number ->
+                         match Design.Search.row index number with
+                         | None -> Test.fail_reportf "%s row %d is missing" (Design.Search.Domain.to_string domain) number
+                         | Some hit ->
+                             let query = String.concat " " (List.map snd hit.fields) in
+                             let top = List.map (fun (found : Design.Search.hit) -> found.row) (Design.Search.rank index ~query ~limit:10) in
+                             List.mem number top || Test.fail_reportf "%s row %d is not in the top ten for its own text" (Design.Search.Domain.to_string domain) number)
+                       (List.init (Design.Search.Table.rows index) (fun at -> at + 1)))
+            (List.filter_map
+               (fun name -> Design.Search.Domain.of_string ~stack:None name)
+               [ "style"; "palette"; "typography"; "ux"; "chart"; "product" ]
+            @ List.filter_map (fun stack -> Design.Search.Domain.of_string ~stack:(Some stack) "stack") Design.Search.Domain.stacks));
+    ]

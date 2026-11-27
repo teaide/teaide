@@ -53,7 +53,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -67,6 +67,10 @@ let protocol =
             [ field "path" String; field "scope" (Variant "rule_scope"); field "reason" (Variant "rule_reason"); field "fit" (Variant "fit") ];
         };
         { name = "citation"; fields = [ field "path" String; field "line" (Option Int) ] };
+        {
+          name = "design_finding";
+          fields = [ field "check" (Variant "design_check"); field "severity" (Variant "design_severity"); field "summary" String; field "places" (List String) ];
+        };
         { name = "pane_size"; fields = [ field "pane" String; field "size" Int ] };
         { name = "tab_group"; fields = [ field "tabs" (List String); field "active" String ] };
         { name = "split_sizes"; fields = [ field "split" String; field "panes" (List (Record "pane_size")) ] };
@@ -687,6 +691,33 @@ let protocol =
               named "binds" "may_bind" [ field "chord" String ];
             ];
         };
+        {
+          name = "design_target";
+          cases =
+            [
+              named "page" "shot_of_page" [ field "url" String ];
+              named "file" "shot_of_file" [ field "path" String ];
+              named "widget" "shot_of_widget" [ field "widget" String ];
+            ];
+        };
+        {
+          name = "design_check";
+          cases =
+            [
+              named "contrast" "design_contrast" [];
+              named "hierarchy" "design_hierarchy" [];
+              named "spacing" "design_spacing" [];
+              named "type_scale" "design_type_scale" [];
+              named "overflow" "design_overflow" [];
+              named "states" "design_states" [];
+              named "density" "design_density" [];
+            ];
+        };
+        {
+          name = "design_severity";
+          cases =
+            [ named "must_fix" "must_fix" []; named "should_fix" "should_fix" []; named "consider" "consider_fixing" []; named "verify" "verify_yourself" [] ];
+        };
       ];
     events =
       [
@@ -904,6 +935,22 @@ let protocol =
         { kind = "member.signed_in"; fields = [ field "person" String; field "name" String; field "role" (Variant "team_role"); field "entry" (Variant "entry") ] };
         { kind = "member.departed"; fields = [ field "person" String; field "by" String ] };
         { kind = "github.connected"; fields = [ field "person" String; field "login" String ] };
+        {
+          kind = "design.shot";
+          fields =
+            [
+              field "shot" (Id "shot");
+              field "agent" (Option (Id "agent"));
+              field "target" (Variant "design_target");
+              field "width" Int;
+              field "height" Int;
+              field "label" String;
+            ];
+        };
+        {
+          kind = "design.critiqued";
+          fields = [ field "shot" (Id "shot"); field "scale" String; field "findings" (List (Record "design_finding")) ];
+        };
       ];
     commands =
       [

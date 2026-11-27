@@ -117,6 +117,13 @@ accessIdToString : AccessId -> String
 accessIdToString (AccessId value) =
     value
 
+type ShotId
+    = ShotId String
+
+shotIdToString : ShotId -> String
+shotIdToString (ShotId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -160,6 +167,18 @@ citationDecoder =
         (\path line ->  { path = path, line = line })
         (Decode.field "path" Decode.string)
         (Decode.field "line" (Decode.nullable Decode.int))
+
+type alias DesignFinding =
+    { check : DesignCheck, severity : DesignSeverity, summary : String, places : List String }
+
+designFindingDecoder : Decode.Decoder DesignFinding
+designFindingDecoder =
+    Decode.map4
+        (\check severity summary places ->  { check = check, severity = severity, summary = summary, places = places })
+        (Decode.field "check" designCheckDecoder)
+        (Decode.field "severity" designSeverityDecoder)
+        (Decode.field "summary" Decode.string)
+        (Decode.field "places" (Decode.list Decode.string))
 
 type alias PaneSize =
     { pane : String, size : Int }
@@ -3178,6 +3197,104 @@ capabilityDecoder =
                         Decode.fail ("unknown capability " ++ tag)
             )
 
+type DesignTarget
+    = ShotOfPage { url : String }
+    | ShotOfFile { path : String }
+    | ShotOfWidget { widget : String }
+
+designTargetDecoder : Decode.Decoder DesignTarget
+designTargetDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "page" ->
+                        Decode.map
+                            (\url -> ShotOfPage { url = url })
+                            (Decode.field "url" Decode.string)
+
+                    "file" ->
+                        Decode.map
+                            (\path -> ShotOfFile { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "widget" ->
+                        Decode.map
+                            (\widget -> ShotOfWidget { widget = widget })
+                            (Decode.field "widget" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown design_target " ++ tag)
+            )
+
+type DesignCheck
+    = DesignContrast
+    | DesignHierarchy
+    | DesignSpacing
+    | DesignTypeScale
+    | DesignOverflow
+    | DesignStates
+    | DesignDensity
+
+designCheckDecoder : Decode.Decoder DesignCheck
+designCheckDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "contrast" ->
+                        Decode.succeed DesignContrast
+
+                    "hierarchy" ->
+                        Decode.succeed DesignHierarchy
+
+                    "spacing" ->
+                        Decode.succeed DesignSpacing
+
+                    "type_scale" ->
+                        Decode.succeed DesignTypeScale
+
+                    "overflow" ->
+                        Decode.succeed DesignOverflow
+
+                    "states" ->
+                        Decode.succeed DesignStates
+
+                    "density" ->
+                        Decode.succeed DesignDensity
+
+                    _ ->
+                        Decode.fail ("unknown design_check " ++ tag)
+            )
+
+type DesignSeverity
+    = MustFix
+    | ShouldFix
+    | ConsiderFixing
+    | VerifyYourself
+
+designSeverityDecoder : Decode.Decoder DesignSeverity
+designSeverityDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "must_fix" ->
+                        Decode.succeed MustFix
+
+                    "should_fix" ->
+                        Decode.succeed ShouldFix
+
+                    "consider" ->
+                        Decode.succeed ConsiderFixing
+
+                    "verify" ->
+                        Decode.succeed VerifyYourself
+
+                    _ ->
+                        Decode.fail ("unknown design_severity " ++ tag)
+            )
+
 encodeTeamRole : TeamRole -> Encode.Value
 encodeTeamRole value =
     case value of
@@ -3504,6 +3621,8 @@ type Body
     | MemberSignedIn { person : String, name : String, role : TeamRole, entry : Entry }
     | MemberDeparted { person : String, by : String }
     | GithubConnected { person : String, login : String }
+    | DesignShot { shot : ShotId, agent : Maybe AgentId, target : DesignTarget, width : Int, height : Int, label : String }
+    | DesignCritiqued { shot : ShotId, scale : String, findings : List DesignFinding }
     | Unknown String
 
 type Command
@@ -4001,6 +4120,21 @@ bodyDecoder kind =
                 (\person login -> GithubConnected { person = person, login = login })
                 (Decode.field "person" Decode.string)
                 (Decode.field "login" Decode.string)
+        "design.shot" ->
+            Decode.map6
+                (\shot agent target width height label -> DesignShot { shot = shot, agent = agent, target = target, width = width, height = height, label = label })
+                (Decode.field "shot" (Decode.map ShotId Decode.string))
+                (Decode.field "agent" (Decode.nullable (Decode.map AgentId Decode.string)))
+                (Decode.field "target" designTargetDecoder)
+                (Decode.field "width" Decode.int)
+                (Decode.field "height" Decode.int)
+                (Decode.field "label" Decode.string)
+        "design.critiqued" ->
+            Decode.map3
+                (\shot scale findings -> DesignCritiqued { shot = shot, scale = scale, findings = findings })
+                (Decode.field "shot" (Decode.map ShotId Decode.string))
+                (Decode.field "scale" Decode.string)
+                (Decode.field "findings" (Decode.list designFindingDecoder))
         _ ->
             Decode.succeed (Unknown kind)
 

@@ -7,6 +7,7 @@ val host :
   Log.t ->
   session:Protocol.session_id ->
   project:string ->
+  skills:Skills.Catalog.roots ->
   Agents.t ->
   Converse.t ->
   owner:Chat.Author.t ->

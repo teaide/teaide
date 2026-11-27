@@ -9,6 +9,9 @@
   worktree
   integration
   model
+  skills
+  design
+  studio
   telemetry
   trace.core
   lwt

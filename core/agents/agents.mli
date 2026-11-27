@@ -5,7 +5,8 @@
 
 type t
 
-val create : Log.t -> session:Protocol.session_id -> project:string -> hub:Integration.Hub.t -> t
+val create :
+  Log.t -> session:Protocol.session_id -> project:string -> hub:Integration.Hub.t -> skills:Skills.Catalog.roots -> studio:Studio.t -> t
 
 (** The thread a question belongs to, and the turn that asks it. *)
 type thread = { conversation : Protocol.conversation_id; turn : string }

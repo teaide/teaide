@@ -214,7 +214,7 @@ end
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
 type side = Loopback | Network
 
-let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
+let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -652,6 +652,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                             | Error (`Browser (Telemetry.Browser.Not_json | Not_traces)) -> "400 Bad Request")
                       in
                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
+                  | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/shots/" path && String.ends_with ~suffix:".png" path ->
+                      let name = String.sub path 7 (String.length path - 11) in
+                      Lwt.bind
+                        (match (principal side request, Option.bind shots (fun found -> found name)) with
+                        | None, _ -> respond output "403 Forbidden" [] ""
+                        | Some _, None -> respond output "404 Not Found" [] ""
+                        | Some _, Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
+                        (fun () -> Lwt_io.flush output)
                   | Some request when side = Loopback && (String.starts_with ~prefix:"/sso/" request.path || String.starts_with ~prefix:"/scim/" request.path) ->
                       let meth, body =
                         match request.verb with Get -> ("GET", "") | Post body -> ("POST", body) | Patch body -> ("PATCH", body) | Delete -> ("DELETE", "")
