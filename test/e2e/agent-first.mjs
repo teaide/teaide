@@ -493,11 +493,11 @@ const earlierUrl = await address(earlierCore);
 const before = await opened(earlierUrl);
 check("an arrangement from before the agent-first default moves to Agents once", await settled(before.page, () => document.querySelector(".wb")?.dataset.layout === "Agents", null, 120000), JSON.stringify(await state(before.page)));
 check("one calm offer says so and names the way back, inline at the top of the canvas", await settled(before.page, () => /Back to Screens/.test(document.querySelector("#moved")?.textContent ?? "") && /Screens is still in the Layout menu/.test(document.querySelector("#moved")?.getAttribute("subtitle") ?? "") && !!document.querySelector(".wb-canvas > .wb-canvas-notice #moved")));
-check("the offer never covers the composer", await settled(before.page, () => {
+check("the offer never covers the composer, and stands on its edges", await settled(before.page, () => {
   const offer = document.querySelector("#moved")?.getBoundingClientRect();
   const field = document.querySelector("#canvas .sp-box, #canvas .wb-composer-box")?.getBoundingClientRect();
-  return !!offer && !!field && field.height > 0 && (offer.bottom <= field.top || offer.top >= field.bottom || offer.right <= field.left || offer.left >= field.right);
-}));
+  return !!offer && !!field && field.height > 0 && offer.bottom <= field.top && Math.abs(offer.left - field.left) <= 1 && Math.abs(offer.right - field.right) <= 1;
+}), await before.page.evaluate(() => JSON.stringify([...document.querySelectorAll("#moved, #canvas .sp-box, #canvas .wb-composer-box")].map((node) => { const r = node.getBoundingClientRect(); return [node.id || node.className, Math.round(r.left), Math.round(r.right)]; }))));
 await shot(before.page, "moved-offer-1440-g100");
 await before.page.locator("#moved-back").click();
 check("Back to Screens goes back and the offer leaves", await settled(before.page, () => document.querySelector(".wb")?.dataset.layout === "Screens" && !document.querySelector("#moved")));

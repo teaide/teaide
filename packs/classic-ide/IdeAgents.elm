@@ -249,6 +249,17 @@ view model =
                         rules =
                             Maybe.withDefault [] (Maybe.map .rules trail)
 
+                        needed =
+                            let
+                                prefix =
+                                    "This widget needs an integration first: "
+                            in
+                            if String.startsWith prefix said then
+                                List.head (String.split ". Add one" (String.dropLeft (String.length prefix) said))
+
+                            else
+                                Nothing
+
                         waits decision =
                             case decision.waiting of
                                 Bus.Question ->
@@ -286,11 +297,20 @@ view model =
                                     [ Widget.row { icon = Just Widget.RuleIcon, title = String.join " · " rules, detail = "", meta = "", pick = Widget.Unpicked, run = Nothing } ]
                                )
                             ++ List.map (\step -> Widget.row { icon = Just Widget.CheckIcon, title = step, detail = "", meta = "", pick = Widget.Unpicked, run = Nothing }) (List.take 6 steps)
-                            ++ (if String.isEmpty said || List.member said (List.take 6 steps ++ List.map .title (waitingFor agent)) then
-                                    []
+                            ++ (case ( needed, String.isEmpty said || List.member said (List.take 6 steps ++ List.map .title (waitingFor agent)) ) of
+                                    ( Just integration, _ ) ->
+                                        [ Widget.callout Widget.Info
+                                            ("This widget needs " ++ integration)
+                                            [ Widget.text "Nothing was written to the project. Turn the integration on, then ask for the widget again."
+                                            , Widget.line [ Widget.act (Show "integrations") "Open Integrations" ]
+                                            ]
+                                        ]
 
-                                else
-                                    [ Widget.markdown said ]
+                                    ( Nothing, True ) ->
+                                        []
+
+                                    ( Nothing, False ) ->
+                                        [ Widget.markdown said ]
                                )
                             ++ List.map waits (waitingFor agent)
                             ++ (case ( goal.target, String.indexes " is in " said ) of
@@ -426,7 +446,7 @@ view model =
                         , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
                         ]
                     , Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, goalView goal )) model.goals)
-                    , Widget.composer "The next change, in a sentence…"
+                    , Widget.composer "What should change next? Type @ to point at code…"
                     ]
             )
         )

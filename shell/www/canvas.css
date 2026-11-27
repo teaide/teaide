@@ -100,9 +100,13 @@
 /* The column has one right edge: the budget bar, the rows' facts and the composer's box all end 16 px inside it. */
 .wb-canvas-surface[data-view="agent"] .w-row { padding-inline-end: var(--cds-spacing-05); }
 
-/* Beside the code panel the column stands next to the divider, so the conversation reads with the code it talks about. */
-.wb[data-code="shown"] .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { inline-size: min(100% - 2 * var(--cds-spacing-05), 45rem); margin-inline: var(--cds-spacing-05) auto; }
-.wb[data-code="shown"] .wb-canvas-keys { justify-content: flex-start; padding-inline-start: var(--cds-spacing-09); }
+/* Beside the code panel the column stays centred in what the canvas has left, 16 px off its edges at least, so the
+   canvas never reads as a missing pane. */
+.wb[data-code="shown"] .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { inline-size: min(100% - 2 * var(--cds-spacing-05), 45rem); }
+
+/* The conversation's text edges, shared by the offer above it, its blocks, the composer's box and the key line under
+   it: 16 px inside the column. */
+.wb[data-canvas="agent"] .wb-canvas-keys { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); margin-inline: auto; justify-content: flex-start; padding-inline: 0; }
 
 /* The goal: a heading-03 title with its status tag and a quiet stop at the column's right edge (danger waits in the
    confirmation), its branch and agents under it, then the budget meter with its count at the right. */
@@ -131,6 +135,6 @@
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { margin: 0 0 0 calc(var(--cds-spacing-05) + var(--cds-spacing-03) - 1px); padding: var(--cds-spacing-02) 0 var(--cds-spacing-05); border-inline-start: 1px solid var(--cds-border-subtle-01); }
 
 /* The offer to go back after the move to Agents: once, inline at the top of the canvas, over nothing. */
-.wb-canvas-notice { flex: none; display: grid; justify-items: center; padding: var(--cds-spacing-05) var(--cds-spacing-05) 0; }
-.wb-canvas-notice > cds-actionable-notification { inline-size: min(100%, 45rem); max-inline-size: none; }
-.wb[data-code="shown"] .wb-canvas-notice { justify-items: start; }
+.wb-canvas-notice { flex: none; display: grid; justify-items: center; padding-block-start: var(--cds-spacing-05); }
+.wb-canvas-notice > cds-actionable-notification { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); max-inline-size: none; }
+.wb[data-canvas="start"] .wb-canvas-notice > cds-actionable-notification { inline-size: min(100% - 2 * var(--cds-spacing-05), 44rem); }
