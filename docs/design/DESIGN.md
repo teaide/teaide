@@ -231,16 +231,17 @@ styles `shell/www/first-run.css`; data from the core's `node` integration (`here
 | Tools, inside the field | ghost `sm` icon buttons with tooltips naming their keys: @ (a file, a symbol, a problem) in a project; Open a folder (⌘O), Clone a repository (⇧⌘G), Connect over SSH (⇧⌘S) with none | 8 px from the field's edges |
 | Send | primary `sm` icon button, disabled while the field is empty (with no project: Open, enabled while a row is pointed) | bottom right; 48 px on a coarse pointer, as the tools and the line's link |
 | Quiet line | `label-01`: the state in `$text-secondary` with its one link (`$text-primary`, underline in `$border-strong-01`), the keys in `$text-helper` | 12 px under the field, on its left edge; it never moves |
-| Completions | rows on the surface itself under the line, no card: the source's 16 px glyph (a comment `code`, a failing test `error--outline`, an issue `chat`, a project `folder`), a `body-compact-01` title, then one trailing cell: a place in `code-01` or words in `label-01`, `$text-helper` (`$text-secondary` on the hovered and the pointed row), and a key; hover `$background-hover`; the pointed one `$background-selected` with the 3 px `$border-interactive` inner edge; a `label-01` group label | 40 px rows, 16 px inset; they never scroll by themselves (one scroll owner per region): at most 3 goals, 5 recent projects or 8 folders, with "8 of N folders; type a name to narrow them" |
+| Completions | rows on the surface itself under the line, no card: the source's 16 px glyph (a comment `code`, a failing test `error--outline`, an issue `chat`, a project `folder`), a `body-compact-01` title, then one trailing cell: a place in `code-01` or words in `label-01`, `$text-helper` (`$text-secondary` on the hovered and the pointed row), and a key; hover `$background-hover`; the pointed one `$background-selected` with the 3 px `$border-interactive` inner edge; a `label-01` group label | 40 px rows hanging 16 px past the column; they never scroll by themselves (one scroll owner per region): at most 3 goals, 5 recent projects or 8 folders, with "8 of N folders; type a name to narrow them" |
 
 The column is 44 rem (704 px) at most, centred, its top `clamp(32px, 20vh, 256px)` below the header, on
 `$background`; on a phone it is the page's width with the 16 px gutter. The field never moves when completions come
 and go; measured at 1440 × 900 the block's centre sits at 43.5 % of the surface with a project's 3 goals, 42.3 % with
 5 recent projects, 55.6 % with 8 folders and the hint, 32.9 % with no list. Measured (left edges, CSS px): question,
-field, line and the completions' block share the outer edge (368 at 1440, 160 at 1024, 16 at 390, where the column is
-358 wide). Everything inside the field and the list sits on its inner edge, 16 px in, as Carbon's menus sit inside their
-field: the placeholder, the list's label and the rows' glyphs (384, 176, 32; measured 0 px apart); a row's title 44 px
-in (16 + 16 px glyph + 12). No word breaks across lines in any state.
+everything outside the field shares one edge: the question, the field's edge, the line, the list's label and the rows'
+glyphs (368 at 1440, 160 at 1024, 16 at 390, where the column is 358 wide; measured 0 px apart). Rows hang: their
+highlight reaches 16 px past the column on both sides, so their glyph and text stay on the edge and their places end
+on the field's right edge. Inside the field (and inside a panel such as the model's explanation) text sits 16 px in.
+A row's title is 28 px in (16 px glyph + 12). No word breaks across lines in any state.
 
 With no project open, the focused empty prompt lists the five most recent projects as completions (not in Start:
 Projects, whose list is right under it), and it reads what is typed (`Asked.read`): `@` and a name narrows the recent

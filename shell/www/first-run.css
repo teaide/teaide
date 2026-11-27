@@ -59,7 +59,9 @@
 
 /* What the field completes to: rows on the surface itself, no card; the chosen one on $background-selected with the 3 px
    inner edge of section 7. Suggestions for an empty field show only while the prompt has the focus. */
-.sp-completions { display: grid; align-content: start; margin-block-start: var(--cds-spacing-04); animation: sp-fade 110ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+/* Rows hang: their label and glyphs sit on the column's edge with the question, the field and the line, and their
+   highlight reaches 16 px past it. Inside the field (and inside a panel) text sits 16 px in. */
+.sp-completions { display: grid; align-content: start; margin: var(--cds-spacing-04) calc(-1 * var(--cds-spacing-05)) 0; animation: sp-fade 110ms cubic-bezier(0, 0, 0.38, 0.9) both; }
 .sp:not(:focus-within) .sp-completions--on-focus, .sp:has(.fr-explain) .sp-completions--on-focus { display: none; }
 .sp-announce { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 .sp-group + .sp-group { margin-block-start: var(--cds-spacing-03); }
@@ -142,7 +144,7 @@
 }
 
 /* The recent projects under the prompt: 48 px rows whose facts line up in fixed tracks. */
-.hm-projects { container: home / inline-size; display: grid; animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.hm-projects { container: home / inline-size; display: grid; margin-inline: calc(-1 * var(--cds-spacing-05)); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
 .hm-group-label, .hm-side-label { margin: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-03); color: var(--cds-text-helper); }
 .hm-rows { display: grid; }
 .hm-row, .hm-side-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); box-sizing: border-box; }
@@ -230,9 +232,9 @@
 /* The setup under the start prompt: what stands between the project and its agents, one step per row, each with its state
    in an icon and words and its one action in a fixed track; then the repository's suggestions. */
 .fr-setup { box-sizing: border-box; display: grid; gap: var(--cds-spacing-05); color: var(--cds-text-primary); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
-.fr-setup-title { margin: 0; padding-inline: var(--cds-spacing-05); color: var(--cds-text-secondary); }
+.fr-setup-title { margin: 0; color: var(--cds-text-secondary); }
 .fr-steps { list-style: none; margin: 0; padding: 0; display: grid; border-block: 1px solid var(--cds-border-subtle-01); }
-.fr-step { display: grid; grid-template-columns: 1rem minmax(0, 1fr) 11rem; column-gap: var(--cds-spacing-05); align-items: start; padding: var(--cds-spacing-05); }
+.fr-step { display: grid; grid-template-columns: 1rem minmax(0, 1fr) 11rem; column-gap: var(--cds-spacing-05); align-items: start; padding-block: var(--cds-spacing-05); }
 .fr-step + .fr-step { border-block-start: 1px solid var(--cds-border-subtle-01); }
 .fr-step-icon { inline-size: 1rem; block-size: 1rem; margin-block-start: 1px; fill: var(--cds-icon-secondary); color: var(--cds-icon-secondary); }
 .fr-step--done .fr-step-icon { fill: var(--cds-support-success); color: var(--cds-support-success); }
@@ -244,7 +246,7 @@
 .fr-step-action cds-button { inline-size: 100%; }
 .fr-step-action cds-button::part(button) { inline-size: 100%; max-inline-size: none; }
 .fr-step-below { grid-column: 2 / -1; margin-block-start: var(--cds-spacing-05); }
-.fr-setup .fr-suggestions { margin: 0; }
+.fr-setup .fr-suggestions { margin: 0 calc(-1 * var(--cds-spacing-05)); }
 @container welcome (max-width: 36rem) {
   .fr-step { grid-template-columns: 1rem minmax(0, 1fr); row-gap: var(--cds-spacing-04); }
   .fr-step-action { grid-column: 2; justify-self: start; }
