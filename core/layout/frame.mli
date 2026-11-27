@@ -39,9 +39,9 @@ type pinned = { pin : pin; size : size }
 (** A group of live tiles on a start screen: its name and its tiles in order. *)
 type group = { name : string; tiles : pinned list }
 
-(** The centre: documents opened the first time, a tiling of views and documents over workspaces, or a start screen of
-    groups of live tiles. *)
-type center = Documents of ref_ list | Tiles of space list | Start of group list
+(** The centre: documents opened the first time, documents with a view filling the centre while none is open (a start
+    surface), a tiling of views and documents over workspaces, or a start screen of groups of live tiles. *)
+type center = Documents of ref_ list | Welcome of string | Tiles of space list | Start of group list
 
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : center }
 

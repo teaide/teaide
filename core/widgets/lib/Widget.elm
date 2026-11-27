@@ -54,6 +54,9 @@ module Widget exposing
     , columns
     , comboBox
     , composer
+    , prompt
+    , projects
+    , setup
     , changed
     , controlledToggle
     , copy
@@ -611,6 +614,12 @@ type Widget msg
     | Ruling Ruling
       -- The shell's goal composer: context, mentions, Goal or Ask, send.
     | Composer String
+      -- The shell's start prompt: one wide field to begin with (a goal in a project; a project, a folder, a git URL or user@host with none open), and under it one quiet line.
+    | Prompt String
+      -- The shell's recent projects on this machine, by last activity, each with its branch and what waits there.
+    | Projects
+      -- The shell's setup: before a project's first goal its repository, model and first goal; with no project open, the ways to start and the machines.
+    | Setup
       -- A ghost icon-only button with a tooltip.
     | IconButton { icon : Icon, label : String, run : Action msg }
       -- A ghost text button that runs an action.
@@ -1549,6 +1558,21 @@ ruling decision =
 composer : String -> Widget msg
 composer placeholder =
     Composer placeholder
+
+
+prompt : String -> Widget msg
+prompt placeholder =
+    Prompt placeholder
+
+
+projects : Widget msg
+projects =
+    Projects
+
+
+setup : Widget msg
+setup =
+    Setup
 
 
 iconButton : Icon -> String -> Action msg -> Widget msg
