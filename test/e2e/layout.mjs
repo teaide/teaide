@@ -451,8 +451,8 @@ if (chrome.tiled && !mobile) {
   await page.locator('.wb-layer [data-surface="view:agent"] .wb-composer-field').click();
   await page.keyboard.type(demo.goal);
   await page.keyboard.press("Enter");
-  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling'), null, demo.wait * 3)) await examine("tiled-agents-question");
-  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling').first();
+  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling:not([data-ruling^="Stop"])'), null, demo.wait * 3)) await examine("tiled-agents-question");
+  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling:not([data-ruling^="Stop"])').first();
   if (await ruling.count()) await ruling.click();
   if (await settled(() => [...document.querySelectorAll(".wb-tiles .wb-tile")].some((tile) => /^tab:doc:review:/.test(tile.dataset.tile)), null, demo.wait * 6)) {
     await settled(() => !!document.querySelector(".wb-layer .wb-review-file x-diff .cm-content"), null, 10000);
@@ -529,8 +529,8 @@ if (chrome.tiles && !mobile) {
   await page.locator('.wb-layer [data-surface="view:agent"] .wb-composer-field').click();
   await page.keyboard.type(demo.goal);
   await page.keyboard.press("Enter");
-  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling'), null, demo.wait * 3)) await examine("tiles-agents-question");
-  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling').first();
+  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling:not([data-ruling^="Stop"])'), null, demo.wait * 3)) await examine("tiles-agents-question");
+  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling:not([data-ruling^="Stop"])').first();
   if (await ruling.count()) await ruling.click();
   await home();
   await page.waitForTimeout(2000);
@@ -590,8 +590,8 @@ if (chrome.packed && !mobile) {
   await page.locator(".wb-composer-field").click();
   await page.keyboard.type(demo.goal);
   await page.keyboard.press("Enter");
-  if (await settled(() => !!document.querySelector('.wb-view[data-view="agent"] .wb-ruling'), null, demo.wait * 3)) await examine("pack-question");
-  const ruling = page.locator('.wb-view[data-view="agent"] .wb-ruling').first();
+  if (await settled(() => !!document.querySelector('.wb-view[data-view="agent"] .wb-ruling:not([data-ruling^="Stop"])'), null, demo.wait * 3)) await examine("pack-question");
+  const ruling = page.locator('.wb-view[data-view="agent"] .wb-ruling:not([data-ruling^="Stop"])').first();
   if (await ruling.count()) await ruling.click();
   const review = page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" });
   if (await review.first().waitFor({ timeout: demo.wait * 6 }).then(() => true, () => false)) {
