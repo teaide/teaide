@@ -14,10 +14,7 @@ type t = private { path : string; name : string; branch : branch; activity : act
 
 val make : path:string -> branch:branch -> activity:activity -> t
 
-(** Reads a folder: its [.git] (a folder, or a file naming the linked worktree's) and the mtime of [.teaide/log/events.jsonl]. *)
 val read : string -> t
-
-(** Most recently active first, then folders never opened by TeaIDE; ties by path. The result does not depend on the order of the input. *)
 val order : t list -> t list
 
 val branch_to_json : branch -> Yojson.Safe.t

@@ -11,5 +11,4 @@ val hosts : t -> string
 val logs : t -> string
 val bundles : t -> string
 
-(** The folder the launcher's core runs in, when TeaIDE starts with no project: private, and with no integrations to start. *)
 val launcher : t -> string
