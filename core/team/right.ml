@@ -27,7 +27,7 @@ let needed : Protocol.command -> t = function
       View
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ -> Comment
   | Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _ -> Ask
-  | Input_submit _ | File_save _ | Widget_create _ | Widget_create_from_bus _ -> Start_goal
+  | Input_submit _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _ -> Start_goal
   | Decision_answer _ | Goal_stop _ | Agent_stop _ | Tool_call _ | Merge_resolve _ | File_external _ -> Steer
   | Diff_accept _ | Diff_return _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
   | Consent_answer _ -> Answer_consent

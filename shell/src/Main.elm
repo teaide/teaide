@@ -108,7 +108,16 @@ type alias Rulings =
     , consents : Dict String Board.Consent
     , conflicts : Dict String Board.Conflict
     , pulls : Dict String Board.Pull
+    , goals : List Board.Goal
     }
+
+
+{-| How much a goal its budget stopped goes on with: half again, twice its budget, or a number the person types.
+-}
+type Raise
+    = HalfAgain
+    | Twice
+    | Typed String
 
 
 type Restoring
@@ -126,6 +135,7 @@ type Overlay
     | Prompting { items : List Composer.Item, text : String }
     | Renaming { id : String, title : String }
     | Deleting Threads.Row
+    | Raising { goal : Protocol.GoalId, spent : Int, budget : Int, raise : Raise }
     | Phones Devices.Offer
 
 
@@ -381,6 +391,8 @@ type Msg
     | RenameDrafted String
     | Renamed
     | DeleteConfirmed Threads.Row
+    | Raised Raise
+    | RaiseConfirmed
     | Heard Phone.Heard
     | FromPhone Phone.Msg
     | FromMobile Mobile.Msg
@@ -1821,6 +1833,23 @@ update msg model =
         DeleteConfirmed row ->
             ( { model | overlay = Bare }, feed (ConversationSet { conversation = ConversationId row.id, setting = SetDeleted }) )
 
+        Raised raise ->
+            case model.overlay of
+                Raising raising ->
+                    ( { model | overlay = Raising { raising | raise = raise } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        RaiseConfirmed ->
+            case model.overlay of
+                Raising raising ->
+                    Maybe.withDefault ( model, Cmd.none )
+                        (Maybe.map (\budget -> ( { model | overlay = Bare }, send (GoalContinue { goal = raising.goal, budget = budget }) )) (raisedTo raising raising.raise))
+
+                _ ->
+                    ( model, Cmd.none )
+
         Pinned pinning ->
             let
                 ( pins, command ) =
@@ -1981,6 +2010,14 @@ update msg model =
 
                 Widget.AcceptPull pull ->
                     update (AcceptPull (Protocol.PullId pull)) model
+
+                Widget.Continue goal ->
+                    ( Maybe.withDefault model
+                        (Maybe.map (\spent -> { model | overlay = Raising { goal = spent.goal, spent = spent.spent, budget = spent.budget, raise = HalfAgain } })
+                            (spentGoal (rulings model.board) goal)
+                        )
+                    , Cmd.none
+                    )
 
                 Widget.ReturnPull pull ->
                     update
@@ -2291,6 +2328,9 @@ update msg model =
 
         FromBoard (Agents.StoppedGoal goal) ->
             ( model, send (GoalStop { goal = goal }) )
+
+        FromBoard (Agents.RaisedGoal goal) ->
+            update (Ruled (Widget.Continue (Protocol.goalIdToString goal))) model
 
         FromBoard Agents.ShowedThreads ->
             perform ShowThreads model
@@ -2981,7 +3021,79 @@ rearranged layout changes model =
 
 rulings : Board -> Rulings
 rulings board =
-    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls }
+    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals }
+
+
+spentGoal : Rulings -> String -> Maybe { goal : Protocol.GoalId, spent : Int, budget : Int }
+spentGoal pending goal =
+    List.head
+        (List.filterMap
+            (\found ->
+                case ( Protocol.goalIdToString found.id == goal, found.course ) of
+                    ( True, Board.Ended _ (Protocol.OverBudget over) ) ->
+                        Just { goal = found.id, spent = over.spent, budget = over.budget }
+
+                    _ ->
+                        Nothing
+            )
+            pending.goals
+        )
+
+
+raisedTo : { a | spent : Int, budget : Int } -> Raise -> Maybe Int
+raisedTo goal raise =
+    let
+        above tokens =
+            if tokens > goal.spent then
+                Just tokens
+
+            else
+                Nothing
+    in
+    case raise of
+        HalfAgain ->
+            above (goal.budget + goal.budget // 2)
+
+        Twice ->
+            above (goal.budget * 2)
+
+        Typed text ->
+            let
+                cleaned =
+                    String.toLower (String.filter (\c -> c /= ' ' && c /= ',' && c /= '_') text)
+
+                scaled suffix factor =
+                    if String.endsWith suffix cleaned then
+                        Maybe.map (\number -> round (number * factor)) (String.toFloat (String.dropRight 1 cleaned))
+
+                    else
+                        Nothing
+            in
+            Maybe.andThen above
+                (List.head
+                    (List.filterMap identity
+                        [ scaled "k" 1000, scaled "m" 1000000, String.toInt cleaned ]
+                    )
+                )
+
+
+tokensShort : Int -> String
+tokensShort count =
+    if count >= 1000000 then
+        String.fromInt (count // 1000000)
+            ++ (if modBy 1000000 count >= 100000 then
+                    "." ++ String.fromInt (modBy 10 (count // 100000))
+
+                else
+                    ""
+               )
+            ++ "M"
+
+    else if count >= 1000 then
+        String.fromInt (count // 1000) ++ "k"
+
+    else
+        String.fromInt count
 
 
 composing : Composition -> Composing
@@ -3353,6 +3465,9 @@ ruling pending decision =
 
                 _ ->
                     Html.text ""
+
+        Widget.Continue goal ->
+            Maybe.withDefault (Html.text "") (Maybe.map (\_ -> pressed "primary" "Raise budget and continue") (spentGoal pending goal))
 
 
 packView : Model -> String -> Html Msg -> List (Html Msg)
@@ -4592,6 +4707,18 @@ problemText problem =
         Protocol.GoalNotRunning _ ->
             "This goal is not running."
 
+        Protocol.GoalNotFound _ ->
+            "There is no such goal in the log."
+
+        Protocol.GoalStillRunning _ ->
+            "This goal is still running; its budget can be raised once it stops."
+
+        Protocol.GoalNotSpent _ ->
+            "Only a goal its token budget stopped can go on with a larger one."
+
+        Protocol.BudgetBelowSpent p ->
+            "The new budget must be above the " ++ String.fromInt p.spent ++ " tokens the goal spent."
+
         Protocol.AgentNotRunning _ ->
             "This agent is not running."
 
@@ -5518,6 +5645,9 @@ view model =
                             ]
                         ]
 
+                    Raising raising ->
+                        raiseModal raising
+
                     Deleting row ->
                         [ Html.node "cds-modal"
                             [ id "thread-delete", class "modal", attribute "open" "", attribute "size" "sm", attribute "danger" "", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
@@ -6256,3 +6386,131 @@ drawn drawing scope hosted =
 
                 _ ->
                     Notification { kind = Widget.Error, title = "The widget stopped", subtitle = failureText failure }
+
+
+raiseModal : { goal : Protocol.GoalId, spent : Int, budget : Int, raise : Raise } -> List (Html Msg)
+raiseModal raising =
+    let
+        choice raise =
+            case raise of
+                HalfAgain ->
+                    "half"
+
+                Twice ->
+                    "twice"
+
+                Typed _ ->
+                    "typed"
+
+        option raise label =
+            Html.node "cds-radio-button"
+                [ attribute "value" (choice raise)
+                , attribute "label-text" label
+                , property "checked" (Encode.bool (choice raise == choice raising.raise))
+                ]
+                []
+
+        offered raise label =
+            Maybe.map (\tokens -> option raise (label ++ " · " ++ tokensShort tokens ++ " tokens")) (raisedTo raising raise)
+
+        typed =
+            case raising.raise of
+                Typed text ->
+                    text
+
+                _ ->
+                    ""
+
+        target =
+            raisedTo raising raising.raise
+    in
+    [ Html.node "cds-modal"
+        [ id "goal-raise", class "modal", attribute "open" "", attribute "size" "sm", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
+        [ Html.node "cds-modal-header"
+            []
+            [ Html.node "cds-modal-close-button" [] []
+            , Html.node "cds-modal-label" [] [ Html.text ("Goal " ++ Protocol.goalIdToString raising.goal) ]
+            , Html.node "cds-modal-heading" [] [ Html.text "Raise the budget and continue" ]
+            ]
+        , Html.node "cds-modal-body"
+            []
+            [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                [ Html.p [ class "cds--type-body-01" ]
+                    [ Html.text
+                        ("It spent "
+                            ++ tokensShort raising.spent
+                            ++ " of its "
+                            ++ tokensShort raising.budget
+                            ++ " tokens. The agents the budget stopped go on where they stopped, with their work and their conversation. The new budget is for this goal only; .teaide/agents.json stays as it is."
+                        )
+                    ]
+                , Html.node "cds-radio-button-group"
+                    [ attribute "legend-text" "New budget"
+                    , attribute "name" "goal-raise"
+                    , attribute "orientation" "vertical"
+                    , attribute "value" (choice raising.raise)
+                    , Html.Events.on "cds-radio-button-group-changed"
+                        (Decode.at [ "detail", "value" ] Decode.string
+                            |> Decode.map
+                                (\value ->
+                                    Raised
+                                        (case value of
+                                            "half" ->
+                                                HalfAgain
+
+                                            "twice" ->
+                                                Twice
+
+                                            _ ->
+                                                Typed typed
+                                        )
+                                )
+                        )
+                    ]
+                    (List.filterMap identity
+                        [ offered HalfAgain "+50%"
+                        , offered Twice "×2"
+                        , Just (option (Typed typed) "Another amount")
+                        ]
+                    )
+                , case raising.raise of
+                    Typed text ->
+                        Html.node "cds-text-input"
+                            ([ id "goal-raise-tokens"
+                             , attribute "label" "Tokens"
+                             , attribute "placeholder" ("More than " ++ tokensShort raising.spent ++ ", such as " ++ tokensShort (raising.budget * 3) ++ " or 1.5M")
+                             , attribute "size" "md"
+                             , property "value" (Encode.string text)
+                             , Html.Events.on "input" (Decode.map (Raised << Typed) (Decode.at [ "target", "value" ] Decode.string))
+                             ]
+                                ++ (case ( String.isEmpty (String.trim text), target ) of
+                                        ( False, Nothing ) ->
+                                            [ attribute "invalid" "", attribute "invalid-text" ("Give more than the " ++ tokensShort raising.spent ++ " tokens it spent, such as " ++ tokensShort (raising.budget * 2) ++ ".") ]
+
+                                        _ ->
+                                            []
+                                   )
+                            )
+                            []
+
+                    _ ->
+                        Html.text ""
+                ]
+            ]
+        , Html.node "cds-modal-footer"
+            []
+            [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (Pressing Leave) ] [ Html.text "Cancel" ]
+            , Html.node "cds-modal-footer-button"
+                ([ attribute "kind" "primary", id "goal-raise-confirm", Html.Events.onClick RaiseConfirmed ]
+                    ++ (case target of
+                            Just _ ->
+                                []
+
+                            Nothing ->
+                                [ attribute "disabled" "" ]
+                       )
+                )
+                [ Html.text (Maybe.withDefault "Continue" (Maybe.map (\tokens -> "Continue with " ++ tokensShort tokens) target)) ]
+            ]
+        ]
+    ]

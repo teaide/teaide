@@ -72,11 +72,33 @@ view model =
                     List.filter (\agent -> agent.goal == goal.id) model.agents
 
                 compact count =
-                    if count >= 1000 then
+                    if count >= 1000000 then
+                        String.fromInt (count // 1000000) ++ "." ++ String.fromInt (modBy 10 (count // 100000)) ++ "M"
+
+                    else if count >= 100000 then
+                        String.fromInt (count // 1000) ++ "k"
+
+                    else if count >= 1000 then
                         String.fromInt (count // 1000) ++ "." ++ String.fromInt (modBy 10 (count // 100)) ++ "k"
 
                     else
                         String.fromInt count
+
+                standing =
+                    if goal.ended == "over-budget" then
+                        Widget.callout Widget.Warning
+                            ("Stopped: the " ++ compact goal.budget ++ " token budget is spent")
+                            [ Widget.text ("It spent " ++ compact goal.tokens ++ " tokens. Its agents stopped where they were; raise the budget and they go on with their work and their conversation.")
+                            , Widget.line [ Widget.ruling (Widget.Continue goal.id), Widget.act (Open (File ".teaide/agents.json")) "Open .teaide/agents.json" ]
+                            ]
+
+                    else if String.isEmpty goal.ended && goal.budget > 0 && goal.tokens * 5 >= goal.budget * 4 then
+                        Widget.callout Widget.Info
+                            (String.fromInt (goal.tokens * 100 // goal.budget) ++ "% of the budget is spent")
+                            [ Widget.text ("It spent " ++ compact goal.tokens ++ " of " ++ compact goal.budget ++ " tokens. At the budget its agents stop, and you can raise it to let them go on.") ]
+
+                    else
+                        Widget.none
 
                 waitingFor agent =
                     List.filter (\decision -> decision.agent == agent.id) model.decisions
@@ -251,6 +273,7 @@ view model =
                       else
                         Widget.none
                     ]
+                , standing
                 , Widget.column (List.map row mine)
                 , Widget.choice "IdeAgents/agent" (Maybe.withDefault "" (Maybe.map .id chosen)) (List.map (\agent -> ( agent.id, thread agent )) mine)
                 ]

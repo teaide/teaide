@@ -52,7 +52,7 @@ type alias Agent =
 type Course
     = Written
     | Launched { budget : Int, branch : String, model : String }
-    | Ended { budget : Int, branch : String } GoalEnding
+    | Ended { budget : Int, branch : String, model : String } GoalEnding
 
 
 type alias Goal =
@@ -229,10 +229,41 @@ settle body board =
                         | course =
                             case g.course of
                                 Launched launched ->
-                                    Ended { budget = launched.budget, branch = launched.branch } ended.ending
+                                    Ended { budget = launched.budget, branch = launched.branch, model = launched.model } ended.ending
 
                                 _ ->
-                                    Ended { budget = 0, branch = "" } ended.ending
+                                    Ended { budget = 0, branch = "", model = "" } ended.ending
+                    }
+                )
+
+        GoalBudgetRaised raised ->
+            goalOf raised.goal
+                (\g ->
+                    { g
+                        | course =
+                            case g.course of
+                                Ended ended _ ->
+                                    Launched { budget = raised.budget, branch = ended.branch, model = ended.model }
+
+                                Launched launched ->
+                                    Launched { launched | budget = raised.budget }
+
+                                Written ->
+                                    Written
+                    }
+                )
+
+        AgentResumed resumed ->
+            agent resumed.agent
+                (\a ->
+                    { a
+                        | phase =
+                            case List.reverse a.steps of
+                                last :: _ ->
+                                    Working { step = List.length a.steps, doing = last }
+
+                                [] ->
+                                    Spawned
                     }
                 )
 

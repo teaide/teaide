@@ -78,6 +78,16 @@ let fold events =
         { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = "" } ] }
     | Goal_launched { goal = Goal_id id; budget; branch; _ } ->
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; branch } else g) folded.goals }
+    | Goal_budget_raised { goal = Goal_id id; budget; _ } ->
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; ended = "" } else g) folded.goals }
+    | Agent_resumed { agent = Agent_id key as id; _ } ->
+        let steps = Option.fold ~none:[] ~some:(fun (t : trail) -> t.steps) (List.find_opt (fun (t : trail) -> t.agent = key) folded.trails) in
+        agent id (fun a ->
+            {
+              a with
+              phase =
+                Option.fold ~none:Spawned ~some:(fun doing -> Working { step = List.length steps; doing }) (List.nth_opt steps 0);
+            })
     | Goal_ended { goal = Goal_id id; ending } ->
         let ended =
           match ending with

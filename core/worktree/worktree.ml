@@ -56,6 +56,21 @@ let branched t ~name =
   let directory = Filename.concat (Filename.dirname t.directory) name and branch = "teaide/" ^ name in
   Lwt_result.map (fun _ -> { directory; branch }) (succeeded ~cwd:t.directory [ "worktree"; "add"; "-b"; branch; directory; t.branch ])
 
+let reopened ~project ~name =
+  let open Lwt_result.Syntax in
+  let* top =
+    Lwt.map
+      (function 0, out, _ -> Ok out | _ -> Error (`Worktree (Not_a_repository project)))
+      (git ~cwd:project [ "rev-parse"; "--show-toplevel" ])
+  in
+  let directory = List.fold_left Filename.concat top [ ".teaide"; "worktrees"; name ] and branch = "teaide/" ^ name in
+  match Sys.file_exists (Filename.concat directory ".git") with
+  | true -> Lwt.return_ok { directory; branch }
+  | false ->
+      let* _ = succeeded ~cwd:top [ "worktree"; "prune" ] in
+      let+ _ = succeeded ~cwd:top [ "worktree"; "add"; directory; branch ] in
+      { directory; branch }
+
 let directory t = t.directory
 let branch t = t.branch
 

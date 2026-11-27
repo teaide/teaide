@@ -1374,6 +1374,10 @@ type Problem
     | ConflictNotFound { diff : DiffId }
     | ConflictSettled { diff : DiffId }
     | GoalNotRunning { goal : GoalId }
+    | GoalNotFound { goal : GoalId }
+    | GoalStillRunning { goal : GoalId }
+    | GoalNotSpent { goal : GoalId }
+    | BudgetBelowSpent { goal : GoalId, spent : Int, budget : Int }
     | AgentNotRunning { agent : AgentId }
     | ConversationNotFound { conversation : ConversationId }
     | ConversationGone { conversation : ConversationId }
@@ -1722,6 +1726,28 @@ problemDecoder =
                         Decode.map
                             (\goal -> GoalNotRunning { goal = goal })
                             (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "goal_not_found" ->
+                        Decode.map
+                            (\goal -> GoalNotFound { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "goal_still_running" ->
+                        Decode.map
+                            (\goal -> GoalStillRunning { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "goal_not_spent" ->
+                        Decode.map
+                            (\goal -> GoalNotSpent { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "budget_below_spent" ->
+                        Decode.map3
+                            (\goal spent budget -> BudgetBelowSpent { goal = goal, spent = spent, budget = budget })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            (Decode.field "spent" Decode.int)
+                            (Decode.field "budget" Decode.int)
 
                     "agent_not_running" ->
                         Decode.map
@@ -3577,6 +3603,8 @@ type Body
     | GoalEnded { goal : GoalId, ending : GoalEnding }
     | AgentTouched { agent : AgentId, read : List String, changed : List String }
     | AgentStopped { agent : AgentId, cause : StopCause }
+    | GoalBudgetRaised { goal : GoalId, previous : Int, budget : Int, by : String }
+    | AgentResumed { agent : AgentId, replayed : Int }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
     | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall }
     | ConsentAnswered { consent : ConsentId, grant : Grant }
@@ -3655,6 +3683,7 @@ type Command
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
     | GoalStop { goal : GoalId }
+    | GoalContinue { goal : GoalId, budget : Int }
     | AgentStop { agent : AgentId }
     | ConsentAnswer { consent : ConsentId, grant : String }
     | MergeResolve { diff : DiffId, side : String }
@@ -3858,6 +3887,18 @@ bodyDecoder kind =
                 (\agent cause -> AgentStopped { agent = agent, cause = cause })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "cause" stopCauseDecoder)
+        "goal.budget_raised" ->
+            Decode.map4
+                (\goal previous budget by -> GoalBudgetRaised { goal = goal, previous = previous, budget = budget, by = by })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "previous" Decode.int)
+                (Decode.field "budget" Decode.int)
+                (Decode.field "by" Decode.string)
+        "agent.resumed" ->
+            Decode.map2
+                (\agent replayed -> AgentResumed { agent = agent, replayed = replayed })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "replayed" Decode.int)
         "agent.faulted" ->
             Decode.map2
                 (\agent fault -> AgentFaulted { agent = agent, fault = fault })
@@ -4400,6 +4441,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "goal.stop" )
                 , ( "payload", Encode.object [ ( "goal", Encode.string (goalIdToString payload.goal) ) ] )
+                ]
+        GoalContinue payload ->
+            Encode.object
+                [ ( "kind", Encode.string "goal.continue" )
+                , ( "payload", Encode.object [ ( "goal", Encode.string (goalIdToString payload.goal) ), ( "budget", Encode.int payload.budget ) ] )
                 ]
         AgentStop payload ->
             Encode.object

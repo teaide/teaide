@@ -217,6 +217,11 @@ let () =
               goal_stop =
                 (fun ~goal ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_goal agents goal));
+              goal_continue =
+                (fun ~goal ~budget ~reply ->
+                  Result.fold ~ok:Lwt.return
+                    ~error:(fun problem -> reply (Protocol.Problem { problem }))
+                    (Agents.continue_goal agents ~by:(Collab.Person.Name.to_string (Collab.Relay.owner collab).name) goal ~budget));
               agent_stop =
                 (fun ~agent ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_agent agents agent));
