@@ -136,11 +136,57 @@ view model =
                         Bus.Stopped ->
                             Widget.SkippedIcon
 
+                activity agent =
+                    if agent.state == Bus.Running || agent.state == Bus.Queued then
+                        String.join " · "
+                            (List.filter (not << String.isEmpty)
+                                [ case agent.reading of
+                                    first :: rest ->
+                                        "Reading "
+                                            ++ first
+                                            ++ (if List.isEmpty rest then
+                                                    ""
+
+                                                else
+                                                    " and " ++ String.fromInt (List.length rest) ++ " more"
+                                               )
+
+                                    [] ->
+                                        agent.doing
+                                , if agent.turns > 0 then
+                                    "turn " ++ String.fromInt (agent.turns + 1)
+
+                                  else
+                                    ""
+                                ]
+                            )
+
+                    else
+                        ""
+
+                live agent =
+                    if agent.state == Bus.Running || agent.state == Bus.Queued then
+                        Widget.since
+                            (let
+                                said =
+                                    activity agent
+                             in
+                             if String.isEmpty said then
+                                "Starting"
+
+                             else
+                                said
+                            )
+                            agent.since
+
+                    else
+                        Widget.none
+
                 row agent =
                     Widget.row
                         { icon = Just (stateIcon agent.state)
                         , title = agent.title
-                        , detail = ""
+                        , detail = activity agent
                         , meta =
                             Maybe.withDefault (compact agent.tokens)
                                 (Maybe.map
@@ -214,7 +260,7 @@ view model =
                                         ]
                     in
                     Widget.column
-                        ([ Widget.label agent.title ]
+                        ([ Widget.label agent.title, live agent ]
                             ++ (if List.isEmpty rules then
                                     []
 

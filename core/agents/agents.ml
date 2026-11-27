@@ -743,10 +743,11 @@ let launch t ~model ~settings ~context ~goal ~text ~opening =
           Telemetry.Span.lwt Entry "agents.goal" [ ("teaide.goal", `String goal_key) ] @@ fun _ ->
           let* () = Integration.Hub.connected t.hub in
           match opening with
-          | `Fresh (Route.Workspace { place; surface = Widget }) ->
+          | `Fresh (Route.Workspace { place; surface = Widget }) -> (
               append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
-              Option.fold ~none:(ended (No_work { reason = "The goal says nothing to make." })) ~some:(widget ~place)
-                (Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text)
+              match Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text with
+              | Some task -> widget ~place task
+              | None -> ended (No_work { reason = "The goal says nothing to make." }))
           | `Fresh (Route.Workspace { surface = Layer; _ } | Project | Unclear) | `Raised _ -> (
               let* opened =
                 match opening with
@@ -908,8 +909,9 @@ let launch t ~model ~settings ~context ~goal ~text ~opening =
                         match choice with
                         | `Chose chosen when chosen = teaide ->
                             routed (Workspace { place = Personal; surface = Widget }) Person;
-                            Option.fold ~none:(ended (No_work { reason = "The goal says nothing to make." })) ~some:(widget ~place:Personal)
-                              (Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text)
+                            (match Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text with
+                            | Some task -> widget ~place:Personal task
+                            | None -> ended (No_work { reason = "The goal says nothing to make." }))
                         | `Chose _ ->
                             routed Project Person;
                             let* outcome =
@@ -922,9 +924,10 @@ let launch t ~model ~settings ~context ~goal ~text ~opening =
                         parted planner (List.map (fun task -> Course.Unstarted task) (Plan.tasks plan))
                   in
                   match opening with
-                  | `Fresh (Route.Workspace { surface = Layer; _ }) ->
-                      Option.fold ~none:(ended (No_work { reason = "The goal says nothing to change." })) ~some:layered
-                        (Plan.Task.make ~title:"Change to your TeaIDE" ~brief:text)
+                  | `Fresh (Route.Workspace { surface = Layer; _ }) -> (
+                      match Plan.Task.make ~title:"Change to your TeaIDE" ~brief:text with
+                      | Some task -> layered task
+                      | None -> ended (No_work { reason = "The goal says nothing to change." }))
                   | `Fresh _ | `Raised { Course.from = { plan = Unplanned None; _ }; _ } ->
                       let* outcome =
                         planning

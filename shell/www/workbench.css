@@ -415,3 +415,8 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
   .wb-tiled [data-status="focused"] { display: none; }
   .wb-tiled .wb-status-trailing:has(.wb-status-message) > :is([data-status="branch"], [data-status="commands"], [data-status="problems"]) { display: none; }
 }
+
+/* A calm live line under a running agent: what it does, its turn, and how long; only the text changes. */
+.w-since { display: flex; min-width: 0; margin: 0; color: var(--cds-text-secondary); }
+.w-since-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-since-time { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }

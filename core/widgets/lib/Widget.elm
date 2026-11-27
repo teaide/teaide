@@ -57,6 +57,7 @@ module Widget exposing
     , changed
     , controlledToggle
     , copy
+    , since
     , dashboard
     , date
     , details
@@ -595,6 +596,8 @@ type Widget msg
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
       -- Carbon's copy button: puts the text on the clipboard.
     | Copy { label : String, text : String }
+      -- What something is doing now and since when (seconds of the core's clock); the shell keeps the time current.
+    | Since { text : String, since : Float }
       -- Markdown as GitHub writes it; raw HTML stays text and images show their alt text.
     | Markdown String
       -- A unified diff with review threads under their lines; a line number reports "LEFT:n" or "RIGHT:n".
@@ -975,6 +978,13 @@ replaceInFiles placeholder toMsg =
 copy : String -> String -> Widget msg
 copy name value =
     Copy { label = name, text = value }
+
+
+{-| A calm live line: what something is doing and how long it has been at it, such as "Reading doc/sql/ddl.md · turn 2 · 14 s". The time is the core's clock in seconds, as the Bus gives it; the shell counts on from it.
+-}
+since : String -> Float -> Widget msg
+since text moment =
+    Since { text = text, since = moment }
 
 
 pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg

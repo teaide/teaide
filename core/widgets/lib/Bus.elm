@@ -43,10 +43,10 @@ type State
     | Stopped
 
 
-{-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it ("" for a goal's planner or a goal's only agent).
+{-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last.
 -}
 type alias Agent =
-    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int }
+    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, since : Float, turns : Int, reading : List String }
 
 
 type Waiting
@@ -154,7 +154,7 @@ agents : Source (List Agent)
 agents =
     Source "agents"
         (Decode.list
-            (Decode.map8 (\id ( title, task ) goal parent state step doing tokens -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens })
+            (Decode.map8 (\id ( title, task ) goal parent state step doing ( tokens, since, ( turns, reading ) ) -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens, since = since, turns = turns, reading = reading })
                 (Decode.field "id" Decode.string)
                 (Decode.field "task" Decode.string
                     |> Decode.andThen (\task -> Decode.map (\title -> ( title, task )) (Decode.oneOf [ Decode.field "title" Decode.string, Decode.succeed task ]))
@@ -164,7 +164,14 @@ agents =
                 (Decode.field "state" state)
                 (Decode.field "step" Decode.int)
                 (Decode.field "doing" Decode.string)
-                (Decode.field "tokens" Decode.int)
+                (Decode.map3 (\tokens since turned -> ( tokens, since, turned ))
+                    (Decode.field "tokens" Decode.int)
+                    (Decode.oneOf [ Decode.field "since" Decode.float, Decode.succeed 0 ])
+                    (Decode.map2 Tuple.pair
+                        (Decode.oneOf [ Decode.field "turns" Decode.int, Decode.succeed 0 ])
+                        (Decode.oneOf [ Decode.field "reading" (Decode.list Decode.string), Decode.succeed [] ])
+                    )
+                )
             )
         )
         []

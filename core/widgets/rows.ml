@@ -9,6 +9,9 @@ type agent = {
   parent : string;  (** The agent that planned this one, or "" for a goal's planner. *)
   phase : phase;
   tokens : int;
+  since : float;  (** When it last started something: spawned, a step, a model turn, a resume. *)
+  turns : int;  (** The model turns it took. *)
+  reading : string list;  (** The files it read last. *)
 }
 
 (** Something an agent waits on the human for; a question carries its options. *)
@@ -96,6 +99,7 @@ let fold events =
         agent id (fun a ->
             {
               a with
+              since = event.ts;
               phase =
                 Option.fold ~none:Spawned ~some:(fun doing -> Working { step = List.length steps; doing }) (List.nth_opt steps 0);
             })
@@ -112,9 +116,9 @@ let fold events =
     | Agent_spawned { agent = Agent_id id; goal = Goal_id goal; task; parent; title } ->
         let parent = Option.fold ~none:"" ~some:(fun (Protocol.Agent_id parent) -> parent) parent in
         let title = Option.value ~default:(Plan.Task.title_of task) title in
-        { folded with agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0 } ] }
+        { folded with agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0; since = event.ts; turns = 0; reading = [] } ] }
     | Agent_step { agent = Agent_id key as id; step; description } ->
-        let working = agent id (fun a -> { a with phase = Working { step; doing = description } }) in
+        let working = agent id (fun a -> { a with phase = Working { step; doing = description }; since = event.ts; reading = [] }) in
         { working with trails = traced key (fun t -> { t with steps = description :: t.steps }) working.trails }
     | Agent_finished { agent = Agent_id key as id; summary } ->
         let finished = agent id (fun a -> { a with phase = Finished }) in
@@ -123,7 +127,8 @@ let fold events =
     | Agent_stopped { agent = Agent_id key as id; _ } ->
         let halted = agent id (fun a -> { a with phase = Halted }) in
         { halted with waiting = List.filter (fun (w : waiting) -> w.agent <> key) halted.waiting }
-    | Agent_touched { agent = Agent_id key; changed; _ } ->
+    | Agent_touched { agent = Agent_id key as id; changed; read } ->
+        let folded = match read with [] -> folded | _ :: _ -> agent id (fun a -> { a with reading = read }) in
         { folded with trails = traced key (fun t -> { t with changed = List.sort_uniq compare (t.changed @ changed) }) folded.trails }
     | Agent_ruled { agent = Agent_id key; rules } ->
         { folded with trails = traced key (fun t -> { t with rules = List.map (fun (rule : Protocol.rule_applied) -> rule.path) rules }) folded.trails }
@@ -142,7 +147,7 @@ let fold events =
         { folded with waiting = folded.waiting @ [ { key; agent; title = String.concat ", " files; kind = `Conflict } ]; staged = judged key Conflicted }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
     | Budget_tick { agent = id; input_tokens; output_tokens } ->
-        agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens })
+        agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; turns = a.turns + 1; since = event.ts })
     | Diff_staged { diff = Diff_id key; author; claim; hunks } ->
         let agent = match author with By_agent (Agent_id id) -> id | By_person -> "" in
         {
@@ -215,6 +220,9 @@ let sources events =
             ("step", `Int step);
             ("doing", `String doing);
             ("tokens", `Int a.tokens);
+            ("since", `Float a.since);
+            ("turns", `Int a.turns);
+            ("reading", strings a.reading);
           ])
       folded.agents
   in

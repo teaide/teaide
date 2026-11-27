@@ -79,6 +79,8 @@ let () =
           let cases =
             [
               (g113, "workspace widget");
+              ("давай сделаем виджет который создает в IDE прям змейку чтобы отвлечться поиграть", "workspace widget");
+              ("fix the bug in lib/sql.ml", "project");
               ("make a 2048 widget for the IDE", "workspace widget");
               ("сделай виджет 2048 для команды", "shared widget");
               ("add a cram test for the dialect parser", "project");

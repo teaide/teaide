@@ -168,6 +168,11 @@ const ask = async (text) => {
 const widgetGoal = await ask("make a 2048 widget for the IDE");
 const routedTo = await until(() => logged("goal.routed").find((event) => event.payload.goal === widgetGoal), 10000);
 check("a widget for the IDE routes to the person's TeaIDE by its words", routedTo?.payload.target.tag === "workspace" && routedTo?.payload.target.place.tag === "personal" && routedTo?.payload.by.tag === "hints", JSON.stringify(routedTo));
+check(
+  "the maker's row shows what it does and for how long",
+  await settled(() => [...document.querySelectorAll('.wb-view[data-view="agent"] .w-since')].some((line) => /Writing the widget|Building Game2048/.test(line.innerText) && /\d+ s/.test(line.innerText)), null, 30000),
+  await pane(),
+);
 const keep = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "Keep" });
 check("the maker builds it and asks whether to keep it", await keep.first().waitFor({ timeout: 60000 }).then(() => true, () => false), await pane());
 const spawnedFor = (goal) => logged("agent.spawned").filter((event) => event.payload.goal === goal);
@@ -178,6 +183,13 @@ check("kept, the agent says where the widget lives", !!(await until(() => logged
 check("the widget is in the person's TeaIDE folder", existsSync(join(process.env.TEAIDE_CONFIG, "widgets/Game2048.elm")));
 check("and not in the project", !existsSync(join(project, "widgets/Game2048.elm")) && touched() === "", touched());
 check("the widget goal ends done", !!(await until(() => logged("goal.ended").find((event) => event.payload.goal === widgetGoal && event.payload.ending.tag === "completed"), 10000)));
+const order = (kind, test) => events().find((event) => event.kind === kind && test(event))?.seq ?? Infinity;
+check(
+  "a widget goal ends once, after its maker finished, never as no work",
+  logged("goal.ended").filter((event) => event.payload.goal === widgetGoal).length === 1 &&
+    order("goal.ended", (event) => event.payload.goal === widgetGoal) > order("agent.finished", (event) => event.payload.agent === spawnedFor(widgetGoal)[0].payload.agent),
+  JSON.stringify(logged("goal.ended").filter((event) => event.payload.goal === widgetGoal)),
+);
 
 const databaseGoal = await ask("можешь сделать виджет чтобы можно было подключиться к локальной бд и видеть таблицы");
 check(

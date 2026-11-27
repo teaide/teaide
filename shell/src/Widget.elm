@@ -424,6 +424,7 @@ type Widget msg
     | FindInFiles { placeholder : String, onInput : String -> msg }
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
     | Copy { label : String, text : String }
+    | Since { text : String, since : Float }
     | Markdown { source : String, embeds : List ( String, Widget msg ) }
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
@@ -602,6 +603,9 @@ view widget =
                     Fits
 
                 Copy _ ->
+                    Fits
+
+                Since _ ->
                     Fits
 
                 ExternalLink _ ->
@@ -1802,6 +1806,12 @@ view widget =
         Copy copy ->
             Html.node "cds-copy-button" [ attribute "data-copy" copy.text, attribute "size" "sm", attribute "feedback" "Copied" ] [ Html.text copy.label ]
 
+        Since since ->
+            Html.p [ class "w-since cds--type-helper-text-01" ]
+                [ Html.span [ class "w-since-text" ] [ Html.text since.text ]
+                , Html.span [ class "w-since-time" ] [ Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat since.since) ] [] ]
+                ]
+
         Markdown markdown ->
             Markdown.view
                 (\name ->
@@ -2927,6 +2937,9 @@ decoded depth wiring path =
 
                     "Copy" ->
                         at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))
+
+                    "Since" ->
+                        at 1 (Decode.map2 (\label moment -> Since { text = label, since = moment }) (text "text") (Decode.field "since" Decode.float))
 
                     "Markdown" ->
                         Decode.map (\source -> Markdown { source = source, embeds = List.map (\name -> ( name, hooks.embedded wiring scoped name )) (Markdown.widgets source) }) (at 1 Decode.string)

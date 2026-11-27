@@ -1,4 +1,4 @@
-type turn = { reply : string; usage : Llm.usage }
+type turn = { reply : string; usage : Llm.usage; wait : float  (** Seconds the recorded turn takes, as a slow model would. *) }
 
 (** One part of a recorded goal: its first replies, and those after the person returned its diff. *)
 type part = { part : string; turns : turn list; again : turn list }
@@ -56,6 +56,7 @@ let read ~project =
                     | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
                     | other -> Option.value ~default:"" (to_string_option other));
                   usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = 0 };
+                  wait = Option.value ~default:0. (to_number_option (member "wait" turn));
                 })
               (Option.value ~default:[] (to_option to_list json))
           in
@@ -168,7 +169,7 @@ let turn t ~cue ~system history =
           ~some:(fun turns ->
             Option.to_result
               ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 }))
-              (Option.map (fun turn -> { Llm.text = turn.reply; usage = turn.usage }) (List.nth_opt turns told)))
+              (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.wait)) (List.nth_opt turns told)))
           turns
       in
       let recorded text = List.find_opt (fun (goal : goal) -> within text goal.goal) goals in
@@ -201,7 +202,11 @@ let turn t ~cue ~system history =
                      ])
                ^ "\n"))
        with Sys_error _ -> ());
-      Lwt.return
+      (fun found ->
+        match found with
+        | Ok (reply, wait) when wait > 0. -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep wait)
+        | Ok (reply, _) -> Lwt.return_ok reply
+        | Error fault -> Lwt.return_error fault)
         (match cue with
         | Widget { wish } ->
             let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) in
@@ -210,7 +215,7 @@ let turn t ~cue ~system history =
               ~some:(fun (made : made) ->
                 Option.to_result
                   ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked }))
-                  (Option.map (fun turn -> { Llm.text = turn.reply; usage = turn.usage }) (List.nth_opt made.attempts (asked - 1))))
+                  (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.wait)) (List.nth_opt made.attempts (asked - 1))))
               (List.find_opt (fun (made : made) -> within wish made.wish) widgets)
         | Asking { question } ->
             found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
