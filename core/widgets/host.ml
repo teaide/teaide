@@ -862,7 +862,6 @@ let run (t : t) =
                Lwt.return_unit))
           watched)
   in
-  if not (Sys.file_exists t.folder) then Sys.mkdir t.folder 0o755;
   Lwt.bind (Integration.Hub.connected t.hub) (fun () ->
       Lwt.async watched;
       loop (Log.last t.log) (-1))

@@ -436,4 +436,87 @@ let () =
       registry_property ();
       link_property ();
       link_abandoned ();
+      (let project =
+         Gen.map3
+           (fun path branch activity -> Node.Recent.make ~path ~branch ~activity)
+           (Gen.map (fun name -> "/work/" ^ name) (Gen.string_size ~gen:(Gen.oneof_list (explode "abcz09-")) (Gen.int_range 1 4)))
+           (Gen.oneof
+              [
+                Gen.map (fun name -> Node.Recent.On name) (Gen.oneof_list [ "main"; "master"; "teaide/g1" ]);
+                Gen.map (fun hash -> Node.Recent.Detached hash) (Gen.oneof_list [ "1a2b3c4"; "deadbee" ]);
+                Gen.pure (Node.Recent.Unborn "main");
+                Gen.pure Node.Recent.No_repository;
+              ])
+           (Gen.oneof [ Gen.pure Node.Recent.Never; Gen.map (fun at -> Node.Recent.Last (float_of_int at)) (Gen.int_range 1_700_000_000 1_700_000_005) ])
+       in
+       let rank (recent : Node.Recent.t) = match recent.activity with Last time -> (0, -.time) | Never -> (1, 0.) in
+       Test.make ~name:"recent projects come in one order, most recently active first, whatever order they were read in" ~count:(Pbt.count 2000)
+         ~print:(fun (read, _) -> String.concat ", " (List.map (fun (recent : Node.Recent.t) -> recent.path) read))
+         Gen.(list_size (int_range 0 12) project >>= fun read -> map (fun again -> (read, again)) (shuffle_list read))
+         (fun (read, again) ->
+           let ordered = Node.Recent.order read in
+           let rec sorted = function
+             | (first : Node.Recent.t) :: ((second : Node.Recent.t) :: _ as rest) -> (rank first, first.path) <= (rank second, second.path) && sorted rest
+             | [ _ ] | [] -> true
+           in
+           ordered = Node.Recent.order again
+           && Node.Recent.order ordered = ordered
+           && List.sort compare ordered = List.sort compare read
+           && sorted ordered));
+      (let fact =
+         Gen.oneof
+           [
+             Gen.map3
+               (fun marker (path, line) text -> Node.Suggestion.Marker { marker; path; line; text })
+               (Gen.oneof_list Node.Suggestion.[ Fixme; Todo; Hack; Xxx ])
+               (Gen.pair (Gen.oneof_list [ "src/a.ml"; "src/b.ml"; "lib/c.ts"; "README.md" ]) (Gen.int_range 1 40))
+               (Gen.oneof_list [ "Move this check to the envelope loop"; "LATER Switch to AEAD"; "Handle an empty address" ]);
+             Gen.map3
+               (fun test path message -> Node.Suggestion.Failing { test; path; message })
+               (Gen.oneof_list [ "posts returns 200"; "health answers ok" ])
+               (Gen.option (Gen.oneof_list [ "test/posts.test.ts"; "test/health.ml" ]))
+               (Gen.oneof_list [ ""; "expected 200, got 500" ]);
+             Gen.map2 (fun number title -> Node.Suggestion.Issue { number; title }) (Gen.int_range 1 30) (Gen.oneof_list [ "Crash on empty posts"; "Add a health route" ]);
+           ]
+       in
+       Test.make ~name:"suggestions come only from the repository's facts: at most three, each fact once, the same whatever their order"
+         ~count:(Pbt.count 3000)
+         ~print:(fun (facts, _) -> string_of_int (List.length facts) ^ " facts")
+         Gen.(list_size (int_range 0 15) fact >>= fun facts -> map (fun again -> (facts, again)) (shuffle_list facts))
+         (fun (facts, again) ->
+           let suggested = Node.Suggestion.derive facts in
+           let sources = List.map (fun (suggestion : Node.Suggestion.t) -> suggestion.fact) suggested in
+           let says (suggestion : Node.Suggestion.t) needle =
+             let rec from at = at + String.length needle <= String.length suggestion.goal && (String.sub suggestion.goal at (String.length needle) = needle || from (at + 1)) in
+             from 0
+           in
+           suggested = Node.Suggestion.derive again
+           && List.length suggested <= 3
+           && (facts = [] || suggested <> [])
+           && List.for_all (fun source -> List.mem source facts) sources
+           && List.length (List.sort_uniq compare sources) = List.length sources
+           && List.for_all
+                (fun (suggestion : Node.Suggestion.t) ->
+                  match suggestion.fact with
+                  | Marker { text; path; _ } -> says suggestion text && says suggestion path
+                  | Failing { test; _ } -> says suggestion test
+                  | Issue { title; _ } -> says suggestion title)
+                suggested));
+      (let words = Gen.(map (String.concat " ") (list_size (int_range 3 7) (string_size ~gen:(oneof_list (explode "abcdefghijklmnopqrstuvwxyz")) (int_range 2 7)))) in
+       Test.make ~name:"a marker comment in git grep's output reads back as its word, place and text, and nothing else does" ~count:(Pbt.count 3000)
+         ~print:(fun (line, _) -> line)
+         Gen.(
+           map
+             (fun ((path, number), (opening, marker, text), closing) ->
+               let word = match marker with Node.Suggestion.Fixme -> "FIXME" | Todo -> "TODO" | Hack -> "HACK" | Xxx -> "XXX" in
+               (Printf.sprintf "%s:%d:%s%s %s%s" path number opening word text closing, (path, number, marker, text)))
+             (triple
+                (pair (oneof_list [ "src/cipher.ml"; "app/api/route.ts"; "lib/x y.py" ]) (int_range 1 9999))
+                (triple (oneof_list [ ""; "  (* "; "// "; "# "; "<!-- "; "-- " ]) (oneof_list Node.Suggestion.[ Fixme; Todo; Hack; Xxx ]) words)
+                (oneof_list [ ""; " *)"; " */"; " -->"; "." ])))
+         (fun (line, (path, number, marker, text)) ->
+           let expected = Node.Suggestion.Marker { marker; path; line = number; text } in
+           let found = Node.Suggestion.marker_of_grep line in
+           let plain = Printf.sprintf "%s:%d:%s" path number text in
+           (String.length text < 12 || found = Some expected) && Node.Suggestion.marker_of_grep plain = None));
     ]

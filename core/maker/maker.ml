@@ -84,6 +84,7 @@ let ask log ~project ~reply wish =
           | None -> problem (Model_sent_no_module { attempts = number })
           | Some name ->
               let widget = Protocol.Widget_id name and seen = Log.last log in
+              if not (Sys.file_exists (Filename.concat project "widgets")) then Sys.mkdir (Filename.concat project "widgets") 0o755;
               Out_channel.with_open_bin (List.fold_left Filename.concat project [ "widgets"; name ^ ".elm" ]) (fun channel ->
                   output_string channel source);
               Lwt.bind (settled name seen) (function

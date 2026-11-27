@@ -41,3 +41,11 @@ let logs t =
   folder
 
 let bundles t = Filename.concat t.root "bundles"
+
+let launcher t =
+  let folder = Filename.concat t.root "launcher" in
+  let state = Filename.concat folder ".teaide" in
+  private_folder state;
+  let integrations = Filename.concat state "integrations.json" in
+  if not (Sys.file_exists integrations) then Out_channel.with_open_bin integrations (fun channel -> Out_channel.output_string channel "{\"integrations\": []}\n");
+  folder

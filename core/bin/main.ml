@@ -7,7 +7,12 @@ let () =
         ^ Yojson.Safe.to_string (match failure with `Cli error -> Node.Cli.json_of_error error | `Target error -> Node.Target.json_of_error error));
       exit (Verbs.code Usage)
   | Ok (Core { project; shell; packs; mode }) -> (
-      let project = Option.value project ~default:(Sys.getcwd ()) in
+      let room, project =
+        Option.fold
+          ~none:(Node.Served.Launcher { started_in = Sys.getcwd () }, Node.Home.launcher (Node.Home.resolve ()))
+          ~some:(fun folder -> (Node.Served.Project, folder))
+          project
+      in
       let built = List.fold_left Filename.concat (Filename.dirname Sys.executable_name) [ Filename.parent_dir_name; Filename.parent_dir_name ] in
       let root =
         Option.value shell
@@ -33,6 +38,9 @@ let () =
           exit 1
       | Ok log ->
           Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+          Result.iter_error
+            (fun (`Local_state report) -> prerr_endline ("teaide: .teaide/.gitignore is not written: " ^ report))
+            (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());
           let root_dir = project in
           let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
           let toolchain =
@@ -138,7 +146,7 @@ let () =
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-            (Node.Served.host hub ~project:root_dir);
+            (Node.Served.host hub ~project:root_dir ~room);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
@@ -295,7 +303,7 @@ let () =
                         team;
                       })
                    (fun started ->
-                     Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
+                     Printf.printf "TeaIDE: %s%s\nlog: %d events\n%!" started.url (match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "") (Log.last log);
                      Integration.Hub.serving hub ~origin:started.origin;
                      Lwt.async (fun () -> Widgets.Host.run host);
                      Lwt.async (fun () -> Inbox.Pulls.run pulls);
