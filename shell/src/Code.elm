@@ -1801,8 +1801,8 @@ view model =
         ]
 
 
-workbench : (Msg -> msg) -> Dict String (Document msg) -> Model -> { area : Html msg, surfaces : List ( String, Html msg ) }
-workbench wrap documents model =
+workbench : (Msg -> msg) -> Dict String (Document msg) -> Maybe (Html msg) -> Model -> { area : Html msg, surfaces : List ( String, Html msg ) }
+workbench wrap documents blank model =
     let
         laidOut =
             case model.workbench of
@@ -1817,16 +1817,19 @@ workbench wrap documents model =
             [ case laidOut of
                 Nothing ->
                     Html.div [ class "wb-watermark" ]
-                        [ Html.div [ class "wb-watermark-list" ]
-                            (List.map
-                                (\( name, keys ) ->
-                                    Html.div [ class "wb-watermark-row" ]
-                                        [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ]
-                                        , Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys)
-                                        ]
+                        [ Maybe.withDefault
+                            (Html.div [ class "wb-watermark-list" ]
+                                (List.map
+                                    (\( name, keys ) ->
+                                        Html.div [ class "wb-watermark-row" ]
+                                            [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ]
+                                            , Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys)
+                                            ]
+                                    )
+                                    [ ( "Give the agents a goal", [ "⌘", "I" ] ), ( "Find a file", [ "⌘", "P" ] ), ( "Run a command", [ "⇧", "⌘", "P" ] ), ( "Find in files", [ "⇧", "⌘", "F" ] ), ( "Go to a symbol", [ "⌘", "T" ] ) ]
                                 )
-                                [ ( "Find a file", [ "Space" ] ), ( "Show all commands", [ "⇧", "⌘", "P" ] ), ( "Go to a symbol", [ "⌘", "T" ] ), ( "Ask about the selection", [ "⌘", "K" ] ) ]
                             )
+                            blank
                         ]
 
                 Just ( _, ( area, _ ) ) ->

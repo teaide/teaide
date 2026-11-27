@@ -566,22 +566,33 @@ inbox ctx =
         , label = ""
         , title = "Inbox"
         , description =
-            if List.isEmpty pending then
-                "Nothing waits for you."
+            case ( pending, ctx.board.goals ) of
+                ( [], [] ) ->
+                    "No goals yet."
 
-            else
-                counted (List.length pending) "item" ++ " wait for you: diffs to review, questions and calls to allow."
+                ( [], _ ) ->
+                    "Nothing waits for you."
+
+                _ ->
+                    counted (List.length pending) "item" ++ " wait for you: diffs to review, questions and calls to allow."
         , aside = []
         }
     , body
-        [ if List.isEmpty pending then
-            empty "notifications"
-                "You are all caught up"
-                "Agents keep working on their own. Their diffs and questions land here when they need your decision."
-                [ button "tertiary" "Start a goal" [ id "mobile-empty-compose" ] (go Compose) ]
+        [ case ( pending, ctx.board.goals ) of
+            ( [], [] ) ->
+                empty "noData"
+                    "Give the agents a goal"
+                    "Say what should change. Agents work on branches of their own; their diffs and questions come here for your decision."
+                    [ button "primary" "Start a goal" [ id "mobile-empty-compose" ] (go Compose) ]
 
-          else
-            list "mobile-inbox-list" "Waiting for you" (List.map entry pending)
+            ( [], _ ) ->
+                empty "notifications"
+                    "You are all caught up"
+                    "Agents keep working on their own. Their diffs and questions land here when they need your decision."
+                    [ button "tertiary" "Start a goal" [ id "mobile-empty-compose" ] (go Compose) ]
+
+            _ ->
+                list "mobile-inbox-list" "Waiting for you" (List.map entry pending)
         ]
     ]
 

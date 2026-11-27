@@ -126,6 +126,7 @@ type Icon
     | FilterIcon
     | SyncIcon
     | MeterIcon
+    | ModelIcon
     | ConnectIcon
     | BellIcon
     | ListIcon
@@ -3175,6 +3176,7 @@ iconOf =
             , ( "FilterIcon", FilterIcon )
             , ( "SyncIcon", SyncIcon )
             , ( "MeterIcon", MeterIcon )
+            , ( "ModelIcon", ModelIcon )
             , ( "ConnectIcon", ConnectIcon )
             , ( "BellIcon", BellIcon )
             , ( "ListIcon", ListIcon )
@@ -3631,6 +3633,9 @@ iconName shape =
 
         MeterIcon ->
             "meter"
+
+        ModelIcon ->
+            "machine-learning-model"
 
         ConnectIcon ->
             "connect"

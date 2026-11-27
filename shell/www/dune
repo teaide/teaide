@@ -17,6 +17,7 @@
   workbench.css
   start.css
   mobile.css
+  first-run.css
   connect.js
   display.js
   layer.js

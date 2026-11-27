@@ -103,6 +103,10 @@ import wSubtract16 from "@carbon/icons/es/subtract/16.js";
 import wErrorOutline16 from "@carbon/icons/es/error--outline/16.js";
 import wDotMark16 from "@carbon/icons/es/dot-mark/16.js";
 import wLayers16 from "@carbon/icons/es/layers/16.js";
+import wDownload16 from "@carbon/icons/es/download/16.js";
+import wVirtualMachine16 from "@carbon/icons/es/virtual-machine/16.js";
+import wMachineLearningModel16 from "@carbon/icons/es/machine-learning-model/16.js";
+import wLaptop16 from "@carbon/icons/es/laptop/16.js";
 
 const icons = {
   "folder": folder,
@@ -208,6 +212,10 @@ const icons = {
   "error--outline": wErrorOutline16,
   "dot-mark": wDotMark16,
   "layers": wLayers16,
+  "download": wDownload16,
+  "virtual-machine": wVirtualMachine16,
+  "machine-learning-model": wMachineLearningModel16,
+  "laptop": wLaptop16,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

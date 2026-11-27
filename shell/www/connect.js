@@ -64,7 +64,7 @@ const channel = TeaideDisplay.create({
 TeaideDisplay.channel = channel;
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, form: form(), workspace, safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { viewer, form: form(), workspace, launcher: params.get("launcher") === "1" ? "1" : "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
@@ -158,6 +158,8 @@ app.ports.browser.subscribe(async (order) => {
     tell({ tag: "permission", state });
   } else if (order.action === "open" && /^https?:\/\//.test(order.url)) {
     window.open(order.url, "_blank", "noopener");
+  } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
+    location.assign(order.url);
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {

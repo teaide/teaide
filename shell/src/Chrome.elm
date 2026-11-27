@@ -1541,14 +1541,34 @@ view handlers parts arrangement current desktop =
                 )
 
         hints () =
+            let
+                led =
+                    Maybe.withDefault "" (Maybe.map (\leader -> chordText Nothing leader ++ " ") desktop.leader)
+
+                row ( name, keys ) =
+                    Html.div [ class "wb-watermark-row" ] [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ], chips keys ]
+            in
             Html.div [ class "wb-hints", attribute "data-hints" "" ]
                 [ Html.div [ class "wb-watermark-list" ]
-                    (List.map
+                    (List.map row [ ( "Find a file", "⌘P" ), ( "Run a command", "⇧⌘P" ), ( "Give the agents a goal", "⌘I" ) ]
+                        ++ (if String.isEmpty led then
+                                []
+
+                            else
+                                [ Html.p [ class "wb-hints-leader cds--type-label-01" ] [ Html.text "After the leader", chips (String.trim led) ] ]
+                           )
+                        ++ List.map
                         (\( name, keys ) ->
-                            Html.div [ class "wb-watermark-row" ] [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ], chips keys ])
-                        (( "Find a file", "Space ⌘P" )
-                            :: ( "Show all commands", "⇧⌘P" )
-                            :: List.foldl
+                            row
+                                ( name
+                                , if not (String.isEmpty led) && String.startsWith led keys then
+                                    String.dropLeft (String.length led) keys
+
+                                  else
+                                    keys
+                                )
+                        )
+                        (List.foldl
                                 (\command found ->
                                     let
                                         words =
@@ -2263,11 +2283,17 @@ view handlers parts arrangement current desktop =
                                 , attribute "data-status" item.id
                                 , Html.Events.onClick (handlers.act (ShowView "problems"))
                                 ]
-                                [ Widget.icon "error--filled" [ class "wb-status-icon tone-danger" ]
-                                , Html.span [] [ Html.text (String.fromInt parts.problems.errors) ]
-                                , Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ]
-                                , Html.span [] [ Html.text (String.fromInt parts.problems.warnings) ]
-                                ]
+                                (case ( parts.problems.errors, parts.problems.warnings ) of
+                                    ( 0, 0 ) ->
+                                        [ Widget.icon "checkmark" [ class "wb-status-icon" ], Html.span [] [ Html.text "No problems" ] ]
+
+                                    ( errors, warnings ) ->
+                                        [ Widget.icon "error--filled" [ class "wb-status-icon tone-danger" ]
+                                        , Html.span [] [ Html.text (String.fromInt errors) ]
+                                        , Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ]
+                                        , Html.span [] [ Html.text (String.fromInt warnings) ]
+                                        ]
+                                )
 
                         CoreConnection ->
                             case parts.connected of

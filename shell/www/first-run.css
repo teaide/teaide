@@ -1,0 +1,129 @@
+/* The first screens: the launcher (no project open) and what the goal composer shows before the first goal.
+   Carbon tokens only; docs/design/DESIGN.md, "First run and empty states". */
+
+/* The launcher: the field and the projects in the main column; the ways to start (one primary action), the model and the
+   machines beside it, under it on narrow windows. Rows put their icon under the field's magnifier and their text on the
+   field's text edge (16 px, then 48 px). */
+.hm { min-block-size: 100dvh; display: grid; grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr); background: var(--cds-background); color: var(--cds-text-primary); }
+.hm-top { display: flex; align-items: center; padding-inline: var(--cds-spacing-05); }
+.hm-brand { color: var(--cds-text-primary); }
+.hm-frame { container: home-frame / inline-size; min-inline-size: 0; }
+.hm-body { box-sizing: border-box; inline-size: min(calc(100% - 2 * var(--cds-spacing-05)), 74rem); margin-inline: auto; padding-block: max(var(--cds-spacing-07), 12vh) var(--cds-spacing-09); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-09); align-items: start; animation: hm-enter 240ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+@container home-frame (min-width: 64rem) { .hm-body { grid-template-columns: minmax(0, 1fr) 19rem; } }
+@keyframes hm-enter { from { opacity: 0; transform: translateY(var(--cds-spacing-02)); } }
+@keyframes hm-fade { from { opacity: 0; } }
+.hm-column { container: home / inline-size; display: grid; align-content: start; min-inline-size: 0; }
+.hm-field cds-search { inline-size: 100%; }
+.hm-hint { margin: 0; padding: var(--cds-spacing-03) var(--cds-spacing-05) 0 var(--cds-spacing-09); color: var(--cds-text-helper); }
+.hm-status { padding: var(--cds-spacing-03) var(--cds-spacing-05) 0; }
+.hm-problem { margin-block-start: var(--cds-spacing-03); max-inline-size: none; }
+.hm-first { display: grid; gap: var(--cds-spacing-03); margin-block-start: var(--cds-spacing-07); padding-inline: var(--cds-spacing-09) var(--cds-spacing-05); }
+.hm-first-title, .hm-first-body { margin: 0; }
+.hm-first-body { max-inline-size: 36rem; color: var(--cds-text-secondary); }
+.hm-list { display: grid; margin-block-start: var(--cds-spacing-06); }
+.hm-list:empty { display: none; }
+.hm-group + .hm-group { margin-block-start: var(--cds-spacing-05); }
+.hm-group-label, .hm-side-label { margin: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-03) var(--cds-spacing-09); color: var(--cds-text-helper); }
+.hm-rows { display: grid; }
+.hm-row, .hm-side-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-08); padding: var(--cds-spacing-03) var(--cds-spacing-05); }
+.hm-row { cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.hm-row:hover { background: var(--cds-background-hover); }
+.hm-row--active, .hm-row--active:hover { background: var(--cds-background-selected); }
+.hm-row--skeleton { cursor: default; grid-template-columns: minmax(0, 1fr); padding-inline-start: var(--cds-spacing-09); }
+.hm-row--skeleton .cds--skeleton__text { inline-size: 40%; margin: 0; }
+.hm-icon { inline-size: 1rem; block-size: 1rem; fill: var(--cds-icon-secondary); color: var(--cds-icon-secondary); }
+.hm-row--active .hm-icon, .hm-row:hover .hm-icon, .hm-side-button:hover .hm-icon { fill: var(--cds-icon-primary); color: var(--cds-icon-primary); }
+.hm-icon--running, .hm-row .hm-icon--running { fill: var(--cds-support-info); color: var(--cds-support-info); }
+.hm-main { display: grid; gap: var(--cds-spacing-01); min-inline-size: 0; }
+.hm-name, .hm-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hm-sub { color: var(--cds-text-secondary); }
+.hm-sub--wrap { white-space: normal; }
+.hm-sub--waiting { display: flex; align-items: center; gap: var(--cds-spacing-02); min-inline-size: 0; }
+.hm-sub--waiting .hm-icon { flex: none; }
+.hm-waits { flex: none; color: var(--cds-text-primary); }
+.hm-said { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hm-said::before { content: "·"; padding-inline: var(--cds-spacing-02); color: var(--cds-text-helper); }
+.hm-facts { display: grid; grid-auto-flow: column; grid-template-columns: 6rem 8rem 6.5rem; column-gap: var(--cds-spacing-05); align-items: center; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+.hm-facts:empty { display: none; }
+.hm-fact { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--cds-spacing-02); min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hm-chord { display: inline-flex; gap: var(--cds-spacing-01); }
+.hm-none { margin: 0; padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-03) var(--cds-spacing-09); color: var(--cds-text-secondary); }
+.hm-keys { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03) var(--cds-spacing-06); margin-block-start: var(--cds-spacing-07); padding-inline: var(--cds-spacing-09) var(--cds-spacing-05); color: var(--cds-text-helper); }
+.hm-key { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); }
+.hm-aside { display: grid; gap: var(--cds-spacing-07); align-content: start; min-inline-size: 0; }
+.hm-side { display: grid; align-content: start; }
+.hm-side-label { padding-inline: 0; }
+.hm-side-row { padding-inline: 0; grid-template-columns: 1rem minmax(0, 1fr); align-items: start; }
+.hm-side-row .hm-icon { margin-block-start: 2px; }
+.hm-side-button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr); column-gap: var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-05); margin-inline: calc(-1 * var(--cds-spacing-05)); cursor: pointer; }
+.hm-side-button:hover { background: var(--cds-background-hover); }
+.hm-side-button:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.hm-start { gap: var(--cds-spacing-03); }
+.hm-start cds-button { inline-size: 100%; }
+.hm-start cds-button::part(button) { inline-size: 100%; max-inline-size: none; }
+.hm-start-keys { display: flex; justify-content: space-between; gap: var(--cds-spacing-03); margin: var(--cds-spacing-02) 0 0; color: var(--cds-text-helper); white-space: nowrap; }
+@container home (max-width: 44rem) {
+  .hm-facts { grid-template-columns: auto 6rem; }
+  .hm-branch { display: none; }
+  .hm-fact--running > span { display: none; }
+}
+@container home (max-width: 28rem) {
+  .hm-facts { grid-template-columns: auto auto; }
+  .hm-keys { display: none; }
+}
+
+/* The goal composer before work can start: the repository's one missing step above the field, the model's beside Send, the
+   repository's suggestions under it. */
+.fr-repo { display: grid; justify-items: start; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); background: var(--cds-layer-01); }
+.fr-repo-title, .fr-repo-body, .fr-repo-problem { margin: 0; }
+.fr-repo-body { color: var(--cds-text-secondary); }
+.fr-repo-problem { color: var(--cds-text-error); }
+.fr-model { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; margin-inline-end: var(--cds-spacing-03); color: var(--cds-text-secondary); }
+.fr-model-reason { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fr-link { all: unset; flex: none; cursor: pointer; color: var(--cds-link-primary); }
+.fr-link:hover { color: var(--cds-link-primary-hover); text-decoration: underline; }
+.fr-link:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
+.fr-held { margin: 0; color: var(--cds-text-secondary); }
+.fr-explain { display: grid; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); background: var(--cds-layer-01); animation: hm-enter 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.fr-explain p { margin: 0; }
+.fr-explain-head { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-spacing-03); margin-block: calc(-1 * var(--cds-spacing-03)); }
+.fr-explain-body { color: var(--cds-text-secondary); }
+.fr-explain-list { display: grid; gap: var(--cds-spacing-02); margin: 0; }
+.fr-explain-list dt { margin-block-start: var(--cds-spacing-03); color: var(--cds-text-secondary); }
+.fr-explain-list dd { margin: 0; padding: var(--cds-spacing-03); background: var(--cds-layer-02); color: var(--cds-text-primary); overflow-wrap: anywhere; user-select: all; }
+.fr-suggestions { display: grid; margin-block-start: var(--cds-spacing-03); margin-inline: calc(-1 * var(--cds-spacing-05)); }
+.fr-suggestions-label { margin: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-02); color: var(--cds-text-helper); }
+.fr-suggestion { all: unset; box-sizing: border-box; display: grid; gap: var(--cds-spacing-01); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.fr-suggestion:hover { background: var(--cds-background-hover); }
+.fr-suggestion:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.fr-suggestion-text { color: var(--cds-text-primary); overflow-wrap: anywhere; }
+.fr-suggestion-source { color: var(--cds-text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-body, .fr-explain { animation-name: hm-fade; }
+  .hm-row, .fr-suggestion { transition: none; }
+}
+
+/* The Tiling WM's keys tile: the three keys that need no leader, then what follows the leader, which is said once. */
+.wb-hints-leader { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--cds-spacing-03); margin: var(--cds-spacing-05) 0 var(--cds-spacing-02); color: var(--cds-text-secondary); }
+
+/* The Classic IDE's empty editor before the first goal: what stands between the project and its agents, one step per row,
+   each with its state in an icon and words and its one action; then the repository's suggestions. */
+.fr-setup { box-sizing: border-box; inline-size: min(100%, 38rem); display: grid; gap: var(--cds-spacing-06); padding: var(--cds-spacing-07) var(--cds-spacing-05); color: var(--cds-text-primary); animation: hm-enter 240ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.fr-setup-title { margin: 0; }
+.fr-steps { list-style: none; margin: 0; padding: 0; display: grid; border-block: 1px solid var(--cds-border-subtle-01); }
+.fr-step { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--cds-spacing-05); align-items: start; padding-block: var(--cds-spacing-05); }
+.fr-step + .fr-step { border-block-start: 1px solid var(--cds-border-subtle-01); }
+.fr-step-icon { inline-size: 1rem; block-size: 1rem; margin-block-start: 1px; color: var(--cds-icon-secondary); }
+.fr-step--done .fr-step-icon { color: var(--cds-support-success); }
+.fr-step--blocked .fr-step-icon { color: var(--cds-support-warning); }
+.fr-step-text { display: grid; gap: var(--cds-spacing-02); min-inline-size: 0; }
+.fr-step-detail { color: var(--cds-text-secondary); }
+.fr-step-action { align-self: center; }
+.fr-step-action:empty { display: none; }
+.fr-setup .fr-suggestions { margin: 0; margin-inline: calc(-1 * var(--cds-spacing-05)); }
+.fr-setup-keys { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03) var(--cds-spacing-06); margin: 0; color: var(--cds-text-helper); }
+.fr-setup-key { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); }
+.fr-problem { margin: 0; color: var(--cds-text-error); }
+.wb-watermark:has(> .fr-setup) { align-items: flex-start; overflow: auto; }
+@media (prefers-reduced-motion: reduce) { .fr-setup { animation-name: hm-fade; } }

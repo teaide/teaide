@@ -124,6 +124,10 @@ end = struct
       "error--outline";
       "dot-mark";
       "layers";
+      "download";
+      "virtual-machine";
+      "machine-learning-model";
+      "laptop";
     ]
 
   let of_json json = Option.bind (Js.Json.decodeString json) (fun name -> List.find_opt (String.equal name) known)
