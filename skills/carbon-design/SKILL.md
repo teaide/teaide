@@ -71,7 +71,8 @@ UI), not like a dashboard of cards.
 
 ## Before you call it done
 
-Shoot it (`Design.screenshot { widget = "Name" }`, or the page or file you made) at 1440×900 and in a 17 rem dock-sized
+Shoot it (`Design.screenshot { options | widget = Just "Name" }` with `options = Design.screenshotOptions`, or the
+page or file you made) at 1440×900 and in a 17 rem dock-sized
 viewport (about 400×800), critique it (`Design.critique`), fix what it finds, and shoot again. Check by eye: one left
 edge 16 px in; hierarchy readable in grayscale; nothing overflows sideways; at most one accent per view; status as
 icon plus word; every state has copy.

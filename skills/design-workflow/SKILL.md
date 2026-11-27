@@ -63,13 +63,29 @@ never raw values in components. Design every state you listed, with its copy.
 
 ## 5. Look at the real UI, critique, iterate
 
-1. `Design.screenshot` the real result at the sizes it ships at: `{ url = "http://localhost:3000/…" }` for a dev
-   server, `{ file = "path/in/your/worktree.html" }` for a page you wrote (it is drawn from your staged changes), or
-   `{ widget = "Name" }` for a widget TeaIDE runs; `viewports = "1440x900,390x844"` (and `400x800` for a dock). Label
-   them (`label = "before"`, `"after"`). The shots come back to you as images.
-2. `Design.critique` the same target. It measures contrast, hierarchy, spacing against the scale, type against the
-   type scale, overflow and truncation, visible states, density and target sizes, and returns findings with where
-   they are.
+1. `Design.screenshot` the real result at the sizes it ships at: `url` for a dev server on this machine
+   (`http://localhost:3000/…`; the person is asked first, since its scripts run), `file` for a page you wrote (drawn
+   from your staged changes; its other files load beside it, nothing else does), or `widget` for a widget TeaIDE runs;
+   `viewports` (`"1440x900,390x844"`, and `"400x800"` for a dock). Label them (`"before"`, `"after"`). The shots come
+   back to you as images, once.
+2. `Design.critique` the same target, one viewport per call. It measures contrast, hierarchy, spacing against the
+   scale, type against the type scale, overflow and truncation, visible states, density and target sizes, and returns
+   findings with where they are; each critique also keeps its shot.
+
+   ```elm
+   let
+       checks =
+           Design.critiqueOptions
+
+       look viewport =
+           Design.critique { checks | file = Just "status/index.html", viewport = Just viewport, label = Just "before" }
+               |> mapErr (\_ -> "the critique did not run")
+   in
+   look "1280x800" |> andThen (\wide -> look "400x800" |> map (\narrow -> wide ++ "\n\n" ++ narrow))
+   ```
+
+   Each integration module has its own `ApiErr`: map every call's error to a `String` before chaining calls of
+   different modules (`Agents`, `Design`, `read`/`write`).
 3. Look at the shots yourself against the skills (`carbon-design` reference/review.md, Impeccable's critique) for what
    no measurement sees: is the hierarchy right, does it look like the direction you chose, is anything generic.
 4. Fix what the findings and your eye found, then shoot and critique again. Do at least one iteration; stop when the

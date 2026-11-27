@@ -70,7 +70,6 @@ process.on("uncaughtException", (error) => {
 });
 const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
 const origin = new URL(url).origin;
-console.log(`project: ${project}`);
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 const errors = [];

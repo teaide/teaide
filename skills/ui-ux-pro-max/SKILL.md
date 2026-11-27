@@ -43,11 +43,17 @@ For the full rule list per category (all 141 UX guidelines with rationale), read
 ## Searching the data
 
 ```elm
-Design.search { domain = "style", query = "dense developer tool dark" } Design.searchOptions
+let
+    options =
+        Design.searchOptions
+in
+Design.search { domain = "style" } { options | query = Just "dense developer tool dark", limit = Just 3 }
+    |> mapErr (\_ -> "the design data did not answer")
 ```
 
 `domain` is one of `style`, `palette`, `typography`, `ux`, `chart`, `product` or `stack`; with `stack`, set `stack`
-(`{ options | stack = Just "react" }`). `limit` keeps the best few (5 by default, at most 50). Results are ranked by
+(`{ options | stack = Just "react", query = Just "memo rerender" }`). `limit` keeps the best few (5 by default, at most
+50); `row = Just 12` answers one row by its number instead of a query. Results are ranked by
 BM25 over the row's searchable columns, best first, ties in file order, and carry every column of the row and its
 row number in the CSV. The data is also readable as files: `Agents.skillFile { name = "ui-ux-pro-max", path = "data/styles.csv" }`.
 
