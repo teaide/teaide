@@ -1,0 +1,4 @@
+(library
+ (name skills)
+ (public_name teaide.skills)
+ (libraries assist unix))

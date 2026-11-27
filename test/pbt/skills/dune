@@ -1,0 +1,5 @@
+(test
+ (name pbt_skills)
+ (deps
+  (source_tree ../../../skills))
+ (libraries pbt skills assist unix qcheck-core))
