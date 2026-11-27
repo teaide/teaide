@@ -126,7 +126,10 @@ const bottomShown = () => (document.querySelector('.wb-pane[data-pane="bottom"]'
 
 try {
   // The very first start on a clean machine: an empty TEAIDE_HOME and TEAIDE_CONFIG, and again over a launcher folder an
-  // older TeaIDE left with no integrations
+  // older TeaIDE left with no integrations. A stub security on PATH stands in for the Keychain: starting must not call it
+  const stubs = join(scratch, "stubs");
+  mkdirSync(stubs);
+  writeFileSync(join(stubs, "security"), `#!/bin/sh\necho "$@" >> '${join(scratch, "security-calls")}'\nexit 44\n`, { mode: 0o755 });
   for (const [name, prepare] of [
     ["a brand-new home and config", () => {}],
     ["a home whose launcher folder an older TeaIDE left without integrations", (fresh) => {
@@ -139,12 +142,13 @@ try {
     prepare(fresh);
     const first = start(join(build, "core/bin/main.exe"), ["--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
       cwd: join(scratch, "elsewhere"),
-      env: { ...process.env, TEAIDE_HOME: fresh, TEAIDE_CONFIG: join(fresh, "config"), GIT_CEILING_DIRECTORIES: scratch },
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["TEAIDE_KEYCHAIN", "TEAIDE_VAPID_STORE", "TEAIDE_TEAM_STORE"].includes(key))), PATH: `${stubs}:${process.env.PATH}`, TEAIDE_HOME: fresh, TEAIDE_CONFIG: join(fresh, "config"), GIT_CEILING_DIRECTORIES: scratch },
       stdio: ["ignore", "pipe", "inherit"],
     });
     const firstUrl = await address(first);
     const page = await opened(firstUrl);
     check(`the first start with ${name} shows the prompt alone`, await settled(page, chatOnly, null, 90000) && /Open a project/.test(await page.evaluate(() => document.querySelector(".sp-heading")?.textContent ?? "")), await page.evaluate(() => document.querySelector(".wb-welcome, .wb-waiting")?.textContent?.slice(0, 160) ?? "nothing drawn"));
+    check(`the first start with ${name} never calls security (the Keychain)`, !existsSync(join(scratch, "security-calls")), existsSync(join(scratch, "security-calls")) ? readFileSync(join(scratch, "security-calls"), "utf8") : "");
     await page.context().close();
     first.kill("SIGTERM");
   }

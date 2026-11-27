@@ -17,8 +17,10 @@ type commands = {
   layouts : Layout.Store.t;
   team : team;
 }
+type push_key = { key : string; note : string option }
+
 type notifier = {
-  key : unit -> string option;
+  key : unit -> (push_key, string) result Lwt.t;
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
   unsubscribe : device:Protocol.device_id -> endpoint:string -> unit;
   test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
@@ -423,11 +425,22 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                         [
                           ("device", `String id);
                           ("name", `String (Collab.Person.Name.to_string device.name));
-                          ("push", Option.fold ~none:`Null ~some:(fun key -> `String key) (Option.bind notifier (fun notifier -> notifier.key ())));
+                          ("push", Option.fold ~none:`Null ~some:(fun _ -> `String "/push-key") notifier);
                           ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reached));
                         ])
                 | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
                 | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
+            | Request.Get, "/push-key", _ -> (
+                match (standing request, notifier) with
+                | Some (Devices.Registry.Paired _), Some notifier ->
+                    Lwt.bind (notifier.key ()) (function
+                      | Ok { key; note } ->
+                          answer output "200 OK" (`Assoc [ ("key", `String key); ("note", Option.fold ~none:`Null ~some:(fun note -> `String note) note) ])
+                      | Error reason -> answer output "503 Service Unavailable" (`Assoc [ ("reason", `String reason) ]))
+                | Some (Devices.Registry.Paired _), None ->
+                    answer output "503 Service Unavailable" (`Assoc [ ("reason", `String "Push notifications are off in the core on your computer.") ])
+                | Some (Devices.Registry.Revoked device), _ -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
+                | None, _ -> answer output "401 Unauthorized" (refusal Device_unpaired))
             | Request.Post body, "/pair", Some sent -> (
                 let field name =
                   match Yojson.Safe.from_string body with

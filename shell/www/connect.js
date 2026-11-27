@@ -92,7 +92,7 @@ const deviceName = () => {
   if (/Macintosh/.test(agent)) return "Mac";
   return "Browser";
 };
-let pushKey = null;
+let pushSource = null;
 const bytes = (text) => {
   const plain = atob(text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "="));
   return Uint8Array.from(plain, (c) => c.charCodeAt(0));
@@ -103,7 +103,7 @@ const pushBlocker = () => {
     return /iPhone|iPad/.test(navigator.userAgent)
       ? "On iPhone and iPad, add TeaIDE to the Home Screen first (Share, then Add to Home Screen; iOS 16.4 or later) and open it from there."
       : "This browser has no push notifications.";
-  if (pushKey === null) return "Push notifications are off in the core on your computer.";
+  if (pushSource === null) return "Push notifications are off in the core on your computer.";
   return null;
 };
 const subscription = async () => {
@@ -115,7 +115,15 @@ const pushState = async () => {
   const blocker = pushBlocker();
   if (blocker !== null) return { push: "unsupported", reason: blocker };
   if (Notification.permission === "denied") return { push: "blocked" };
-  return { push: (await subscription()) ? "on" : "off" };
+  if ((await subscription()) === null) return { push: "off" };
+  const key = await pushKey();
+  return { push: "on", ...(key.note ? { note: key.note } : {}) };
+};
+const pushKey = async () => {
+  const answer = await fetch(pushSource, { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+  if (answer === null) return { reason: "The core on your computer did not answer; try again." };
+  const body = await answer.json().catch(() => ({}));
+  return answer.ok && typeof body.key === "string" ? body : { reason: body.reason ?? "The core on your computer has no push key." };
 };
 const standing = async () => {
   const answer = await fetch("/device", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
@@ -127,7 +135,7 @@ const check = async () => {
   const found = await standing();
   paired = found.state === "paired";
   if (found.state === "paired") {
-    pushKey = found.push ?? null;
+    pushSource = found.push ?? null;
     if (window.isSecureContext && "serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
     tell({ tag: "device", state: "paired", device: found.device, name: found.name, ...(await pushState()) });
     window.dispatchEvent(new CustomEvent("teaide-device-paired", { detail: { device: found.device } }));
@@ -214,10 +222,12 @@ app.ports.browser.subscribe(async (order) => {
     tell({ tag: "push", state: "asking" });
     const granted = await Notification.requestPermission();
     if (granted !== "granted") return tell({ tag: "push", state: granted === "denied" ? "blocked" : "off" });
+    const key = await pushKey();
+    if (typeof key.key !== "string") return tell({ tag: "push", state: "unsupported", reason: key.reason });
     const registration = await navigator.serviceWorker.ready;
-    const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pushKey) }).catch(() => null);
+    const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key.key) }).catch(() => null);
     if (made === null) tell({ tag: "push", state: "unsupported", reason: "The browser's push service did not answer; try again later." });
-    else tell({ tag: "push", state: "on", subscription: made.toJSON() });
+    else tell({ tag: "push", state: "on", subscription: made.toJSON(), ...(key.note ? { note: key.note } : {}) });
   } else if (order.action === "push-off") {
     const known = await subscription();
     if (known !== null) {

@@ -1496,8 +1496,9 @@ settings ctx =
                 Phone.Blocked ->
                     [ note "warning" "Notifications are blocked" "Allow notifications for TeaIDE in this browser's or the system's settings, then come back." ]
 
-                Phone.On ->
+                Phone.On kept ->
                     [ note "success" "Notifications are on" "This device hears about what you chose below, even when TeaIDE is closed."
+                    , Maybe.withDefault (Html.text "") (Maybe.map (\said -> Html.p [ class "cds--type-helper-text-01 mobile-push-kept", id "mobile-push-kept" ] [ Html.text said ]) kept)
                     , Html.div [ class "mobile-bar-row" ]
                         [ button "tertiary" "Send a test notification" [ id "mobile-push-test" ] ctx.actions.pushTest
                         , button "ghost" "Turn off" [ id "mobile-push-off" ] ctx.actions.pushOff

@@ -31,9 +31,12 @@ type commands = {
   team : team;
 }
 
+(** The VAPID public key a browser subscribes with, and a sentence for the person when it is kept somewhere unusual. *)
+type push_key = { key : string; note : string option }
+
 (** What the core does for a paired device's push notifications. *)
 type notifier = {
-  key : unit -> string option;  (** The VAPID public key a browser subscribes with, when push works. *)
+  key : unit -> (push_key, string) result Lwt.t;  (** Read or made on the first ask, never at startup; or why push is off. *)
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
   unsubscribe : device:Protocol.device_id -> endpoint:string -> unit;
   test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
