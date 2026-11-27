@@ -504,19 +504,30 @@ let () =
                 suggested));
       (let words = Gen.(map (String.concat " ") (list_size (int_range 3 7) (string_size ~gen:(oneof_list (explode "abcdefghijklmnopqrstuvwxyz")) (int_range 2 7)))) in
        Test.make ~name:"a marker comment in git grep's output reads back as its word, place and text, and nothing else does" ~count:(Pbt.count 3000)
-         ~print:(fun (line, _) -> line)
+         ~print:(fun (line, _, _) -> line)
          Gen.(
            map
-             (fun ((path, number), (opening, marker, text), closing) ->
+             (fun ((path, number), ((opening, closing, continued), marker, text), code) ->
                let word = match marker with Node.Suggestion.Fixme -> "FIXME" | Todo -> "TODO" | Hack -> "HACK" | Xxx -> "XXX" in
-               (Printf.sprintf "%s:%d:%s%s %s%s" path number opening word text closing, (path, number, marker, text)))
+               ( Printf.sprintf "%s:%d:%s%s %s%s" path number opening word text closing,
+                 (path, number, marker, text, (match continued with `Continued -> text ^ "…" | `Closed -> text)),
+                 Printf.sprintf "%s:%d:%s %s %s" path number code word text ))
              (triple
                 (pair (oneof_list [ "src/cipher.ml"; "app/api/route.ts"; "lib/x y.py" ]) (int_range 1 9999))
-                (triple (oneof_list [ ""; "  (* "; "// "; "# "; "<!-- "; "-- " ]) (oneof_list Node.Suggestion.[ Fixme; Todo; Hack; Xxx ]) words)
-                (oneof_list [ ""; " *)"; " */"; " -->"; "." ])))
-         (fun (line, (path, number, marker, text)) ->
-           let expected = Node.Suggestion.Marker { marker; path; line = number; text } in
+                (triple
+                   (oneof_list
+                      [
+                        ("", "", `Closed); ("", ".", `Closed); ("  (* ", " *)", `Closed); ("(* ", "", `Continued); ("/* ", " */", `Closed); ("// ", "", `Closed);
+                        ("# ", "", `Closed); ("<!-- ", " -->", `Closed); ("-- ", "", `Closed); (" * ", "", `Closed);
+                      ])
+                   (oneof_list Node.Suggestion.[ Fixme; Todo; Hack; Xxx ])
+                   words)
+                (oneof_list [ "@git grep -n"; "let x ="; "echo"; "call(" ])))
+         (fun (line, (path, number, marker, text, read), in_code) ->
+           let expected = Node.Suggestion.Marker { marker; path; line = number; text = read } in
            let found = Node.Suggestion.marker_of_grep line in
            let plain = Printf.sprintf "%s:%d:%s" path number text in
-           (String.length text < 12 || found = Some expected) && Node.Suggestion.marker_of_grep plain = None));
+           (String.length text < 12 || found = Some expected)
+           && Node.Suggestion.marker_of_grep plain = None
+           && Node.Suggestion.marker_of_grep in_code = None));
     ]

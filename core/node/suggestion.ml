@@ -20,11 +20,16 @@ let derive facts =
   let markers =
     let rank = function
       | Marker { marker; text; path; line } ->
-          ( (if String.starts_with ~prefix:"LATER" text then 1 else 0),
+          let folders = String.split_on_char '/' (String.lowercase_ascii path) in
+          let among names = List.exists (fun folder -> List.mem folder names) folders in
+          ( ( (if String.starts_with ~prefix:"LATER" text then 1 else 0),
+              if among [ "doc"; "docs"; "example"; "examples"; "website"; "site" ] || List.exists (fun suffix -> String.ends_with ~suffix path) [ ".md"; ".txt"; ".rst"; ".adoc" ] then 2
+              else if among [ "test"; "tests"; "spec"; "__tests__" ] then 1
+              else 0 ),
             (match marker with Fixme -> 0 | Todo -> 1 | Hack -> 2 | Xxx -> 3),
             path,
             line )
-      | Failing _ | Issue _ -> (2, 4, "", 0)
+      | Failing _ | Issue _ -> ((2, 3), 4, "", 0)
     in
     let ranked = List.sort (fun left right -> compare (rank left, left) (rank right, right)) (List.filter (function Marker _ -> true | Failing _ | Issue _ -> false) unique) in
     List.rev
@@ -82,7 +87,18 @@ let marker_of_grep line =
           | Some marker -> Some (marker, at + String.length (word marker))
           | None -> scan (at + 1)
       in
+      let openers = [ "//"; "#"; "(*"; "/*"; "--"; "<!--"; ";"; "*"; "%"; "{-"; "\"\"\"" ] in
+      let blocks = [ ("(*", "*)"); ("/*", "*/"); ("<!--", "-->"); ("{-", "-}") ] in
       Option.bind (scan 0) (fun (marker, after) ->
+          let before = String.trim (String.sub content 0 (after - String.length (word marker))) in
+          let unclosed =
+            List.exists
+              (fun (opening, closing) ->
+                String.ends_with ~suffix:opening before && not (String.ends_with ~suffix:closing (String.trim (String.sub content after (length - after)))))
+              blocks
+          in
+          if not (before = "" || List.exists (fun opener -> String.ends_with ~suffix:opener before) openers) then None
+          else
           let rest = String.sub content after (length - after) in
           let rest =
             let trimmed = String.trim rest in
@@ -100,7 +116,7 @@ let marker_of_grep line =
           in
           let text = strip_back (strip_front rest) in
           if String.length text < 12 || not (String.contains text ' ') then None
-          else Some (Marker { marker; path; line = number; text })))
+          else Some (Marker { marker; path; line = number; text = (if unclosed then text ^ "…" else text) })))
 
 let to_json { goal; fact } =
   `Assoc
