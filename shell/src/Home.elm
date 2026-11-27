@@ -826,7 +826,20 @@ view model =
         rowLabel item =
             case item of
                 OpenRecent project ->
-                    ( project.name, shown model (String.dropRight 1 (folderOf project.path)) )
+                    let
+                        parent =
+                            shown model (String.dropRight 1 (folderOf project.path))
+
+                        parts =
+                            String.split "/" parent
+                    in
+                    ( project.name
+                    , if String.length parent > 40 && List.length parts > 3 then
+                        "…/" ++ String.join "/" (List.drop (List.length parts - 3) parts)
+
+                      else
+                        parent
+                    )
 
                 OpenStartedIn path ->
                     ( "Open " ++ leaf path, shown model path )
@@ -1016,7 +1029,7 @@ view model =
                         Html.text ""
 
                     Path text ->
-                        Html.span [ class "hm-sub cds--type-label-01 cds--text-truncate--front", attribute "title" text ] [ Html.text ("\u{200E}" ++ text ++ "\u{200E}") ]
+                        Html.span [ class "hm-sub cds--type-label-01", attribute "title" text ] [ Html.text text ]
 
                     Waiting counted text ->
                         Html.span [ class "hm-sub hm-sub--waiting cds--type-label-01" ]
