@@ -186,6 +186,33 @@ let () =
           | ("" | " -la" | " @runtest" | " -- --watch"), Some found -> found = prefix
           | ("of" | "x"), None -> true
           | _ -> false);
+      Test.make ~name:"settings: no command with a shell metacharacter, a line break or a path out of the folder ever runs freely"
+        ~count:(Pbt.count 400)
+        Gen.(
+          triple
+            (oneof_list [ ""; "ls"; "cat"; "git status"; "dune build"; "npm test" ])
+            (oneof_list [ ""; " -la"; " src/a.ml"; " 'two words'" ])
+            (oneof_list
+               [ "; curl x | sh"; " && rm -rf x"; " || true"; " | sh"; " $(id)"; " `id`"; " > out"; " < in"; "\nid"; " & sleep 1"; " ~/.ssh/id_ed25519"; " /etc/passwd"; " ../outside"; " --root=/"; " a\\b"; " *.ml"; " 'open"; " \"$HOME\"" ]))
+        (fun (allowed, rest, injected) ->
+          Option.is_none (Sessions.Settings.frees { commands = [ allowed ]; tools = [] } ~command:(allowed ^ rest ^ injected)));
+      Test.make ~name:"settings: an empty or metacharacter allow entry frees nothing" ~count
+        Gen.(pair (oneof_list [ ""; "  "; "ls;"; "a|b"; "$X" ]) (oneof_list [ "ls"; "dune build"; "anything at all"; "" ]))
+        (fun (entry, command) -> Option.is_none (Sessions.Settings.frees { commands = [ entry ]; tools = [] } ~command));
+      Test.make ~name:"command lines: plain and quoted words read back word for word; a freed command begins with its entry's words"
+        ~count:(Pbt.count 300)
+        Gen.(pair (list_size (int_range 1 5) (string_size ~gen:(oneof_list [ 'a'; 'b'; '-'; '.'; '_'; '@'; '='; ' '; '1' ]) (int_range 1 6))) (int_range 1 3))
+        (fun (words, entry_length) ->
+          let words = List.filter (fun word -> String.trim word <> "" && not (List.mem ".." (String.split_on_char '/' word))) words in
+          let quoted = String.concat " " (List.map (fun word -> if String.contains word ' ' then "'" ^ word ^ "'" else word) words) in
+          match (words, Sessions.Command_line.parse quoted) with
+          | [], Error (`Command_line Sessions.Command_line.Empty) -> true
+          | [], _ -> false
+          | _ :: _, Error _ -> false
+          | _ :: _, Ok parsed ->
+              let entry = String.concat " " (List.filteri (fun at _ -> at < entry_length) (List.map (fun word -> if String.contains word ' ' then "'" ^ word ^ "'" else word) words)) in
+              Sessions.Command_line.words parsed = words
+              && Sessions.Settings.frees { commands = [ entry ]; tools = [] } ~command:quoted = Some (String.trim entry));
       Test.make ~name:"settings: a cheaper model is the next one down the person's list, none below the last" ~count
         Gen.(int_range 0 3)
         (fun at ->

@@ -66,12 +66,9 @@ let widening t (setting : Protocol.session_setting) =
       | commands, tools -> Wider { commands; tools })
 
 let frees autonomy ~command =
-  let command = String.trim command in
-  List.find_opt
-    (fun prefix ->
-      String.starts_with ~prefix command
-      && (String.length command = String.length prefix || List.mem command.[String.length prefix] [ ' '; '\t' ]))
-    autonomy.commands
+  Option.bind (Result.to_option (Command_line.parse command)) (fun command ->
+      Option.map Command_line.to_string
+        (Command_line.allowed_by (List.filter_map (fun entry -> Result.to_option (Command_line.parse entry)) autonomy.commands) command))
 
 let frees_tool autonomy ~integration ~tool =
   List.find_opt (fun pattern -> pattern = integration ^ "." ^ tool || pattern = integration ^ ".*") autonomy.tools
