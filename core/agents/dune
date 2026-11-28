@@ -15,6 +15,7 @@
   plan
   route
   sessions
+  layout
   studio
   telemetry
   trace.core

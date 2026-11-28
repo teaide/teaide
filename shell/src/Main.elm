@@ -33,6 +33,7 @@ import Notices
 import Palette
 import Phone
 import Pin
+import Placement
 import Prompt
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
@@ -107,6 +108,7 @@ type alias Composition =
     , home : Home.Model
     , homeTurn : Int
     , offer : Maybe { goal : String, text : String }
+    , panels : List String
     }
 
 
@@ -493,6 +495,8 @@ type Msg
     | Clicked Notices.Target
     | MovedBack String
     | MoveSeen String
+    | ChatOpened String
+    | Completed String
     | SpanPicked String
     | Selected Composer.Item
     | Prompted String
@@ -555,6 +559,31 @@ main =
                     { arranged = model.arranged
                     , rulings = rulings model.board (nextOf model) model.tuning
                     , offer = model.offer
+                    , panels =
+                        case String.words (String.toLower model.draft) of
+                            verb :: _ ->
+                                if List.member verb summoning then
+                                    Maybe.withDefault []
+                                        (Maybe.map
+                                            (\desktop ->
+                                                List.filterMap
+                                                    (\each ->
+                                                        if List.member each.id [ "explorer", "search", "scm", "outline", "debug", "tests", "widgets", "integrations", "settings", "problems", "terminal", "output", "timeline", "threads" ] || String.startsWith "widget:" each.id then
+                                                            Just each.title
+
+                                                        else
+                                                            Nothing
+                                                    )
+                                                    desktop.views
+                                            )
+                                            (Maybe.andThen (\name -> desktopOf name model) (packName model))
+                                        )
+
+                                else
+                                    []
+
+                            [] ->
+                                []
                     , diagnoses = Code.diagnoses model.code
                     , composer = model.composer
                     , draft = model.draft
@@ -997,6 +1026,7 @@ main =
                             { arranged = Arrange.empty
                             , rulings = rulings Board.empty FreshGoal Untuned
                             , offer = Nothing
+                            , panels = []
                             , diagnoses = Code.diagnoses Code.empty
                             , composer = Composer.empty
                             , draft = ""
@@ -1068,30 +1098,62 @@ update msg model =
                                 other ->
                                     other
                     }
+
+                followed =
+                    case ( model.restoring, Arrange.picked "" "workspace" loaded.arranged ) of
+                        ( Awaiting, _ ) ->
+                            Nothing
+
+                        ( _, Just pack ) ->
+                            if not (String.isEmpty pack) && Packed pack /= model.workspace && Arrange.picked "" "workspace" model.arranged /= Just pack then
+                                Just pack
+
+                            else
+                                Nothing
+
+                        ( _, Nothing ) ->
+                            Nothing
             in
-            case ( ( loaded.workspace, loaded.room ), ( moveOf loaded.arranged, Arrange.picked "" "layout" loaded.arranged ) ) of
-                ( ( Packed "classic-ide", InProject ), ( NotMoved, Just previous ) ) ->
-                    if List.member previous [ "Agents", "Diff" ] then
-                        rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] loaded
+            case followed of
+                Just pack ->
+                    perform (Workspaces (Packed pack)) loaded
 
-                    else
-                        rearranged "" [ Arrange.Picked "layout" "Agents", Arrange.Picked "agent-first" ("moved:" ++ previous) ] loaded
+                Nothing ->
+                    case ( ( loaded.workspace, loaded.room ), ( moveOf loaded.viewer loaded.arranged, Arrange.picked "" "layout" loaded.arranged ) ) of
+                        ( ( Packed "classic-ide", InProject ), ( NotMoved, Just previous ) ) ->
+                            if List.member previous ([ "Agents", "Diff" ] ++ List.map Tuple.first (Arrange.named loaded.arranged)) then
+                                rearranged "" [ Arrange.Picked ("agent-first/" ++ loaded.viewer) ("seen:" ++ previous) ] loaded
 
-                ( ( Packed "classic-ide", InProject ), ( NotMoved, Nothing ) ) ->
-                    rearranged "" [ Arrange.Picked "agent-first" "seen:" ] loaded
+                            else
+                                rearranged "" [ Arrange.Picked "layout" "Agents", Arrange.Picked ("agent-first/" ++ loaded.viewer) ("moved:" ++ previous) ] loaded
 
-                _ ->
-                    ( loaded, Cmd.none )
+                        ( ( Packed "classic-ide", InProject ), ( NotMoved, Nothing ) ) ->
+                            rearranged "" [ Arrange.Picked ("agent-first/" ++ loaded.viewer) "seen:" ] loaded
+
+                        _ ->
+                            ( loaded, Cmd.none )
 
         MovedBack previous ->
             let
                 ( kept, keeping ) =
-                    rearranged "" [ Arrange.Picked "agent-first" ("kept:" ++ previous) ] model
+                    rearranged "" [ Arrange.Picked "agent-first" ("kept:" ++ previous), Arrange.Picked ("agent-first/" ++ model.viewer) ("seen:" ++ previous) ] model
             in
             Tuple.mapSecond (\switching -> Cmd.batch [ keeping, switching ]) (acted (Widget.SwitchLayout previous) kept)
 
         MoveSeen previous ->
-            rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] model
+            rearranged "" [ Arrange.Picked ("agent-first/" ++ model.viewer) ("seen:" ++ previous) ] model
+
+        Completed text ->
+            Tuple.mapSecond
+                (\drafting -> Cmd.batch [ drafting, focus "pack-composer", browser (Encode.object [ ( "action", Encode.string "caret-end" ), ( "id", Encode.string "pack-composer" ), ( "value", Encode.string text ) ]) ])
+                (update (Drafted text) model)
+
+        ChatOpened goal ->
+            let
+                ( chosen, choosing ) =
+                    rearranged "" [ Arrange.Picked "IdeAgents/goal" goal ] { model | overlay = Bare }
+            in
+            Tuple.mapSecond (\shown -> Cmd.batch [ choosing, shown ]) (acted (Widget.ShowView "agent") chosen)
 
         SpanPicked text ->
             let
@@ -1797,9 +1859,9 @@ update msg model =
                 begun ( next, command ) =
                     let
                         ( seen, noting ) =
-                            case moveOf next.arranged of
+                            case moveOf next.viewer next.arranged of
                                 MovedFrom previous ->
-                                    rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] next
+                                    rearranged "" [ Arrange.Picked ("agent-first/" ++ next.viewer) ("seen:" ++ previous) ] next
 
                                 _ ->
                                     ( next, Cmd.none )
@@ -2630,6 +2692,19 @@ update msg model =
 
                         Untuned ->
                             ( { model | tuning = Tuning { goal = goal, knobs = Nothing, budget = "" }, calls = model.calls + 1 }, send (sessionCall "session" model.calls [ ( "goal", Encode.string goal ) ]) )
+
+                Widget.Unarrange goal ->
+                    ( { model | calls = model.calls + 1 }, send (sessionCall "undo_arrangement" model.calls [ ( "goal", Encode.string goal ) ]) )
+
+                Widget.PlaceWidget name ->
+                    let
+                        ( placed, placing ) =
+                            rearranged (layoutName model) [ Arrange.Placed ("widget:" ++ name) (Placement.InStack "left" 0), Arrange.Picked "left" ("widget:" ++ name), Arrange.Toggled "left" Arrange.Shown ] model
+                    in
+                    Tuple.mapSecond (\showing -> Cmd.batch [ placing, showing ]) (rearranged "" [ Arrange.Toggled "code" Arrange.Shown ] placed)
+
+                Widget.PinWidget name ->
+                    rearranged "Agents" [ Arrange.Placed ("widget:" ++ name) (Placement.InStack "right" 0), Arrange.Picked "right" ("widget:" ++ name), Arrange.Toggled "right" Arrange.Shown ] model
 
                 Widget.Pin goal ->
                     ( { model | calls = model.calls + 1 }
@@ -3950,17 +4025,58 @@ composing reads =
         composer placeholder =
             Html.div [ class "wb-composer" ]
                 (FirstRun.repositoryBlock FromFirstRun reads.firstRun
-                    ++ (case reads.offer of
-                            Just _ ->
-                                [ Html.div [ class "wb-composer-offer", attribute "role" "status" ]
+                    ++ [ Html.div [ class "wb-composer-offer", attribute "role" "status" ]
+                            (case reads.offer of
+                                Just _ ->
                                     [ Html.p [ class "cds--type-body-compact-01" ] [ Html.text "This asks for something new. Start a new chat for it?" ]
                                     , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", id "offer-keep", Html.Events.onClick (Offered KeepHere) ] [ Html.text "Keep it here" ]
                                     , Html.node "cds-button" [ attribute "kind" "primary", attribute "size" "sm", id "offer-new", Html.Events.onClick (Offered StartNew) ] [ Html.text "Start a new chat" ]
                                     ]
+
+                                Nothing ->
+                                    []
+                            )
+                       ]
+                    ++ (let
+                            completions =
+                                case String.split " " (String.toLower (String.trimLeft reads.draft)) of
+                                    verb :: ((_ :: _) as rest) ->
+                                        let
+                                            partial =
+                                                String.join " " rest
+                                        in
+                                        List.take 5
+                                            (List.filter
+                                                (\title ->
+                                                    String.toLower title /= partial && (String.startsWith partial (String.toLower title) || List.any (String.startsWith partial) (String.words (String.toLower title)))
+                                                )
+                                                reads.panels
+                                            )
+                                            |> List.map (\title -> ( String.toUpper (String.left 1 verb) ++ String.dropLeft 1 verb ++ " " ++ title, verb ++ " " ++ String.toLower title ))
+
+                                    _ ->
+                                        []
+                        in
+                        case completions of
+                            [] ->
+                                [ Html.div [ class "wb-composer-examples", attribute "role" "group", attribute "aria-label" "What TeaIDE can do to itself" ]
+                                    (if String.isEmpty reads.draft && reads.composer.mode == GoalMode && reads.rulings.next == FreshGoal && not (List.isEmpty reads.rulings.goals) then
+                                        List.map
+                                            (\example -> Html.button [ class "wb-composer-example cds--type-label-01", attribute "type" "button", Html.Events.onClick (Drafted example) ] [ Html.text example ])
+                                            [ "Show the terminal", "Move the explorer right", "Make a layout for review", "Switch to Live tiles" ]
+
+                                     else
+                                        []
+                                    )
                                 ]
 
-                            Nothing ->
-                                []
+                            _ :: _ ->
+                                [ Html.div [ class "wb-composer-examples", attribute "role" "group", attribute "aria-label" "Panels" ]
+                                    (List.map
+                                        (\( label, text ) -> Html.button [ class "wb-composer-example wb-composer-completion cds--type-label-01", attribute "type" "button", Html.Events.onClick (Completed text) ] [ Html.text label ])
+                                        completions
+                                    )
+                                ]
                        )
                     ++ [ Html.Keyed.node "div"
                             [ class "wb-composer-box", id "command-panel" ]
@@ -4170,7 +4286,49 @@ desktopOf name model =
                 )
                 hosted.tree
     in
-    Maybe.andThen decoded (Dict.get (deskId name model) model.board.hosted)
+    Maybe.map (withOwn model.arranged)
+        (Maybe.andThen decoded (Dict.get (deskId name model) model.board.hosted))
+
+
+withOwn : Arrange.Arrangement -> Chrome.Desktop Msg -> Chrome.Desktop Msg
+withOwn arranged desktop =
+    let
+        own =
+            List.filterMap
+                (\( layout, base ) ->
+                    case ( List.filter (\each -> each.name == layout) desktop.layouts, List.filter (\each -> each.name == base) desktop.layouts ) of
+                        ( [], found :: _ ) ->
+                            Just { found | name = layout }
+
+                        _ ->
+                            Nothing
+                )
+                (Arrange.named arranged)
+
+        widened when =
+            case when of
+                Chrome.InLayout name ->
+                    Chrome.AnyOf (Chrome.InLayout name :: List.filterMap (\( layout, base ) -> if base == name then Just (Chrome.InLayout layout) else Nothing) (Arrange.named arranged))
+
+                Chrome.Unless inner ->
+                    Chrome.Unless (widened inner)
+
+                Chrome.AllOf inner ->
+                    Chrome.AllOf (List.map widened inner)
+
+                Chrome.AnyOf inner ->
+                    Chrome.AnyOf (List.map widened inner)
+
+                Chrome.Always ->
+                    Chrome.Always
+    in
+    { desktop
+        | layouts = desktop.layouts ++ own
+        , keys = List.map (\binding -> { binding | when = widened binding.when }) desktop.keys
+        , commands =
+            List.map (\command -> { command | when = widened command.when }) desktop.commands
+                ++ List.map (\layout -> { id = "layout-own-" ++ layout.name, title = "Switch to your layout " ++ layout.name, run = Acted (Widget.SwitchLayout layout.name), keys = "", when = Chrome.Always }) own
+    }
 
 
 deskId : String -> Model -> String
@@ -4478,16 +4636,24 @@ jumped opening model =
     revealCode ( opened, commands )
 
 
-moveOf : Arrange.Arrangement -> Move
-moveOf arrangement =
-    case Maybe.map (String.split ":") (Arrange.picked "" "agent-first" arrangement) of
-        Nothing ->
+summoning : List String
+summoning =
+    [ "show", "open", "activate", "hide", "close", "покажи", "открой", "включи", "спрячь", "скрой", "убери", "закрой" ]
+
+
+moveOf : String -> Arrange.Arrangement -> Move
+moveOf device arrangement =
+    case ( Maybe.map (String.split ":") (Arrange.picked "" "agent-first" arrangement), Maybe.map (String.split ":") (Arrange.picked "" ("agent-first/" ++ device) arrangement) ) of
+        ( Just ("kept" :: _), _ ) ->
+            Settled
+
+        ( _, Nothing ) ->
             NotMoved
 
-        Just [ "moved", previous ] ->
+        ( _, Just [ "moved", previous ] ) ->
             MovedFrom previous
 
-        Just _ ->
+        ( _, Just _ ) ->
             Settled
 
 
@@ -4814,6 +4980,20 @@ ruling pending decision =
                     :: Maybe.withDefault [] (Maybe.map (\tuning -> [ panel tuning ]) open)
                 )
 
+        Widget.Unarrange goal ->
+            case List.map .arranged (List.filter (\found -> Protocol.goalIdToString found.id == goal) pending.goals) of
+                Board.Standing :: _ ->
+                    Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Undo", Html.Events.onClick (Ruled decision) ] [ Html.text "Undo" ]
+
+                _ ->
+                    Html.text ""
+
+        Widget.PlaceWidget _ ->
+            Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Place in sidebar", Html.Events.onClick (Ruled decision) ] [ Html.text "Place in sidebar" ]
+
+        Widget.PinWidget _ ->
+            Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Pin to Agents", Html.Events.onClick (Ruled decision) ] [ Html.text "Pin to Agents" ]
+
         Widget.Pin goal ->
             if List.member (Protocol.GoalId goal) pending.pins then
                 quiet "pin--filled" "Unpin this session"
@@ -4908,7 +5088,7 @@ packView model name toasting =
                     else
                         { drawing | compositor = Nothing }
             in
-            case Maybe.map (\hosted -> Decode.decodeValue (Chrome.decoder (wiring drawing ("w-" ++ id_) hosted)) tree) (Dict.get id_ model.board.hosted) of
+            case Maybe.map (\hosted -> Result.map (withOwn model.arranged) (Decode.decodeValue (Chrome.decoder (wiring drawing ("w-" ++ id_) hosted)) tree)) (Dict.get id_ model.board.hosted) of
                 Just (Ok desktop) ->
                     case Chrome.scene (layoutName model) model.arranged desktop of
                         Just current ->
@@ -5108,7 +5288,7 @@ packView model name toasting =
                                 , opened = List.length (Code.documentKeys model.code)
                                 , tabs = List.length (Code.documentKeys model.code) + List.length (Code.openPaths model.code)
                                 , notice =
-                                    case moveOf model.arranged of
+                                    case moveOf model.viewer model.arranged of
                                         MovedFrom previous ->
                                             Html.div [ class "wb-canvas-notice" ]
                                                 [ Html.node "cds-actionable-notification"
@@ -5464,7 +5644,9 @@ summoned prefix model =
         ( palette, commands ) =
             Palette.start prefix
     in
-    ( { model | overlay = Searching palette, tools = Palette.catalog model.catalog, focusing = Just { id = "file-search", frames = 6 } }, Cmd.batch (focus "file-search" :: List.map send commands) )
+    ( { model | overlay = Searching palette, tools = Palette.catalog model.catalog, focusing = Just { id = "file-search", frames = 6 } }
+    , Cmd.batch (focus "file-search" :: browser (Encode.object [ ( "action", Encode.string "caret-end" ), ( "id", Encode.string "file-search" ), ( "value", Encode.string prefix ) ]) :: List.map send commands)
+    )
 
 
 paletted : Palette.Outcome Action -> Model -> ( Model, Cmd Msg )
@@ -6760,6 +6942,9 @@ hotkey overlay bound =
                     ( Bare, "n", ( Command, Unshifted ) ) ->
                         Decode.succeed (Bound (Ruled Widget.NewGoal))
 
+                    ( Bare, "l", ( Command, Shifted ) ) ->
+                        Decode.succeed (Summon ">Switch to your layout ")
+
                     ( Bare, "t", ( Command, Unshifted ) ) ->
                         plain (Summon "#")
 
@@ -7087,7 +7272,7 @@ workbench model =
                         List.filter (\toast -> toast.severity == Fault) model.toasts
                 )
                 ++ List.map
-                    (\( key, position, ( title, words ) ) ->
+                    (\( key, ( label, opening ), ( title, words ) ) ->
                         ( key
                         , Html.node "cds-actionable-notification"
                             [ class "wb-decision"
@@ -7101,7 +7286,7 @@ workbench model =
                             , attribute "data-pending" key
                             , Html.Events.on "cds-notification-closed" (Decode.succeed (Hushed key))
                             ]
-                            [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (OpenQueue position) ] [ Html.text "Review" ] ]
+                            [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick opening ] [ Html.text label ] ]
                         )
                     )
                     (case ( model.workspace, agentSight ) of
@@ -7116,10 +7301,25 @@ workbench model =
                                 (List.reverse
                                     (List.filterMap
                                         (\( position, pending ) ->
-                                            Maybe.map (\said -> ( pendingKey pending, position, said ))
+                                            Maybe.map
+                                                (\said ->
+                                                    ( pendingKey pending
+                                                    , case pending of
+                                                        Board.Question decision ->
+                                                            Maybe.withDefault ( "Review", OpenQueue position )
+                                                                (Maybe.map (\agent -> ( "Open chat", ChatOpened (Protocol.goalIdToString agent.goal) )) (Dict.get (Protocol.agentIdToString decision.agent) model.board.agents))
+
+                                                        _ ->
+                                                            ( "Review", OpenQueue position )
+                                                    , said
+                                                    )
+                                                )
                                                 (case pending of
                                                     Board.Question decision ->
-                                                        Just ( "An agent asks you", decision.question )
+                                                        Just
+                                                            ( Maybe.withDefault "An agent asks you" (Maybe.map (\agent -> agent.title ++ " asks you") (Dict.get (Protocol.agentIdToString decision.agent) model.board.agents))
+                                                            , decision.question
+                                                            )
 
                                                     Board.Permission consent ->
                                                         Just

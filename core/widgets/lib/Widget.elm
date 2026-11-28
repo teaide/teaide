@@ -530,6 +530,9 @@ type Ruling
     | Tune String
     | Pin String
     | NewGoal
+    | Unarrange String
+    | PlaceWidget String
+    | PinWidget String
 
 
 type Widget msg

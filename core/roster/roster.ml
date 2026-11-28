@@ -150,6 +150,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
   let by = match (owner : Chat.Author.t) with Person { name; _ } -> name | Assistant { model } -> model in
   let told : Agents.sent -> Yojson.Safe.t = function
     | Followed { goal = Goal_id goal; turn } -> `Assoc [ ("followed", `Assoc [ ("goal", `String goal); ("turn", `Int turn) ]) ]
+    | Started { goal = Goal_id goal } -> `Assoc [ ("started", `Assoc [ ("goal", `String goal) ]) ]
     | Changed { goal = Goal_id goal; setting } -> `Assoc [ ("changed", `Assoc [ ("goal", `String goal); ("setting", Protocol.session_setting_to_json setting) ]) ]
     | Asked { goal = Goal_id goal; decision = Decision_id decision } -> `Assoc [ ("asked", `Assoc [ ("goal", `String goal); ("decision", `String decision) ]) ]
     | Elsewhere { goal = Goal_id goal } -> `Assoc [ ("elsewhere", `Assoc [ ("goal", `String goal) ]) ]
@@ -782,6 +783,12 @@ let host log ~session ~project ~skills agents converse ~owner hub =
                    ~ok:(fun setting -> Ok (`Assoc [ ("goal", `String goal); ("undone", Protocol.session_setting_to_json setting) ]))
                    ~error:(fun refused -> Error (problem refused))
                    (Agents.undo_setting agents ~by (Goal_id goal)))));
+      tool "undo_arrangement" "Takes back what a goal changed in the person's arrangement of TeaIDE: the docks, views and layouts go back to how they were."
+        Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              Lwt.map
+                (Result.fold ~ok:(fun () -> Ok (`Assoc [ ("goal", `String goal) ])) ~error:(fun refused -> Error (problem refused)))
+                (Agents.unarrange agents (Goal_id goal))));
       tool "pin_session" "Pins a session, a goal or an Ask thread, to the top of the sessions list."
         Integration.Client.Changes [ goal_id; thread_id ] []
         (fun arguments -> marked arguments Pinned_session);

@@ -540,11 +540,15 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
               Lwt.cancel !following;
-              let rec follow () =
-                Lwt.bind (Layout.Store.changed commands.layouts) (fun (person, by) ->
-                    Lwt.bind (if person = viewer.person && by <> socket then say (Layout.Store.arrangement commands.layouts viewer) else Lwt.return_unit) follow)
+              let rec follow since =
+                Lwt.bind (Layout.Store.changed commands.layouts ~since) (fun (stamp, commits) ->
+                    Lwt.bind
+                      (match List.find_opt (fun (person, by) -> person = viewer.person && by <> socket) commits with
+                      | Some _ -> say (Layout.Store.arrangement commands.layouts viewer)
+                      | None -> Lwt.return_unit)
+                      (fun () -> follow stamp))
               in
-              following := follow ();
+              following := follow (Layout.Store.stamp commands.layouts);
               Some (say (Layout.Store.arrangement commands.layouts viewer))
           | Protocol.Layout_commit { device; form; layout; changes }, _, _ ->
               Some (Lwt.return (Layout.Store.commit commands.layouts (viewing ~device ~form) ~by:socket ~layout changes))

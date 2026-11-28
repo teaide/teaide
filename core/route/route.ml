@@ -3,10 +3,10 @@ type t =
   | Project
   | Unclear
 
-(** How a word of the goal must match a hint: start with it, be it (alone or with a plural s), or be near it: start
-    with its first four letters, or be one edit from it (two when the word has more than six letters), a transposition
-    counting as one. *)
-type fit = Prefix | Whole | Near
+(** How a word of the goal must match a hint: start with it, be it (alone or with a plural s), be exactly it, or be
+    near it: start with its first four letters, or be one edit from it (two when the word has more than six letters), a
+    transposition counting as one. *)
+type fit = Prefix | Whole | Exact | Near
 
 let hinted text =
   let lowered =
@@ -86,6 +86,7 @@ let hinted text =
                 match fit with
                 | Prefix -> String.starts_with ~prefix:hint word
                 | Whole -> word = hint || word = hint ^ "s"
+                | Exact -> word = hint
                 | Near -> near hint word)
               words)
       hints
@@ -104,8 +105,31 @@ let hinted text =
   and layer =
     named
       [
-        ("layout", Prefix); ("раскладк", Prefix); ("theme", Whole); ("shortcut", Prefix); ("keybinding", Prefix); ("хоткей", Prefix); ("горяч", Prefix);
-        ("status bar", Prefix); ("statusbar", Prefix); ("статусбар", Prefix); ("строк состояния", Prefix); ("строку состояния", Prefix);
+        ("theme", Whole); ("shortcut", Prefix); ("keybinding", Prefix); ("хоткей", Prefix); ("горяч", Prefix); ("status bar", Prefix); ("statusbar", Prefix);
+        ("статусбар", Prefix); ("строк состояния", Prefix); ("строку состояния", Prefix);
+      ]
+  and laid_out = named [ ("layout", Prefix); ("раскладк", Prefix); ("лейаут", Prefix) ]
+  and placing =
+    named
+      [
+        ("move", Prefix); ("put", Exact); ("place", Exact); ("hide", Exact); ("show", Exact); ("switch", Prefix); ("save", Prefix); ("delete", Prefix);
+        ("remove", Exact); ("dock", Exact); ("arrange", Exact); ("rearrange", Exact); ("add", Exact); ("pin", Exact); ("перенес", Prefix);
+        ("перемест", Prefix); ("сдвин", Prefix); ("спрячь", Prefix); ("скрой", Prefix); ("убери", Prefix); ("покажи", Prefix); ("переключ", Prefix);
+        ("сохрани", Prefix); ("удали", Prefix); ("добавь", Prefix); ("закрепи", Prefix); ("положи", Prefix); ("поставь", Prefix);
+      ]
+  and part =
+    named
+      [
+        ("explorer", Prefix); ("sidebar", Prefix); ("side bar", Prefix); ("bottom panel", Prefix); ("left panel", Prefix); ("right panel", Prefix);
+        ("terminal", Prefix); ("diff", Whole); ("editor", Prefix); ("rail", Whole); ("queue", Prefix); ("dock", Prefix); ("live tiles", Prefix);
+        ("tiling wm", Prefix); ("tiling", Prefix); ("left", Whole); ("right", Whole); ("проводник", Prefix); ("панель", Prefix); ("панели", Prefix);
+        ("терминал", Prefix); ("слева", Whole); ("справа", Whole); ("влево", Whole); ("вправо", Whole); ("плитки", Prefix);
+      ]
+  and making =
+    named
+      [
+        ("make", Prefix); ("create", Prefix); ("build", Prefix); ("write", Prefix); ("generate", Prefix); ("сделай", Prefix); ("создай", Prefix);
+        ("напиши", Prefix); ("нарисуй", Prefix); ("сгенерируй", Prefix);
       ]
   and ide = named [ ("ide", Whole); ("teaide", Prefix); ("иде", Whole); ("workspace", Prefix); ("воркспейс", Prefix) ]
   and app =
@@ -135,10 +159,20 @@ let hinted text =
            ("для этого проекта", Prefix); ("for everyone", Prefix); ("для всех", Prefix);
          ])
   in
+  let arranged =
+    match (placing, part, laid_out, making) with
+    | Some _, Some _, _, None | Some _, _, Some _, _ | None, _, Some _, Some _ | None, Some _, Some _, None -> Some Protocol.Arrangement
+    | Some _, None, None, _ | Some _, Some _, None, Some _ | None, _, _, _ -> None
+  in
   let surface : Protocol.workspace_surface option =
-    match (widget, layer) with Some _, _ -> Some Widget | None, Some _ -> Some Layer | None, None -> None
+    match (layer, arranged, widget) with
+    | Some _, _, _ -> Some Layer
+    | None, Some _, _ -> arranged
+    | None, None, Some _ -> Some Widget
+    | None, None, None -> None
   in
   match (surface, code, app, ide) with
+  | Some Arrangement, _, _, _ when Option.is_some laid_out -> Workspace { place; surface = Arrangement }
   | Some surface, None, None, _ | Some surface, None, Some _, Some _ -> Workspace { place; surface }
   | None, Some _, _, _ -> Project
   | Some _, Some _, _, _ | Some _, None, Some _, None | None, None, _, _ -> Unclear

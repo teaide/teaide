@@ -339,6 +339,9 @@ type Ruling
     | Tune String
     | Pin String
     | NewGoal
+    | Unarrange String
+    | PlaceWidget String
+    | PinWidget String
 
 
 {-| Which way a split lays its panes.
@@ -3270,6 +3273,15 @@ decoded depth wiring path =
 
                                             "Pin" ->
                                                 Decode.map Pin (at 1 Decode.string)
+
+                                            "Unarrange" ->
+                                                Decode.map Unarrange (at 1 Decode.string)
+
+                                            "PlaceWidget" ->
+                                                Decode.map PlaceWidget (at 1 Decode.string)
+
+                                            "PinWidget" ->
+                                                Decode.map PinWidget (at 1 Decode.string)
 
                                             "NewGoal" ->
                                                 Decode.succeed NewGoal

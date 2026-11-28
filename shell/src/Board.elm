@@ -4,6 +4,7 @@ module Board exposing
     , Board
     , Conflict
     , Consent
+    , Arranged(..)
     , Course(..)
     , Decision
     , Diff
@@ -57,7 +58,15 @@ type Course
 
 
 type alias Goal =
-    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem, target : Maybe Protocol.GoalTarget, follows : List String }
+    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem, target : Maybe Protocol.GoalTarget, follows : List String, arranged : Arranged }
+
+
+{-| What a goal did to the person's arrangement of TeaIDE: nothing, a change that stands, or one taken back.
+-}
+type Arranged
+    = Untouched
+    | Standing
+    | TakenBack
 
 
 type Resolution
@@ -213,7 +222,7 @@ settle body board =
     in
     case body of
         GoalCreated goal ->
-            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [], target = Nothing, follows = [] } ] }
+            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [], target = Nothing, follows = [], arranged = Untouched } ] }
 
         GoalRouted routed ->
             goalOf routed.goal (\g -> { g | target = Just routed.target })
@@ -533,11 +542,11 @@ settle body board =
         WidgetMade _ ->
             board
 
-        GoalArranged _ ->
-            board
+        GoalArranged arranged ->
+            goalOf arranged.goal (\g -> { g | arranged = Standing })
 
-        GoalUnarranged _ ->
-            board
+        GoalUnarranged taken ->
+            goalOf taken.goal (\g -> { g | arranged = TakenBack })
 
         AgentUnresponsive _ ->
             board

@@ -398,6 +398,32 @@ Every goal is a chat to go on with (`core/sessions`, the events `goal.followed`,
   and one that lets more run without asking first asks one plain question in the transcript.
 - **CLI**: `teaide send g3 "…"` (and `a7`), `teaide sessions [--query Q]`, `teaide rewind g3`.
 
+### TeaIDE by words
+
+Asks about TeaIDE itself are chats of their own whose turns change the person's arrangement at once (`Route` names
+them, `core/layout/summoning.ml` and `arranging.ml` read them, the events `goal.arranged` and `goal.unarranged`):
+
+- **By name, with no model**: "show the terminal", "open source control", "activate the Sentry panel", "hide it", "put it
+  on the left" resolve against the catalogue (the pack's views and the person's widgets, English and Russian names) and
+  apply in the same instant; anything else is one fast model turn that answers typed operations (place, show, hide,
+  switch, save, delete, list, workspace).
+- **Applied as arrangement changes** (`arrangement.committed`, pushed to every device of the person; nothing is missed
+  when two commits land together), with **Undo** in the chat's block, which puts the touched sheets back.
+- **Named layouts** are the person's own: "save the current layout as Отладка" or "make a layout for review…" makes one
+  from the layout shown and shows it; it is in the Layouts menu and the palette (⇧⌘L opens it on "Switch to your
+  layout"); "delete the Отладка layout" removes it.
+- **A made widget** offers Open, Place in sidebar and Pin to Agents.
+- **A new chat's empty composer**, while it has the focus, offers four quiet examples above it: Show the terminal, Move the
+  explorer right, Make a layout for review, Switch to Live tiles; a press puts the words in the field.
+- **The composer completes a panel's name**: after a verb (show, open, hide, close, покажи, открой, спрячь…) it offers
+  up to five panels of the catalogue whose name starts with what follows ("show t" offers Terminal, Tests, Timeline); a
+  press completes the words and leaves the caret after them. The palette's ⇧⌘L opens on "Switch to your layout", the
+  caret after it.
+- **Motion**: a dock that opens fades in over 150 ms on Carbon's entrance curve, opacity only, so nothing moves under
+  the pointer; none with reduced motion.
+- **An agent's question** waits inline in its turn of the chat; outside Agents its corner notification names the agent
+  and opens that chat.
+
 ### Keyboard map
 
 The map is discoverable three ways: the header's switch and buttons name their keys, one quiet line under the canvas
@@ -459,10 +485,12 @@ blocks of a column on one left edge within 1 px, no word broken across lines) an
 
 ### Moving people to it
 
-A person whose Classic IDE arrangement remembers another layout is moved to Agents once, at the first load in a
-project after the upgrade, and told so once in one low-contrast inline notification at the top of the canvas, never
+A person whose Classic IDE arrangement remembers another of the pack's layouts is moved to Agents once on each
+device, at that device's first load in a project after the upgrade (a new browser of the same person inherits the
+person's layout and is moved like the first one), and told so once in one low-contrast inline notification at the top of the canvas, never
 over the composer ("TeaIDE now starts on Agents", the old layout named as still in the Layout menu) with **Back to
 <layout>** and **Keep Agents**, on the conversation's text edges; it goes by itself after 10 s or with the first goal
-sent. The choice is the arrangement's
-`agent-first` pick (`moved:`, `kept:`, `seen:`), journaled as `arrangement.committed` like every pick; a fresh
-arrangement is marked `seen:` at its first load, so a layout picked later is never moved.
+sent. Each device's move is the pick
+`agent-first/<device>` (`moved:`, `seen:`), and Back to is the person's `agent-first` pick `kept:`, which stops the move on
+every device; all are journaled as `arrangement.committed` like every pick. A device is marked `seen:` at its first load
+whatever it shows, so a layout picked on it later is never moved, and the person's own layouts never are.

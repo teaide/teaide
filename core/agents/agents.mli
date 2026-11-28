@@ -13,6 +13,7 @@ val create :
   skills:Skills.Catalog.roots ->
   studio:Studio.t ->
   person:string ->
+  arranged:(Layout.Store.t * Protocol.person_id) Lwt.t ->
   t
 
 (** The thread a question belongs to, and the turn that asks it. *)
@@ -77,6 +78,7 @@ val continue_goal : t -> by:string -> Protocol.goal_id -> budget:int -> (unit, P
     without asking waits for the person's yes. *)
 type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }
+  | Started of { goal : Protocol.goal_id }  (** Its words asked for another kind of work: a goal of its own began. *)
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
   | Elsewhere of { goal : Protocol.goal_id }  (** Its words ask for another kind of work than the session's: nothing began. *)
@@ -94,5 +96,6 @@ val set : t -> by:string -> Protocol.goal_id -> Protocol.session_setting -> (sen
 val undo_setting : t -> by:string -> Protocol.goal_id -> (Protocol.session_setting, Protocol.problem) result
 val session : t -> Protocol.goal_id -> (Yojson.Safe.t, Protocol.problem) result
 val mark : t -> Protocol.session_ref -> Protocol.session_pin -> unit
+val unarrange : t -> Protocol.goal_id -> (unit, Protocol.problem) result Lwt.t
 val stop_goal : t -> Protocol.goal_id -> (unit, Protocol.problem) result
 val stop_agent : t -> Protocol.agent_id -> (unit, Protocol.problem) result

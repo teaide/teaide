@@ -131,6 +131,7 @@ const railed = () =>
     const box = rail?.getBoundingClientRect();
     return { box: box && [Math.round(box.left), Math.round(box.right)], icons, search: search && [Math.round(search.left), Math.round(search.top), Math.round(search.right), Math.round(search.bottom)], glyph: glyph && [Math.round(glyph.left), Math.round(glyph.top)] };
   });
+const whole = (found) => [...(found.clipped ?? []), ...(found.gaps ?? []), ...(found.fields ?? [])];
 for (const [width, height] of [
   [1440, 900],
   [2000, 1090],
@@ -148,12 +149,17 @@ for (const [width, height] of [
   check(`${width} × ${height}: the search field sits on the rail's inset with its magnifier inside it`, !!rail.search && rail.search[0] === rail.box[0] + 16 && (!rail.glyph || (rail.glyph[0] >= rail.search[0] && rail.glyph[1] >= rail.search[1] && rail.glyph[1] < rail.search[3])), JSON.stringify(rail));
   const found = await page.evaluate(probe, { pane: "#canvas .w-rail", inset: 16, top: 8 });
   check(`${width} × ${height}: every text in the rail keeps its inset (${found.texts} texts)`, found.inset.length === 0, found.inset.slice(0, 3).join("; "));
+  check(`${width} × ${height}: nothing in the rail is cut or covered, no hole in it, its field's icons inside it`, whole(found).length === 0, whole(found).slice(0, 3).join("; "));
+  const transcript = await page.evaluate(probe, { pane: '#canvas[data-view="agent"]', inset: 16, top: 8 });
+  check(`${width} × ${height}: nothing in the transcript is cut or covered, no hole in it, its fields whole`, whole(transcript).length === 0, whole(transcript).slice(0, 3).join("; "));
   await shoot(`rail-${width}`);
   await page.keyboard.press(`${mod}+e`);
   await settled(() => document.querySelector(".wb")?.dataset.code === "shown", null, 5000);
   await page.waitForTimeout(600);
   const opened = await rhythm();
   check(`${width} × ${height} with the code panel open: the header keeps its rhythm`, !!opened.title && !!opened.meta && opened.meta[0] - opened.title[1] <= 16, JSON.stringify(opened));
+  const besideFound = await page.evaluate(probe, { pane: "#canvas .w-rail", inset: 16, top: 8 });
+  check(`${width} × ${height} with the code panel open: nothing in the rail is cut or covered, no hole in it`, whole(besideFound).length === 0, whole(besideFound).slice(0, 3).join("; "));
   const beside = await railed();
   check(`${width} × ${height} with the code panel open: the rail keeps its inset where it shows`, !beside.box || beside.box[1] === beside.box[0] || beside.icons.every((left) => left >= beside.box[0] + 16), JSON.stringify(beside));
   await shoot(`code-${width}`);

@@ -324,14 +324,13 @@ view model =
                                     ( Nothing, False ) ->
                                         [ Widget.markdown said ]
                                )
-                            ++ (case ( goal.target, String.indexes " is in " said ) of
-                                    ( "workspace", at :: _ ) ->
-                                        [ Widget.line [ Widget.act (Open (Hosted (String.left at said))) ("Open " ++ String.left at said) ] ]
+                            ++ (if goal.target == "workspace" && not (String.isEmpty goal.made) && agent.state == Bus.Done then
+                                    [ Widget.line [ Widget.act (Open (Hosted goal.made)) ("Open " ++ goal.made), Widget.ruling (Widget.PlaceWidget goal.made), Widget.ruling (Widget.PinWidget goal.made) ] ]
 
-                                    _ ->
-                                        []
+                                else
+                                    []
                                )
-                            ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id), Widget.ruling (Widget.HandOff agent.id) ] ]
+                            ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id), Widget.ruling (Widget.HandOff agent.id), Widget.ruling (Widget.Unarrange goal.id) ] ]
                         )
 
                 turns =

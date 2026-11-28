@@ -91,7 +91,8 @@ let () =
                 }
           in
           let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode; viewers = Organization.viewers ~door } in
-          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio ~person:config in
+          let arranged, arranging = Lwt.wait () in
+          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio ~person:config ~arranged in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
             | Ok converse -> converse
@@ -144,6 +145,7 @@ let () =
           in
           let owner = author (Collab.Relay.owner collab) in
           let layouts = Layout.Store.open_ log ~session ~owner:(Collab.Relay.owner collab).id ~dir:root_dir in
+          Lwt.wakeup_later arranging (layouts, (Collab.Relay.owner collab).id);
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
             (Converse.migrate converse ~asker:owner);

@@ -507,6 +507,34 @@ check("the choice is in the journal", readFileSync(join(earlier, ".teaide/log/ev
 await before.page.context().close();
 earlierCore.kill("SIGTERM");
 
+// A new device of a person moved once, who later stood on Screens again without keeping it, starts on Agents too
+const inherited = mkdtempSync(join(tmpdir(), "teaide-agent-first-inherited-"));
+git(inherited, "init", "-q", "-b", "main");
+writeFileSync(join(inherited, "README.md"), "# Inherited\n");
+git(inherited, "add", "-A");
+git(inherited, "commit", "-qm", "First commit");
+mkdirSync(join(inherited, ".teaide/log"), { recursive: true });
+writeFileSync(
+  join(inherited, ".teaide/log/events.jsonl"),
+  [
+    [{ tag: "picked", host: "layout", item: "Screens" }],
+    [{ tag: "picked", host: "layout", item: "Agents" }, { tag: "picked", host: "agent-first", item: "moved:Screens" }],
+    [{ tag: "picked", host: "agent-first", item: "seen:Screens" }],
+    [{ tag: "picked", host: "layout", item: "Screens" }],
+  ]
+    .map((changes, at) => JSON.stringify({ seq: at + 1, ts: Date.now() / 1000 - 86400 + at, session: "s_inherited", kind: "arrangement.committed", payload: { person: "p1", device: "v-other", form: { tag: "desktop" }, layout: "", changes } }))
+    .join("\n") + "\n",
+);
+const inheritedCore = core(inherited);
+const fresh = await opened(await address(inheritedCore));
+check("a new device of a person who never kept a pre-agent-first layout starts on Agents, once, with the offer", await settled(fresh.page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && /Back to Screens/.test(document.querySelector("#moved")?.textContent ?? ""), null, 120000), JSON.stringify(await state(fresh.page)));
+await fresh.page.locator("#moved").evaluate((notice) => notice.shadowRoot?.querySelector("button.cds--actionable-notification__close-button")?.click());
+await settled(fresh.page, () => !document.querySelector("#moved"), null, 10000);
+await fresh.page.reload();
+check("and that device stays on Agents with no offer after a reload", await settled(fresh.page, () => document.querySelector(".wb")?.dataset.layout === "Agents", null, 60000) && !(await fresh.page.evaluate(() => !!document.querySelector("#moved"))));
+await fresh.page.context().close();
+inheritedCore.kill("SIGTERM");
+
 // sqlgg: OCaml through ocamllsp
 if (ocaml !== null)
   await journey({

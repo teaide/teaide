@@ -16,4 +16,5 @@ type setting =
 type t = Setting of setting | Addressed of { name : string; rest : string } | Follow of string
 
 val read : string -> t
+val lowered : string -> string
 val tokens : string -> int option

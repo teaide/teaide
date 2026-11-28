@@ -1,0 +1,134 @@
+{
+ "goals": [],
+ "questions": [],
+ "threads": [],
+ "widgets": [],
+ "arrangements": [
+  {
+   "words": "move the explorer right",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"The explorer is in the right dock now.\", \"ops\": [{\"op\": \"place\", \"view\": \"explorer\", \"dock\": \"right\"}]}",
+      "```"
+     ],
+     "input": 1800,
+     "output": 60
+    }
+   ]
+  },
+  {
+   "words": "hide the bottom panel",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"The bottom panel is hidden.\", \"ops\": [{\"op\": \"hide\", \"dock\": \"bottom\"}]}",
+      "```"
+     ],
+     "input": 1800,
+     "output": 40
+    }
+   ]
+  },
+  {
+   "words": "put Sentry issues next to the diff",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"Sentry issues sit beside the diff on Diff.\", \"ops\": [{\"op\": \"switch\", \"layout\": \"Diff\"}, {\"op\": \"place\", \"view\": \"widget:SentryIssues\", \"dock\": \"right\", \"layout\": \"Diff\"}]}",
+      "```"
+     ],
+     "input": 1900,
+     "output": 80
+    }
+   ]
+  },
+  {
+   "words": "make a layout for review",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"Review desk: the diff in the middle, the agents on the left, the tests below.\", \"ops\": [{\"op\": \"save\", \"name\": \"Review desk\", \"from\": \"Diff\"}, {\"op\": \"place\", \"view\": \"agent\", \"dock\": \"left\"}, {\"op\": \"place\", \"view\": \"test-runs\", \"dock\": \"bottom\"}]}",
+      "```"
+     ],
+     "input": 2000,
+     "output": 120
+    }
+   ]
+  },
+  {
+   "words": "save the current layout as",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"Saved as Отладка.\", \"ops\": [{\"op\": \"save\", \"name\": \"Отладка\"}]}",
+      "```"
+     ],
+     "input": 1800,
+     "output": 40
+    }
+   ]
+  },
+  {
+   "words": "show my layouts",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"\", \"ops\": [{\"op\": \"list\"}]}",
+      "```"
+     ],
+     "input": 1700,
+     "output": 20
+    }
+   ]
+  },
+  {
+   "words": "delete",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"Отладка is deleted.\", \"ops\": [{\"op\": \"delete\", \"name\": \"Отладка\"}]}",
+      "```"
+     ],
+     "input": 1700,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "switch to live tiles",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"Live tiles it is.\", \"ops\": [{\"op\": \"workspace\", \"pack\": \"tiles\"}]}",
+      "```"
+     ],
+     "input": 1700,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "add the snake widget to the left rail",
+   "turns": [
+    {
+     "reply": [
+      "```json",
+      "{\"say\": \"Snake is in the left dock.\", \"ops\": [{\"op\": \"place\", \"view\": \"widget:Snake\", \"dock\": \"left\"}]}",
+      "```"
+     ],
+     "input": 1800,
+     "output": 40
+    }
+   ]
+  }
+ ]
+}

@@ -1,4 +1,4 @@
 (library
  (name layout)
  (public_name teaide.layout)
- (libraries protocol log integration lwt yojson))
+ (libraries protocol log integration sessions lwt yojson))

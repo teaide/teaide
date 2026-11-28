@@ -61,6 +61,7 @@ type t = {
   skills : Skills.Catalog.roots;
   studio : Studio.t;
   person : string;  (** The person's own TeaIDE folder, where their widgets live. *)
+  arranged : (Layout.Store.t * Protocol.person_id) Lwt.t;  (** The layout store and the person whose arrangement words change. *)
 }
 
 let halted () =
@@ -77,7 +78,7 @@ let stopped halts key cause =
       | Return _ | Fail _ -> Error ())
     (Hashtbl.find_opt halts key)
 
-let create log ~session ~project ~hub ~skills ~studio ~person =
+let create log ~session ~project ~hub ~skills ~studio ~person ~arranged =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -102,12 +103,30 @@ let create log ~session ~project ~hub ~skills ~studio ~person =
     (fun (agent, goal) -> if List.mem goal launched then ignore (Log.append log ~session (Agent_stopped { agent; cause = Core_restarted })))
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
-  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; person }
+  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; person; arranged }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
 let journal t (Protocol.Agent_id agent) = List.fold_left Filename.concat t.project [ ".teaide"; "log"; "agents"; agent ^ ".jsonl" ]
 
+
+let widgets_of events =
+  let packed name = List.exists (fun (event : Protocol.event) -> match event.body with Pack_installed { widget = Widget_id packed; _ } -> packed = name | _ -> false) events in
+  List.sort_uniq compare
+    (List.filter_map (fun (event : Protocol.event) -> match event.body with Widget_live { widget = Widget_id name; _ } when not (packed name) -> Some name | _ -> None) events)
+
+let summoned events ~within text =
+  let last =
+    Option.bind within (fun goal ->
+        List.fold_left
+          (fun found (event : Protocol.event) ->
+            match event.body with
+            | Goal_arranged { goal = arranged; ops; _ } when arranged = goal ->
+                Option.fold ~none:found ~some:Option.some (List.find_map (function Protocol.Place_view { view; _ } -> Some view | _ -> None) (List.rev ops))
+            | _ -> found)
+          None events)
+  in
+  Layout.Summoning.read (Layout.Summoning.catalogue ~widgets:(widgets_of events)) ~last text
 
 let configured t goal = Sessions.Settings.of_events (Sessions.Settings.defaults ~project:t.project ~person:t.person) goal (Log.since t.log 0)
 
@@ -767,6 +786,89 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     Hashtbl.remove t.agents agent_key;
     ended (ending ())
   in
+  let arranged ~parent (task : Plan.Task.t) =
+    let (Protocol.Agent_id agent_key as agent), _, _ = spawned ~parent task in
+    append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
+    let* layouts, person = t.arranged in
+    let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
+    let sheets = Layout.Store.sheets layouts viewer in
+    let shown = Option.value ~default:"Agents" (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
+    let named = Layout.Arranging.named sheets in
+    let pack = [ "Agents"; "Diff"; "Code"; "Review"; "Screens"; "Chat only"; "Projects"; "Setup" ] in
+    let events = Log.since t.log 0 in
+    let widgets = widgets_of events in
+    let yours = match named with [] -> "none yet" | named -> String.concat ", " (List.map (fun (name, base) -> name ^ " (from " ^ base ^ ")") named) in
+    let system =
+      String.concat "\n"
+        [
+          "You arrange the person's TeaIDE, the IDE they work in, as their words ask. You change nothing else.";
+          "Answer with one ```json block and nothing after it: {\"say\": \"one short sentence, in the person's language, of what changed\", \"ops\": [operations, in order]}.";
+          "The operations:";
+          "{\"op\": \"place\", \"view\": \"<a view>\", \"dock\": \"left\" | \"right\" | \"bottom\", \"layout\": \"<a layout>\"} puts a view into a dock and shows the dock; layout is optional, the layout shown by default.";
+          "{\"op\": \"show\" | \"hide\", \"dock\": \"left\" | \"right\" | \"bottom\" | \"code\", \"layout\": \"<a layout>\"} shows or hides a dock (code is the code panel beside the agents).";
+          "{\"op\": \"switch\", \"layout\": \"<a layout>\"} shows another layout.";
+          "{\"op\": \"save\", \"name\": \"<a new name>\", \"from\": \"<a layout>\"} saves a layout of the person's own under that name, from the layout shown by default, and shows it; place and hide after it change the new one.";
+          "{\"op\": \"delete\", \"name\": \"<one of the person's layouts>\"} deletes it.";
+          "{\"op\": \"list\"} when they ask which layouts there are.";
+          "{\"op\": \"workspace\", \"pack\": \"classic-ide\" | \"tiled\" | \"tiles\"} switches the whole workspace: the Classic IDE, the Tiling WM or Live tiles.";
+          "The layout shown now: " ^ shown ^ ". The pack's layouts: " ^ String.concat ", " pack ^ ". The person's own: " ^ yours ^ ".";
+          "Views: explorer (the files), search, scm (source control), outline, terminal, problems, project-problems, test-runs (the latest tests), output, \
+           timeline, threads (Ask threads), agent (the agents' conversation), evidence (an agent's evidence), diff (the change to review), widgets, \
+           integrations, settings, workspace, board (the agents board)"
+          ^ (match widgets with [] -> "." | widgets -> "; the person's widgets: " ^ String.concat ", " (List.map (fun name -> "widget:" ^ name) widgets) ^ ".");
+          "When no operation does what they ask, answer with no operations and say so in one sentence.";
+        ]
+    in
+    let applied (said, ops) =
+      List.iter
+        (fun (layout, changes) -> match changes with [] -> () | _ :: _ -> Layout.Store.commit layouts viewer ~by:0 ~layout changes)
+        (Layout.Arranging.changes sheets ~fallback:shown ops);
+      let listed =
+        List.find_map
+          (function
+            | Protocol.List_layouts ->
+                Some
+                  ("The pack's layouts: " ^ String.concat ", " pack ^ ". Yours: "
+                  ^ (match Layout.Arranging.named (Layout.Store.sheets layouts viewer) with [] -> "none yet" | named -> String.concat ", " (List.map fst named))
+                  ^ ".")
+            | _ -> None)
+          ops
+      in
+      let summary = String.concat " " (List.filter (fun part -> part <> "") [ String.trim said; Option.value ~default:"" listed ]) in
+      append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_json sheets });
+      append t (Agent_finished { agent; summary })
+    in
+    let rec attempt number history =
+      let* reply = Model.turn model ~cue:(Arranging { words = task.brief }) ~system history in
+      match reply with
+      | Error (`Model fault) ->
+          append t (Agent_faulted { agent; fault = Model_unreachable { fault } });
+          Lwt.return (Some Protocol.Plan_failed)
+      | Ok reply -> (
+          let input = reply.usage.input + reply.usage.cached + reply.usage.written and output = reply.usage.output in
+          spent := !spent + input + output;
+          append t (Budget_tick { agent; input_tokens = input; output_tokens = output });
+          match Layout.Arranging.read reply.text with
+          | Error refusal when number < 2 ->
+              attempt (number + 1)
+                (history @ [ { Llm.role = Assistant; text = reply.text }; { Llm.role = User; text = Layout.Arranging.explained refusal ^ " Answer again with one ```json block." } ])
+          | Error refusal ->
+              append t (Agent_failed { agent; reason = Layout.Arranging.explained refusal });
+              Lwt.return (Some (Protocol.Plan_unreadable { report = Layout.Arranging.explained refusal }))
+          | Ok { said; ops } ->
+              applied (said, ops);
+              Lwt.return None)
+    in
+    let* failed =
+      match summoned events ~within:(Some goal) task.brief with
+      | Some { said; ops } ->
+          applied (said, ops);
+          Lwt.return None
+      | None -> attempt 1 [ { Llm.role = User; text = task.brief } ]
+    in
+    Hashtbl.remove t.agents agent_key;
+    ended (Option.value ~default:(ending ()) failed)
+  in
   Lwt.async (fun () ->
       Lwt.finalize
         (fun () ->
@@ -783,7 +885,13 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
               match Plan.Task.make ~title ~brief:said with
               | Some task -> widget ~place ~parent ~basis task
               | None -> ended (No_work { reason = "The follow-up says nothing to change." }))
-          | `Fresh (Route.Workspace { surface = Layer | Arrangement; _ } | Project | Unclear) | `Raised _ | `Followed { course = Layering | Arranging | Coding _; _ } -> (
+          | `Fresh (Route.Workspace { surface = Arrangement; _ }) | `Followed { course = Arranging; _ } -> (
+              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
+              let words, parent = match opening with `Followed { said; parent; _ } -> (said, parent) | `Fresh _ | `Raised _ -> (text, None) in
+              match Plan.Task.make ~title:"Arrange your TeaIDE" ~brief:words with
+              | Some task -> arranged ~parent task
+              | None -> ended (No_work { reason = "The words ask nothing of the arrangement." }))
+          | `Fresh (Route.Workspace { surface = Layer; _ } | Project | Unclear) | `Raised _ | `Followed { course = Layering | Coding _; _ } -> (
               let* opened =
                 match opening with
                 | `Fresh _ -> Worktree.opened ~project:t.project ~name:goal_key
@@ -941,7 +1049,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                     | `Answered (_, _, Ok (Plan.No_work reason)), Sleep -> ended (No_work { reason })
                     | `Answered (_, _, Ok (Workspace { surface; task })), Sleep -> (
                         routed (Workspace { place = Personal; surface }) Planner;
-                        match surface with Widget -> widget ~place:Personal ~parent:None ~basis:New_widget task | Layer | Arrangement -> layered task)
+                        match surface with Widget -> widget ~place:Personal ~parent:None ~basis:New_widget task | Layer -> layered task | Arrangement -> arranged ~parent:None task)
                     | `Answered (planner, cancelled, Ok (Ambiguous question)), Sleep -> (
                         let teaide = "Your TeaIDE: a widget or a view" in
                         let* choice = decided planner cancelled question [ teaide; "The project's code" ] in
@@ -963,7 +1071,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                         parted planner (List.map (fun task -> Course.Unstarted task) (Plan.tasks plan))
                   in
                   match opening with
-                  | `Fresh (Route.Workspace { surface = Layer | Arrangement; _ }) -> (
+                  | `Fresh (Route.Workspace { surface = Layer; _ }) -> (
                       match Plan.Task.make ~title:"Change to your TeaIDE" ~brief:text with
                       | Some task -> layered task
                       | None -> ended (No_work { reason = "The goal says nothing to change." }))
@@ -1005,7 +1113,11 @@ let start t ~context text =
       let goal = Protocol.Goal_id (fresh t "g") in
       append t (Goal_created { goal; text });
       (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
-      let route = Route.hinted text in
+      let route =
+        Option.fold ~none:(Route.hinted text)
+          ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement })
+          (summoned (Log.since t.log 0) ~within:None text)
+      in
       (match route with
       | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
       | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
@@ -1038,6 +1150,7 @@ let stop_agent t (Protocol.Agent_id key as agent) =
 
 type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }
+  | Started of { goal : Protocol.goal_id }
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
   | Elsewhere of { goal : Protocol.goal_id }
@@ -1254,17 +1367,16 @@ let send t ~by ~context ~to_ ~mixed text =
           let routed =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
-          let elsewhere =
-            match (Route.hinted said, routed) with
-            | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }) when surface = was -> None
-            | Workspace _, (Some _ | None) -> Some ()
-            | Project, Some (Workspace _) -> Some ()
-            | Project, (Some Project | None) | Unclear, _ -> None
+          let hinted =
+            Option.fold ~none:(Route.hinted said)
+              ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement })
+              (summoned events ~within:(Some goal) said)
           in
-          match (elsewhere, mixed) with
-          | Some (), Offer_new -> Ok (Elsewhere { goal })
-          | Some (), Keep_here | None, (Offer_new | Keep_here) ->
-              followed t ~context goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said))
+          let follow () = followed t ~context goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
+          match (hinted, routed, mixed) with
+          | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }), _ when surface = was -> follow ()
+          | Workspace _, (Some _ | None), Offer_new | Project, Some (Workspace _), Offer_new -> Ok (Elsewhere { goal })
+          | (Workspace _ | Project), _, Keep_here | Project, (Some Project | None), Offer_new | Unclear, _, _ -> follow ()))
 
 let hand_off t ~context agent ~model text =
   Result.bind (goal_of (Log.since t.log 0) agent) (fun goal -> followed t ~context goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
@@ -1335,6 +1447,45 @@ let session t goal =
        (Sessions.Standing.of_events goal events))
 
 let mark t session pin = append t (Session_marked { session; pin })
+
+let unarrange t goal =
+  let latest =
+    List.fold_left
+      (fun found (event : Protocol.event) ->
+        match event.body with
+        | Goal_arranged { goal = arranged; ops; before; _ } when arranged = goal -> Some (ops, before)
+        | Goal_unarranged { goal = taken } when taken = goal -> None
+        | _ -> found)
+      None (Log.since t.log 0)
+  in
+  match latest with
+  | None -> Lwt.return_error (Protocol.Nothing_to_undo { goal })
+  | Some (ops, before) -> (
+      let* layouts, person = t.arranged in
+      let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
+      match Layout.Arrangement.sheets_of_json before with
+      | Error _ -> Lwt.return_error (Protocol.Tool_failed { integration = "agents"; tool = "undo_arrangement"; report = "the arrangement before it does not read" })
+      | Ok before ->
+          let after = Layout.Store.sheets layouts viewer in
+          let touched = Layout.Arranging.changes before ~fallback:"Agents" ops in
+          let restored = Layout.Arrangement.restoring ~before ~after in
+          List.iter
+            (fun (layout, changes) ->
+              let undone =
+                match layout with
+                | "" ->
+                    List.filter_map
+                      (function
+                        | Protocol.Layout_picked { host; _ } ->
+                            Some (Protocol.Layout_picked { host; item = Option.value ~default:"" (List.assoc_opt host (Layout.Arrangement.picks before ~layout:"")) })
+                        | _ -> None)
+                      changes
+                | layout -> Option.value ~default:[] (List.assoc_opt layout restored)
+              in
+              match undone with [] -> () | _ :: _ -> Layout.Store.commit layouts viewer ~by:0 ~layout undone)
+            touched;
+          append t (Goal_unarranged { goal });
+          Lwt.return_ok ())
 
 type thread = { conversation : Protocol.conversation_id; turn : string }
 type answered = { answer : string; sources : Protocol.citation list; tokens : int; model : string }

@@ -449,6 +449,7 @@ desktop context model =
             , view "setup" "Setup" Widget.CheckIcon (WidgetNamed "IdeSetup")
             , view "diff" "Diff" Widget.CompareIcon (System Diff)
             ]
+                ++ List.map (\hosted -> view ("widget:" ++ hosted.name) hosted.name Widget.DashboardIcon (WidgetNamed hosted.name)) model.widgets
 
         starting =
             [ "start", "projects", "setup" ]

@@ -1,0 +1,198 @@
+// TeaIDE reshapes itself from the composer (docs/dogfood D24, DESIGN.md §13): asks about the IDE's own interface are
+// workspace goals of one fast turn that the core turns into typed arrangement operations, applied at once, journaled
+// as arrangement changes and undone with Undo; named layouts are made, listed, switched to by the palette and its key,
+// and deleted; a widget is placed in a dock; and the empty composer offers a few of these as quiet examples. All on the
+// replay model (demo/agents/arranging.json), no tokens.
+// Usage: node workspace-words.mjs [build dir] [screenshots dir]
+import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { start } from "./harness.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const build = resolve(process.argv[2] ?? join(root, "_build/default"));
+const shots = process.argv[3];
+if (shots) mkdirSync(shots, { recursive: true });
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail && !ok ? " — " + detail : ""}`);
+};
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+
+const project = mkdtempSync(join(tmpdir(), "teaide-words-"));
+const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8" }).trim();
+git("init", "-q", "-b", "main");
+git("config", "user.name", "Tester");
+git("config", "user.email", "tester@example.com");
+writeFileSync(join(project, "README.md"), "# Words\n");
+git("add", "-A");
+git("commit", "-qm", "Start");
+mkdirSync(join(project, ".teaide"));
+writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
+writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/arranging.json") }));
+const widgets = join(process.env.TEAIDE_CONFIG, "widgets");
+mkdirSync(widgets, { recursive: true });
+const still = (name, title) =>
+  [`module ${name} exposing (main)`, "", "import Live", "import Widget", "", "", `main : Live.Program () () (Widget.Widget ())`, "main =", "    Live.program", "        { init = ( (), Cmd.none )", "        , update = \\_ model -> ( model, Cmd.none )", `        , view = \\_ -> Widget.column [ Widget.heading "${title}", Widget.muted "Nothing new" ]`, "        , subscriptions = \\_ -> Sub.none", "        }", ""].join("\n");
+writeFileSync(join(widgets, "SentryIssues.elm"), still("SentryIssues", "Sentry issues"));
+writeFileSync(join(widgets, "Snake.elm"), still("Snake", "Snake"));
+
+const events = () =>
+  existsSync(join(project, ".teaide/log/events.jsonl"))
+    ? readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    : [];
+const logged = (kind) => events().filter((event) => event.kind === kind);
+const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"] });
+const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on("pageerror", (error) => errors.push(String(error)));
+const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+const until = async (probe, timeout = 30000) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await Promise.resolve(probe()).catch(() => null);
+    if (value || Date.now() > deadline) return value;
+    await new Promise((wait) => setTimeout(wait, 200));
+  }
+};
+const shoot = async (name) => shots && (await page.screenshot({ path: join(shots, `words-${name}.png`) }));
+const layout = () => page.evaluate(() => document.querySelector(".wb")?.dataset.layout ?? "");
+const arranged = () => logged("goal.arranged").length;
+const say = async (text) => {
+  const before = arranged();
+  const field = (await page.locator("#canvas .wb-composer-field").count()) > 0 ? "#canvas .wb-composer-field" : "#canvas .sp-field";
+  // A terminal the bottom panel just made takes the focus when it starts: the field has it before typing
+  await until(async () => {
+    await page.locator(field).click();
+    await page.waitForTimeout(300);
+    return page.evaluate(() => document.activeElement?.matches(".wb-composer-field, .sp-field"));
+  }, 10000);
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+  const found = await until(() => (arranged() > before ? logged("goal.arranged").at(-1) : null), 30000);
+  await until(() => !found || logged("goal.ended").some((event) => event.payload.goal === found.payload.goal && event.seq > found.seq), 10000);
+  return found;
+};
+const committed = (from) => logged("arrangement.committed").filter((event) => event.seq > from);
+const last = () => events().at(-1)?.seq ?? 0;
+
+await page.goto(url);
+check("a project opens on Agents", await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="start"] .sp-field'), null, 120000));
+
+// 1. move the explorer right, then Undo
+let mark = last();
+let done = await say("move the explorer right");
+check("“move the explorer right” is a workspace goal of one turn, read by name with no model", logged("goal.routed").at(-1)?.payload.target.surface?.tag === "arrangement" && done?.payload.ops?.[0]?.tag === "place" && !existsSync(join(project, ".teaide/replay/received.jsonl")), JSON.stringify(done?.payload.ops));
+check("it is journaled as an arrangement change", committed(mark).some((event) => event.payload.layout === "Agents" && event.payload.changes.some((change) => change.tag === "placed" && change.view === "explorer" && change.place.stack === "right")));
+check("the explorer shows in the right dock at once", await settled(() => /Explorer/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 15000));
+check("the conversation says what changed", await settled(() => /(The explorer is in the right dock now|Explorer is on the right now)/.test(document.querySelector('#canvas[data-view="agent"]')?.innerText ?? ""), null, 15000));
+await shoot("moved");
+mark = last();
+await page.locator('#canvas .wb-ruling[data-ruling="Undo"]').first().click();
+check("Undo takes it back, journaled", !!(await until(() => logged("goal.unarranged").length === 1, 10000)) && committed(mark).some((event) => event.payload.changes.some((change) => change.tag === "reset")));
+check("the right dock no longer holds the explorer", await settled(() => !/Explorer/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 10000));
+check("and Undo goes away", await settled(() => !document.querySelector('#canvas .wb-ruling[data-ruling="Undo"]'), null, 5000));
+
+// 1b. a panel summoned and dismissed by its name alone, with no model turn
+const received = () =>
+  existsSync(join(project, ".teaide/replay/received.jsonl"))
+    ? readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    : [];
+done = await say("show the terminal");
+check("“show the terminal” brings it in by its name, with no model turn", done?.payload.ops?.[0]?.view === "terminal" && !received().some((turn) => /show the terminal/.test(turn.cue)), JSON.stringify(done?.payload.ops));
+check("the terminal shows below at once", await settled(() => document.querySelector(".wb")?.dataset.bottom === "shown", null, 10000));
+done = await say("hide it");
+check("“hide it” hides the panel summoned last", done?.payload.ops?.[0]?.tag === "hide" && (await settled(() => document.querySelector(".wb")?.dataset.bottom === "hidden", null, 10000)), JSON.stringify(done?.payload.ops));
+await shoot("summoned");
+
+// 1c. the composer completes a panel's name from the catalogue
+await page.locator("#canvas .wb-composer-field").click();
+await page.keyboard.type("show t");
+check("“show t” offers Terminal, Tests and Timeline from the catalogue", await settled(() => ["Show Terminal", "Show Tests", "Show Timeline"].every((label) => [...document.querySelectorAll(".wb-composer-completion")].some((chip) => chip.textContent === label && chip.checkVisibility())), null, 5000), await page.evaluate(() => [...document.querySelectorAll(".wb-composer-completion")].map((chip) => chip.textContent).join(", ")));
+await page.locator(".wb-composer-completion", { hasText: "Show Timeline" }).click();
+check("a press completes the words in the field and leaves the caret after them", await settled(() => document.querySelector("#canvas .wb-composer-field")?.value === "show timeline" && document.activeElement?.matches(".wb-composer-field") && document.activeElement.selectionStart === document.activeElement.value.length, null, 5000));
+await page.locator("#canvas .wb-composer-field").fill("");
+
+// 2. hide the bottom panel
+await page.keyboard.press(`${mod}+j`);
+await settled(() => document.querySelector(".wb")?.dataset.bottom === "shown", null, 5000);
+done = await say("hide the bottom panel");
+check("“hide the bottom panel” hides it", !!done && (await settled(() => document.querySelector(".wb")?.dataset.bottom === "hidden", null, 10000)), JSON.stringify(done?.payload.ops));
+
+// 3. put Sentry issues next to the diff
+done = await say("put Sentry issues next to the diff");
+check("“put Sentry issues next to the diff” switches to Diff with the widget beside it", !!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Diff" && /SentryIssues|Sentry issues/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 15000)), await layout());
+await shoot("sentry");
+await page.keyboard.press(`${mod}+1`);
+await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 5000);
+
+// 4. a layout for review, saved under a name of the person's
+done = await say("make a layout for review: diff in the middle, queue on the left, tests below");
+check("a layout for review is the person's own, made from Diff, and shown", !!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Review desk", null, 15000)) && logged("arrangement.committed").some((event) => event.payload.changes.some((change) => change.tag === "picked" && change.host === "named:Review desk" && change.item === "Diff")), await layout());
+check("with the agents on the left and the tests below", /Agents/.test(await page.evaluate(() => document.querySelector('.wb-pane[data-pane="left"]')?.innerText ?? "")) || logged("arrangement.committed").some((event) => event.payload.layout === "Review desk" && event.payload.changes.some((change) => change.tag === "placed" && change.view === "agent")));
+await shoot("review-desk");
+await page.keyboard.press(`${mod}+1`);
+await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 5000);
+
+// 5. named layouts: save, list, switch by the palette and its key, delete
+done = await say("save the current layout as Отладка");
+check("“save the current layout as Отладка” makes it and shows it", !!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Отладка", null, 15000)), await layout());
+check("the Layouts menu lists it", await settled(() => !!document.querySelector('#layout-menu cds-header-menu-item[data-layout="Отладка"]'), null, 5000));
+done = await say("show my layouts");
+check("“show my layouts” names the person's and the pack's", /Yours: .*Отладка/.test(done?.payload.said ?? "") && /Review desk/.test(done?.payload.said ?? "") && /Agents, Diff/.test(done?.payload.said ?? ""), done?.payload.said);
+await page.keyboard.press(`${mod}+1`);
+await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 5000);
+await page.keyboard.press(`Shift+${mod}+l`);
+check("⇧⌘L opens the palette on the person's layouts", await settled(() => /Switch to your layout Отладка/.test(document.querySelector(".wb-palette")?.innerText ?? ""), null, 5000));
+await page.keyboard.type("Отладка");
+await page.keyboard.press("Enter");
+check("and Enter switches to one", await settled(() => document.querySelector(".wb")?.dataset.layout === "Отладка", null, 5000), await layout());
+await page.keyboard.press(`${mod}+1`);
+await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 5000);
+done = await say("delete the Отладка layout");
+check("“delete the Отладка layout” deletes it", !!done && (await settled(() => !document.querySelector('#layout-menu cds-header-menu-item[data-layout="Отладка"]'), null, 10000)));
+
+// 6. a widget placed in a dock by words
+done = await say("add the snake widget to the left rail");
+check("“add the snake widget to the left rail” places the widget in the left dock", !!done && logged("arrangement.committed").some((event) => event.payload.changes.some((change) => change.tag === "placed" && change.view === "widget:Snake" && change.place.stack === "left")));
+
+// 7. a code goal stays a project goal
+await page.locator("#canvas .wb-composer-field").click();
+const goals = logged("goal.created").length;
+await page.keyboard.type("fix the bug in lib/words.ml");
+await page.keyboard.press("Enter");
+check("code work asked in a TeaIDE chat offers a chat of its own", await settled(() => !!document.querySelector("#offer-new"), null, 15000));
+await page.locator("#offer-new").click();
+const routed = await until(() => logged("goal.routed").find((event) => event.payload.goal === logged("goal.created")[goals]?.payload.goal));
+check("“fix the bug in lib/words.ml” is a project goal of its own, not an arrangement", routed?.payload.target.tag === "project", JSON.stringify(routed));
+
+// 8. a new chat's empty composer offers quiet examples
+await page.locator("#canvas .wb-composer-new").click();
+await page.locator("#canvas .wb-composer-field").click();
+check("the empty composer offers a few things TeaIDE can do to itself", await settled(() => [...document.querySelectorAll(".wb-composer-example")].filter((chip) => chip.checkVisibility()).length === 4, null, 5000));
+await shoot("examples");
+await page.locator(".wb-composer-example", { hasText: "Show the terminal" }).click();
+check("a press puts its words in the field, nothing is sent", await settled(() => document.querySelector("#canvas .wb-composer-field")?.value === "Show the terminal", null, 5000));
+
+// 9. switch to Live tiles, in the new chat
+await page.locator("#canvas .wb-composer-field").fill("");
+done = await say("switch to live tiles");
+check("“switch to Live tiles” switches the workspace", !!done && (await settled(() => /workspace=tiles/.test(location.href) || !!document.querySelector(".tiles, .wb-tiles, x-tiles, [data-workspace='tiles']"), null, 20000)), page.url());
+
+check("no page errors", errors.length === 0, errors.join("\n"));
+await browser.close();
+const failed = results.filter((result) => !result.ok);
+console.log(`${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length > 0 ? 1 : 0);
