@@ -148,9 +148,18 @@ view model =
                 counted change =
                     List.foldl (\file ( added, removed ) -> ( added + file.added, removed + file.removed )) ( 0, 0 ) change.files
 
+                quiet agent =
+                    case agent.state of
+                        Bus.NotResponding reason ->
+                            Just reason
+
+                        _ ->
+                            Nothing
+
                 chosen =
                     List.head
                         (List.filter (\agent -> agent.state == Bus.NeedsYou) mine
+                            ++ List.filter (\agent -> quiet agent /= Nothing) mine
                             ++ List.filter (\agent -> agent.state == Bus.Running) mine
                             ++ List.reverse mine
                         )
@@ -174,6 +183,9 @@ view model =
 
                         Bus.Stopped ->
                             Widget.SkippedIcon
+
+                        Bus.NotResponding _ ->
+                            Widget.WarningIcon
 
                 activity agent =
                     if agent.state == Bus.Running || agent.state == Bus.Queued then
@@ -202,6 +214,18 @@ view model =
 
                     else
                         ""
+
+                unheard agent =
+                    Maybe.map
+                        (\reason ->
+                            Widget.callout Widget.Warning
+                                (agent.title ++ " is not responding")
+                                [ Widget.text reason
+                                , Widget.since "Last sign of life" agent.since
+                                , Widget.line [ Widget.ruling (Widget.Retry agent.id), Widget.ruling (Widget.StopAgent agent.id) ]
+                                ]
+                        )
+                        (quiet agent)
 
                 live agent =
                     if agent.state == Bus.Running || agent.state == Bus.Queued then
@@ -243,6 +267,9 @@ view model =
 
                         ( Bus.Stopped, _ ) ->
                             "Stopped"
+
+                        ( Bus.NotResponding _, _ ) ->
+                            "Not responding"
 
                 row picked agent =
                     Widget.row
@@ -411,7 +438,7 @@ view model =
                                                     ""
                                                )
                                         )
-                                        (agentRows agents :: List.concatMap (\agent -> List.map (waits agent) (waitingFor agent)) agents)
+                                        (agentRows agents :: List.filterMap unheard agents ++ List.concatMap (\agent -> List.map (waits agent) (waitingFor agent)) agents)
                                     ]
                                )
                             ++ List.map (\noted -> Widget.note noted.text noted.at) (List.filter (\noted -> noted.after == turn.number) goal.notes)

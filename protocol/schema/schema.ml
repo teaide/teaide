@@ -309,6 +309,7 @@ let protocol =
         { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
+        { name = "agent_wait"; cases = [ case "awaiting_model" []; case "awaiting_tool" [ field "tool" String ]; case "own_work" [] ] };
         {
           name = "agent_fault";
           cases =
@@ -320,6 +321,7 @@ let protocol =
               case "hole_open" [ field "question" String ];
               case "merge_failed" [ field "report" String ];
               case "returned_too_often" [ field "times" Int ];
+              case "run_broke" [ field "report" String ];
             ];
         };
         {
@@ -462,6 +464,7 @@ let protocol =
               case "goal_not_spent" [ field "goal" (Id "goal") ];
               case "budget_below_spent" [ field "goal" (Id "goal"); field "spent" Int; field "budget" Int ];
               case "agent_not_running" [ field "agent" (Id "agent") ];
+              case "agent_not_retryable" [ field "agent" (Id "agent") ];
               case "nothing_to_rewind" [ field "goal" (Id "goal") ];
               case "nothing_to_undo" [ field "goal" (Id "goal") ];
               case "setting_refused" [ field "goal" (Id "goal"); field "report" String ];
@@ -1043,7 +1046,9 @@ let protocol =
           fields = [ field "goal" (Id "goal"); field "ops" (List (Variant "arrangement_op")); field "said" String; field "before" Json ];
         };
         { kind = "goal.unarranged"; fields = [ field "goal" (Id "goal") ] };
-        { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int ] };
+        { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int; field "waiting" (Variant "agent_wait") ] };
+        { kind = "agent.responding"; fields = [ field "agent" (Id "agent") ] };
+        { kind = "agent.retried"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };
         {
           kind = "design.critiqued";
           fields = [ field "shot" (Id "shot"); field "scale" String; field "findings" (List (Record "design_finding")) ];
@@ -1114,6 +1119,7 @@ let protocol =
         { kind = "goal.stop"; fields = [ field "goal" (Id "goal") ] };
         { kind = "goal.continue"; fields = [ field "goal" (Id "goal"); field "budget" Int ] };
         { kind = "agent.stop"; fields = [ field "agent" (Id "agent") ] };
+        { kind = "agent.retry"; fields = [ field "agent" (Id "agent") ] };
         { kind = "consent.answer"; fields = [ field "consent" (Id "consent"); field "grant" String ] };
         { kind = "merge.resolve"; fields = [ field "diff" (Id "diff"); field "side" String ] };
         { kind = "editor.focused"; fields = [ field "path" (Option String) ] };

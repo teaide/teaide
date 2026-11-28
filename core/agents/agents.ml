@@ -62,7 +62,13 @@ type t = {
   studio : Studio.t;
   person : string;  (** The person's own TeaIDE folder, where their widgets live. *)
   arranged : (Layout.Store.t * Protocol.person_id) Lwt.t;  (** The layout store and the person whose arrangement words change. *)
+  watch : Watch.t ref;  (** Whether each running agent is heard from. *)
+  retries : (string, unit Lwt.u) Hashtbl.t;  (** What tries a session agent's current turn again. *)
 }
+
+(** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
+    exception, with its report. *)
+type outcome = Reported of { report : Driver.report; fault : Protocol.model_fault option } | Broke of string
 
 let halted () =
   let cause, stop = Lwt.wait () in
@@ -77,6 +83,16 @@ let stopped halts key cause =
           Ok ()
       | Return _ | Fail _ -> Error ())
     (Hashtbl.find_opt halts key)
+
+let reported t transitions =
+  List.iter
+    (fun (transition : Watch.transition) ->
+      ignore
+        (Log.append t.log ~session:t.session
+           (match transition with
+           | Went_quiet { agent; minutes; waiting } -> Agent_unresponsive { agent; minutes; waiting }
+           | Came_back agent -> Agent_responding { agent })))
+    transitions
 
 let create log ~session ~project ~hub ~skills ~studio ~person ~arranged =
   let events = Log.since log 0 in
@@ -103,11 +119,45 @@ let create log ~session ~project ~hub ~skills ~studio ~person ~arranged =
     (fun (agent, goal) -> if List.mem goal launched then ignore (Log.append log ~session (Agent_stopped { agent; cause = Core_restarted })))
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
-  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; person; arranged }
+  let t =
+    { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8 }
+  in
+  let rec watching () =
+    let* () = Lwt_unix.sleep 1. in
+    let watch, transitions = Watch.tick !(t.watch) ~now:(Unix.gettimeofday ()) in
+    t.watch := watch;
+    reported t transitions;
+    watching ()
+  in
+  Lwt.async (fun () -> Lwt.catch watching (fun problem -> prerr_endline ("teaide: the agents watchdog stopped: " ^ Printexc.to_string problem); Lwt.return_unit));
+  t
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
+
+let noticed t agent signal =
+  let watch, transitions = Watch.signal !(t.watch) agent ~at:(Unix.gettimeofday ()) signal in
+  t.watch := watch;
+  reported t transitions
+
+let waited_on_person t agent promise =
+  noticed t agent Asked_person;
+  Lwt.finalize (fun () -> promise) (fun () ->
+      noticed t agent Heard;
+      Lwt.return_unit)
+
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
 let journal t (Protocol.Agent_id agent) = List.fold_left Filename.concat t.project [ ".teaide"; "log"; "agents"; agent ^ ".jsonl" ]
+
+let recorded_of t agent =
+  match In_channel.with_open_bin (journal t agent) In_channel.input_lines with
+  | exception Sys_error _ -> []
+  | lines ->
+      List.filter_map
+        (fun line ->
+          match Yojson.Safe.from_string line with
+          | exception Yojson.Json_error _ -> None
+          | json -> Result.to_option (Driver.event_of_json json))
+        lines
 
 
 let widgets_of events =
@@ -207,16 +257,11 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
   let workspace = Os.workspace os in
   let fault = ref None and step = ref None and told = ref Llm.unused and span = ref None and staged = ref None in
   let seen = ref [] and ruled = ref [] in
-  let replay = ref (match recorded with [] -> Live | _ :: _ -> Replaying) in
+  let replay = ref Live and kept = ref None in
   let woken () = replay := Live in
-  let kept =
-    let path = journal t agent in
-    List.iter
-      (fun directory -> match Sys.mkdir directory 0o755 with () -> () | exception Sys_error _ -> ())
-      [ Filename.dirname (Filename.dirname path); Filename.dirname path ];
-    match Out_channel.open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o644 path with
-    | channel -> Some channel
-    | exception Sys_error _ -> None
+  let closed () =
+    Option.iter Out_channel.close !kept;
+    kept := None
   in
   let system_with system =
     let applied, briefing = briefed t ~context:run.context ~task ~touching:(Assist.Context.paths run.context @ mentioned t task @ List.rev !seen) system in
@@ -228,23 +273,24 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
         append t (Agent_ruled { agent; rules = given }));
     briefing
   in
-  let consent call = Consent.ask t.log ~session:t.session (For_agent agent) call in
+  let consent call = waited_on_person t agent (Consent.ask t.log ~session:t.session (For_agent agent) call) in
   let awaited pick =
     let from = Log.last t.log in
     fun body ->
       append t body;
-      Log.awaited t.log ~from pick
+      waited_on_person t agent (Log.awaited t.log ~from pick)
   in
   let total (usage : Llm.usage) = usage.input + usage.cached + usage.written + usage.output in
   let leave () = Option.iter Trace_core.exit_span !span in
   let on (event : Session.event) =
+    (match event.happened with Logged (Ended _) -> () | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> noticed t agent Heard);
     (match event.happened with
     | Logged logged ->
         Option.iter
           (fun channel ->
             Out_channel.output_string channel (Yojson.Safe.to_string (Driver.event_to_json logged) ^ "\n");
             Out_channel.flush channel)
-          kept
+          !kept
     | Began _ | Merged _ | Proposed _ | Asking _ -> ());
     let input = event.spent.input + event.spent.cached + event.spent.written - (!told.input + !told.cached + !told.written)
     and output = event.spent.output - !told.output in
@@ -280,24 +326,22 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     {
       Handler.perform =
         (fun tool sources state ->
-          Telemetry.Span.lwt Nested "agents.call"
-            [
-              ("teaide.agent", `String agent_key);
-              ( "teaide.call",
-                `String
-                  (match tool with
-                  | Call { name; _ } -> name
-                  | Read _ -> "read"
-                  | Write _ -> "write"
-                  | Edit _ -> "edit"
-                  | Grep _ -> "grep"
-                  | Shell _ -> "shell"
-                  | Enter _ -> "enter"
-                  | Leave -> "leave"
-                  | Merge _ -> "merge") );
-            ]
-          @@ fun _ ->
+          let called =
+            match tool with
+            | Call { name; _ } -> name
+            | Read _ -> "read"
+            | Write _ -> "write"
+            | Edit _ -> "edit"
+            | Grep _ -> "grep"
+            | Shell _ -> "shell"
+            | Enter _ -> "enter"
+            | Leave -> "leave"
+            | Merge _ -> "merge"
+          in
+          Telemetry.Span.lwt Nested "agents.call" [ ("teaide.agent", `String agent_key); ("teaide.call", `String called) ] @@ fun _ ->
           woken ();
+          noticed t agent (Began (Awaiting_tool { tool = called }));
+          Lwt.finalize (fun () ->
           match tool with
           | Call { name; argument } -> (
               match Integration.Hub.bound t.hub ~name argument with
@@ -352,7 +396,10 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                     | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
                   in
                   Handler.Performed (result, state))
-          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> inner.perform tool sources state);
+          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> inner.perform tool sources state)
+            (fun () ->
+              noticed t agent Heard;
+              Lwt.return_unit));
     }
   in
   let world =
@@ -360,8 +407,11 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
       Driver.ask =
         (fun ~system history ->
           woken ();
+          noticed t agent (Began Awaiting_model);
           Lwt.map
-            (function
+            (fun replied ->
+              noticed t agent Heard;
+              match replied with
               | Ok (reply : Llm.reply) ->
                   run.spent := !(run.spent) + total reply.usage;
                   if !(run.spent) >= run.settings.budget then ignore (stopped t.goals goal_key Budget_spent);
@@ -433,19 +483,48 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                              | File _ | Lines _ | Selection _ | Symbol _ | Terminal _ | Output _ | Commit _ | Diff _ | Problem _ | Url _ | Tool _ | Goal _ -> None)
                            run.context))
              in
-             Option.fold ~none:(Lwt.return_ok ()) ~some:(fun diff -> run.merge ~diff ~cancelled tree) !staged));
+             Option.fold ~none:(Lwt.return_ok ()) ~some:(fun diff -> waited_on_person t agent (run.merge ~diff ~cancelled tree)) !staged));
       keep = Tools.keep workspace;
       os;
       recorded;
     }
   in
+  let rec attempt recorded =
+    replay := (match recorded with [] -> Live | _ :: _ -> Replaying);
+    told := Llm.unused;
+    closed ();
+    (kept :=
+       let path = journal t agent in
+       List.iter
+         (fun directory -> match Sys.mkdir directory 0o755 with () -> () | exception Sys_error _ -> ())
+         [ Filename.dirname (Filename.dirname path); Filename.dirname path ];
+       match Out_channel.open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o644 path with
+       | channel -> Some channel
+       | exception Sys_error _ -> None);
+    let retried, retry = Lwt.wait () in
+    Hashtbl.replace t.retries agent_key retry;
+    let* ran =
+      Lwt.catch
+        (fun () ->
+          let+ report = Session.solve { world with recorded } ~on ~cancelled:(Lwt.choose [ Lwt.map ignore cancelled; retried ]) task in
+          Reported { report; fault = !fault })
+        (fun problem -> Lwt.return (Broke (Printexc.to_string problem)))
+    in
+    match (ran, Lwt.state retried, Lwt.state cancelled) with
+    | Reported { report = { ending = Error Cancelled; _ }; _ }, Return (), Sleep ->
+        closed ();
+        let recorded = recorded_of t agent in
+        append t (Agent_retried { agent; replayed = List.length recorded });
+        attempt recorded
+    | (Reported _ | Broke _), _, _ ->
+        Hashtbl.remove t.retries agent_key;
+        Lwt.return ran
+  in
   Lwt.finalize
-    (fun () ->
-      let+ report = Session.solve world ~on ~cancelled:(Lwt.map ignore cancelled) task in
-      (report, !fault))
+    (fun () -> attempt recorded)
     (fun () ->
       leave ();
-      Option.iter Out_channel.close kept;
+      closed ();
       Lwt.return_unit)
 
 module Course = struct
@@ -608,10 +687,17 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     append t (Goal_ended { goal; ending = body });
     Lwt.return_unit
   in
-  let held (Protocol.Agent_id agent_key) =
+  let here = ref [] in
+  let held (Protocol.Agent_id agent_key as agent) =
     let own = halted () in
     Hashtbl.replace t.agents agent_key own;
+    here := agent :: !here;
+    t.watch := Watch.watched !(t.watch) agent settings.patience ~at:(Unix.gettimeofday ());
     Lwt.choose [ halt.cause; own.cause ]
+  in
+  let released (Protocol.Agent_id agent_key as agent) =
+    Hashtbl.remove t.agents agent_key;
+    noticed t agent Gone
   in
   let spawned ~parent (task : Plan.Task.t) =
     let agent = Protocol.Agent_id (fresh t "a") in
@@ -619,17 +705,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     (agent, held agent, [])
   in
   let resumed (stopped : Course.stopped) =
-    let recorded =
-      match In_channel.with_open_bin (journal t stopped.agent) In_channel.input_lines with
-      | exception Sys_error _ -> []
-      | lines ->
-          List.filter_map
-            (fun line ->
-              match Yojson.Safe.from_string line with
-              | exception Yojson.Json_error _ -> None
-              | json -> Result.to_option (Driver.event_of_json json))
-            lines
-    in
+    let recorded = recorded_of t stopped.agent in
     append t (Agent_resumed { agent = stopped.agent; replayed = List.length recorded });
     (stopped.agent, held stopped.agent, recorded)
   in
@@ -654,10 +730,13 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    ^ match List.length files - List.length shown with 0 -> "" | more -> Printf.sprintf " and %d more" more);
              ])
   in
-  let finished (Protocol.Agent_id agent_key as agent) cancelled ((report : Driver.report), fault) =
-    Hashtbl.remove t.agents agent_key;
+  let finished agent cancelled outcome =
+    released agent;
     append t
-      (match report.ending with
+      (match outcome with
+      | Broke report -> Agent_faulted { agent; fault = Run_broke { report } }
+      | Reported { report; fault } -> (
+      match report.ending with
       | Ok summary -> Agent_finished { agent; summary }
       | Error Cancelled ->
           Agent_stopped { agent; cause = (match Lwt.state cancelled with Lwt.Return cause -> cause | Sleep | Fail _ -> Person_stopped) }
@@ -671,7 +750,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       | Error Too_many_programs -> Agent_faulted { agent; fault = Programs_exhausted }
       | Error Unanswered -> Agent_faulted { agent; fault = Reply_missing }
       | Error (Open_hole question) -> Agent_faulted { agent; fault = Hole_open { question } }
-      | Error Discarded -> Agent_faulted { agent; fault = Returned_too_often { times = 3 } })
+      | Error Discarded -> Agent_faulted { agent; fault = Returned_too_often { times = 3 } }))
   in
   let steps_of agent =
     List.length (List.filter (fun (event : Protocol.event) -> match event.body with Agent_step stepped -> stepped.agent = agent | _ -> false) (Log.since t.log 0))
@@ -679,17 +758,18 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let decided agent cancelled question options =
     let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
     append t (Decision_asked { decision; agent; question; options });
-    Lwt.pick
-      [
-        Log.awaited t.log ~from (function
-          | Decision_answered { decision = answered; choice } when answered = decision -> Some (`Chose choice)
-          | _ -> None);
-        Lwt.map (fun cause -> `Stopped cause) (Lwt.no_cancel cancelled);
-      ]
+    waited_on_person t agent
+      (Lwt.pick
+         [
+           Log.awaited t.log ~from (function
+             | Decision_answered { decision = answered; choice } when answered = decision -> Some (`Chose choice)
+             | _ -> None);
+           Lwt.map (fun cause -> `Stopped cause) (Lwt.no_cancel cancelled);
+         ])
   in
   let routed target by = append t (Goal_routed { goal; target; by }) in
   let widget ~place ~parent ~basis (task : Plan.Task.t) =
-    let ((Protocol.Agent_id agent_key as agent), cancelled, _) = spawned ~parent task in
+    let agent, cancelled, _ = spawned ~parent task in
     let steps = ref (steps_of agent) in
     let step description =
       incr steps;
@@ -718,15 +798,24 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     let* made =
       Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis
         ~on:(function
-          | Asked { attempt = 1 } -> step "Writing the widget"
-          | Asked { attempt } -> step (Printf.sprintf "Writing it again, attempt %d" attempt)
+          | Asked { attempt = 1 } ->
+              noticed t agent (Began Awaiting_model);
+              step "Writing the widget"
+          | Asked { attempt } ->
+              noticed t agent (Began Awaiting_model);
+              step (Printf.sprintf "Writing it again, attempt %d" attempt)
           | Answered { input; output; _ } ->
+              noticed t agent Heard;
               spent := !spent + input + output;
               append t (Budget_tick { agent; input_tokens = input; output_tokens = output });
               if !spent >= settings.budget then ignore (stopped t.goals goal_key Budget_spent);
               Lwt.return_unit
-          | Wrote { widget = Widget_id name; _ } -> step ("Building " ^ name)
-          | Broke { widget = Widget_id name; _ } -> step (name ^ " did not build; the model fixes it"))
+          | Wrote { widget = Widget_id name; _ } ->
+              noticed t agent (Began (Awaiting_tool { tool = "build" }));
+              step ("Building " ^ name)
+          | Broke { widget = Widget_id name; _ } ->
+              noticed t agent Heard;
+              step (name ^ " did not build; the model fixes it"))
         model task.brief
     in
     let* () =
@@ -783,11 +872,11 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   append t (Agent_stopped { agent; cause });
                   Lwt.return_unit))
     in
-    Hashtbl.remove t.agents agent_key;
+    released agent;
     ended (ending ())
   in
   let arranged ~parent (task : Plan.Task.t) =
-    let (Protocol.Agent_id agent_key as agent), _, _ = spawned ~parent task in
+    let agent, _, _ = spawned ~parent task in
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
     let* layouts, person = t.arranged in
     let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
@@ -839,7 +928,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       append t (Agent_finished { agent; summary })
     in
     let rec attempt number history =
+      noticed t agent (Began Awaiting_model);
       let* reply = Model.turn model ~cue:(Arranging { words = task.brief }) ~system history in
+      noticed t agent Heard;
       match reply with
       | Error (`Model fault) ->
           append t (Agent_faulted { agent; fault = Model_unreachable { fault } });
@@ -866,12 +957,13 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Lwt.return None
       | None -> attempt 1 [ { Llm.role = User; text = task.brief } ]
     in
-    Hashtbl.remove t.agents agent_key;
+    released agent;
     ended (Option.value ~default:(ending ()) failed)
   in
   Lwt.async (fun () ->
       Lwt.finalize
         (fun () ->
+          Lwt.catch (fun () ->
           Telemetry.Span.lwt Entry "agents.goal" [ ("teaide.goal", `String goal_key) ] @@ fun _ ->
           let* () = Integration.Hub.connected t.hub in
           match opening with
@@ -947,7 +1039,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                              @ List.map (fun note -> "The person returned your earlier diff with this note: " ^ note) notes))
                       in
                       match (outcome, !returned) with
-                      | ({ ending = Error Discarded; _ }, _), Some note when number < 2 -> round (number + 1) (notes @ [ note ]) []
+                      | Reported { report = { ending = Error Discarded; _ }; _ }, Some note when number < 2 -> round (number + 1) (notes @ [ note ]) []
                       | outcome, _ ->
                           finished agent cancelled outcome;
                           Lwt.return_unit
@@ -971,11 +1063,11 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                                   (Plan.Task.make ~title:stopped.title ~brief:(again stopped recorded))
                           in
                           Option.fold ~none:Lwt.return_unit
-                            ~some:(fun (((Protocol.Agent_id agent_key as agent), cancelled, recorded), task, taken, tree_opening) ->
+                            ~some:(fun ((agent, cancelled, recorded), task, taken, tree_opening) ->
                               let* opened = tree_opening in
                               match opened with
                               | Error (`Worktree error) ->
-                                  Hashtbl.remove t.agents agent_key;
+                                  released agent;
                                   append t (Agent_faulted { agent; fault = Merge_failed { report = Worktree.report error } });
                                   Lwt.return_unit
                               | Ok tree ->
@@ -1037,8 +1129,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                     in
                     finished planner cancelled planned;
                     match planned with
-                    | { ending = Ok answer; _ }, _ -> `Answered (planner, cancelled, Plan.read answer)
-                    | { ending = Error _; _ }, _ -> `Failed
+                    | Reported { report = { ending = Ok answer; _ }; _ } -> `Answered (planner, cancelled, Plan.read answer)
+                    | Reported _ | Broke _ -> `Failed
                   in
                   let hinted = match opening with `Fresh route -> route | `Raised _ | `Followed _ -> Route.Project in
                   let rec settled outcome =
@@ -1102,6 +1194,15 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                       match (parts, Lwt.state halt.cause) with
                       | [], _ | _, (Return _ | Fail _) -> ended (ending ())
                       | _ :: _, Sleep -> parted planner parts))))
+            (fun problem ->
+              let report = Printexc.to_string problem in
+              List.iter
+                (fun (Protocol.Agent_id agent_key as agent) ->
+                  if Hashtbl.mem t.agents agent_key then (
+                    released agent;
+                    append t (Agent_faulted { agent; fault = Run_broke { report } })))
+                (List.rev !here);
+              ended Stopped))
         (fun () ->
           Hashtbl.remove t.goals goal_key;
           Lwt.return_unit))
@@ -1147,6 +1248,15 @@ let stop_goal t (Protocol.Goal_id key as goal) =
 
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
+
+let retry_agent t (Protocol.Agent_id key as agent) =
+  match (Hashtbl.find_opt t.agents key, Hashtbl.find_opt t.retries key) with
+  | None, _ -> Error (Protocol.Agent_not_running { agent })
+  | Some _, None -> Error (Protocol.Agent_not_retryable { agent })
+  | Some _, Some retry ->
+      Hashtbl.remove t.retries key;
+      Lwt.wakeup_later retry ();
+      Ok ()
 
 type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }

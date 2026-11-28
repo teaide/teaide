@@ -27,6 +27,7 @@ type elsewhere = {
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_continue : goal:Protocol.goal_id -> budget:int -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   editor_focused : path:string option -> unit Lwt.t;
 }
 
@@ -138,6 +139,7 @@ let handle t elsewhere ~reply (command : Protocol.command) =
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply
   | Goal_continue { goal; budget } -> elsewhere.goal_continue ~goal ~budget ~reply
   | Agent_stop { agent } -> elsewhere.agent_stop ~agent ~reply
+  | Agent_retry { agent } -> elsewhere.agent_retry ~agent ~reply
   | Consent_answer { consent; grant } -> (
       match
         ( List.assoc_opt grant [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny) ],

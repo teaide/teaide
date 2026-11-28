@@ -21,6 +21,7 @@ module Board exposing
     , Reviewed
     , Shown(..)
     , Shot
+    , Silence(..)
     , agentsOf
     , apply
     , titleOf
@@ -35,7 +36,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -47,8 +48,15 @@ type Phase
     | Stopped StopCause
 
 
+{-| Whether a working agent is heard from, as the watchdog journaled it: heard, or not responding while it waited on something.
+-}
+type Silence
+    = Heard
+    | Unheard AgentWait
+
+
 type alias Agent =
-    { id : AgentId, goal : GoalId, parent : Maybe AgentId, title : String, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String }
+    { id : AgentId, goal : GoalId, parent : Maybe AgentId, title : String, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String, silence : Silence }
 
 
 {-| How far a goal got: only written down, run by agents on a branch with a token budget, or ended.
@@ -613,8 +621,14 @@ settle body board =
         GoalUnarranged taken ->
             goalOf taken.goal (\g -> { g | arranged = TakenBack })
 
-        AgentUnresponsive _ ->
-            board
+        AgentUnresponsive quiet ->
+            agent quiet.agent (\a -> { a | silence = Unheard quiet.waiting })
+
+        AgentResponding heard ->
+            agent heard.agent (\a -> { a | silence = Heard })
+
+        AgentRetried retried ->
+            agent retried.agent (\a -> { a | silence = Heard })
 
         InviteRevoked _ ->
             board
@@ -663,12 +677,13 @@ settle body board =
                         , touched = []
                         , steps = []
                         , rules = []
+                        , silence = Heard
                         }
                         board.agents
             }
 
         AgentStep step ->
-            agent step.agent (\a -> { a | phase = Working { step = step.step, doing = step.description }, steps = a.steps ++ [ step.description ] })
+            agent step.agent (\a -> { a | phase = Working { step = step.step, doing = step.description }, steps = a.steps ++ [ step.description ], silence = Heard })
 
         AgentFinished finished ->
             agent finished.agent (\a -> { a | phase = Finished finished.summary })
@@ -682,7 +697,7 @@ settle body board =
                     tick.inputTokens + tick.outputTokens
 
                 charged =
-                    agent tick.agent (\a -> { a | tokens = a.tokens + spent })
+                    agent tick.agent (\a -> { a | tokens = a.tokens + spent, silence = Heard })
             in
             { charged | tokens = board.tokens + spent }
 

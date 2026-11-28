@@ -1,4 +1,7 @@
-type turn = { reply : string; usage : Llm.usage; wait : float  (** Seconds the recorded turn takes, as a slow model would. *) }
+(** How long a recorded turn takes: at once, some seconds as a slow model would, or forever as a lost call does. *)
+type pace = At_once | After of float | Never
+
+type turn = { reply : string; usage : Llm.usage; pace : pace }
 
 (** One part of a recorded goal: its first replies, and those after the person returned its diff. *)
 type part = { part : string; turns : turn list; again : turn list }
@@ -64,7 +67,10 @@ let read ~project =
                     | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
                     | other -> Option.value ~default:"" (to_string_option other));
                   usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = 0 };
-                  wait = Option.value ~default:0. (to_number_option (member "wait" turn));
+                  pace =
+                    (match member "wait" turn with
+                    | `String "never" -> Never
+                    | wait -> Option.fold ~none:At_once ~some:(fun seconds -> if seconds > 0. then After seconds else At_once) (to_number_option wait));
                 })
               (Option.value ~default:[] (to_option to_list json))
           in
@@ -189,7 +195,7 @@ let turn t ~cue ~system history =
           ~some:(fun turns ->
             Option.to_result
               ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 }))
-              (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.wait)) (List.nth_opt turns told)))
+              (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt turns told)))
           turns
       in
       let recorded text = List.find_opt (fun (goal : goal) -> within text goal.goal) goals in
@@ -225,8 +231,9 @@ let turn t ~cue ~system history =
        with Sys_error _ -> ());
       (fun found ->
         match found with
-        | Ok (reply, wait) when wait > 0. -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep wait)
-        | Ok (reply, _) -> Lwt.return_ok reply
+        | Ok (reply, At_once) -> Lwt.return_ok reply
+        | Ok (reply, After seconds) -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep seconds)
+        | Ok (_, Never) -> fst (Lwt.task ())
         | Error fault -> Lwt.return_error fault)
         (match cue with
         | Widget { wish } ->
@@ -236,7 +243,7 @@ let turn t ~cue ~system history =
               ~some:(fun (made : made) ->
                 Option.to_result
                   ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked }))
-                  (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.wait)) (List.nth_opt made.attempts (asked - 1))))
+                  (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt made.attempts (asked - 1))))
               (List.find_opt (fun (made : made) -> within wish made.wish) widgets)
         | Asking { question } ->
             found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
@@ -262,22 +269,30 @@ let turn t ~cue ~system history =
                    history
               @ [ "## You" ])
       in
-      let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
-      Lwt.bind (Lwt_io.write process#stdin prompt) (fun () ->
-          Lwt.bind (Lwt_io.close process#stdin) (fun () ->
-              Lwt.bind (Lwt_io.read process#stdout) (fun output ->
-                  Lwt.map
-                    (function
-                      | Unix.WEXITED 0 ->
-                          Ok
-                            {
-                              Llm.text = output;
-                              usage = { Llm.unused with input = estimated prompt; output = estimated output };
-                            }
-                      | Unix.WEXITED code -> Error (`Model (Protocol.Command_exited { command; code }))
-                      | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-                          Error (`Model (Protocol.Command_killed { command; signal })))
-                    process#close)))
+      Lwt.catch
+        (fun () ->
+          let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
+          let answered =
+            Lwt.bind
+              (Lwt.both
+                 (Lwt.finalize
+                    (fun () -> Lwt.catch (fun () -> Lwt_io.write process#stdin prompt) (function Unix.Unix_error (EPIPE, _, _) -> Lwt.return_unit | other -> Lwt.reraise other))
+                    (fun () -> Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit)))
+                 (Lwt_io.read process#stdout))
+              (fun ((), output) ->
+                Lwt.map
+                  (function
+                    | Unix.WEXITED 0 ->
+                        Ok { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }
+                    | Unix.WEXITED code -> Error (`Model (Protocol.Command_exited { command; code }))
+                    | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Error (`Model (Protocol.Command_killed { command; signal })))
+                  process#close)
+          in
+          Lwt.on_cancel answered (fun () -> process#terminate);
+          answered)
+        (function
+          | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+          | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = command ^ ": " ^ Printexc.to_string problem })))
   | Anthropic { model; key; project } ->
       Lwt_preemptive.detach
         (fun () ->

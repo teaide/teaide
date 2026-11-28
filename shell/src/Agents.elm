@@ -23,6 +23,7 @@ type Event
     | StoppedGoal GoalId
     | RaisedGoal GoalId
     | StoppedAgent AgentId
+    | RetriedAgent AgentId
     | ShowedThreads
 
 
@@ -254,6 +255,40 @@ canvas goals agents diffs decisions consents conflicts order =
                         ]
 
                 _ ->
+                    case ( agent.silence, agent.phase ) of
+                        ( Board.Unheard waiting, Spawned ) ->
+                            unheard agent waiting
+
+                        ( Board.Unheard waiting, Working _ ) ->
+                            unheard agent waiting
+
+                        _ ->
+                            heard agent
+
+        unheard agent waiting =
+            tile (agentKey agent.id) agent.goal
+                "agent needs-you"
+                [ Widget.statusTag NeedsYou "Not responding"
+                , title agent.task
+                , detail ""
+                    (case waiting of
+                        Protocol.AwaitingModel ->
+                            "It asked the model and no reply came."
+
+                        Protocol.AwaitingTool called ->
+                            "It called " ++ called.tool ++ " and no answer came."
+
+                        Protocol.OwnWork ->
+                            "No model call or tool of it is open, and it did nothing."
+                    )
+                , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                    [ button "tertiary" "Retry the turn" (RetriedAgent agent.id)
+                    , button "ghost" "Stop" (StoppedAgent agent.id)
+                    ]
+                , spent agent
+                ]
+
+        heard agent =
                     tile (agentKey agent.id) agent.goal
                         "agent"
                         [ Widget.statusTag (phaseState agent.phase) (Widget.stateWord (phaseState agent.phase))
@@ -497,6 +532,9 @@ faultText fault =
 
         Protocol.ReturnedTooOften returned ->
             "You returned its diff " ++ String.fromInt returned.times ++ " times"
+
+        Protocol.RunBroke broke ->
+            "Its run broke: " ++ broke.report
 
 
 modelFaultText : Protocol.ModelFault -> String

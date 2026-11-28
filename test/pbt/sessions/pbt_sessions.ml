@@ -107,6 +107,7 @@ let defaults =
     place = Personal;
     skipped = [ "workspace" ];
     models = [ "claude-opus-5-5"; "claude-sonnet"; "claude-haiku" ];
+    patience = Watch.Patience.default;
   }
 
 let setting =

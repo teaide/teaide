@@ -179,6 +179,7 @@ let () =
           goal_stop = (fun ~goal:_ -> unrouted);
           goal_continue = (fun ~goal:_ ~budget:_ -> unrouted);
           agent_stop = (fun ~agent:_ -> unrouted);
+          agent_retry = (fun ~agent:_ -> unrouted);
           editor_focused = (fun ~path:_ -> Lwt.return_unit);
         }
       in

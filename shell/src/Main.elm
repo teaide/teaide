@@ -2767,6 +2767,11 @@ update msg model =
                 Widget.StopAgent agent ->
                     ( Maybe.withDefault model (Maybe.map (\halt -> { model | overlay = Halting halt }) (runningAgent model.board agent)), Cmd.none )
 
+                Widget.Retry agent ->
+                    ( notice News "The agent tries its turn again: what it did is replayed, and the call it waited on is made anew." model
+                    , send (AgentRetry { agent = Protocol.AgentId agent })
+                    )
+
                 Widget.Rewind goal ->
                     ( Maybe.withDefault model
                         (Maybe.map (\found -> { model | overlay = Rewinding { goal = goal, text = Maybe.withDefault found.text (List.head found.follows) } })
@@ -3279,6 +3284,9 @@ update msg model =
 
         FromBoard (Agents.StoppedAgent agent) ->
             update (Ruled (Widget.StopAgent (Protocol.agentIdToString agent))) model
+
+        FromBoard (Agents.RetriedAgent agent) ->
+            update (Ruled (Widget.Retry (Protocol.agentIdToString agent))) model
 
         Dismissed number ->
             ( { model | toasts = List.filter (\toast -> toast.number /= number) model.toasts }, Cmd.none )
@@ -4906,6 +4914,17 @@ ruling pending decision =
                             Html.text ""
 
                 [] ->
+                    Html.text ""
+
+        Widget.Retry agent ->
+            case Maybe.map (\found -> ( found.phase, found.silence )) (Dict.get agent pending.agents) of
+                Just ( Board.Spawned, Board.Unheard _ ) ->
+                    pressed "primary" "Retry the turn"
+
+                Just ( Board.Working _, Board.Unheard _ ) ->
+                    pressed "primary" "Retry the turn"
+
+                _ ->
                     Html.text ""
 
         Widget.StopAgent agent ->
@@ -6552,6 +6571,9 @@ problemText problem =
 
         Protocol.AgentNotRunning _ ->
             "This agent is not running."
+
+        Protocol.AgentNotRetryable _ ->
+            "This agent cannot retry its turn; stop it and ask again."
 
         Protocol.NothingToRewind _ ->
             "There is no follow-up to rewind: the goal's own turn stays."

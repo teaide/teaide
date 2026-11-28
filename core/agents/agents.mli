@@ -99,3 +99,4 @@ val mark : t -> Protocol.session_ref -> Protocol.session_pin -> unit
 val unarrange : t -> Protocol.goal_id -> (unit, Protocol.problem) result Lwt.t
 val stop_goal : t -> Protocol.goal_id -> (unit, Protocol.problem) result
 val stop_agent : t -> Protocol.agent_id -> (unit, Protocol.problem) result
+val retry_agent : t -> Protocol.agent_id -> (unit, Protocol.problem) result

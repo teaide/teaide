@@ -1217,6 +1217,32 @@ stopCauseDecoder =
                         Decode.fail ("unknown stop_cause " ++ tag)
             )
 
+type AgentWait
+    = AwaitingModel
+    | AwaitingTool { tool : String }
+    | OwnWork
+
+agentWaitDecoder : Decode.Decoder AgentWait
+agentWaitDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "awaiting_model" ->
+                        Decode.succeed AwaitingModel
+
+                    "awaiting_tool" ->
+                        Decode.map
+                            (\tool -> AwaitingTool { tool = tool })
+                            (Decode.field "tool" Decode.string)
+
+                    "own_work" ->
+                        Decode.succeed OwnWork
+
+                    _ ->
+                        Decode.fail ("unknown agent_wait " ++ tag)
+            )
+
 type AgentFault
     = ProgramNeverCompiled { report : String }
     | ModelUnreachable { fault : ModelFault }
@@ -1225,6 +1251,7 @@ type AgentFault
     | HoleOpen { question : String }
     | MergeFailed { report : String }
     | ReturnedTooOften { times : Int }
+    | RunBroke { report : String }
 
 agentFaultDecoder : Decode.Decoder AgentFault
 agentFaultDecoder =
@@ -1262,6 +1289,11 @@ agentFaultDecoder =
                         Decode.map
                             (\times -> ReturnedTooOften { times = times })
                             (Decode.field "times" Decode.int)
+
+                    "run_broke" ->
+                        Decode.map
+                            (\report -> RunBroke { report = report })
+                            (Decode.field "report" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown agent_fault " ++ tag)
@@ -1683,6 +1715,7 @@ type Problem
     | GoalNotSpent { goal : GoalId }
     | BudgetBelowSpent { goal : GoalId, spent : Int, budget : Int }
     | AgentNotRunning { agent : AgentId }
+    | AgentNotRetryable { agent : AgentId }
     | NothingToRewind { goal : GoalId }
     | NothingToUndo { goal : GoalId }
     | SettingRefused { goal : GoalId, report : String }
@@ -2060,6 +2093,11 @@ problemDecoder =
                     "agent_not_running" ->
                         Decode.map
                             (\agent -> AgentNotRunning { agent = agent })
+                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+
+                    "agent_not_retryable" ->
+                        Decode.map
+                            (\agent -> AgentNotRetryable { agent = agent })
                             (Decode.field "agent" (Decode.map AgentId Decode.string))
 
                     "nothing_to_rewind" ->
@@ -4012,7 +4050,9 @@ type Body
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String }
     | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value }
     | GoalUnarranged { goal : GoalId }
-    | AgentUnresponsive { agent : AgentId, minutes : Int }
+    | AgentUnresponsive { agent : AgentId, minutes : Int, waiting : AgentWait }
+    | AgentResponding { agent : AgentId }
+    | AgentRetried { agent : AgentId, replayed : Int }
     | DesignCritiqued { shot : ShotId, scale : String, findings : List DesignFinding }
     | Unknown String
 
@@ -4048,6 +4088,7 @@ type Command
     | GoalStop { goal : GoalId }
     | GoalContinue { goal : GoalId, budget : Int }
     | AgentStop { agent : AgentId }
+    | AgentRetry { agent : AgentId }
     | ConsentAnswer { consent : ConsentId, grant : String }
     | MergeResolve { diff : DiffId, side : String }
     | EditorFocused { path : Maybe String }
@@ -4587,10 +4628,20 @@ bodyDecoder kind =
                 (\goal -> GoalUnarranged { goal = goal })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
         "agent.unresponsive" ->
-            Decode.map2
-                (\agent minutes -> AgentUnresponsive { agent = agent, minutes = minutes })
+            Decode.map3
+                (\agent minutes waiting -> AgentUnresponsive { agent = agent, minutes = minutes, waiting = waiting })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "minutes" Decode.int)
+                (Decode.field "waiting" agentWaitDecoder)
+        "agent.responding" ->
+            Decode.map
+                (\agent -> AgentResponding { agent = agent })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+        "agent.retried" ->
+            Decode.map2
+                (\agent replayed -> AgentRetried { agent = agent, replayed = replayed })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "replayed" Decode.int)
         "design.critiqued" ->
             Decode.map3
                 (\shot scale findings -> DesignCritiqued { shot = shot, scale = scale, findings = findings })
@@ -4871,6 +4922,11 @@ encodeCommand command =
         AgentStop payload ->
             Encode.object
                 [ ( "kind", Encode.string "agent.stop" )
+                , ( "payload", Encode.object [ ( "agent", Encode.string (agentIdToString payload.agent) ) ] )
+                ]
+        AgentRetry payload ->
+            Encode.object
+                [ ( "kind", Encode.string "agent.retry" )
                 , ( "payload", Encode.object [ ( "agent", Encode.string (agentIdToString payload.agent) ) ] )
                 ]
         ConsentAnswer payload ->

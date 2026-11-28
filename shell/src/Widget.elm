@@ -334,6 +334,7 @@ type Ruling
     | Continue String
     | StopGoal String
     | StopAgent String
+    | Retry String
     | Rewind String
     | HandOff String
     | Tune String
@@ -3270,6 +3271,9 @@ decoded depth wiring path =
 
                                             "StopAgent" ->
                                                 Decode.map StopAgent (at 1 Decode.string)
+
+                                            "Retry" ->
+                                                Decode.map Retry (at 1 Decode.string)
 
                                             "Rewind" ->
                                                 Decode.map Rewind (at 1 Decode.string)

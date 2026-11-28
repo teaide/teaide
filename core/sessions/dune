@@ -1,4 +1,4 @@
 (library
  (name sessions)
  (public_name teaide.sessions)
- (libraries protocol yojson))
+ (libraries protocol watch yojson))

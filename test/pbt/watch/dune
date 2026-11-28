@@ -1,0 +1,3 @@
+(tests
+ (names pbt_watch)
+ (libraries pbt protocol watch qcheck-core))

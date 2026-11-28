@@ -106,6 +106,32 @@ let () =
         | _ -> Error "matched");
       check "a widget the script does not record is unmatched"
         (match turn (Widget { wish = "a clock" }) [ user ] with Error (`Model (Protocol.Replay_unmatched _)) -> Ok () | _ -> Error "replayed"));
+  write (Filename.concat project "script.json") {|{ "goals": [ { "goal": "lost call", "planner": [ { "reply": "never", "wait": "never" } ] } ] }|};
+  (match Model.read ~project with
+  | Error _ -> check "a replay script with a lost call reads" (Error "not read")
+  | Ok model ->
+      check "a recorded turn that waits forever never answers"
+        (match
+           Lwt_main.run
+             (Lwt.pick
+                [
+                  Lwt.map (fun _ -> `Answered) (Model.turn model ~cue:(Planning { goal = "a lost call" }) ~system:"" [ { Llm.role = User; text = "task" } ]);
+                  Lwt.map (fun () -> `Waiting) (Lwt_unix.sleep 0.3);
+                ])
+         with
+        | `Waiting -> Ok ()
+        | `Answered -> Error "answered"));
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  write (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) {|{ "provider": "command", "command": "/bin/sh", "args": ["-c", "exit 3"] }|};
+  (match Model.read ~project with
+  | Error _ -> check "the command provider reads its setup" (Error "not read")
+  | Ok model ->
+      check "a model command that exits before it reads a long prompt is a fault of the turn, not a lost call"
+        (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~system:(String.make 400_000 'x') [ { Llm.role = User; text = "task" } ]) with
+        | Error (`Model (Protocol.Command_exited { code = 3; _ })) -> Ok ()
+        | Error (`Model fault) -> Error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
+        | Ok _ -> Error "answered"
+        | exception problem -> Error ("raised " ^ Printexc.to_string problem)));
   let repo = Filename.temp_dir "teaide-worktree" "" in
   git ~cwd:repo [ "init"; "-q"; "-b"; "main" ];
   write (Filename.concat repo "notes.txt") "one\ntwo\nthree\n";

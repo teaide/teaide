@@ -40,6 +40,8 @@ import Json.Decode as Decode
 import Live
 
 
+{-| Where an agent stands; `NotResponding` carries why the watchdog holds it to hang.
+-}
 type State
     = Running
     | Queued
@@ -47,6 +49,7 @@ type State
     | NeedsYou
     | Failed
     | Stopped
+    | NotResponding String
 
 
 {-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it or that it goes on from ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last, `turn` the turn of its goal's session it works in (0 for the goal itself, then each follow-up).
@@ -185,7 +188,18 @@ agents =
                 )
                 (Decode.field "goal" Decode.string)
                 (Decode.oneOf [ Decode.field "parent" Decode.string, Decode.succeed "" ])
-                (Decode.field "state" state)
+                (Decode.map2
+                    (\found quiet ->
+                        case found of
+                            NotResponding _ ->
+                                NotResponding quiet
+
+                            _ ->
+                                found
+                    )
+                    (Decode.field "state" state)
+                    (Decode.oneOf [ Decode.field "quiet" Decode.string, Decode.succeed "" ])
+                )
                 (Decode.field "step" Decode.int)
                 (Decode.field "doing" Decode.string)
                 (Decode.map3 (\tokens since turned -> ( tokens, since, turned ))
@@ -464,6 +478,9 @@ state =
 
                     "stopped" ->
                         Decode.succeed Stopped
+
+                    "unresponsive" ->
+                        Decode.succeed (NotResponding "")
 
                     _ ->
                         Decode.fail tag

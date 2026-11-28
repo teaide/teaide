@@ -1,6 +1,9 @@
 (** How far an agent got, as the log tells it. *)
 type phase = Spawned | Working of { step : int; doing : string } | Finished | Broke | Halted
 
+(** Whether an agent is heard from, as the watchdog journaled it: heard, or not responding while it waited on something. *)
+type silence = Heard | Unheard of Protocol.agent_wait
+
 type agent = {
   id : string;
   title : string;
@@ -13,6 +16,7 @@ type agent = {
   turns : int;  (** The model turns it took. *)
   reading : string list;  (** The files it read last. *)
   turn : int;  (** The turn of its goal's session it works in: 0 for the goal itself, then each follow-up. *)
+  silence : silence;
 }
 
 (** Something an agent waits on the human for; a question carries its options. *)
@@ -202,10 +206,10 @@ let fold events =
         let title = Option.value ~default:(Plan.Task.title_of task) title in
         {
           folded with
-          agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0; since = event.ts; turns = 0; reading = []; turn = latest_turn goal } ];
+          agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0; since = event.ts; turns = 0; reading = []; turn = latest_turn goal; silence = Heard } ];
         }
     | Agent_step { agent = Agent_id key as id; step; description } ->
-        let working = agent id (fun a -> { a with phase = Working { step; doing = description }; since = event.ts; reading = [] }) in
+        let working = agent id (fun a -> { a with phase = Working { step; doing = description }; since = event.ts; reading = []; silence = Heard }) in
         { working with trails = traced key (fun t -> { t with steps = description :: t.steps }) working.trails }
     | Agent_finished { agent = Agent_id key as id; summary } ->
         let finished = agent id (fun a -> { a with phase = Finished }) in
@@ -215,7 +219,7 @@ let fold events =
         let halted = agent id (fun a -> { a with phase = Halted }) in
         { halted with waiting = List.filter (fun (w : waiting) -> w.agent <> key) halted.waiting }
     | Agent_touched { agent = Agent_id key as id; changed; read } ->
-        let folded = match read with [] -> folded | _ :: _ -> agent id (fun a -> { a with reading = read }) in
+        let folded = match read with [] -> agent id (fun a -> { a with silence = Heard }) | _ :: _ -> agent id (fun a -> { a with reading = read; silence = Heard }) in
         { folded with trails = traced key (fun t -> { t with changed = List.sort_uniq compare (t.changed @ changed) }) folded.trails }
     | Agent_ruled { agent = Agent_id key; rules } ->
         { folded with trails = traced key (fun t -> { t with rules = List.map (fun (rule : Protocol.rule_applied) -> rule.path) rules }) folded.trails }
@@ -238,7 +242,10 @@ let fold events =
         }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
     | Budget_tick { agent = id; input_tokens; output_tokens } ->
-        agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; turns = a.turns + 1; since = event.ts })
+        agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; turns = a.turns + 1; since = event.ts; silence = Heard })
+    | Agent_unresponsive { agent = id; waiting; _ } -> agent id (fun a -> { a with silence = Unheard waiting })
+    | Agent_responding { agent = id } -> agent id (fun a -> { a with silence = Heard })
+    | Agent_retried { agent = id; _ } -> agent id (fun a -> { a with silence = Heard; since = event.ts })
     | Diff_staged { diff = Diff_id key; author; claim; hunks } ->
         let agent = match author with By_agent (Agent_id id) -> id | By_person -> "" in
         {
@@ -272,7 +279,7 @@ let fold events =
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
     | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
     | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_step _
-    | Session_set _ | Session_undone _ | Goal_arranged _ | Goal_unarranged _ | Agent_unresponsive _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
+    | Session_set _ | Session_undone _ | Goal_arranged _ | Goal_unarranged _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _
     | Review_ruled _ | Review_stood _ | Goal_asked _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _
@@ -289,6 +296,7 @@ let sources events =
   let state (a : agent) =
     match a.phase with
     | _ when waits a.id -> "needs-you"
+    | (Spawned | Working _) when a.silence <> Heard -> "unresponsive"
     | Spawned -> "queued"
     | Working _ -> "running"
     | Finished -> "done"
@@ -315,6 +323,13 @@ let sources events =
             ("turns", `Int a.turns);
             ("reading", strings a.reading);
             ("turn", `Int a.turn);
+            ( "quiet",
+              `String
+                (match (a.phase, a.silence) with
+                | (Finished | Broke | Halted), _ | _, Heard -> ""
+                | (Spawned | Working _), Unheard Awaiting_model -> "It asked the model and no reply came."
+                | (Spawned | Working _), Unheard (Awaiting_tool { tool }) -> "It called " ^ tool ^ " and no answer came."
+                | (Spawned | Working _), Unheard Own_work -> "No model call or tool of it is open, and it did nothing." ) );
           ])
       folded.agents
   in

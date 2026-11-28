@@ -10,7 +10,9 @@ type model = Project_model | Named of string
     [integration.*]. *)
 type autonomy = { commands : string list; tools : string list }
 
-type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.workspace_place; skipped : string list; models : string list  (** The models the person named, most capable first. *) }
+type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.workspace_place; skipped : string list; models : string list;  (** The models the person named, most capable first. *)
+  patience : Watch.Patience.t;  (** How long an agent may stay quiet before it counts as not responding. *)
+}
 
 (** What a change adds to what runs without asking, if anything. *)
 type widening = Same_or_narrower | Wider of autonomy
