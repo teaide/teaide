@@ -15,11 +15,22 @@ type made = { wish : string; attempts : turn list }
 (** A recorded change of the arrangement: found by a piece of the person's words. *)
 type arranged = { words : string; replies : turn list }
 
+(** A recorded critique: found by a piece of its subject. *)
+type critiqued = { subject : string; answers : turn list }
+
 type t =
   | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
-  | Replay of { script : string; goals : goal list; questions : question list; widgets : made list; arrangements : arranged list; received : string }
+  | Replay of {
+      script : string;
+      goals : goal list;
+      questions : question list;
+      widgets : made list;
+      arrangements : arranged list;
+      critiques : critiqued list;
+      received : string;
+    }
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
 
 type cue =
@@ -28,6 +39,7 @@ type cue =
   | Doing of { goal : string; part : string; round : int }
   | Asking of { question : string }
   | Arranging of { words : string }
+  | Critiquing of { subject : string }
 
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
@@ -106,6 +118,10 @@ let read ~project =
                        List.map
                          (fun arranged -> { words = Option.value ~default:"" (to_string_option (member "words" arranged)); replies = turns (member "turns" arranged) })
                          (Option.value ~default:[] (to_option to_list (member "arrangements" recorded)));
+                     critiques =
+                       List.map
+                         (fun critiqued -> { subject = Option.value ~default:"" (to_string_option (member "subject" critiqued)); answers = turns (member "turns" critiqued) })
+                         (Option.value ~default:[] (to_option to_list (member "critiques" recorded)));
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                    }))
       | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
@@ -174,7 +190,7 @@ let turn t ~cue ~system history =
         result)
   @@
   match t with
-  | Replay { goals; questions; widgets; arrangements; received; _ } ->
+  | Replay { goals; questions; widgets; arrangements; critiques; received; _ } ->
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -200,6 +216,7 @@ let turn t ~cue ~system history =
         | Doing { part; _ } -> "part: " ^ part
         | Asking { question } -> "question: " ^ question
         | Arranging { words } -> "arrangement: " ^ words
+        | Critiquing { subject } -> "critic: " ^ subject
       in
       (match Sys.is_directory (Filename.dirname received) with
       | exception Sys_error _ -> ( try Sys.mkdir (Filename.dirname received) 0o755 with Sys_error _ -> ())
@@ -242,6 +259,9 @@ let turn t ~cue ~system history =
             found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
         | Arranging { words } ->
             found label (Option.map (fun (recorded : arranged) -> recorded.replies) (List.find_opt (fun (recorded : arranged) -> within words recorded.words) arrangements))
+        | Critiquing { subject } ->
+            found label
+              (Option.map (fun (recorded : critiqued) -> recorded.answers) (List.find_opt (fun (recorded : critiqued) -> within subject recorded.subject) critiques))
         | Planning { goal } -> found ("planner: " ^ goal) (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
         | Doing { goal; part; round } ->
             found ("part: " ^ part)

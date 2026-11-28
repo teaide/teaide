@@ -69,15 +69,13 @@ type progress =
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
   | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
+  | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
 
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
 
-type bench = {
-  sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;
-  shoot : Protocol.widget_id -> label:string -> (Studio.shot list, [ `Browser of Design.Browser.error ]) result Lwt.t;
-}
+type bench = { sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t; studio : Studio.t; caller : Studio.caller }
 
 (** How one written file fared in the host. *)
 type outcome = Runs | Breaks of Protocol.widget_failure | Silent
@@ -86,9 +84,18 @@ type outcome = Runs | Breaks of Protocol.widget_failure | Silent
 type emptiness = Unasked | Asked_once
 
 (** A version the self-review shot: its round, its source and what the critique found in it. *)
-type version = { round : int; source : string; findings : Design.Critique.finding list }
+type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
 
 let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
+  let shots studio caller (Protocol.Widget_id name) ~label =
+    Option.fold
+      ~none:(Lwt.return_error (`Browser (Design.Browser.Refused ("not a widget name: " ^ name))))
+      ~some:(fun target ->
+        Lwt.map (Result.map snd)
+          (Studio.shoot studio caller target ~label Measured
+             (List.filter_map (fun (width, height) -> Design.Shot.Viewport.make ~width ~height) [ (288, 720); (960, 720) ])))
+      (Design.Target.widget name)
+  in
   let patience = 30 in
   let attempts = 3 and fixes = 2 in
   let system =
@@ -203,7 +210,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
   let reviewed (Protocol.Widget_id name as widget) ~trial ~source ~history =
     let fix_note findings shots =
       String.concat "\n"
-        ([ "The widget runs. Its self-review shot it at a dock's and a tab's size, and the critique found:" ]
+        ([ "The widget runs. Its self-review shot it at a dock's and a tab's size; the critique measured these, a critic apart from you kept them, and \"verify\" ones the critic saw without a measurement:" ]
         @ List.map
             (fun (finding : Design.Critique.finding) ->
               Printf.sprintf "- [%s] %s: %s%s" (Design.Critique.severity_name finding.severity) (Design.Critique.check_name finding.check) finding.summary
@@ -213,7 +220,25 @@ let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
     in
     let weighty (finding : Design.Critique.finding) = match finding.severity with Must_fix | Should_fix -> true | Consider | Verify -> false in
     let finished ~on_disk first rest =
-      let best, tally = Design.Rounds.best ~prefer:(fun _ _ -> Design.Rounds.Neither) (first, rest) in
+      let order ((_, tally) : version * Design.Rounds.tally) = (tally.must_fix, tally.should_fix, tally.consider) in
+      let least = List.fold_left (fun least version -> min least (order version)) (order first) rest in
+      let* preference =
+        match List.filter (fun version -> order version = least) (first :: rest) with
+        | (earliest, _) :: (_ :: _ as later) ->
+            let latest, _ = List.nth later (List.length later - 1) in
+            Lwt.map
+              (fun preference -> Some (earliest.round, latest.round, preference))
+              (Studio.preferred model
+                 ~subject:(Printf.sprintf "the widget %s, round %d against round %d" name earliest.round latest.round)
+                 ~first:earliest.shots ~second:latest.shots)
+        | [ _ ] | [] -> Lwt.return_none
+      in
+      let prefer (a : version) (b : version) =
+        Option.fold ~none:Design.Rounds.Neither
+          ~some:(fun (earliest, latest, preference) -> if a.round = earliest && b.round = latest then preference else Design.Rounds.Neither)
+          preference
+      in
+      let best, tally = Design.Rounds.best ~prefer (first, rest) in
       let+ () =
         match best.source = on_disk with
         | true -> Lwt.return_unit
@@ -227,7 +252,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
         }
     in
     let rec round number source history versions =
-      let* shot = bench.shoot widget ~label:(Printf.sprintf "self-review %d" number) in
+      let* shot = shots bench.studio bench.caller widget ~label:(Printf.sprintf "self-review %d" number) in
       match (shot, versions) with
       | Error (`Browser error), None ->
           Lwt.return
@@ -245,19 +270,41 @@ let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
                })
       | Error (`Browser _), Some (first, rest) -> finished ~on_disk:source first rest
       | Ok shots, _ -> (
-          let findings =
+          let measured =
             List.filter
-              (fun (finding : Design.Critique.finding) -> match finding.check with Spacing | Type_scale | Hierarchy -> false | _ -> true)
+              (fun (finding : Design.Critique.finding) -> match finding.check with Spacing | Type_scale | Hierarchy | Accessibility -> false | _ -> true)
               (List.concat_map (fun (shot : Studio.shot) -> Option.value ~default:[] shot.findings) shots)
+          in
+          let* criticised =
+            match (shots, Design.Target.widget name) with
+            | (first_shot : Studio.shot) :: _, Some target ->
+                Studio.criticise bench.studio bench.caller model ~subject:(Printf.sprintf "the widget %s, round %d" name number) target first_shot.viewport
+                  ~shots:(List.map (fun (shot : Studio.shot) -> shot.id) shots)
+                  measured
+            | [], _ | _, None -> Lwt.return_error (`Critic "nothing to show")
+          in
+          let findings = Result.fold ~ok:(fun (criticism : Studio.criticism) -> criticism.standing @ criticism.seen) ~error:(fun _ -> measured) criticised in
+          let* () =
+            Result.fold ~error:(fun _ -> Lwt.return_unit)
+              ~ok:(fun (criticism : Studio.criticism) ->
+                on
+                  (Criticised
+                     {
+                       round = number;
+                       widget;
+                       dismissed = List.length (List.filter (fun (finding : Design.Critique.finding) -> finding.severity <> Verify) measured) - List.length criticism.standing;
+                       seen = List.length criticism.seen;
+                     }))
+              criticised
           in
           let tally = Design.Rounds.tally findings in
           let* () = on (Reviewed { round = number; widget; tally }) in
-          let version = ({ round = number; source; findings }, tally) in
+          let version = ({ round = number; source; findings; shots = List.map (fun (shot : Studio.shot) -> shot.id) shots }, tally) in
           let first, rest = Option.fold ~none:(version, []) ~some:(fun (first, rest) -> (first, rest @ [ version ])) versions in
           match (tally.must_fix + tally.should_fix, number < fixes) with
           | 0, _ | _, false -> finished ~on_disk:source first rest
           | _, true -> (
-              let note = fix_note (List.filter weighty findings) shots in
+              let note = fix_note (List.filter (fun (finding : Design.Critique.finding) -> weighty finding || finding.severity = Verify) findings) shots in
               let history = history @ [ { Llm.role = User; text = note } ] in
               let* () = on (Fixing { round = number + 1; widget }) in
               let* answer = turned (attempts + number + 1) history in
@@ -348,7 +395,7 @@ let ask log ~project ~skills ~bench ~reply wish =
                  | Asked { attempt } ->
                      attempts := attempt;
                      Lwt.return_unit
-                 | Answered _ | Wrote _ | Tried _ | Reviewed _ | Fixing _ | Kept _ -> Lwt.return_unit)
+                 | Answered _ | Wrote _ | Tried _ | Reviewed _ | Criticised _ | Fixing _ | Kept _ -> Lwt.return_unit)
                model wish)
             (function
               | Ok (Made { widget; _ }) -> info (Widget_ready { widget; attempt = !attempts })
@@ -360,11 +407,3 @@ let wish text =
     (fun prefix -> if String.starts_with ~prefix text then Some (String.trim (String.sub text (String.length prefix) (String.length text - String.length prefix))) else None)
     [ "widget:"; "Widget:"; "widget "; "Widget " ]
 
-let shots studio caller (Protocol.Widget_id name) ~label =
-  Option.fold
-    ~none:(Lwt.return_error (`Browser (Design.Browser.Refused ("not a widget name: " ^ name))))
-    ~some:(fun target ->
-      Lwt.map (Result.map snd)
-        (Studio.shoot studio caller target ~label Measured
-           (List.filter_map (fun (width, height) -> Design.Shot.Viewport.make ~width ~height) [ (288, 720); (960, 720) ])))
-    (Design.Target.widget name)

@@ -213,7 +213,7 @@ let () =
                       | Some wish ->
                           Lwt.async (fun () ->
                               Maker.ask log ~project:root_dir ~skills
-                                ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; shoot = Maker.shots studio Person }
+                                ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; studio; caller = Person }
                                 ~reply wish);
                           Lwt.return_unit
                       | None ->

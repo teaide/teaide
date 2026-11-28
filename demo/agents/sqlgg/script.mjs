@@ -82,6 +82,33 @@ writeFileSync(
   JSON.stringify(
     {
       goals: asks.map((ask) => ({ goal: ask.goal, planner: [looking, planner(ask)], parts: [] })),
+      critiques: [
+        {
+          subject: "the widget QueryTester, round 0",
+          turns: [
+            {
+              reply: [
+                "```json",
+                ...JSON.stringify(
+                  {
+                    items: [1, 2, 3].map((id) => ({
+                      id,
+                      verdict: id === 3 ? "no_defect" : "defect",
+                      why: id === 3 ? "At a tab's width the room under the editor is the result's, not a hole." : "It shows in the dock.",
+                    })),
+                    claims: [{ summary: "The summary table's headers break inside their words in the dock", x: 60, y: 300, check: "word_breaks" }],
+                  },
+                  null,
+                  2,
+                ).split("\n"),
+                "```",
+              ],
+              input: 7200,
+              output: 260,
+            },
+          ],
+        },
+      ],
       widgets: [
         {
           widget: "query tester",

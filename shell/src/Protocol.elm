@@ -3596,6 +3596,7 @@ type DesignCheck
     | DesignClippedText
     | DesignGaps
     | DesignFieldIcons
+    | DesignAccessibility
 
 designCheckDecoder : Decode.Decoder DesignCheck
 designCheckDecoder =
@@ -3641,6 +3642,9 @@ designCheckDecoder =
 
                     "field_icons" ->
                         Decode.succeed DesignFieldIcons
+
+                    "accessibility" ->
+                        Decode.succeed DesignAccessibility
 
                     _ ->
                         Decode.fail ("unknown design_check " ++ tag)

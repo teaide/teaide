@@ -12,6 +12,7 @@ type check =
   | Clipped_text
   | Gaps
   | Field_icons
+  | Accessibility
 type severity = Must_fix | Should_fix | Consider | Verify
 type finding = { check : check; severity : severity; summary : string; places : string list }
 
@@ -52,6 +53,10 @@ type hole = { where : string; after : string; height : float }
 (** How far a field's icon stands outside the field, or the field outside its column. *)
 type astray = { where : string; past : float; what : [ `Icon | `Field ] }
 
+(** A rule of an accessibility engine the page broke: which engine, how much it matters to axe (IBM's are all
+    violations), what the rule asks and where. *)
+type violation = { engine : [ `Axe | `Ibm ]; rule : string; impact : [ `Critical | `Serious | `Lesser ]; help : string; at : string list }
+
 type measured = {
   viewport : float * float;
   page : float * float;
@@ -65,13 +70,14 @@ type measured = {
   cuts : cut list;
   holes : hole list;
   strays : astray list;
+  violations : violation list;
   loading : int;
   errors : int;
   empty : int;
   emptied : string list;
 }
 
-let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons ]
+let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility ]
 
 let check_name = function
   | Contrast -> "contrast"
@@ -87,6 +93,7 @@ let check_name = function
   | Clipped_text -> "clipped_text"
   | Gaps -> "gaps"
   | Field_icons -> "field_icons"
+  | Accessibility -> "accessibility"
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
 
@@ -151,6 +158,20 @@ let measured json =
       List.map
         (fun item : astray -> { where = text "where" item; past = number "past" item; what = (match text "kind" item with "column" -> `Field | _ -> `Icon) })
         (items "fields" json);
+    violations =
+      List.concat_map
+        (fun (key, engine) ->
+          List.map
+            (fun item ->
+              {
+                engine;
+                rule = text "rule" item;
+                impact = (match (engine, text "impact" item) with `Axe, "critical" -> `Critical | (`Axe, "serious" | `Ibm, _) -> `Serious | `Axe, _ -> `Lesser);
+                help = text "help" item;
+                at = List.filter_map to_string_option (items "places" item);
+              })
+            (items key json))
+        [ ("axe", `Axe); ("ibm", `Ibm) ];
     loading = int_of_float (number "loading" states);
     errors = int_of_float (number "errors" states);
     empty = int_of_float (number "empty" states);
@@ -472,4 +493,15 @@ let judge (scale : Scale.t) measured =
           };
         ]
   in
-  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons ]
+  let accessibility =
+    List.map
+      (fun violation ->
+        {
+          check = Accessibility;
+          severity = (match violation.impact with `Critical -> Must_fix | `Serious -> Should_fix | `Lesser -> Consider);
+          summary = Printf.sprintf "%s %s: %s" (match violation.engine with `Axe -> "axe-core" | `Ibm -> "IBM Equal Access") violation.rule violation.help;
+          places = places violation.at;
+        })
+      measured.violations
+  in
+  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility ]

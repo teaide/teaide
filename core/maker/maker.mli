@@ -28,8 +28,9 @@ type checked = Clean | Left of Design.Critique.finding list | Unchecked of strin
 type made = Made of { widget : Protocol.widget_id; trial : Trial.t; checked : checked } | Needs of string
 
 (** How far making a widget got: the model asked for an attempt, its answer with the tokens it took, a module written
-    for the core to build, a build that broke and goes back to the model, a trial on live data, a round of the
-    self-review, the model fixing what it found, and the round kept when it was not the last. *)
+    for the core to build, a build that broke and goes back to the model, a trial on live data, what the critic
+    dismissed and saw in a round, a round of the self-review, the model fixing what it found, and the round kept when
+    it was not the last. *)
 type progress =
   | Asked of { attempt : int }
   | Answered of { attempt : int; input : int; output : int }
@@ -37,18 +38,16 @@ type progress =
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
   | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
+  | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
 
 (** What the model starts from: nothing, or a widget it changes in place, with its whole source. *)
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
 
-(** What the maker checks a built widget with: what it shows once its sources answered, and shots of it at a dock's
-    and a tab's size with the critique's findings. *)
-type bench = {
-  sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;
-  shoot : Protocol.widget_id -> label:string -> (Studio.shot list, [ `Browser of Design.Browser.error ]) result Lwt.t;
-}
+(** What the maker checks a built widget with: what it shows once its sources answered, and the design studio that shoots
+    it at a dock's and a tab's size, critiques the shots and asks a critic apart from the author, for this caller. *)
+type bench = { sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t; studio : Studio.t; caller : Studio.caller }
 
 val made :
   Log.t ->
@@ -69,7 +68,3 @@ val ask :
   Log.t -> project:string -> skills:Skills.Catalog.roots -> bench:bench -> reply:(Protocol.reply -> unit Lwt.t) -> string -> unit Lwt.t
 
 val wish : string -> string option
-
-(** Shots of a widget at a dock's size (288 px wide) and a tab's (960 px), measured and critiqued, taken for a caller. *)
-val shots :
-  Studio.t -> Studio.caller -> Protocol.widget_id -> label:string -> (Studio.shot list, [ `Browser of Design.Browser.error ]) result Lwt.t

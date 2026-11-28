@@ -26,3 +26,22 @@ val shoot :
   (Design.Scale.t * shot list, [> `Browser of Design.Browser.error ]) result Lwt.t
 val host : t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 val png : t -> string -> string option
+
+(** What a critic apart from the author made of shots of one target: the measured findings that stand, and the defects
+    it saw that no measurement names, each checked at its point and kept as [Verify]. *)
+type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list }
+
+val criticise :
+  t ->
+  caller ->
+  Model.t ->
+  subject:string ->
+  Design.Target.t ->
+  Design.Shot.Viewport.t ->
+  shots:Design.Shot.Id.t list ->
+  Design.Critique.finding list ->
+  (criticism, [> `Model of Protocol.model_fault | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t
+
+(** Which of two versions the critic prefers, asked in both orders: the one it picks both times, else [Neither]. *)
+val preferred :
+  Model.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> Design.Rounds.preference Lwt.t

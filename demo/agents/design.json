@@ -158,7 +158,7 @@
                 "",
                 "page : String",
                 "page =",
-                "    \"<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width, initial-scale=1\\\">\\n<title>Deploys</title>\\n<style>\\n  :root {\\n    --background: #161616; --layer: #262626; --line: #393939; --text: #f4f4f4; --secondary: #c6c6c6; --helper: #a8a8a8;\\n    --interactive: #0f62fe; --good: #42be65; --info: #4589ff; --bad: #fa4d56;\\n    --sans: \\\"IBM Plex Sans\\\", -apple-system, \\\"Segoe UI\\\", Helvetica, Arial, sans-serif;\\n    --mono: \\\"IBM Plex Mono\\\", ui-monospace, Menlo, Consolas, monospace;\\n  }\\n  * { box-sizing: border-box; }\\n  html, body, h1, h2, p, table { margin: 0; }\\n  body { background: var(--background); color: var(--text); font: 14px/18px var(--sans); }\\n  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px; border-bottom: 1px solid var(--line); }\\n  h1 { font-size: 20px; line-height: 28px; font-weight: 400; }\\n  header p { color: var(--helper); font-size: 12px; line-height: 16px; }\\n  .actions { display: flex; gap: 8px; }\\n  button { font: 14px/18px var(--sans); color: var(--text); border: 0; height: 32px; padding: 0 16px; cursor: pointer; }\\n  button.primary { background: var(--interactive); color: #ffffff; }\\n  button.ghost { background: transparent; border: 1px solid var(--line); }\\n  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); border-bottom: 1px solid var(--line); }\\n  .fact { display: flex; gap: 8px; padding: 12px 16px; border-right: 1px solid var(--line); min-width: 0; }\\n  .fact .what { display: grid; gap: 2px; min-width: 0; }\\n  .fact .label { font-size: 12px; line-height: 16px; color: var(--helper); }\\n  .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; }\\n  main { display: grid; gap: 24px; padding: 24px 16px 48px; }\\n  section { display: grid; gap: 8px; min-width: 0; }\\n  h2 { font-size: 14px; line-height: 18px; font-weight: 600; }\\n  .pane { background: var(--layer); border: 1px solid var(--line); min-width: 0; }\\n  table { width: 100%; border-collapse: collapse; table-layout: fixed; }\\n  th { text-align: left; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--helper); padding: 8px 16px; border-bottom: 1px solid var(--line); }\\n  td { padding: 8px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }\\n  tr:last-child td { border-bottom: 0; }\\n  .state { display: flex; gap: 8px; }\\n  .state .icon { margin-top: 1px; }\\n  .branch { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\\n  code { font: 12px/18px var(--mono); color: var(--secondary); }\\n  .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }\\n  .muted { color: var(--secondary); }\\n  .empty { padding: 16px; display: grid; gap: 4px; }\\n  .empty p:last-child { color: var(--helper); font-size: 12px; line-height: 16px; }\\n  .w-status { width: 8rem; } .w-commit { width: 6rem; } .w-who { width: 6rem; } .w-env { width: 7rem; } .w-took { width: 6rem; } .w-when { width: 7rem; }\\n  @media (max-width: 600px) {\\n    .wide { display: none; }\\n    .strip { grid-template-columns: minmax(0, 1fr); }\\n    .w-status { width: 7rem; } .w-when { width: 6rem; }\\n    .fact { border-right: 0; border-bottom: 1px solid var(--line); }\\n    .fact:last-child { border-bottom: 0; }\\n  }\\n</style>\\n</head>\\n<body>\\n  <header>\\n    <div>\\n      <h1>Deploys</h1>\\n      <p>Production, staging and previews of taxonomy, newest first</p>\\n    </div>\\n    <div class=\\\"actions\\\">\\n      <button class=\\\"ghost\\\" title=\\\"Check every environment again\\\">Refresh</button>\\n      <button class=\\\"primary\\\">Deploy main</button>\\n    </div>\\n  </header>\\n  <div class=\\\"strip\\\" role=\\\"list\\\">\\n    <div class=\\\"fact\\\" role=\\\"listitem\\\">\\n      <svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#42be65\\\"/><path d=\\\"M5 8.2l2 2 4-4.4\\\" stroke=\\\"#161616\\\" stroke-width=\\\"1.6\\\" fill=\\\"none\\\"/></svg>\\n      <div class=\\\"what\\\"><span class=\\\"label\\\">Production</span><span>Healthy, <code>9be03d1</code> since 1 h ago</span></div>\\n    </div>\\n    <div class=\\\"fact\\\" role=\\\"listitem\\\">\\n      <svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"6\\\" fill=\\\"none\\\" stroke=\\\"#4589ff\\\" stroke-width=\\\"2\\\" stroke-dasharray=\\\"20 8\\\"/></svg>\\n      <div class=\\\"what\\\"><span class=\\\"label\\\">Staging</span><span role=\\\"status\\\" aria-busy=\\\"true\\\">Deploying <code>a41f9c2</code>, 2 of 3 steps</span></div>\\n    </div>\\n    <div class=\\\"fact\\\" role=\\\"listitem\\\">\\n      <svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#8d8d8d\\\"/></svg>\\n      <div class=\\\"what\\\"><span class=\\\"label\\\">Previews</span><span>3 open, the oldest 2 days</span></div>\\n    </div>\\n  </div>\\n  <main>\\n    <section>\\n      <h2>Recent deploys</h2>\\n      <div class=\\\"pane\\\">\\n        <table>\\n          <thead>\\n            <tr><th class=\\\"w-status\\\">Status</th><th>Branch</th><th class=\\\"w-commit wide\\\">Commit</th><th class=\\\"w-who wide\\\">Author</th><th class=\\\"w-env wide\\\">Environment</th><th class=\\\"w-took number wide\\\">Took</th><th class=\\\"w-when\\\">When</th></tr>\\n          </thead>\\n          <tbody>\\n            <tr>\\n              <td><span class=\\\"state\\\"><svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"6\\\" fill=\\\"none\\\" stroke=\\\"#4589ff\\\" stroke-width=\\\"2\\\" stroke-dasharray=\\\"20 8\\\"/></svg>Running</span></td>\\n              <td><span class=\\\"branch\\\" title=\\\"feature/prisma-migration-author-id-rename\\\">feature/prisma-migration-author-id-rename</span></td>\\n              <td class=\\\"wide\\\"><code>a41f9c2</code></td><td class=\\\"wide\\\">Lena</td><td class=\\\"wide muted\\\">Staging</td><td class=\\\"number wide\\\">1 m 12 s</td><td class=\\\"muted\\\">4 min ago</td>\\n            </tr>\\n            <tr>\\n              <td><span class=\\\"state\\\"><svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#42be65\\\"/><path d=\\\"M5 8.2l2 2 4-4.4\\\" stroke=\\\"#161616\\\" stroke-width=\\\"1.6\\\" fill=\\\"none\\\"/></svg>Done</span></td>\\n              <td><span class=\\\"branch\\\" title=\\\"main\\\">main</span></td>\\n              <td class=\\\"wide\\\"><code>9be03d1</code></td><td class=\\\"wide\\\">Ravi</td><td class=\\\"wide muted\\\">Production</td><td class=\\\"number wide\\\">3 m 40 s</td><td class=\\\"muted\\\">1 h ago</td>\\n            </tr>\\n            <tr>\\n              <td><span class=\\\"state\\\"><svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#fa4d56\\\"/><path d=\\\"M5.5 5.5l5 5m0-5l-5 5\\\" stroke=\\\"#161616\\\" stroke-width=\\\"1.6\\\"/></svg>Failed</span></td>\\n              <td><span class=\\\"branch\\\" title=\\\"fix/posts-503\\\">fix/posts-503</span></td>\\n              <td class=\\\"wide\\\"><code>77c1e0a</code></td><td class=\\\"wide\\\">Maya</td><td class=\\\"wide muted\\\">Preview</td><td class=\\\"number wide\\\">48 s</td><td class=\\\"muted\\\">Yesterday</td>\\n            </tr>\\n          </tbody>\\n        </table>\\n      </div>\\n    </section>\\n    <section>\\n      <h2>Rollbacks</h2>\\n      <div class=\\\"pane empty\\\">\\n        <p>No rollbacks in the last 30 days</p>\\n        <p>A rollback of production shows here with the deploy it undid.</p>\\n      </div>\\n    </section>\\n  </main>\\n</body>\\n</html>\\n\"",
+                "    \"<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width, initial-scale=1\\\">\\n<title>Deploys</title>\\n<style>\\n  :root {\\n    --background: #161616; --layer: #262626; --line: #393939; --text: #f4f4f4; --secondary: #c6c6c6; --helper: #a8a8a8;\\n    --interactive: #0f62fe; --good: #42be65; --info: #4589ff; --bad: #fa4d56;\\n    --sans: \\\"IBM Plex Sans\\\", -apple-system, \\\"Segoe UI\\\", Helvetica, Arial, sans-serif;\\n    --mono: \\\"IBM Plex Mono\\\", ui-monospace, Menlo, Consolas, monospace;\\n  }\\n  * { box-sizing: border-box; }\\n  html, body, h1, h2, p, table { margin: 0; }\\n  body { background: var(--background); color: var(--text); font: 14px/18px var(--sans); }\\n  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px; border-bottom: 1px solid var(--line); }\\n  h1 { font-size: 20px; line-height: 28px; font-weight: 400; }\\n  header p { color: var(--helper); font-size: 12px; line-height: 16px; }\\n  .actions { display: flex; gap: 8px; }\\n  button { font: 14px/18px var(--sans); color: var(--text); border: 0; height: 32px; padding: 0 16px; cursor: pointer; }\\n  button.primary { background: var(--interactive); color: #ffffff; }\\n  button.ghost { background: transparent; border: 1px solid var(--line); }\\n  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); border-bottom: 1px solid var(--line); }\\n  .fact { display: flex; gap: 8px; padding: 12px 16px; border-right: 1px solid var(--line); min-width: 0; }\\n  .fact .what { display: grid; gap: 2px; min-width: 0; }\\n  .fact .label { font-size: 12px; line-height: 16px; color: var(--helper); }\\n  .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; }\\n  main { display: grid; gap: 24px; padding: 24px 16px 48px; }\\n  section { display: grid; gap: 8px; min-width: 0; }\\n  h2 { font-size: 14px; line-height: 18px; font-weight: 600; }\\n  .pane { background: var(--layer); border: 1px solid var(--line); min-width: 0; }\\n  table { width: 100%; border-collapse: collapse; table-layout: fixed; }\\n  th { text-align: left; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--helper); padding: 8px 16px; border-bottom: 1px solid var(--line); }\\n  td { padding: 8px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }\\n  tr:last-child td { border-bottom: 0; }\\n  .state { display: flex; gap: 8px; }\\n  .state .icon { margin-top: 1px; }\\n  .branch { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\\n  code { font: 12px/18px var(--mono); color: var(--secondary); }\\n  .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }\\n  .muted { color: var(--secondary); }\\n  .empty { padding: 16px; display: grid; gap: 4px; }\\n  .empty p:last-child { color: var(--helper); font-size: 12px; line-height: 16px; }\\n  .w-status { width: 8rem; } .w-commit { width: 6rem; } .w-who { width: 6rem; } .w-env { width: 7rem; } .w-took { width: 6rem; } .w-when { width: 7rem; }\\n  @media (max-width: 600px) {\\n    .wide { display: none; }\\n    .strip { grid-template-columns: minmax(0, 1fr); }\\n    .w-status { width: 7rem; } .w-when { width: 6rem; }\\n    .fact { border-right: 0; border-bottom: 1px solid var(--line); }\\n    .fact:last-child { border-bottom: 0; }\\n  }\\n</style>\\n</head>\\n<body>\\n  <header>\\n    <div>\\n      <h1>Deploys</h1>\\n      <p>Production, staging and previews of taxonomy, newest first</p>\\n    </div>\\n    <div class=\\\"actions\\\">\\n      <button class=\\\"ghost\\\" title=\\\"Check every environment again\\\">Refresh</button>\\n      <button class=\\\"primary\\\">Deploy main</button>\\n    </div>\\n  </header>\\n  <main>\\n  <div class=\\\"strip\\\" role=\\\"list\\\">\\n    <div class=\\\"fact\\\" role=\\\"listitem\\\">\\n      <svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#42be65\\\"/><path d=\\\"M5 8.2l2 2 4-4.4\\\" stroke=\\\"#161616\\\" stroke-width=\\\"1.6\\\" fill=\\\"none\\\"/></svg>\\n      <div class=\\\"what\\\"><span class=\\\"label\\\">Production</span><span>Healthy, <code>9be03d1</code> since 1 h ago</span></div>\\n    </div>\\n    <div class=\\\"fact\\\" role=\\\"listitem\\\">\\n      <svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"6\\\" fill=\\\"none\\\" stroke=\\\"#4589ff\\\" stroke-width=\\\"2\\\" stroke-dasharray=\\\"20 8\\\"/></svg>\\n      <div class=\\\"what\\\"><span class=\\\"label\\\">Staging</span><span role=\\\"status\\\" aria-busy=\\\"true\\\">Deploying <code>a41f9c2</code>, 2 of 3 steps</span></div>\\n    </div>\\n    <div class=\\\"fact\\\" role=\\\"listitem\\\">\\n      <svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#8d8d8d\\\"/></svg>\\n      <div class=\\\"what\\\"><span class=\\\"label\\\">Previews</span><span>3 open, the oldest 2 days</span></div>\\n    </div>\\n  </div>\\n    <section>\\n      <h2>Recent deploys</h2>\\n      <div class=\\\"pane\\\">\\n        <table>\\n          <thead>\\n            <tr><th class=\\\"w-status\\\">Status</th><th>Branch</th><th class=\\\"w-commit wide\\\">Commit</th><th class=\\\"w-who wide\\\">Author</th><th class=\\\"w-env wide\\\">Environment</th><th class=\\\"w-took number wide\\\">Took</th><th class=\\\"w-when\\\">When</th></tr>\\n          </thead>\\n          <tbody>\\n            <tr>\\n              <td><span class=\\\"state\\\"><svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"6\\\" fill=\\\"none\\\" stroke=\\\"#4589ff\\\" stroke-width=\\\"2\\\" stroke-dasharray=\\\"20 8\\\"/></svg>Running</span></td>\\n              <td><span class=\\\"branch\\\" title=\\\"feature/prisma-migration-author-id-rename\\\">feature/prisma-migration-author-id-rename</span></td>\\n              <td class=\\\"wide\\\"><code>a41f9c2</code></td><td class=\\\"wide\\\">Lena</td><td class=\\\"wide muted\\\">Staging</td><td class=\\\"number wide\\\">1 m 12 s</td><td class=\\\"muted\\\">4 min ago</td>\\n            </tr>\\n            <tr>\\n              <td><span class=\\\"state\\\"><svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#42be65\\\"/><path d=\\\"M5 8.2l2 2 4-4.4\\\" stroke=\\\"#161616\\\" stroke-width=\\\"1.6\\\" fill=\\\"none\\\"/></svg>Done</span></td>\\n              <td><span class=\\\"branch\\\" title=\\\"main\\\">main</span></td>\\n              <td class=\\\"wide\\\"><code>9be03d1</code></td><td class=\\\"wide\\\">Ravi</td><td class=\\\"wide muted\\\">Production</td><td class=\\\"number wide\\\">3 m 40 s</td><td class=\\\"muted\\\">1 h ago</td>\\n            </tr>\\n            <tr>\\n              <td><span class=\\\"state\\\"><svg class=\\\"icon\\\" viewBox=\\\"0 0 16 16\\\" aria-hidden=\\\"true\\\"><circle cx=\\\"8\\\" cy=\\\"8\\\" r=\\\"7\\\" fill=\\\"#fa4d56\\\"/><path d=\\\"M5.5 5.5l5 5m0-5l-5 5\\\" stroke=\\\"#161616\\\" stroke-width=\\\"1.6\\\"/></svg>Failed</span></td>\\n              <td><span class=\\\"branch\\\" title=\\\"fix/posts-503\\\">fix/posts-503</span></td>\\n              <td class=\\\"wide\\\"><code>77c1e0a</code></td><td class=\\\"wide\\\">Maya</td><td class=\\\"wide muted\\\">Preview</td><td class=\\\"number wide\\\">48 s</td><td class=\\\"muted\\\">Yesterday</td>\\n            </tr>\\n          </tbody>\\n        </table>\\n      </div>\\n    </section>\\n    <section>\\n      <h2>Rollbacks</h2>\\n      <div class=\\\"pane empty\\\">\\n        <p>No rollbacks in the last 30 days</p>\\n        <p>A rollback of production shows here with the deploy it undid.</p>\\n      </div>\\n    </section>\\n  </main>\\n</body>\\n</html>\\n\"",
                 "",
                 "",
                 "```"
@@ -179,5 +179,148 @@
       ]
     }
   ],
-  "questions": []
+  "questions": [],
+  "critiques": [
+    {
+      "subject": "the first cut (A, B)",
+      "turns": [
+        {
+          "reply": [
+            "```json",
+            "{",
+            "  \"better\": \"second\",",
+            "  \"why\": \"The fixed page reads in one pass: one heading level, statuses with icons.\"",
+            "}",
+            "```"
+          ],
+          "input": 6400,
+          "output": 220
+        }
+      ]
+    },
+    {
+      "subject": "the first cut (B, A)",
+      "turns": [
+        {
+          "reply": [
+            "```json",
+            "{",
+            "  \"better\": \"first\",",
+            "  \"why\": \"The fixed page, shown first here, reads in one pass.\"",
+            "}",
+            "```"
+          ],
+          "input": 6400,
+          "output": 220
+        }
+      ]
+    },
+    {
+      "subject": "the first cut",
+      "turns": [
+        {
+          "reply": [
+            "```json",
+            "{",
+            "  \"items\": [",
+            "    {",
+            "      \"id\": 1,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 2,",
+            "      \"verdict\": \"no_defect\",",
+            "      \"why\": \"Bold status words are the point of this page.\"",
+            "    },",
+            "    {",
+            "      \"id\": 3,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 4,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 5,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 6,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 7,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 8,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 9,",
+            "      \"verdict\": \"no_defect\",",
+            "      \"why\": \"The table runs to the pane's edges on purpose.\"",
+            "    },",
+            "    {",
+            "      \"id\": 10,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 11,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 12,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 13,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    },",
+            "    {",
+            "      \"id\": 14,",
+            "      \"verdict\": \"defect\",",
+            "      \"why\": \"It hurts reading.\"",
+            "    }",
+            "  ],",
+            "  \"claims\": [",
+            "    {",
+            "      \"summary\": \"The page title breaks across two lines at narrow widths\",",
+            "      \"x\": 60,",
+            "      \"y\": 35,",
+            "      \"check\": \"word_breaks\"",
+            "    },",
+            "    {",
+            "      \"summary\": \"The subtitle is too dim\",",
+            "      \"x\": 60,",
+            "      \"y\": 61,",
+            "      \"check\": \"contrast\"",
+            "    },",
+            "    {",
+            "      \"summary\": \"Something is off far below\",",
+            "      \"x\": 5000,",
+            "      \"y\": 5000,",
+            "      \"check\": \"gaps\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 6400,
+          "output": 220
+        }
+      ]
+    }
+  ]
 }

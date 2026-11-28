@@ -716,7 +716,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   | exception Sys_error _ -> None))
             (Array.to_list names)
     in
-    let bench : Maker.bench = { sight = t.sight; shoot = Maker.shots t.studio (Agent { agent; tree = t.project; staged = [] }) } in
+    let bench : Maker.bench = { sight = t.sight; studio = t.studio; caller = Agent { agent; tree = t.project; staged = [] } } in
     let* made =
       Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis ~bench
         ~on:(function
@@ -738,6 +738,11 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    (match (tally.must_fix, tally.should_fix) with
                    | 0, 0 -> "no must-fix findings"
                    | must, should -> Printf.sprintf "%d must fix, %d should fix" must should))
+          | Criticised { widget = Widget_id name; dismissed; seen; _ } ->
+              step
+                (Printf.sprintf "A critic apart from the maker looked at %s: %s, %s" name
+                   (match dismissed with 0 -> "every measured finding stands" | 1 -> "1 measured finding is no defect" | n -> Printf.sprintf "%d measured findings are no defect" n)
+                   (match seen with 0 -> "nothing else seen" | 1 -> "1 more seen, to verify" | n -> Printf.sprintf "%d more seen, to verify" n))
           | Fixing { widget = Widget_id name; _ } -> step ("Fixing what the check found in " ^ name)
           | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name))
         model task.brief

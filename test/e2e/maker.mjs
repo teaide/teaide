@@ -139,6 +139,12 @@ check(
     tester.steps.some((step) => /^Fixing what the check found in QueryTester/.test(step)),
   JSON.stringify(tester.steps),
 );
+check(
+  "a critic apart from the maker dismisses one measured finding and sees one more, kept to verify",
+  tester.steps.includes("A critic apart from the maker looked at QueryTester: 1 measured finding is no defect, 1 more seen, to verify"),
+  JSON.stringify(tester.steps),
+);
+check("the critic's own prompt is a fresh checklist with the shots", /^1\. \[/m.test(received().find((turn) => turn.cue === "critic: the widget QueryTester, round 0")?.prompt ?? "") && !/You write widgets/.test(received().find((turn) => turn.cue === "critic: the widget QueryTester, round 0")?.system ?? "You write widgets"));
 check("its fix passes the check again", tester.steps.some((step) => /^Checked QueryTester at a dock's and a tab's size again \(round 1\): no must-fix findings$/.test(step)), JSON.stringify(tester.steps));
 check("the maker says it checked it before it is kept", /Checked: no must-fix findings/.test(tester.question), tester.question);
 const testerShots = logged("design.shot").filter((event) => event.payload.agent === tester.agent);
@@ -148,7 +154,7 @@ check(
   JSON.stringify(testerShots.map((event) => event.payload)),
 );
 const fixPrompt = received().filter((turn) => turn.cue.startsWith("widget: A query tester"))[1]?.last ?? "";
-check("the fix round gets the critique's findings and the shots", /the critique found:/.test(fixPrompt) && /<teaide-shot id="sh\d+-288x720"\/>/.test(fixPrompt) && /<teaide-shot id="sh\d+-960x720"\/>/.test(fixPrompt), fixPrompt.slice(0, 600));
+check("the fix round gets the findings that stand, what the critic saw, and the shots", /a critic apart from you kept them/.test(fixPrompt) && /\[verify\] word_breaks: Seen, not measured/.test(fixPrompt) && /<teaide-shot id="sh\d+-288x720"\/>/.test(fixPrompt) && /<teaide-shot id="sh\d+-960x720"\/>/.test(fixPrompt), fixPrompt.slice(0, 600));
 const testerPrompt = received().find((turn) => turn.cue.startsWith("widget: A query tester"))?.system ?? "";
 check("the maker's prompt carries the typed Terminal answers and the project-widgets skill", /runCommandOnce : Encode.Value -> \(Feed RunCommand -> msg\) -> Cmd msg/.test(testerPrompt) && /type alias RunCommand =/.test(testerPrompt) && /<skill name="project-widgets"/.test(testerPrompt) && !/decodeRunCommand/.test(testerPrompt), testerPrompt.slice(0, 200));
 check("the kept query tester is the fixed one", !readFileSync(widgetFile("QueryTester"), "utf8").includes('"Cardinality"'));

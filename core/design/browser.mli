@@ -19,6 +19,28 @@ type source =
 (** What to take after the page settles. *)
 type look = Picture | Measured
 
-type capture = { viewport : Shot.Viewport.t; png : string; measured : Yojson.Safe.t option; blocked : string list }
+(** What one viewport gave: its PNG, what [audit.js] measured with the axe-core and IBM Equal Access violations when
+    measured, the computed styles and boxes of its visible elements ([styles.js]), and the requests that were refused. *)
+type capture = { viewport : Shot.Viewport.t; png : string; measured : Yojson.Safe.t option; styles : Yojson.Safe.t; blocked : string list }
 
 val capture : source -> Shot.Viewport.t list -> look -> (capture list, [> `Browser of error ]) result Lwt.t
+
+(** A loaded tab, settled: its fonts ready and no change to its document for 600 ms. *)
+type tab
+
+(** A part of a page to shoot, in CSS pixels of the page, and how many device pixels each CSS pixel takes. *)
+type clip = { x : float; y : float; width : float; height : float; scale : float }
+
+(** Opens the source in a fresh tab at each viewport and device scale, one after another in one browser, and hands each
+    loaded tab to [work]. *)
+val visit :
+  source ->
+  (Shot.Viewport.t * int) list ->
+  (Shot.Viewport.t -> tab -> ('a, ([> `Browser of error ] as 'e)) result Lwt.t) ->
+  ('a list, 'e) result Lwt.t
+
+(** What an expression (a promise is awaited) gives, as JSON; a thrown error is [Refused]. *)
+val evaluate : tab -> string -> (Yojson.Safe.t, [> `Browser of error ]) result Lwt.t
+
+val screenshot : tab -> clip option -> (string, [> `Browser of error ]) result Lwt.t
+val blocked : tab -> string list

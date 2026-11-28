@@ -12,7 +12,10 @@ import "./harness.mjs";
 // skill hiding a built-in one; a file request that tries to leave its skill; design.search over the shipped data;
 // screenshots of a widget at two viewports served only with the session's token; then a goal whose agent states the
 // product, proposes directions, writes DESIGN.md, critiques its first cut, fixes it and critiques again, and the
-// review's evidence shows the before and after shots with their findings.
+// review's evidence shows the before and after shots with their findings. Then the critique's accessibility audits
+// (axe-core and IBM Equal Access), design.zoom of one element with numbered boxes, design.diff of the two cuts (pixels
+// and computed styles), and design.review: a critic apart from the author that may call a finding no defect, whose
+// unmeasured claims are checked at their points, and which compares the two cuts in both orders.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
@@ -114,6 +117,11 @@ const events = () =>
     .filter((line) => line.trim() !== "")
     .map((line) => JSON.parse(line));
 
+const received = () =>
+  existsSync(join(project, ".teaide/replay/received.jsonl"))
+    ? readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line))
+    : [];
+
 // Skills
 const listed = await until(async () => answered(await tool("agents", "skills", {})), 30000);
 const named = (name) => (listed?.skills ?? []).find((skill) => skill.name === name);
@@ -194,8 +202,63 @@ check(
   JSON.stringify(narrowBefore).slice(0, 600),
 );
 check("the fixed page has no must-fix or should-fix findings at either width", !!designed && severe(findingsOf("after", 1280)).length === 0 && severe(findingsOf("after", 400)).length === 0, JSON.stringify([findingsOf("after", 1280), findingsOf("after", 400)]).slice(0, 600));
-const received = existsSync(join(project, ".teaide/replay/received.jsonl")) ? readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8") : "";
-const partPrompt = received.split("\n").filter((line) => line.includes('"part: ')).map((line) => JSON.parse(line).system)[0] ?? "";
+// The audits inside the critique run: axe-core and IBM Equal Access, WCAG 2 contrast only
+const beforeWide = findingsOf("before", 1280);
+const afterWide = findingsOf("after", 1280);
+check(
+  "the critique run carries axe-core's and IBM Equal Access's violations of the first cut",
+  beforeWide.findings.some((finding) => finding.check.tag === "accessibility" && /^axe-core color-contrast/.test(finding.summary)) &&
+    beforeWide.findings.some((finding) => finding.check.tag === "accessibility" && /^IBM Equal Access /.test(finding.summary)),
+  JSON.stringify(beforeWide.findings.map((finding) => finding.summary)).slice(0, 600),
+);
+check("and none of the fixed page", !afterWide.findings.some((finding) => finding.check.tag === "accessibility"), JSON.stringify(afterWide.findings).slice(0, 400));
+const shotOf = (label, width) => designed?.shot.find((event) => event.payload.label === label && event.payload.width === width)?.payload.shot;
+
+// design.zoom: one element at twice the pixels, the findings as numbered boxes
+const zoomed = answered(await tool("design", "zoom", { widget: "Deploys", element: "table, cds-table", viewport: "1280x800", label: "zoom" }));
+check(
+  "design.zoom shoots one element, at most about 1000 px on its long edge, with numbered boxes measured in the page",
+  !!zoomed && Math.max(zoomed.pixels.width, zoomed.pixels.height) <= 1001 && zoomed.device_pixels_per_css_pixel <= 2 && /<teaide-shot id="sh\d+-1280x800"\/>/.test(zoomed.see) &&
+    zoomed.findings.every((finding, at) => Number.isInteger(finding.id) && finding.boxes.length > 0 && (at === 0 || finding.id > zoomed.findings[at - 1].id)),
+  JSON.stringify(zoomed).slice(0, 600),
+);
+const zoomPng = existsSync(join(project, `.teaide/design/shots/${zoomed?.shot}.png`)) ? readFileSync(join(project, `.teaide/design/shots/${zoomed?.shot}.png`)) : Buffer.alloc(0);
+check("the zoom's PNG is as wide as it says", zoomPng.length > 24 && zoomPng.readUInt32BE(16) === zoomed?.pixels.width, String(zoomPng.length));
+check("a zoom on nothing is refused", /element_not_found/.test(refusal(await tool("design", "zoom", { widget: "Deploys", element: "#nothing-here" }))));
+
+// design.diff: the pixels and the styles that changed between the first cut and the fix
+const diffed = answered(await tool("design", "diff", { before: shotOf("before", 1280), after: shotOf("after", 1280), label: "before → after" }));
+check(
+  "design.diff finds the changed pixels, their regions and shots of them, and what changed in each element's styles",
+  !!diffed && diffed.changed_pixels > 0 && diffed.regions.length > 0 && diffed.crops.length > 0 && /<teaide-shot/.test(diffed.see) && diffed.styles?.counts.changed > 0 &&
+    diffed.styles.changed.some((changed) => changed.styles["font-size"]),
+  JSON.stringify(diffed).slice(0, 600),
+);
+const same = answered(await tool("design", "diff", { before: shotOf("before", 1280), after: shotOf("before", 1280) }));
+check("a shot against itself changes nothing", same?.changed_pixels === 0 && same.regions.length === 0 && same.styles?.counts.changed === 0, JSON.stringify(same).slice(0, 300));
+
+// design.review: a critic apart from the author, "no defect" allowed, its unmeasured claims checked at their points
+const reviewReply = await tool("design", "review", { shot: shotOf("before", 1280), against: shotOf("after", 1280), subject: "the first cut" });
+const reviewed = answered(reviewReply);
+check(
+  "the critic dismisses what it calls no defect and keeps the rest",
+  !!reviewed && reviewed.dismissed.length === 2 && reviewed.dismissed.every((finding) => finding.severity === "consider") && reviewed.standing.some((finding) => finding.check === "contrast"),
+  JSON.stringify(reviewed ?? refusal(reviewReply)).slice(0, 600),
+);
+check(
+  "a claim with no measurement stays to verify at the element at its point; one a measurement covers, or with nothing at its point, is dropped",
+  reviewed?.seen.length === 1 && reviewed.seen[0].severity === "verify" && reviewed.seen[0].check === "word_breaks" && /h1/.test(reviewed.seen[0].places[0]),
+  JSON.stringify(reviewed?.seen),
+);
+check("asked in both orders, the critic prefers the fixed page", reviewed?.better === "against", JSON.stringify(reviewed?.better));
+const critic = received().filter((turn) => turn.cue.startsWith("critic: the first cut"));
+check(
+  "the critic starts from nothing: no author's words, the checklist and the shots",
+  critic.length === 3 && critic.every((turn) => !/design-workflow|DESIGN\.md/.test(turn.system)) && /1\. \[contrast, should_fix\] Measured:/.test(critic.find((turn) => turn.cue === "critic: the first cut")?.prompt ?? "") && critic.every((turn) => /<teaide-shot id=/.test(turn.prompt)),
+  JSON.stringify(critic.map((turn) => turn.prompt.slice(0, 120))),
+);
+
+const partPrompt = received().filter((turn) => turn.cue.startsWith("part: ")).map((turn) => turn.system)[0] ?? "";
 check("the agent's prompt lists the skills and carries the design workflow", /<skills>/.test(partPrompt) && /name="carbon-design"/.test(partPrompt) && /<skill name="design-workflow"/.test(partPrompt) && /Propose two or three visual directions/.test(partPrompt), partPrompt.slice(0, 300));
 check("the agent wrote DESIGN.md with a tokens block in its diff", events().some((event) => event.kind === "diff.staged" && event.payload.hunks.some((hunk) => hunk.file === "DESIGN.md" && /```tokens/.test(hunk.after))));
 

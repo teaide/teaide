@@ -1,7 +1,8 @@
 # Third-party notices
 
-TeaIDE ships the following third-party material as text. Each folder keeps its licence (and notice) beside the
-material. Nothing in these folders is executed by TeaIDE.
+TeaIDE ships the following third-party material. Each folder keeps its licence (and notice) beside the material. The
+skills are text that TeaIDE never executes; the accessibility engines and the pixel comparison are JavaScript that
+`design.critique` and `design.diff` run inside the headless Chrome page they judge, never in TeaIDE's own process.
 
 ## Impeccable
 
@@ -31,3 +32,38 @@ material. Nothing in these folders is executed by TeaIDE.
 
 The skill `skills/carbon-design/` is TeaIDE's own text. It names IBM Carbon's tokens and their values, which TeaIDE's
 shell already uses through `@carbon/*` packages (Apache License 2.0).
+
+## axe-core
+
+- **Where:** `core/design/axe/axe.min.js`, built into the core and run in the page by every `design.critique`
+- **Original work:** https://github.com/dequelabs/axe-core, the npm package `axe-core` version 4.6.3, its
+  `axe.min.js` (sha256 `bce86593db20af2ae95193afebcd356bdb9886e1ba67f3412663896f46804104`)
+- **Copyright:** Copyright (c) 2023 Deque Systems, Inc.
+- **Licence:** Mozilla Public License 2.0, `core/design/axe/LICENSE`; the file keeps its own notice at its top. The MPL
+  is a file-level licence: TeaIDE ships the file unmodified and runs it as it is, configured only through `axe.run`'s
+  options (WCAG 2.0, 2.1 and 2.2 A and AA rules); its source is at the address above. The bundle carries small
+  dependencies under their own permissive licences (MIT and ISC), as axe-core's repository lists them.
+- **Why this version:** axe-core 4.7 and later bundle colorjs.io, whose `contrastAPCA` ships the APCA contrast
+  method. APCA's licence forbids commercial use, so TeaIDE ships no version that contains it; 4.6.3 has none, and
+  TeaIDE judges contrast by WCAG 2.x only (its own `Design.Colour`, and axe's and IBM's WCAG rules).
+- **Changes made by TeaIDE:** none.
+
+## IBM Equal Access Accessibility Checker engine
+
+- **Where:** `core/design/ace/ace.js`, built into the core and run in the page by every `design.critique`
+- **Original work:** https://github.com/IBMa/equal-access, the npm package `accessibility-checker-engine` version
+  4.0.34, its `ace.js` (sha256 `1fd7c18b2aa5ba3ec0444a275e2e08e2823c317316c6613d1c273d2a688760fa`)
+- **Copyright:** Copyright 2016, 2017, 2019, 2020- IBM, Inc (`core/design/ace/ace.js.LICENSE.txt`)
+- **Licence:** Apache License 2.0, `core/design/ace/LICENSE`. The package ships no NOTICE file. It contains no APCA code.
+- **Changes made by TeaIDE:** none; TeaIDE calls `new ace.Checker().check(document, ["IBM_Accessibility"])` and keeps the
+  violations that fail.
+
+## pixelmatch
+
+- **Where:** `core/design/pixelmatch.js`, run in the page by `design.diff`
+- **Original work:** https://github.com/mapbox/pixelmatch, its comparison algorithm (YIQ colour distance and
+  anti-aliasing detection)
+- **Copyright:** Copyright (c) 2019, Mapbox
+- **Licence:** ISC; the notice is kept at the top of the file
+- **Changes made by TeaIDE:** ported to a self-contained function with no module system, so it can be injected into a
+  page and loaded in Node for the property tests (`test/e2e/pixels.mjs`).
