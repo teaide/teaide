@@ -1603,20 +1603,20 @@ view handlers parts arrangement current desktop =
 
                 Widget.Stack Widget.Column ((Widget.PageHeader header) :: rest) ->
                     ( []
-                    , Widget.Stack Widget.Column
+                    , Widget.Keyed
                         ((if String.isEmpty header.subtitle then
                             []
 
                           else
-                            [ Widget.Text Widget.Muted header.subtitle ]
+                            [ ( "subtitle", Widget.Text Widget.Muted header.subtitle ) ]
                          )
                             ++ (if List.isEmpty header.actions then
                                     []
 
                                 else
-                                    [ Widget.Stack Widget.Row header.actions ]
+                                    [ ( "actions", Widget.Stack Widget.Row header.actions ) ]
                                )
-                            ++ rest
+                            ++ List.indexedMap (\at part -> ( "part-" ++ String.fromInt at, part )) rest
                         )
                     )
 

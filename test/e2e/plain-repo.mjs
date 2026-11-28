@@ -412,7 +412,7 @@ await page.locator("#find-in-files input").pressSequentially("String_set", { del
 check(
   "Search: the core searches for the last text typed, not a stale one",
   await settled(page, () => { const marks = [...document.querySelectorAll('.wb-view[data-view="search"] .w-found')]; return marks.length > 0 && marks.every((mark) => mark.textContent.toLowerCase() === "string_set") && /lib\/prelude\.ml/.test(document.querySelector('.wb-view[data-view="search"]')?.innerText ?? ""); }, null, 30000),
-  await page.evaluate(() => document.querySelector('.wb-view[data-view="search"]')?.innerText.slice(0, 300) ?? ""),
+  await page.evaluate(() => `${document.querySelector("#find-in-files")?.shadowRoot?.querySelector("input")?.value} | ${[...document.querySelectorAll('.wb-view[data-view="search"] .w-found')].map((mark) => mark.textContent).join(",")} | ${document.querySelector('.wb-view[data-view="search"]')?.innerText.slice(0, 400) ?? ""}`),
 );
 await page.evaluate(() => document.activeElement?.blur());
 await page.keyboard.press(`${mod}+j`);

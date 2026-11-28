@@ -481,6 +481,25 @@ type Widget msg
 view : Widget msg -> Html msg
 view widget =
     let
+        columnScale kept =
+            case
+                List.filterMap
+                    (\child ->
+                        case peek child of
+                            Stack Column ((Label title) :: _) ->
+                                Just title
+
+                            _ ->
+                                Nothing
+                    )
+                    kept
+            of
+                _ :: _ ->
+                    "cds--stack-scale-6"
+
+                [] ->
+                    "cds--stack-scale-3"
+
         stack direction children =
             let
                 kept =
@@ -490,25 +509,13 @@ view widget =
                 [ class
                     ("cds--stack-"
                         ++ directionName direction
-                        ++ (case
-                                ( direction
-                                , List.filterMap
-                                    (\child ->
-                                        case peek child of
-                                            Stack Column ((Label title) :: _) ->
-                                                Just title
+                        ++ " "
+                        ++ (case direction of
+                                Column ->
+                                    columnScale kept
 
-                                            _ ->
-                                                Nothing
-                                    )
-                                    kept
-                                )
-                            of
-                                ( Column, _ :: _ ) ->
-                                    " cds--stack-scale-6"
-
-                                _ ->
-                                    " cds--stack-scale-3"
+                                Row ->
+                                    "cds--stack-scale-3"
                            )
                     )
                 ]
@@ -1154,7 +1161,13 @@ view widget =
                 )
 
         Keyed items ->
-            Html.Keyed.node "div" [ class "cds--stack-vertical cds--stack-scale-3 w-keyed" ] (List.map (\( itemKey, body ) -> ( itemKey, view body )) items)
+            let
+                kept =
+                    List.concatMap (\( itemKey, body ) -> List.map (\shown -> ( itemKey, shown )) (present [ body ])) items
+            in
+            Html.Keyed.node "div"
+                [ class ("cds--stack-vertical " ++ columnScale (List.map Tuple.second kept) ++ " w-keyed") ]
+                (List.map (\( itemKey, body ) -> ( itemKey, view body )) kept)
 
         Code code ->
             Html.node "cds-code-snippet"
