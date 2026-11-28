@@ -280,9 +280,11 @@ check(
 check("at most two decision toasts show", toastPlace.toasts <= 2, String(toastPlace.toasts));
 check("a decision toast does not take the focus from what the person is doing", await page.evaluate(() => !document.querySelector("#notices")?.contains(document.activeElement)), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""));
 await shoot("code-question-1440");
+check("the toast names the agent that asks, and offers its chat", await page.evaluate((selector) => / asks you$/.test(document.querySelector(selector)?.getAttribute("title") ?? "") && /^An agent/.test(document.querySelector(selector)?.getAttribute("title") ?? "") === false && document.querySelector(`${selector} cds-actionable-notification-button`)?.textContent === "Open chat", decisionToast), await page.evaluate((selector) => document.querySelector(selector)?.getAttribute("title") ?? "", decisionToast));
 await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
-check("the toast's Review opens the queue on the question", await settled(() => /both routes/.test(document.querySelector("#queue")?.innerText ?? ""), null, 5000), await page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "no queue"));
-await page.keyboard.press("Escape");
+check("Open chat shows the agents' chat with the question inline, and the toast goes", await settled((selector) => !!document.querySelector('.wb-view[data-view="agent"]')?.checkVisibility() && /Yes, both routes/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? "") && !document.querySelector(selector), decisionToast, 5000));
+await page.locator('.wb-pane[data-pane="right"] .wb-dock-close').first().click();
+await settled((selector) => !!document.querySelector(selector), decisionToast, 10000);
 await page.locator(`${decisionToast} .cds--actionable-notification__close-button`).first().click();
 check(
   "Not now puts the toast away while the question still waits",
@@ -319,8 +321,9 @@ check("Accept in the review's bar accepts the diff", accepted);
 check("an accepted review offers no Accept any more", await settled(() => !document.querySelector(".wb-review-bar .wb-ruling"), null, 10000));
 
 // the agent picked in the agent pane is each person's own: a guest and the owner pick apart
-const pickedIn = (target) => target.evaluate(() => document.querySelector('.wb-view[data-view="agent"] .w-row-picked .w-row-title')?.textContent ?? "");
-const agentRows = '.wb-view[data-view="agent"] .w-row[role="button"]';
+// The agents' rows, not the chats' in the rail beside them
+const pickedIn = (target) => target.evaluate(() => document.querySelector('.wb-view[data-view="agent"] .w-row-picked:not(.w-chat) .w-row-title')?.textContent ?? "");
+const agentRows = '.wb-view[data-view="agent"] .w-row[role="button"]:not(.w-chat)';
 await page.locator("#people .invite").click();
 await page.locator(".invite-name input").fill("Ada");
 await page.locator(".invite-create").click();
@@ -335,7 +338,7 @@ const guestDefault = await pickedIn(guest);
 const rowTitles = await page.locator(agentRows).locator(".w-row-title").allTextContents();
 const another = rowTitles.find((title) => title !== guestDefault) ?? "";
 await page.locator(agentRows, { hasText: another }).first().click();
-check("the owner picks another agent in the agent pane", await settled((title) => document.querySelector('.wb-view[data-view="agent"] .w-row-picked .w-row-title')?.textContent === title, another, 5000), `${await pickedIn(page)} (wanted ${another})`);
+check("the owner picks another agent in the agent pane", await settled((title) => document.querySelector('.wb-view[data-view="agent"] .w-row-picked:not(.w-chat) .w-row-title')?.textContent === title, another, 5000), `${await pickedIn(page)} (wanted ${another})`);
 await guest.waitForTimeout(1500);
 check("the guest's agent pane keeps the guest's own pick", (await pickedIn(guest)) === guestDefault && guestDefault !== "", `${await pickedIn(guest)} (was ${guestDefault})`);
 await guest.locator(agentRows, { hasText: rowTitles.find((title) => title !== another && title !== guestDefault) ?? guestDefault }).first().click();

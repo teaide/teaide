@@ -4543,7 +4543,17 @@ acted act model =
                         Widget.SwitchLayout name ->
                             let
                                 switched =
-                                    rearranged "" [ Arrange.Picked "layout" name ] model
+                                    rearranged ""
+                                        (Arrange.Picked "layout" name
+                                            :: (case ( model.workspace, List.member name [ "Agents", "Diff" ] ) of
+                                                    ( Packed "classic-ide", False ) ->
+                                                        [ Arrange.Picked "agent-first" ("kept:" ++ name) ]
+
+                                                    _ ->
+                                                        []
+                                               )
+                                        )
+                                        model
 
                                 entered =
                                     case model.workspace of
@@ -6943,7 +6953,15 @@ hotkey overlay bound =
                         Decode.succeed (Bound (Ruled Widget.NewGoal))
 
                     ( Bare, "l", ( Command, Shifted ) ) ->
-                        Decode.succeed (Summon ">Switch to your layout ")
+                        case press.target of
+                            CodeField ->
+                                Decode.fail "the editor selects every occurrence"
+
+                            TextField ->
+                                unhandled (Summon ">Switch to your layout ")
+
+                            NotTyping ->
+                                unhandled (Summon ">Switch to your layout ")
 
                     ( Bare, "t", ( Command, Unshifted ) ) ->
                         plain (Summon "#")
