@@ -106,6 +106,9 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 .st-face.st-flips-0 { display: none; }
 .st-inner:has(> .st-flips-0) > .st-icon { inset: 0; margin: auto; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); color: var(--cds-icon-primary); }
 .st-frame { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--cds-spacing-02); padding-inline-end: var(--cds-spacing-06); min-inline-size: 0; }
+/* A face shows whole lines: a line that does not fit wraps to a second column, out of sight past the face's edge */
+.st-frame:not(:has(> .st-figure)) { flex-wrap: wrap; align-content: flex-start; column-gap: var(--cds-spacing-06); }
+.st-frame:not(:has(> .st-figure)) > * { flex-shrink: 0; inline-size: 100%; }
 .st-line { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .st-note { color: var(--cds-text-secondary); }
 .st-figure { display: inline-flex; flex-direction: column; margin-inline-end: var(--cds-spacing-05); min-inline-size: 0; }

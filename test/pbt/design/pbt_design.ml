@@ -207,7 +207,7 @@ let () =
           && match of_check Word_breaks with [] -> words = [] | [ finding ] -> words <> [] && finding.severity = Should_fix | _ :: _ :: _ -> false);
       Test.make
         ~name:
-          "the critique's vertical checks: one clipped-text finding exactly when a line is cut or covered; one gaps finding exactly when a hole is wider than the scale's largest step up to 48 px; one field finding exactly when an icon or a field is more than 1 px astray"
+          "the critique's vertical checks: one clipped-text finding exactly when a line is cut or covered; one gaps finding exactly when a hole is wider than the scale's largest step up to 48 px, give or take 4 px of line box; one field finding exactly when an icon or a field is more than 1 px astray"
         ~count:(Pbt.count 500)
         ~print:Print.(quad (list string) (list float) (list float) (list float))
         Gen.(
@@ -232,7 +232,7 @@ let () =
           let largest = List.fold_left Float.max 0. (List.filter (fun step -> step <= 48.) scale.spacing) in
           let findings = Design.Critique.judge scale (Design.Critique.measured json) in
           let of_check check = List.filter (fun (finding : Design.Critique.finding) -> finding.check = check) findings in
-          let wide = List.filter (fun hole -> hole > largest +. 0.5) holes in
+          let wide = List.filter (fun hole -> hole > largest +. 4.) holes in
           let astray = List.filter (fun past -> past > 1.) strays in
           (match of_check Clipped_text with [] -> cuts = [] | [ finding ] -> cuts <> [] && finding.severity = Should_fix | _ :: _ :: _ -> false)
           && (match of_check Gaps with

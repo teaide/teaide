@@ -188,7 +188,7 @@
   for (const line of lines) {
     let label = null;
     for (let at = line.owner; at && !label; at = parentOf(at)) if (at.nodeType === 1 && at.matches(labels)) label = at;
-    if (!label || breaks.length >= 200) continue;
+    if (!label || breaks.length >= 200 || line.owner.closest("code, kbd, samp, pre, .w-break")) continue;
     for (const match of line.node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
       const range = document.createRange();
       range.setStart(line.node, match.index);
@@ -218,17 +218,24 @@
     const stuck = pinned(line.owner);
     if (
       view &&
-      !(stuck && contains(scroller, stuck)) &&
+      !(stuck && stuck !== scroller && contains(scroller, stuck) && getComputedStyle(stuck).position === "sticky") &&
       line.rects.some((rect) => (rect.top < view.top - 1 && rect.top - view.top + scroller.scrollTop >= -1) || rect.bottom > view.bottom + 1)
     )
       continue;
     let cut = null;
+    const leading = parseFloat(getComputedStyle(line.owner).lineHeight);
+    let shown = line.rects.map((rect) => ({ rect, lead: 1 + Math.max(0, (rect.height - (Number.isNaN(leading) ? rect.height : leading)) / 2) }));
     for (let at = line.node.assignedSlot ?? line.owner; at && !cut; at = parentOf(at)) {
       if (at.nodeType !== 1) continue;
       const style = getComputedStyle(at);
-      if (!/hidden|clip/.test(style.overflowY) || style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none") continue;
+      const clamped = style.webkitLineClamp !== "none" || style.display === "-webkit-box";
+      if (!/hidden|clip/.test(style.overflowY) || (style.textOverflow === "ellipsis" && !clamped)) continue;
       const box = at.getBoundingClientRect();
-      if (line.rects.some((rect) => rect.top < box.top - 1 || rect.bottom > box.bottom + 1)) cut = at;
+      if (box.width <= 2 || box.height <= 2) break;
+      const past = ({ rect, lead }) => rect.top < box.top - lead || rect.bottom > box.bottom + lead;
+      const hidden = ({ rect, lead }) => rect.bottom <= box.top + lead || rect.top >= box.bottom - lead;
+      if (shown.some((one) => past(one) && !(clamped && hidden(one)))) cut = at;
+      if (clamped) shown = shown.filter((one) => !hidden(one));
     }
     if (cut) {
       clipped.push({ where: where(line.owner), text: line.node.textContent.trim().slice(0, 60), by: where(cut), kind: "cut" });

@@ -117,6 +117,13 @@ console.log(`geometry: ${mode}, ${theme}, step ${step}`);
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+const steady = async (selector) => {
+  let seen = [];
+  for (let tries = 0; tries < 60 && !(seen.length >= 4 && seen.slice(-4).every((count) => count === seen.at(-1) && count > 0)); tries++) {
+    seen = [...seen, await page.evaluate((selector) => document.querySelectorAll(selector).length, selector)];
+    await page.waitForTimeout(1000);
+  }
+};
 const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
 const loaded = async (selector) => {
   await settled((selector) => [...document.querySelectorAll(selector)].every((pane) => !pane.querySelector(".cds--skeleton__text, .cds--skeleton, cds-loading, .w-unseen")), selector, 6000);
@@ -180,6 +187,17 @@ const measure = async (host, widget, selector, { inset = 16, top = 8, absent = "
         { box, inset, top: Number.isFinite(top) ? top : 0, marks: found.marks },
       );
       await page.screenshot({ path: join(folder, `${name}.overlay.png`), clip }).catch(() => null);
+      const first = found.marks.find((mark) => mark.y >= 0 && mark.y + mark.height <= viewport.height && mark.x >= 0 && mark.x < viewport.width);
+      if (first && !(first.x >= clip.x && first.y >= clip.y && first.x + first.width <= clip.x + clip.width && first.y + first.height <= clip.y + clip.height)) {
+        const width = Math.min(viewport.width, mobile ? 390 : 480);
+        const near = {
+          x: Math.min(Math.max(0, first.x - 120), viewport.width - width),
+          y: Math.min(Math.max(0, first.y - 120), viewport.height - 300),
+          width,
+          height: 300,
+        };
+        await page.screenshot({ path: join(folder, `${name}.finding.png`), clip: near }).catch(() => null);
+      }
       await page.evaluate(() => document.getElementById("geometry-overlay")?.remove());
     }
   }
@@ -206,7 +224,7 @@ if (mode === "classic-ide") {
   const switchTo = async (name) => {
     await closeOverlays();
     await page.locator("#layout-menu").click();
-    await page.locator(`cds-header-menu-item[data-layout="${name}"]`).click();
+    await page.locator(`cds-header-menu-item[data-layout="${name}"]`).evaluate((item) => item.click());
     await settled((name) => document.querySelector(".wb")?.dataset.layout === name, name, 10000);
     await frames();
   };
@@ -305,6 +323,7 @@ if (mode === "builtin") {
     }
   }
   if (wanted("screens")) {
+    await steady("cds-side-nav-link");
     for (const screen of await chrome.screens(page)) {
       await go(screen);
       await settled(() => !!document.querySelector("#screen .cds--page-header, #screen .w-page"), null, 20000);
@@ -380,10 +399,12 @@ if (mode === "tiles") {
   if (wanted("faces")) for (const key of tiles) await measure("live tile", key, `.st-groups .st-tile[data-tile="${key}"] .st-face:not(.st-flips-0)`, { inset: 0, top: -Infinity, absent: "skips" });
   if (wanted("apps"))
     for (const key of tiles.filter((key) => key.startsWith("view:") && !/terminal/.test(key))) {
+      const view = key.replace(/^view:/, "");
+      const surface = `.wb-layer :is([data-surface="${key}"], [data-surface="canvas"][data-view="${view}"])`;
       await open(key);
       await page.waitForTimeout(800);
-      await loaded(`.wb-layer [data-surface="${key}"]`);
-      await measure("app", key.replace(/^view:/, ""), `.wb-layer [data-surface="${key}"]`);
+      await loaded(surface);
+      await measure("app", view, surface);
       await home();
     }
   if (wanted("widgets"))
@@ -423,6 +444,7 @@ if (mode === "mobile") {
     }
   }
   if (wanted("pages")) {
+    await steady('#mobile-nav cds-side-nav-link[href^="#/screen/"]');
     const pages = await page.evaluate(() => [...document.querySelectorAll("#mobile-nav cds-side-nav-link")].map((link) => link.getAttribute("href")).filter((href) => href?.startsWith("#/screen/")));
     for (const path of pages) {
       await go(path);

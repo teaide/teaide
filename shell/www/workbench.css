@@ -86,7 +86,7 @@
    an embedded widget, keeps the flow's gutter; anything else (a card, a row, a cell, a form) starts its own subtree
    with none, so its own columns are left alone. */
 .wb :is(.wb-view, .wb-document-page, .w-split-pane) { --wb-gutter: var(--cds-spacing-05); }
-.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > :is(.cds--stack-vertical, .w-empty),
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > :is(.cds--stack-vertical, .w-empty, clabs-empty-state),
 .wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
 /* A pane of a widget's grid (a card's cell, a KPI, a pane of a document): whatever it holds starts 16 px in, and a
    card or a table in it runs to its edges */
@@ -103,13 +103,13 @@
    tables, lists, accordions and tabs run to the card's edges and their text lines up with the card's title */
 .cds--tile > .cds--stack-vertical, .cds--tile > .cds--layer-two > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
 :is(.w-card-content > .w-card-body, .hosted > .cds--layer-two > .w-card-scroll) { --wb-gutter: var(--cds-spacing-05); --wb-flow: var(--cds-spacing-05); margin-inline: calc(-1 * var(--cds-spacing-05)); padding-inline: var(--cds-spacing-05); }
-:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-table, x-paged, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* In the workbench, rows, cards, grids of panes, splits and the composer run to the edges as well (they inset their own
    text there) */
-.wb :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy, .w-grid > .cds--css-grid-column) > :is(.w-row, .w-table, x-paged, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, .cds--tile, .w-grid-frame, .w-split, cds-structured-list, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+.wb :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy, .w-grid > .cds--css-grid-column) > :is(.w-row, .w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, .cds--tile, cds-tile, .w-grid-frame, .w-split, cds-structured-list, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* A widget's tabs or switcher that runs to the edges: its panels are panes, its switcher keeps the inset */
 :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel { --wb-gutter: var(--wb-flow); }
-:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty),
+:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty, clabs-empty-state),
 :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
 :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-cds-content-switcher > cds-content-switcher { margin-inline: var(--wb-flow); }
 /* The built-in screens and the phone: the page's column is a flow too. Carbon's narrow grid keeps its 16 px margin at
@@ -117,18 +117,28 @@
    the place and a table, a list or a widget's tabs run to its edges like in a pane */
 .place .w-page-body > .cds--css-grid-column { margin-inline-end: 0; }
 .place .w-page-body > .cds--css-grid-column > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
-/* Labels shrink before a content switcher runs out of its pane: each cuts with an ellipsis, its whole text a title */
-cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
+/* In a narrow dock, labels shrink before a content switcher runs out of the pane: each cuts with an ellipsis, its whole
+   text a title */
+@container wb-view (max-width: 30rem) {
+  .wb-view cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
+}
 /* A row of ghost buttons at the start of a column hangs its first button by its padding, so its label, not its
    invisible box, sits on the column's edge (its hover reaches into the inset, as a row's does) */
 .wb .cds--stack-vertical > .cds--stack-horizontal > cds-button[kind="ghost"]:first-child { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
 /* A button never shrinks under its label: the row of buttons wraps instead of breaking a word */
 .cds--stack-horizontal > :is(cds-button, cds-icon-button) { min-inline-size: max-content; }
+/* A stack spaces its checkboxes and radios by its own gap; Carbon's 6 px under each would put them 14 px apart */
+.cds--stack-vertical > :is(cds-checkbox, cds-radio-button) { margin-block-end: 0; }
 /* A screen's page header drawn in a card keeps the card's inset instead of adding its grid's own */
 .cds--tile .cds--page-header .cds--css-grid { padding-inline: 0; }
 .cds--tile .cds--page-header .cds--css-grid-column { margin-inline: 0; }
+/* A card inside a card (a tile in a widget drawn as a card) is a group, not a second frame: its padding shrinks to
+   8 px above and below, so stacked groups stay a step of the scale apart instead of opening holes */
+.wb :is(.cds--tile, cds-tile) :is(.cds--tile, cds-tile) { padding-block: var(--cds-spacing-03); }
 /* A document that opens on a grid of panes keeps the grid flush under its bar */
 .wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical > .w-grid-frame:first-child { margin-block-start: calc(-1 * var(--cds-spacing-03)); }
+/* Steps in a table's place keep to the column: the first glyph on its edge */
+.w-table > cds-progress-indicator { padding-inline: var(--wb-flow, 0px); }
 /* A tree's label keeps the inset its nodes have */
 .w-tree { display: grid; grid-template-columns: minmax(0, 1fr); }
 .w-tree-label { padding-inline: var(--wb-flow, 0px); }
@@ -281,8 +291,9 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
    when it says more, what it says at the left, its actions as sm buttons at the right), its grid a set of panes split
    by hairlines, its cards panes with a 32 px header, its KPI tiles a summary strip */
 .w-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
-.w-page-bar-title { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; margin: 0; padding-block: var(--cds-spacing-03); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.w-page-bar-title { flex: 0 1 auto; min-inline-size: 0; margin: 0; padding-block: var(--cds-spacing-03); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The clamp's room is margin, not padding: padding would show a slice of the third line */
+.w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; margin: var(--cds-spacing-03) 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .w-page-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02); }
 .wb-document-page .w-page-body { padding: 0; }
 .wb-document-page .cds--css-grid--narrow { padding-inline: 0; margin-inline: 0; max-inline-size: none; }

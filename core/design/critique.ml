@@ -441,7 +441,7 @@ let judge (scale : Scale.t) measured =
   in
   let gaps =
     let largest = List.fold_left Float.max 0. (List.filter (fun step -> step <= 48.) scale.spacing) in
-    let wide = List.filter (fun (hole : hole) -> hole.height > largest +. 0.5) measured.holes in
+    let wide = List.filter (fun (hole : hole) -> hole.height > largest +. 4.) measured.holes in
     match wide with
     | [] -> []
     | first :: rest ->
