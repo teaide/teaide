@@ -269,8 +269,8 @@ let run (command : Node.Cli.t) =
                       (Command { project; command = `Assoc [ ("kind", `String "decision.answer"); ("payload", `Assoc [ ("decision", `String question); ("choice", `String text) ]) ] })
                   in
                   match sent with Ok _ -> shown Text `Null (fun _ -> [ "answered " ^ question ]) | Error failure -> fail Text failure)
-          | To_agent agent -> call Text scope "agents" "send" [ ("agent", `String agent); ("text", `String text) ] (fun _ told -> shown Text told sent)
-          | To_goal goal -> call Text scope "agents" "send" [ ("goal", `String goal); ("text", `String text) ] (fun _ told -> shown Text told sent))
+          | To_agent agent -> call Text scope "agents" "send" [ ("agent", `String agent); ("text", `String text); ("keep", `String "here") ] (fun _ told -> shown Text told sent)
+          | To_goal goal -> call Text scope "agents" "send" [ ("goal", `String goal); ("text", `String text); ("keep", `String "here") ] (fun _ told -> shown Text told sent))
   | Sessions { query; scope; output } ->
       started output (fun () ->
           call output scope "agents" "sessions" (Option.fold ~none:[] ~some:(fun query -> [ ("query", `String query) ]) query) (fun _ listed ->

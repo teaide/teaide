@@ -152,6 +152,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
     | Followed { goal = Goal_id goal; turn } -> `Assoc [ ("followed", `Assoc [ ("goal", `String goal); ("turn", `Int turn) ]) ]
     | Changed { goal = Goal_id goal; setting } -> `Assoc [ ("changed", `Assoc [ ("goal", `String goal); ("setting", Protocol.session_setting_to_json setting) ]) ]
     | Asked { goal = Goal_id goal; decision = Decision_id decision } -> `Assoc [ ("asked", `Assoc [ ("goal", `String goal); ("decision", `String decision) ]) ]
+    | Elsewhere { goal = Goal_id goal } -> `Assoc [ ("elsewhere", `Assoc [ ("goal", `String goal) ]) ]
   in
   let marked arguments pin =
     match (text "goal" arguments, text "thread" arguments) with
@@ -704,7 +705,13 @@ let host log ~session ~project ~skills agents converse ~owner hub =
           needed "goal" arguments (fun goal -> Lwt.return (Result.map_error problem (Agents.session agents (Goal_id goal)))));
       tool "send" "Sends the person's words to a session: a follow-up to a goal (or, @title first, to one of its agents) that goes on with its target, place, branch and worktree after any ending; or a change of its settings in plain words, such as use a cheaper model, raise the budget to 2M, let it run tests without asking."
         Integration.Client.Changes
-        [ goal_id; ("agent", Text, "An agent id, such as a3, to send it to that agent."); ("text", Text, "The person's words."); context_argument ]
+        [
+          goal_id;
+          ("agent", Text, "An agent id, such as a3, to send it to that agent.");
+          ("text", Text, "The person's words.");
+          ("keep", One_of [ "here" ], "here: follow up even when the words ask for another kind of work than the session's; left out, such words start nothing and answer elsewhere.");
+          context_argument;
+        ]
         [ "text" ]
         (fun arguments ->
           needed "text" arguments (fun words ->
@@ -718,7 +725,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
                   Lwt.return
                     (Option.fold
                        ~none:(Error (failed "missing_argument" [ ("argument", `String "goal or agent") ]))
-                       ~some:(fun to_ -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.send agents ~by ~context ~to_ words))
+                       ~some:(fun to_ -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.send agents ~by ~context ~to_ ~mixed:(match text "keep" arguments with Some "here" -> Agents.Keep_here | Some _ | None -> Offer_new) words))
                        to_))));
       tool "hand_off" "Hands an agent's work to a new agent of the same goal, with what the first one was given and did, and the model named if any."
         Integration.Client.Changes

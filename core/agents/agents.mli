@@ -79,11 +79,15 @@ type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
+  | Elsewhere of { goal : Protocol.goal_id }  (** Its words ask for another kind of work than the session's: nothing began. *)
 
 (** Whom a message goes to: a goal's session, or one of its agents. *)
 type addressee = Goal of Protocol.goal_id | Agent of Protocol.agent_id
 
-val send : t -> by:string -> context:Assist.Context.resolved list -> to_:addressee -> string -> (sent, Protocol.problem) result
+(** What a message that asks for another kind of work than its session's does: offer a new chat first, or stay. *)
+type mixed = Offer_new | Keep_here
+
+val send : t -> by:string -> context:Assist.Context.resolved list -> to_:addressee -> mixed:mixed -> string -> (sent, Protocol.problem) result
 val hand_off : t -> context:Assist.Context.resolved list -> Protocol.agent_id -> model:string option -> string -> (sent, Protocol.problem) result
 val rewind : t -> Protocol.goal_id -> (int, Protocol.problem) result Lwt.t
 val set : t -> by:string -> Protocol.goal_id -> Protocol.session_setting -> (sent, Protocol.problem) result

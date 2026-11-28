@@ -159,10 +159,10 @@ check(
 );
 // a widget for the IDE goes to the widget maker in the person's own TeaIDE, never into the project
 const goalsBefore = logged("goal.created").length;
-// The composer follows up the goal shown; New goal (⌘N) starts another one
+// The composer replies in the chat shown; New chat (⌘N) starts another one
 const fresh = async () => {
-  const button = page.locator('.wb-view[data-view="agent"] .wb-ruling[data-ruling="New goal"]').first();
-  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  const link = page.locator('.wb-view[data-view="agent"] .wb-composer-new');
+  if ((await link.count()) > 0) await link.first().click();
 };
 const ask = async (text) => {
   await fresh();
@@ -207,7 +207,6 @@ check("nothing was written to the project", touched() === "", touched());
 
 // stopping: a bare stop word while a goal runs offers to stop it instead of starting a goal; the header's Stop asks first
 const typed = async (text) => {
-  await fresh();
   await page.locator(".wb-composer-field").click();
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");
@@ -215,6 +214,7 @@ const typed = async (text) => {
 const created = () => logged("goal.created").length;
 await typed("стоп");
 check("a stop word with no goal running starts nothing and says so", await settled(() => /nothing to stop/.test(document.body.innerText), null, 5000) && created() === goalsBefore + 2, String(created()));
+await fresh();
 await typed("Fix the posts API crash after the Prisma migration");
 const crash = await until(() => logged("goal.created")[goalsBefore + 2]?.payload.goal, 10000);
 await until(() => logged("agent.spawned").filter((event) => event.payload.goal === crash).length >= 4, 30000);

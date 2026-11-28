@@ -139,25 +139,54 @@
 .wb-canvas-notice > cds-actionable-notification { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); max-inline-size: none; }
 .wb[data-canvas="start"] .wb-canvas-notice > cds-actionable-notification { inline-size: min(100% - 2 * var(--cds-spacing-05), 44rem); }
 
-/* The sessions to go on with, goals and Ask threads: a quiet rail in the band left of the column, from the canvas's
-   left edge, only where it fits (the column keeps its place); its list stays in view while the conversation scrolls.
-   Rows are two lines, the current session picked; a hairline parts the rail from the canvas. */
+/* The chats: a quiet rail in the band left of the column, from the canvas's left edge, only where it fits (the column
+   keeps its place); its list stays in view while the conversation scrolls. New chat first, the search under it, then
+   the chats, newest first: a state glyph, the title and its state, how long ago; the chat shown is picked with the
+   accent edge. Every text sits 16 px in, as in every pane. */
 .wb .w-rail { display: none; }
 @container canvas (min-width: 75rem) {
-  .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .w-rail) { position: relative; flex: 1 1 auto; }
-  .wb-canvas-surface[data-view="agent"] .w-rail { display: block; position: absolute; inset-block: calc(-1 * var(--cds-spacing-07)) 0; inset-inline-end: 100%; inline-size: calc((100cqi - 100%) / 2); }
-  .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { position: sticky; inset-block-start: 0; box-sizing: border-box; inline-size: min(18rem, 100%); block-size: calc(100vh - var(--cds-spacing-09)); overflow-y: auto; padding-block: var(--cds-spacing-05); border-inline-end: 1px solid var(--cds-border-subtle-00); }
+  .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .w-rail) { position: relative; }
+  .wb-canvas-surface[data-view="agent"] .w-rail { display: block; position: absolute; inset-block: calc(-1 * var(--cds-spacing-07)) 0; inset-inline-start: calc((100% - 100cqi) / 2); inline-size: min(18rem, (100cqi - 100%) / 2); }
+  .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { position: sticky; inset-block-start: 0; box-sizing: border-box; min-block-size: calc(100vh - var(--cds-spacing-09)); max-block-size: calc(100vh - var(--cds-spacing-09)); overflow-y: auto; border-inline-end: 1px solid var(--cds-border-subtle-00); }
 }
-.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { gap: 0; }
-.wb-canvas-surface[data-view="agent"] .w-rail cds-search { display: block; margin: 0 var(--cds-spacing-05) var(--cds-spacing-03); }
-.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .cds--type-heading-compact-01:first-child { margin: 0 0 var(--cds-spacing-04); padding-inline: var(--cds-spacing-05); }
-.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .cds--type-heading-compact-01:not(:first-child) { margin: var(--cds-spacing-05) 0 var(--cds-spacing-02); padding-inline: var(--cds-spacing-05); color: var(--cds-text-secondary); font-size: var(--cds-label-01-font-size, 0.75rem); font-weight: 400; line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); }
-.wb-canvas-surface[data-view="agent"] .w-rail .w-row { min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { display: flex; flex-direction: column; gap: 0; padding-block: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > h3 { margin: 0 0 var(--cds-spacing-04); padding-inline: var(--cds-spacing-05); font-size: var(--cds-heading-compact-01-font-size, 0.875rem); font-weight: 600; line-height: var(--cds-heading-compact-01-line-height, 1.28572); letter-spacing: var(--cds-heading-compact-01-letter-spacing, 0.16px); }
+.wb-canvas-surface[data-view="agent"] .w-rail .wb-new-chat { align-self: stretch; margin: 0 var(--cds-spacing-05) var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .w-rail cds-search { margin: 0 var(--cds-spacing-05) var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .cds--type-heading-compact-01 { margin: var(--cds-spacing-05) 0 var(--cds-spacing-02); padding-inline: var(--cds-spacing-05); color: var(--cds-text-secondary); font-size: var(--cds-label-01-font-size, 0.75rem); font-weight: 400; line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); }
+.wb-canvas-surface[data-view="agent"] .w-rail .w-chat { box-sizing: border-box; min-block-size: var(--cds-spacing-08); margin: 0; padding: var(--cds-spacing-02) var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-rail .w-chat .w-row-meta { align-self: start; padding-block-start: var(--cds-spacing-01); color: var(--cds-text-helper); font-variant-numeric: tabular-nums; }
 .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .tone-muted { padding-inline: var(--cds-spacing-05); }
 
-/* New goal: a quiet text action with its key; pressed while the composer starts a new goal instead of following up. */
-.wb-new-goal-key { margin-inline-start: var(--cds-spacing-03); color: var(--cds-text-helper); }
-.wb-new-goal[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--cds-border-interactive); }
+/* New chat beside the composer's switch: quiet, a word and its key in the tooltip. */
+.wb-composer-new { appearance: none; margin: 0; border: 0; background: transparent; font: inherit; font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); box-sizing: border-box; display: inline-flex; align-items: center; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-composer-new:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
+.wb-composer-new:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+
+/* Words that ask for something new in a chat: one quiet question over the composer, its two answers at its right. */
+.wb-composer-offer { display: flex; align-items: center; gap: var(--cds-spacing-03); margin-block-end: var(--cds-spacing-03); padding: var(--cds-spacing-02) var(--cds-spacing-02) var(--cds-spacing-02) var(--cds-spacing-05); background: var(--cds-layer-01); box-shadow: inset 3px 0 0 var(--cds-support-info), inset 0 0 0 1px var(--cds-border-subtle-01); }
+.wb-composer-offer > p { flex: 1 1 auto; margin: 0; }
+
+/* The chat's header: the title with its quiet actions at the right edge, then one line of its state tag, its branch and
+   agents, and a compact budget meter ending on the right edge; tight at every height. */
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar), .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .tone-muted):not(:has(> h3)) { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) { justify-self: stretch; box-sizing: border-box; inline-size: 100%; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > * { flex: none; white-space: nowrap; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > .cds--progress-bar { flex: 0 1 16rem; min-inline-size: 8rem; margin: 0 0 0 auto; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) { gap: var(--cds-spacing-03); align-content: start; }
+
+/* The transcript, in reading order: the person's words as their turn ("You", how long ago), each turn the system took as
+   one block under a label (who took it), its agents as rows and what waits for the person inline in it; what the chat did
+   besides the person's words is one quiet line. */
+.wb-canvas-surface[data-view="agent"] .w-said { display: grid; gap: var(--cds-spacing-02); margin-block-start: var(--cds-spacing-07); }
+.wb-canvas-surface[data-view="agent"] .w-said-head, .wb-canvas-surface[data-view="agent"] .w-said-text { margin: 0; }
+.wb-canvas-surface[data-view="agent"] .w-said-head { color: var(--cds-text-secondary); }
+.wb-canvas-surface[data-view="agent"] .w-said-who { color: var(--cds-text-primary); font-weight: 600; }
+.wb-canvas-surface[data-view="agent"] .w-said-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-canvas-surface[data-view="agent"] .w-turn { display: grid; gap: var(--cds-spacing-03); margin-block-start: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-turn-label { margin: 0; color: var(--cds-text-secondary); }
+.wb-canvas-surface[data-view="agent"] .w-turn > .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) { margin-block-start: 0; }
+.wb-canvas-surface[data-view="agent"] .w-note { margin: var(--cds-spacing-05) 0 0; color: var(--cds-text-helper); }
 
 /* A session's settings: a small popover under its button, floating with Carbon's shadow, on the column's right edge. */
 .wb-tune { position: relative; flex: none; }

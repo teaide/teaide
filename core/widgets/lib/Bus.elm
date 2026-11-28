@@ -8,6 +8,7 @@ module Bus exposing
     , Goal
     , Hosted
     , Pull
+    , Note
     , Session
     , Turn
     , Source
@@ -52,10 +53,16 @@ type alias Agent =
     { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, since : Float, turns : Int, reading : List String, turn : Int }
 
 
-{-| One turn of a goal's session: 0 is the goal's own words, then each follow-up the person sent.
+{-| One turn of a goal's session: 0 is the goal's own words, then each follow-up; `voice` is "person" for the person's words, "handoff" for a hand-off they asked for; `at` when (seconds of the core's clock).
 -}
 type alias Turn =
-    { number : Int, text : String }
+    { number : Int, text : String, voice : String, at : Float }
+
+
+{-| A line of what a session did besides the person's words (a raised budget), after the turn numbered `after`.
+-}
+type alias Note =
+    { after : Int, text : String, at : Float }
 
 
 {-| A session to go on with, a goal or an Ask thread: `kind` is "goal" or "thread", `standing` running, needs-you, done, failed or stopped, `turns` a goal's turns.
@@ -80,7 +87,7 @@ type alias Decision =
 {-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs (else done, stopped, over-budget, no-work or failed), `target` is "workspace" for the person's TeaIDE, "project" for its code, "" until known; `turns` its session's turns, oldest first; `made` the widget its maker made last, or "".
 -}
 type alias Goal =
-    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String, turns : List Turn, made : String }
+    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String, turns : List Turn, made : String, notes : List Note }
 
 
 {-| What one agent did: its steps in order, its summary when it finished, the rules it was given, the files it changed, and the person's answers to its questions.
@@ -233,7 +240,7 @@ goals : Source (List Goal)
 goals =
     Source "goals"
         (Decode.list
-            (Decode.map8 (\id text count done failed tokens budget ( ( branch, ended, target ), ( turns, made ) ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended, target = target, turns = turns, made = made })
+            (Decode.map8 (\id text count done failed tokens budget ( ( branch, ended, target ), ( turns, made, notes ) ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended, target = target, turns = turns, made = made, notes = notes })
                 (Decode.field "id" Decode.string)
                 (Decode.field "text" Decode.string)
                 (Decode.field "agents" Decode.int)
@@ -247,9 +254,22 @@ goals =
                         (Decode.oneOf [ Decode.field "ended" Decode.string, Decode.succeed "" ])
                         (Decode.oneOf [ Decode.field "target" Decode.string, Decode.succeed "" ])
                     )
-                    (Decode.map2 Tuple.pair
-                        (Decode.oneOf [ Decode.field "turns" (Decode.list (Decode.map2 Turn (Decode.field "number" Decode.int) (Decode.field "text" Decode.string))), Decode.succeed [] ])
+                    (Decode.map3 (\turns made notes -> ( turns, made, notes ))
+                        (Decode.oneOf
+                            [ Decode.field "turns"
+                                (Decode.list
+                                    (Decode.map4 Turn
+                                        (Decode.field "number" Decode.int)
+                                        (Decode.field "text" Decode.string)
+                                        (Decode.oneOf [ Decode.field "voice" Decode.string, Decode.succeed "person" ])
+                                        (Decode.oneOf [ Decode.field "at" Decode.float, Decode.succeed 0 ])
+                                    )
+                                )
+                            , Decode.succeed []
+                            ]
+                        )
                         (Decode.oneOf [ Decode.field "made" Decode.string, Decode.succeed "" ])
+                        (Decode.oneOf [ Decode.field "notes" (Decode.list (Decode.map3 Note (Decode.field "after" Decode.int) (Decode.field "text" Decode.string) (Decode.field "at" Decode.float))), Decode.succeed [] ])
                     )
                 )
             )

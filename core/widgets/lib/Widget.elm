@@ -121,6 +121,10 @@ module Widget exposing
     , progress
     , radio
     , rail
+    , said
+    , note
+    , turn
+    , chat
     , replaceInFiles
     , replacedExcerpt
     , row
@@ -640,6 +644,14 @@ type Widget msg
     | Setup
       -- A quiet list beside a canvas's column, at the canvas's left edge when both fit; on a narrow canvas it waits behind its label.
     | Rail { label : String, body : Widget msg }
+      -- The person's own words in a chat, with how long ago they said them (seconds of the core's clock).
+    | Spoken { text : String, at : Float }
+      -- A quiet line of what a chat did besides the person's words, with how long ago.
+    | Note { text : String, at : Float }
+      -- One turn the system took in a chat: who took it, then what it did and what waits.
+    | Turn { label : String, body : List (Widget msg) }
+      -- A chat in a list of chats: its state's glyph, title, a second line, how long ago it last moved, and what pressing it does.
+    | Chat { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe (Action msg) }
       -- A ghost icon-only button with a tooltip.
     | IconButton { icon : Icon, label : String, run : Action msg }
       -- A ghost text button that runs an action.
@@ -1610,6 +1622,26 @@ iconButton glyph name run =
 act : Action msg -> String -> Widget msg
 act run name =
     Act { label = name, run = run }
+
+
+said : String -> Float -> Widget msg
+said text at =
+    Spoken { text = text, at = at }
+
+
+note : String -> Float -> Widget msg
+note text at =
+    Note { text = text, at = at }
+
+
+turn : String -> List (Widget msg) -> Widget msg
+turn label body =
+    Turn { label = label, body = body }
+
+
+chat : { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe (Action msg) } -> Widget msg
+chat spec =
+    Chat spec
 
 
 rail : String -> Widget msg -> Widget msg

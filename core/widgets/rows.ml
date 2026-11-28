@@ -23,6 +23,15 @@ type waiting = {
   kind : [ `Question of string list | `Review | `Consent | `Conflict ];
 }
 
+(** Who a turn of a session came from: the person's words, or a hand-off the person asked for. *)
+type voice = Person | Handoff
+
+(** One turn of a session: its number, its words, who they came from and when. *)
+type turn = { number : int; said : string; voice : voice; at : float }
+
+(** A line of what the session did besides the person's words, after the turn it came in. *)
+type note = { after : int; line : string; noted : float }
+
 (** A goal as the log tells it: its words, its token budget and branch once agents run it, and how it ended. *)
 type goal = {
   id : string;
@@ -31,7 +40,8 @@ type goal = {
   branch : string;
   ended : string;
   target : string;  (** "workspace" for the person's TeaIDE, "project" for its code, "" until it is known. *)
-  turns : (int * string) list;  (** The session's turns, oldest first: the goal's own words, then each follow-up. *)
+  turns : turn list;  (** The session's turns, oldest first: the goal's own words, then each follow-up. *)
+  notes : note list;  (** Oldest first. *)
   made : string;  (** The widget its maker made last, or "". *)
   touched : float;  (** When anything of it last happened. *)
 }
@@ -109,12 +119,13 @@ let fold events =
         ~some:(fun (Protocol.Goal_id id) -> { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with touched = event.ts } else g) folded.goals })
         goal_of
     in
-    let latest_turn id = Option.fold ~none:0 ~some:(fun (g : goal) -> List.fold_left (fun _ (number, _) -> number) 0 g.turns) (List.find_opt (fun (g : goal) -> g.id = id) folded.goals) in
+    let latest_turn id = Option.fold ~none:0 ~some:(fun (g : goal) -> List.fold_left (fun _ (turn : turn) -> turn.number) 0 g.turns) (List.find_opt (fun (g : goal) -> g.id = id) folded.goals) in
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
-        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ (0, text) ]; made = ""; touched = event.ts } ] }
-    | Goal_followed { goal = Goal_id id; turn; text; _ } ->
-        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; turns = g.turns @ [ (turn, text) ] } else g) folded.goals }
+        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; touched = event.ts } ] }
+    | Goal_followed { goal = Goal_id id; turn; text; target } ->
+        let voice = match target with Handed_off _ -> Handoff | To_goal | To_agent _ -> Person in
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
     | Goal_rewound { goal = Goal_id id; turn } ->
         let dropped = List.filter_map (fun (a : agent) -> if a.goal = id && a.turn = turn then Some a.id else None) folded.agents in
         let gone key = List.mem key dropped in
@@ -122,7 +133,7 @@ let fold events =
           folded with
           goals =
             List.map
-              (fun (g : goal) -> if g.id = id then { g with turns = List.filter (fun (number, _) -> number <> turn) g.turns } else g)
+              (fun (g : goal) -> if g.id = id then { g with turns = List.filter (fun (kept : turn) -> kept.number <> turn) g.turns } else g)
               folded.goals;
           agents = List.filter (fun (a : agent) -> not (gone a.id)) folded.agents;
           waiting = List.filter (fun (w : waiting) -> not (gone w.agent)) folded.waiting;
@@ -154,7 +165,14 @@ let fold events =
     | Goal_launched { goal = Goal_id id; budget; branch; _ } ->
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; branch } else g) folded.goals }
     | Goal_budget_raised { goal = Goal_id id; budget; _ } ->
-        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; ended = "" } else g) folded.goals }
+        let line = Printf.sprintf "Budget raised to %s · continued" (match budget >= 1_000_000 with true -> Printf.sprintf "%gM" (float_of_int budget /. 1e6) | false -> Printf.sprintf "%dk" (budget / 1000)) in
+        {
+          folded with
+          goals =
+            List.map
+              (fun (g : goal) -> if g.id = id then { g with budget; ended = ""; notes = g.notes @ [ { after = latest_turn id; line; noted = event.ts } ] } else g)
+              folded.goals;
+        }
     | Agent_resumed { agent = Agent_id key as id; _ } ->
         let steps = Option.fold ~none:[] ~some:(fun (t : trail) -> t.steps) (List.find_opt (fun (t : trail) -> t.agent = key) folded.trails) in
         agent id (fun a ->
@@ -316,12 +334,24 @@ let sources events =
     ( "goals",
       `List
         (List.map
-           (fun ({ id = goal; text; budget; branch; ended; target; turns; made; _ } : goal) ->
+           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; _ } : goal) ->
              `Assoc
                [
                  ("id", `String goal);
                  ("text", `String text);
-                 ("turns", `List (List.map (fun (number, said) -> `Assoc [ ("number", `Int number); ("text", `String said) ]) turns));
+                 ( "turns",
+                   `List
+                     (List.map
+                        (fun (turn : turn) ->
+                          `Assoc
+                            [
+                              ("number", `Int turn.number);
+                              ("text", `String turn.said);
+                              ("voice", `String (match turn.voice with Person -> "person" | Handoff -> "handoff"));
+                              ("at", `Float turn.at);
+                            ])
+                        turns) );
+                 ("notes", `List (List.map (fun (note : note) -> `Assoc [ ("after", `Int note.after); ("text", `String note.line); ("at", `Float note.noted) ]) notes));
                  ("made", `String made);
                  ("budget", `Int budget);
                  ("branch", `String branch);

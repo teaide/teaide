@@ -1040,8 +1040,10 @@ type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
+  | Elsewhere of { goal : Protocol.goal_id }
 
 type addressee = Goal of Protocol.goal_id | Agent of Protocol.agent_id
+type mixed = Offer_new | Keep_here
 
 (** An agent of a goal as its spawning told: its id, the agent it goes on from, its title and its task. *)
 type known = { agent : Protocol.agent_id; parent : Protocol.agent_id option; title : string; task : string }
@@ -1189,7 +1191,7 @@ let followed t ~context goal ~target ~chosen said =
           Followed { goal; turn = followable.next })
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
 
-let send t ~by ~context ~to_ text =
+let send t ~by ~context ~to_ ~mixed text =
   let events = Log.since t.log 0 in
   let goal = match to_ with Goal goal -> Ok goal | Agent agent -> goal_of events agent in
   Result.bind goal (fun goal ->
@@ -1248,7 +1250,21 @@ let send t ~by ~context ~to_ text =
           with
           | Some known -> followed t ~context goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
           | None -> Error (Agent_not_found { agent = Agent_id name }))
-      | Follow said -> followed t ~context goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said)
+      | Follow said -> (
+          let routed =
+            List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
+          in
+          let elsewhere =
+            match (Route.hinted said, routed) with
+            | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }) when surface = was -> None
+            | Workspace _, (Some _ | None) -> Some ()
+            | Project, Some (Workspace _) -> Some ()
+            | Project, (Some Project | None) | Unclear, _ -> None
+          in
+          match (elsewhere, mixed) with
+          | Some (), Offer_new -> Ok (Elsewhere { goal })
+          | Some (), Keep_here | None, (Offer_new | Keep_here) ->
+              followed t ~context goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said))
 
 let hand_off t ~context agent ~model text =
   Result.bind (goal_of (Log.since t.log 0) agent) (fun goal -> followed t ~context goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)

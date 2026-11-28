@@ -111,6 +111,34 @@ view model =
                     else
                         Widget.none
 
+                waits agent decision =
+                    case decision.waiting of
+                        Bus.Question ->
+                            Widget.callout Widget.Warning
+                                (agent.title ++ " asks you")
+                                [ Widget.text decision.title
+                                , Widget.line (List.map (\option -> Widget.ruling (Widget.Answer decision.id option)) decision.options)
+                                ]
+
+                        Bus.Consent ->
+                            Widget.callout Widget.Warning
+                                (agent.title ++ " wants to call " ++ decision.title)
+                                [ Widget.line [ Widget.ruling (Widget.Allow decision.id), Widget.ruling (Widget.Deny decision.id) ] ]
+
+                        Bus.Review ->
+                            Widget.callout Widget.Info
+                                (agent.title ++ ": a change waits for your review")
+                                [ Widget.text decision.title
+                                , Widget.line [ Widget.act (Open (Review decision.id)) "Review the change", Widget.ruling (Widget.Accept decision.id) ]
+                                ]
+
+                        Bus.Conflict ->
+                            Widget.callout Widget.Error
+                                (agent.title ++ ": merge conflict")
+                                [ Widget.text decision.title
+                                , Widget.line [ Widget.ruling (Widget.KeepBranch decision.id), Widget.ruling (Widget.TakeChange decision.id) ]
+                                ]
+
                 waitingFor agent =
                     List.filter (\decision -> decision.agent == agent.id) model.decisions
 
@@ -271,33 +299,6 @@ view model =
                             else
                                 Nothing
 
-                        waits decision =
-                            case decision.waiting of
-                                Bus.Question ->
-                                    Widget.callout Widget.Warning
-                                        "Waiting for your answer"
-                                        [ Widget.text decision.title
-                                        , Widget.line (List.map (\option -> Widget.ruling (Widget.Answer decision.id option)) decision.options)
-                                        ]
-
-                                Bus.Consent ->
-                                    Widget.callout Widget.Warning
-                                        ("Wants to call " ++ decision.title)
-                                        [ Widget.line [ Widget.ruling (Widget.Allow decision.id), Widget.ruling (Widget.Deny decision.id) ] ]
-
-                                Bus.Review ->
-                                    Widget.callout Widget.Info
-                                        "A change waits for your review"
-                                        [ Widget.text decision.title
-                                        , Widget.line [ Widget.act (Open (Review decision.id)) "Review the change", Widget.ruling (Widget.Accept decision.id) ]
-                                        ]
-
-                                Bus.Conflict ->
-                                    Widget.callout Widget.Error
-                                        "Merge conflict"
-                                        [ Widget.text decision.title
-                                        , Widget.line [ Widget.ruling (Widget.KeepBranch decision.id), Widget.ruling (Widget.TakeChange decision.id) ]
-                                        ]
                     in
                     Widget.column
                         ([ live agent ]
@@ -323,7 +324,6 @@ view model =
                                     ( Nothing, False ) ->
                                         [ Widget.markdown said ]
                                )
-                            ++ List.map waits (waitingFor agent)
                             ++ (case ( goal.target, String.indexes " is in " said ) of
                                     ( "workspace", at :: _ ) ->
                                         [ Widget.line [ Widget.act (Open (Hosted (String.left at said))) ("Open " ++ String.left at said) ] ]
@@ -336,7 +336,7 @@ view model =
 
                 turns =
                     if List.isEmpty goal.turns then
-                        [ { number = 0, text = goal.text } ]
+                        [ { number = 0, text = goal.text, voice = "person", at = 0 } ]
 
                     else
                         goal.turns
@@ -372,21 +372,63 @@ view model =
                             agents
                         )
 
-                turnView turn =
-                    if turn.number == 0 then
-                        agentRows (inTurn 0)
+                taker =
+                    case ( goal.target, goal.made ) of
+                        ( "workspace", "" ) ->
+                            "TeaIDE"
 
-                    else
-                        Widget.column
-                            [ Widget.column [ Widget.muted "You followed up", Widget.markdown turn.text ]
-                            , agentRows (inTurn turn.number)
-                            ]
+                        ( "workspace", _ ) ->
+                            "Widget maker"
+
+                        _ ->
+                            "Agents"
+
+                turnView turn =
+                    let
+                        agents =
+                            inTurn turn.number
+
+                        count =
+                            List.length (List.filter (\agent -> agent.parent /= "" || List.length agents == 1) agents)
+                    in
+                    Widget.column
+                        ((case turn.voice of
+                            "handoff" ->
+                                [ Widget.note "Handed off to a new agent" turn.at ]
+
+                            _ ->
+                                [ Widget.said turn.text turn.at ]
+                         )
+                            ++ (if List.isEmpty agents then
+                                    []
+
+                                else
+                                    [ Widget.turn
+                                        (taker
+                                            ++ (if taker == "Agents" && count > 1 then
+                                                    " · " ++ String.fromInt count
+
+                                                else
+                                                    ""
+                                               )
+                                        )
+                                        (agentRows agents :: List.concatMap (\agent -> List.map (waits agent) (waitingFor agent)) agents)
+                                    ]
+                               )
+                            ++ List.map (\noted -> Widget.note noted.text noted.at) (List.filter (\noted -> noted.after == turn.number) goal.notes)
+                        )
             in
             Widget.column
                 [ Widget.column
                     [ Widget.line
                         [ Widget.heading goal.text
-                        , Widget.status
+                        , Widget.ruling (Widget.Tune goal.id)
+                        , Widget.ruling (Widget.Pin goal.id)
+                        , Widget.ruling (Widget.Rewind goal.id)
+                        , Widget.ruling (Widget.StopGoal goal.id)
+                        ]
+                    , Widget.line
+                        ([ Widget.status
                             (case ( goal.ended, List.any (\agent -> agent.state == Bus.NeedsYou) mine ) of
                                 ( "", True ) ->
                                     Bus.NeedsYou
@@ -404,41 +446,32 @@ view model =
                                     Bus.Stopped
                             )
                             ""
-                        , Widget.ruling (Widget.Tune goal.id)
-                        , Widget.ruling (Widget.Pin goal.id)
-                        , Widget.ruling (Widget.Rewind goal.id)
-                        , Widget.ruling (Widget.StopGoal goal.id)
-                        ]
-                    , Widget.muted
-                        (String.join " · "
-                            (List.filter (not << String.isEmpty)
-                                [ goal.branch
-                                , if List.length turns > 1 then
-                                    String.fromInt (List.length turns - 1)
-                                        ++ (if List.length turns == 2 then
-                                                " follow-up"
+                         , Widget.muted
+                            (String.join " · "
+                                (List.filter (not << String.isEmpty)
+                                    [ if goal.target == "workspace" then
+                                        ""
+
+                                      else
+                                        goal.branch
+                                    , String.fromInt goal.agents
+                                        ++ (if goal.agents == 1 then
+                                                " agent"
 
                                             else
-                                                " follow-ups"
+                                                " agents"
                                            )
-
-                                  else
-                                    ""
-                                , String.fromInt goal.agents
-                                    ++ (if goal.agents == 1 then
-                                            " agent"
-
-                                        else
-                                            " agents"
-                                       )
-                                ]
+                                    ]
+                                )
                             )
-                        )
-                    , if goal.budget > 0 then
-                        Widget.progress (compact spentNow ++ " of " ++ compact goal.budget ++ " tokens") spentNow goal.budget
+                         ]
+                            ++ (if goal.budget > 0 then
+                                    [ Widget.progress (compact spentNow ++ " of " ++ compact goal.budget) spentNow goal.budget ]
 
-                      else
-                        Widget.muted (compact spentNow ++ " tokens")
+                                else
+                                    []
+                               )
+                        )
                     ]
                 , standing
                 , Widget.column (List.map turnView turns)
@@ -486,30 +519,17 @@ view model =
                         _ ->
                             "Stopped"
 
-                sessionRow session =
-                    Widget.row
+                chatRow session =
+                    Widget.chat
                         { icon = Just (standingIcon session.standing)
                         , title = session.title
                         , detail =
-                            String.join " · "
-                                (if session.kind == "goal" then
-                                    [ "Goal"
-                                    , standingWord session.standing
-                                    ]
-                                        ++ (if session.turns > 2 then
-                                                [ String.fromInt (session.turns - 1) ++ " follow-ups" ]
+                            if session.kind == "goal" then
+                                standingWord session.standing
 
-                                            else if session.turns == 2 then
-                                                [ "1 follow-up" ]
-
-                                            else
-                                                []
-                                           )
-
-                                 else
-                                    [ "Ask", standingWord session.standing ]
-                                )
-                        , meta = ""
+                            else
+                                "Question · " ++ standingWord session.standing
+                        , at = session.since
                         , pick =
                             if session.kind == "goal" && session.id == current then
                                 Widget.Picked
@@ -531,18 +551,23 @@ view model =
                         []
 
                     else
-                        Widget.label label :: List.map sessionRow sessions
+                        Widget.label label :: List.map chatRow sessions
             in
-            Widget.rail "Sessions"
+            Widget.rail "Chats"
                 (Widget.column
-                    ([ Widget.label "Sessions"
-                     , Widget.search "Find a session" Searched
+                    ([ Widget.heading "Chats"
+                     , Widget.ruling Widget.NewGoal
+                     , Widget.search "Find a chat" Searched
                      ]
-                        ++ (if List.isEmpty matching then
-                                [ Widget.muted "No session has these words." ]
+                        ++ (case ( matching, List.filter .pinned matching ) of
+                                ( [], _ ) ->
+                                    [ Widget.muted "No chat has these words." ]
 
-                            else
-                                group "Pinned" (List.filter .pinned matching) ++ group "Recent" (List.filter (not << .pinned) matching)
+                                ( _, [] ) ->
+                                    List.map chatRow matching
+
+                                ( _, pinned ) ->
+                                    group "Pinned" pinned ++ group "Recent" (List.filter (not << .pinned) matching)
                            )
                     )
                 )
@@ -602,8 +627,12 @@ view model =
                         , Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads")
                         , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
                         ]
-                    , Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, Widget.column [ rail goal.id, goalView goal ] )) model.goals)
-                    , Widget.composer "Follow up on this goal, or start with @name for one agent; ⌘N starts a new goal"
+                    , Widget.choice "IdeAgents/goal"
+                        latest.id
+                        (( "new", Widget.column [ rail "new", Widget.column [ Widget.heading "New chat", Widget.muted "Ask for one change, in a sentence. Agents make it on a branch of their own and bring the diff back for your review; asks about TeaIDE itself change it at once." ] ] )
+                            :: List.map (\goal -> ( goal.id, Widget.column [ rail goal.id, goalView goal ] )) model.goals
+                        )
+                    , Widget.composer "Reply…"
                     ]
             )
         )

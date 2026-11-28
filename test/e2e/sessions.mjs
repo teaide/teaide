@@ -136,7 +136,7 @@ check("the composer is empty again", (await page.evaluate(() => document.querySe
 const made = await until(() => (logged("widget.made").length >= 2 ? logged("widget.made") : null), 60000);
 check("the maker changed the same file in place", made?.[1]?.payload.path === made?.[0]?.payload.path && made?.[1]?.payload.widget === "Snake" && made?.[1]?.payload.previous === first, JSON.stringify(made?.map((event) => event.payload.path)));
 check("the file holds the prettier Snake with its loop", await until(() => existsSync(snakeFile) && readFileSync(snakeFile, "utf8").includes("Play again")));
-check("the conversation shows the follow-up under the goal", await settled(() => /You followed up[\s\S]*make it prettier and add a loop/.test(document.querySelector('#canvas[data-view="agent"]')?.innerText ?? ""), null, 20000), await conversation());
+check("the transcript shows the person's reply as their turn, after the goal's", await settled(() => { const said = [...document.querySelectorAll('#canvas[data-view="agent"] .w-said')].map((turn) => turn.innerText); return said.length === 2 && /Make a snake widget/.test(said[0]) && /make it prettier and add a loop/.test(said[1]) && /^You · /.test(said[1]); }, null, 20000), await conversation());
 check("the refinement did not ask to keep it again (Rewind takes it back)", await settled(() => !document.querySelector('#canvas .wb-ruling[data-ruling="Keep"]') && /changed in place/.test(document.querySelector('#canvas[data-view="agent"]')?.innerText ?? ""), null, 30000));
 const prompt = followed ? JSON.parse(readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").filter((line) => JSON.parse(line).cue.startsWith("widget: make it prettier")).at(0) ?? "{}") : {};
 check("the maker got the widget's whole source to change", (prompt.prompt ?? "").includes("change the widget Snake") && (prompt.prompt ?? "").includes('Widget.button "Left"'), (prompt.prompt ?? "").slice(0, 200));
@@ -157,7 +157,7 @@ check("and the composer is still empty", (await page.evaluate(() => document.que
 // 4. New goal (⌘N) starts another goal, a project goal on a branch
 await page.locator("#canvas .wb-composer-field").click();
 await page.keyboard.press(`${mod}+n`);
-check("⌘N turns the composer to a new goal", await settled(() => document.querySelector('#canvas .wb-ruling[data-ruling="New goal"]')?.getAttribute("aria-pressed") === "true", null, 5000));
+check("⌘N opens a new chat", await settled(() => document.querySelector('#canvas .wb-ruling[data-ruling="New chat"]')?.getAttribute("aria-pressed") === "true" && /new chat/i.test(document.querySelector("#canvas .wb-composer-field")?.getAttribute("placeholder") ?? ""), null, 5000));
 await page.keyboard.type("Add a greeting helper to lib/greet.ml");
 await page.keyboard.press("Enter");
 const greeting = await until(() => logged("goal.created")[1]?.payload.goal);
@@ -166,7 +166,7 @@ const firstDiff = await until(() => logged("diff.staged")[0]?.payload.diff, 6000
 await accept(firstDiff);
 check("its change merges into its branch and the goal ends done", !!(await until(() => logged("goal.ended").find((event) => event.payload.goal === greeting && event.payload.ending.tag === "completed"), 60000)));
 const branch = logged("goal.launched").find((event) => event.payload.goal === greeting)?.payload.branch;
-check("the composer follows up the newest goal again", await settled(() => document.querySelector('#canvas .wb-ruling[data-ruling="New goal"]')?.getAttribute("aria-pressed") === "false", null, 5000));
+check("the composer replies in the new chat now", await settled(() => /^Reply in “Add a greeting helper to lib\/greet\.ml”…$/.test(document.querySelector("#canvas .wb-composer-field")?.getAttribute("placeholder") ?? ""), null, 5000), await page.evaluate(() => document.querySelector("#canvas .wb-composer-field")?.getAttribute("placeholder")));
 
 // 5. A follow-up to an ended project goal continues on its branch
 await compose("also print it from lib/main.ml");
@@ -219,8 +219,17 @@ check("search narrows the rail to the sessions with those words", await settled(
 await page.locator("#canvas .w-rail cds-search").locator("input").fill("");
 await page.locator('#canvas cds-icon-button:has-text("Pin this session")').first().click();
 check("pinning is journaled and the rail puts it under Pinned", !!(await until(() => logged("session.marked").find((event) => event.payload.session.goal === greeting && event.payload.pin.tag === "pinned"), 10000)) && (await settled(() => /Pinned\s*\n[\s\S]*Add a greeting helper/.test(document.querySelector("#canvas .w-rail")?.innerText ?? ""), null, 10000)));
-await page.locator("#canvas .w-rail .w-row", { hasText: "Make a snake widget" }).click();
-check("a click on a session continues it", await settled(() => /Make a snake widget/.test(document.querySelector('#canvas[data-view="agent"] h3')?.textContent ?? ""), null, 10000));
+await page.locator("#canvas .w-rail .w-chat", { hasText: "Make a snake widget" }).click();
+check("a click on a chat continues it", await settled(() => /Make a snake widget/.test(document.querySelector('#canvas[data-view="agent"] .cds--stack-horizontal > h3')?.textContent ?? "") && /Make a snake widget/.test(document.querySelector("#canvas .w-rail .w-row-picked")?.innerText ?? ""), null, 10000));
+
+// Words that ask for something else in a chat offer a new chat first
+await compose("fix the bug in lib/greet.ml");
+check("words for another kind of work offer a new chat, and start nothing yet", await settled(() => /Start a new chat for it\?/.test(document.querySelector("#canvas .wb-composer-offer")?.innerText ?? ""), null, 10000) && !logged("goal.created").some((event) => event.payload.text === "fix the bug in lib/greet.ml"));
+await page.locator("#offer-new").click();
+check("Start a new chat starts it as a chat of its own", !!(await until(() => logged("goal.created").find((event) => event.payload.text === "fix the bug in lib/greet.ml"), 10000)) && followedOf(snake).length === 1);
+await settled(() => /fix the bug in lib\/greet\.ml/.test(document.querySelector("#canvas .w-rail .w-chat")?.innerText ?? ""), null, 10000);
+await page.locator("#canvas .w-rail .w-chat", { hasText: "Make a snake widget" }).click();
+await settled(() => /Make a snake widget/.test(document.querySelector('#canvas[data-view="agent"] .cds--stack-horizontal > h3')?.textContent ?? ""), null, 10000);
 await shoot("rail");
 const listed = await tool("sessions", { query: "snake" });
 check("agents.sessions lists the same sessions, by words", /Make a snake widget/.test(JSON.stringify(listed)) && !/greeting/.test(JSON.stringify(listed)), JSON.stringify(listed).slice(0, 300));
