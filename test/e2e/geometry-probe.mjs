@@ -64,7 +64,14 @@ export const probe = ({ pane: selector, inset, top }) => {
           ? [...pane.querySelectorAll("*")]
               .filter((element) => {
                 const own = element.getBoundingClientRect();
-                return own.width > 0 && (own.right > paneBox.right + 1 || own.left < paneBox.left - 1) && element.checkVisibility() && !clippedBefore(element);
+                return (
+                  own.width > 0 &&
+                  (own.right > paneBox.right + 1 || own.left < paneBox.left - 1) &&
+                  !element.closest(internals) &&
+                  getComputedStyle(element).position !== "fixed" &&
+                  element.checkVisibility() &&
+                  !clippedBefore(element)
+                );
               })
               .sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0]
           : undefined;
