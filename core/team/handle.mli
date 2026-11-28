@@ -9,4 +9,7 @@ val to_string : t -> string
 
 val of_name : string -> t
 
+(** The handle with [-n] after it, cut to fit. *)
+val numbered : t -> int -> t
+
 val compare : t -> t -> int

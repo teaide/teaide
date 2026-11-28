@@ -13,6 +13,7 @@ type error =
   | Wrong_audience
   | Expired
   | Wrong_nonce
+  | Unverified_email
   | No_role of string list
 
 let read ~folder =
@@ -79,6 +80,7 @@ let verify config ~secret ~nonce ~now token =
         | Some _ | None -> Error (`Sso Expired)
       in
       let* () = if Eqaf.equal (text "nonce") nonce && nonce <> "" then Ok () else Error (`Sso Wrong_nonce) in
+      let* () = match List.assoc_opt "email_verified" fields with Some (`Bool false) | Some (`String "false") -> Error (`Sso Unverified_email) | Some _ | None -> Ok () in
       Ok
         {
           subject = text "sub";

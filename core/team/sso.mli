@@ -26,6 +26,7 @@ type error =
   | Wrong_audience
   | Expired
   | Wrong_nonce
+  | Unverified_email  (** The provider says it has not verified the address the roster would match. *)
   | No_role of string list  (** None of these groups maps to a role. *)
 
 val read : folder:string -> (config option, [> `Sso of error ]) result

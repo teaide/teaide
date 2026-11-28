@@ -41,6 +41,10 @@ let seats =
 let commands : (Protocol.command * Team.Right.t) list =
   [
     (Log_since { seq = 0 }, View);
+    (Source_watch { sources = [ "mcp:workspace/read_file?{}" ] }, View);
+    (Source_watch { sources = [ "integrations"; "mcp:terminal/run_command?{}" ] }, Steer);
+    (Source_watch { sources = [ "mcp:node/projects" ] }, Steer);
+    (Trust_grant { runs = [] }, Answer_consent);
     (File_open { path = "a" }, View);
     (Layout_commit { device = "d"; form = Desktop_form; layout = ""; changes = [] }, View);
     (Widget_event { widget = Widget_id "w"; path = `Null; text = None }, View);
@@ -250,6 +254,51 @@ let sso =
       (match (variant, verified) with `Good, Ok claims -> claims.email = "maya@dream.dev" | `Good, Error _ -> false | _, Ok _ -> false | _, Error _ -> true)
       && Option.fold ~none:(best = 0) ~some:(fun role -> Team.Role.rank role = best) (Team.Sso.role config groups))
 
+let unverified =
+  Test.make ~name:"an ID token whose provider has not verified the email is refused, so it cannot take over a roster entry by address"
+    ~count:(Pbt.count 50)
+    Gen.(oneof_list [ `Bool false; `String "false"; `Bool true; `Null ])
+    (fun verified ->
+      let claims =
+        `Assoc
+          ([ ("iss", `String "http://idp"); ("aud", `String "teaide"); ("exp", `Int 1_900_000_000); ("nonce", `String "n1"); ("email", `String "maya@dream.dev"); ("groups", `List [ `String "staff" ]) ]
+          @ match verified with `Null -> [] | given -> [ ("email_verified", given) ])
+      in
+      match (verified, Team.Sso.verify config ~secret:"s3cret" ~nonce:"n1" ~now:1_800_000_000. (sign ~secret:"s3cret" (`Assoc [ ("alg", `String "HS256") ]) claims)) with
+      | (`Bool false | `String "false"), Error (`Sso Team.Sso.Unverified_email) -> true
+      | (`Bool true | `Null), Ok _ -> true
+      | _ -> false)
+
+let claims =
+  Test.make ~name:"an invite or a new SSO person never gets a handle the roster or the owner already holds, whatever name they are given"
+    ~count:(Pbt.count 60)
+    Gen.(pair (oneof_list [ "Ravi Patel"; "Maya Chen"; "maya chen!"; "MAYA-CHEN"; "Sam Okafor"; "Lena"; "" ]) (oneof_list [ `Invite; `Sso ]))
+    (fun (name, way) ->
+      let project = Filename.temp_dir "teaide-pbt-claims" "" in
+      let org = Filename.concat project "org" in
+      Unix.mkdir org 0o700;
+      Out_channel.with_open_bin (Filename.concat org "people.json") (fun channel ->
+          output_string channel
+            {|{"members":[{"handle":"ravi-patel","name":"Ravi Patel","email":"ravi@dream.dev","seat":"full","role":"approver","github":"ravi-gh"},{"handle":"maya-chen","name":"Maya Chen","email":"maya@dream.dev","seat":"full","role":"approver","github":"maya-gh"},{"handle":"lena","name":"Lena","email":"lena@dream.dev","seat":"guest","role":"guest","active":false}]}|});
+      Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote project))) (fun () ->
+          match Log.open_ ~dir:project with
+          | Error _ -> false
+          | Ok log ->
+              let door = Team.Door.create log ~session:(Protocol.Session_id "s") ~project ~org ~owner:(profile "ravi-patel") in
+              let held = [ "ravi-patel"; "maya-chen"; "lena" ] in
+              let fresh handle = not (List.mem (Team.Handle.to_string handle) held) in
+              match way with
+              | `Invite -> (
+                  match Team.Door.invite door (Result.get_ok (Team.Permit.grant (Team.Door.owner door) Invite)) ~name ~role:Approver ~hours:1 with
+                  | Ok (invite, code) ->
+                      fresh invite.handle
+                      && Option.fold ~none:false ~some:(fun ((member : Team.Member.t), _) -> fresh member.profile.handle && member.profile.github = None) (Team.Door.enter door (Team.Invite.Code.to_string code))
+                  | Error _ -> false)
+              | `Sso -> (
+                  match Team.Door.sign_in door { subject = "u9"; email = "new@elsewhere.dev"; name; groups = [] } Member ~issuer:"http://idp" with
+                  | Ok ((member : Team.Member.t), _) -> fresh member.profile.handle && member.profile.github = None
+                  | Error _ -> false)))
+
 let isolation =
   Test.make ~name:"a person's own layers never appear in another person's effective desktop, and each gets their own role layer" ~count:(Pbt.count 60)
     Gen.(list_size (int_range 0 4) (pair (oneof_list [ "owner"; "maya-chen"; "sam-okafor" ]) (oneof_list [ "Personal"; "Extra"; "PersonalHere" ])))
@@ -290,4 +339,4 @@ let isolation =
       ignore (Sys.command ("rm -rf " ^ Filename.quote project));
       isolated && counted && own_roles = ([ "Lead" ], [ "Backend" ]) && List.length surfaces = 3)
 
-let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; isolation ]
+let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation ]

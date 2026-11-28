@@ -80,17 +80,19 @@ let enrolled t (member : Member.t) =
   let roster = Roster.enrol (roster t) member in
   Result.map_error (fun (`Roster (Roster.Unwritable { path; report })) -> `Door (Unwritable { path; report })) (Roster.write ~folder:t.org roster)
 
+let unclaimed t handle =
+  let roster = roster t and owner = (owner t).profile.handle in
+  let free candidate = Option.is_none (Roster.find roster candidate) && Handle.compare candidate owner <> 0 in
+  let rec from n = if free (Handle.numbered handle n) then Handle.numbered handle n else from (n + 1) in
+  if free handle then handle else from 2
+
 let invite t (permit : Permit.t) ~name ~role ~hours =
   match permit with
   | { right = Invite; member = by } ->
       let open Result.Syntax in
       (try Unix.mkdir (Filename.dirname t.invites) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
-      let handle = Handle.of_name name in
-      let profile =
-        match Roster.find (roster t) handle with
-        | Some (Active (member : Member.t) | Departed member) -> member.profile
-        | None -> { Member.handle; name; email = ""; team = ""; title = ""; layer = None; github = None }
-      in
+      let handle = unclaimed t (Handle.of_name name) in
+      let profile = { Member.handle; name; email = ""; team = ""; title = ""; layer = None; github = None } in
       let* () = enrolled t (Member.seated profile role) in
       let book, invite, code =
         Invite.mint t.book ~now:(Unix.gettimeofday ()) ~lifetime:(float_of_int (max 1 hours) *. 3600.) ~by:by.profile.handle ~handle ~name:profile.name ~role ~entropy:(random 40)
@@ -133,7 +135,7 @@ let sign_in t (claims : Sso.claims) role ~issuer =
       let profile =
         match found with
         | Some (Active member | Departed member) -> { member.profile with name = (match claims.name with "" -> member.profile.name | name -> name) }
-        | None -> { Member.handle = Handle.of_name (match claims.name with "" -> claims.email | name -> name); name = claims.name; email = claims.email; team = ""; title = ""; layer = None; github = None }
+        | None -> { Member.handle = unclaimed t (Handle.of_name (match claims.name with "" -> claims.email | name -> name)); name = claims.name; email = claims.email; team = ""; title = ""; layer = None; github = None }
       in
       let member = Member.seated profile role in
       Result.map

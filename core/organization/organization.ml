@@ -209,6 +209,7 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
                          | Wrong_issuer _ | Wrong_audience -> "The identity token is for another issuer or client."
                          | Expired -> "The identity token has expired."
                          | Wrong_nonce -> "The identity token does not answer this sign-in."
+                         | Unverified_email -> "The identity provider has not verified your email address."
                          | No_role _ | Unreadable_config _ | Undiscovered _ -> "The sign-in could not be completed."))
                 | Ok claims -> (
                     match Team.Sso.role config claims.groups with
