@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Local, Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -12,6 +12,7 @@ import Dict exposing (Dict)
 import Markdown
 import Patch
 import Tiling
+import Typing
 
 
 type Direction
@@ -240,6 +241,7 @@ type Hooks msg
     = Hooks
         { press : String -> List Encode.Value -> msg
         , submit : String -> List Encode.Value -> String -> msg
+        , typed : String -> List Encode.Value -> String -> msg
         , fold : String -> Fold -> msg
         , embedded : Wiring msg -> String -> String -> Widget msg
         , density : Density
@@ -259,10 +261,21 @@ type alias Wiring msg =
     { hooks : Hooks msg
     , widget : String
     , scope : String
-    , folds : Dict String Fold
+    , local : Local
     , embeds : Dict String Hosted
     , compositor : Maybe (Compositor msg)
     }
+
+
+{-| What the shell keeps of the person's hand in every widget's drawing: the branches they folded, and the newest text they typed into each field (`Typing.key`), drawn back whatever the core echoes.
+-}
+type alias Local =
+    { folds : Dict String Fold, typed : Dict String String }
+
+
+untouched : Local
+untouched =
+    { folds = Dict.empty, typed = Dict.empty }
 
 
 {-| What the compositor gives a tree: the sizes the person kept for a split (by the split's scoped key), one message when the person lets go of a sash (to keep the sizes and tell the program), the local actions, and the parts only the shell draws: a person's decision and the goal composer.
@@ -440,9 +453,9 @@ type Widget msg
     | Terminal { session : Maybe String, place : String }
     | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg, density : Density }
     | Excerpt { before : String, match : String, after : String, swap : Swap }
-    | TextInput { label : String, placeholder : String, onInput : String -> msg }
-    | FindInFiles { placeholder : String, onInput : String -> msg }
-    | ReplaceInFiles { placeholder : String, onInput : String -> msg }
+    | TextInput { label : String, placeholder : String, onInput : String -> msg, typed : Maybe String }
+    | FindInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
+    | ReplaceInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
     | Copy { label : String, text : String }
     | Since { text : String, since : Float }
     | Markdown { source : String, embeds : List ( String, Widget msg ) }
@@ -545,6 +558,9 @@ view widget =
 
         picked eventName decoder onPick =
             Html.Events.on eventName (Decode.map onPick decoder)
+
+        typedValue typed =
+            Maybe.withDefault [] (Maybe.map (\text -> [ property "value" (Encode.string text) ]) typed)
 
         spaced value =
             List.any (\gap -> String.contains gap (String.trim value)) [ " ", "\n", "\t" ]
@@ -1675,7 +1691,7 @@ view widget =
             Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ surface embedded.name, view embedded.body ]
 
         Wired wiring path json ->
-            Html.Lazy.lazy8 wired wiring.hooks wiring.widget wiring.scope wiring.folds wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json
+            Html.Lazy.lazy8 wired wiring.hooks wiring.widget wiring.scope wiring.local wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json
 
         Terminal terminal ->
             Html.node "x-terminal"
@@ -1833,35 +1849,41 @@ view widget =
 
         TextInput input ->
             Html.node "cds-text-input"
-                [ class "w-input"
-                , attribute "label" input.label
-                , attribute "placeholder" input.placeholder
-                , attribute "size" "sm"
-                , Html.Events.on "input" (Decode.map input.onInput (Decode.at [ "target", "value" ] Decode.string))
-                ]
+                ([ class "w-input"
+                 , attribute "label" input.label
+                 , attribute "placeholder" input.placeholder
+                 , attribute "size" "sm"
+                 , Html.Events.on "input" (Decode.map input.onInput (Decode.at [ "target", "value" ] Decode.string))
+                 ]
+                    ++ typedValue input.typed
+                )
                 []
 
         FindInFiles find ->
             Html.node "cds-search"
-                [ id "find-in-files"
-                , class "w-input"
-                , attribute "label-text" find.placeholder
-                , attribute "placeholder" find.placeholder
-                , attribute "size" "md"
-                , picked "cds-search-input" (Decode.at [ "detail", "value" ] Decode.string) find.onInput
-                ]
+                ([ id "find-in-files"
+                 , class "w-input"
+                 , attribute "label-text" find.placeholder
+                 , attribute "placeholder" find.placeholder
+                 , attribute "size" "md"
+                 , picked "cds-search-input" (Decode.at [ "detail", "value" ] Decode.string) find.onInput
+                 ]
+                    ++ typedValue find.typed
+                )
                 []
 
         ReplaceInFiles replace ->
             Html.node "cds-text-input"
-                [ id "replace-in-files"
-                , class "w-input"
-                , attribute "label" replace.placeholder
-                , attribute "hide-label" ""
-                , attribute "placeholder" replace.placeholder
-                , attribute "size" "md"
-                , Html.Events.on "input" (Decode.map replace.onInput (Decode.at [ "target", "value" ] Decode.string))
-                ]
+                ([ id "replace-in-files"
+                 , class "w-input"
+                 , attribute "label" replace.placeholder
+                 , attribute "hide-label" ""
+                 , attribute "placeholder" replace.placeholder
+                 , attribute "size" "md"
+                 , Html.Events.on "input" (Decode.map replace.onInput (Decode.at [ "target", "value" ] Decode.string))
+                 ]
+                    ++ typedValue replace.typed
+                )
                 []
 
         Copy copy ->
@@ -2425,16 +2447,16 @@ opened depth widget =
             widget
 
 
-wired : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
-wired hooks widget scope folds embeds compositor path json =
-    view (opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
+wired : Hooks msg -> String -> String -> Local -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
+wired hooks widget scope local embeds compositor path json =
+    view (opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, local = local, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
 
 
 afterFirst : Widget msg -> Widget msg
 afterFirst widget =
     case widget of
         Wired wiring path json ->
-            Native (Html.Lazy.lazy8 wiredAfterFirst wiring.hooks wiring.widget wiring.scope wiring.folds wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json)
+            Native (Html.Lazy.lazy8 wiredAfterFirst wiring.hooks wiring.widget wiring.scope wiring.local wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json)
 
         _ ->
             case peek widget of
@@ -2445,9 +2467,9 @@ afterFirst widget =
                     other
 
 
-wiredAfterFirst : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
-wiredAfterFirst hooks widget scope folds embeds compositor path json =
-    case opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json) of
+wiredAfterFirst : Hooks msg -> String -> String -> Local -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
+wiredAfterFirst hooks widget scope local embeds compositor path json =
+    case opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, local = local, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json) of
         Stack direction (_ :: rest) ->
             view (Stack direction rest)
 
@@ -2498,6 +2520,9 @@ decoded depth wiring path =
 
         sent steps =
             hooks.submit wiring.widget (path ++ steps)
+
+        typing steps =
+            ( hooks.typed wiring.widget (path ++ steps), Dict.get (Typing.key wiring.widget (path ++ steps)) wiring.local.typed )
 
         nullary decoders =
             Decode.string
@@ -2760,7 +2785,7 @@ decoded depth wiring path =
 
                     "Tree" ->
                         at 1
-                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.folds, onFold = hooks.fold, density = hooks.density })
+                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.local.folds, onFold = hooks.fold, density = hooks.density })
                                 (text "label")
                                 (Decode.field "branches" (Decode.list (branchOf ())))
                             )
@@ -3032,13 +3057,44 @@ decoded depth wiring path =
                             )
 
                     "TextInput" ->
-                        at 1 (Decode.map2 (\label placeholder -> TextInput { label = label, placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "label") (text "placeholder"))
+                        at 1
+                            (Decode.map2
+                                (\label placeholder ->
+                                    let
+                                        ( onInput, typed ) =
+                                            typing [ int 1, key "onInput" ]
+                                    in
+                                    TextInput { label = label, placeholder = placeholder, onInput = onInput, typed = typed }
+                                )
+                                (text "label")
+                                (text "placeholder")
+                            )
 
                     "FindInFiles" ->
-                        at 1 (Decode.map (\placeholder -> FindInFiles { placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "placeholder"))
+                        at 1
+                            (Decode.map
+                                (\placeholder ->
+                                    let
+                                        ( onInput, typed ) =
+                                            typing [ int 1, key "onInput" ]
+                                    in
+                                    FindInFiles { placeholder = placeholder, onInput = onInput, typed = typed }
+                                )
+                                (text "placeholder")
+                            )
 
                     "ReplaceInFiles" ->
-                        at 1 (Decode.map (\placeholder -> ReplaceInFiles { placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "placeholder"))
+                        at 1
+                            (Decode.map
+                                (\placeholder ->
+                                    let
+                                        ( onInput, typed ) =
+                                            typing [ int 1, key "onInput" ]
+                                    in
+                                    ReplaceInFiles { placeholder = placeholder, onInput = onInput, typed = typed }
+                                )
+                                (text "placeholder")
+                            )
 
                     "Copy" ->
                         at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))

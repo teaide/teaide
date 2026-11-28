@@ -652,7 +652,7 @@ treeInner hooks icon name size tree =
                     3
 
         wiring =
-            { hooks = hooks, widget = name, scope = "tile-" ++ name, folds = Dict.empty, embeds = Dict.empty, compositor = Nothing }
+            { hooks = hooks, widget = name, scope = "tile-" ++ name, local = Widget.untouched, embeds = Dict.empty, compositor = Nothing }
 
         summary badge =
             let

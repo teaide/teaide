@@ -383,6 +383,37 @@ await page.locator("#find-in-files input").fill("unique_by").catch(async () => {
 await page.keyboard.press("Enter");
 check("plain: Search finds unique_by in lib/prelude.ml and lib/names.ml, and only there", await settled(page, () => { const text = document.querySelector('.wb-view[data-view="search"]')?.innerText ?? ""; return /in 2 files/.test(text) && /lib\/prelude\.ml/.test(text) && /lib\/names\.ml/.test(text); }, null, 30000) && (await unhinted("search")), await page.evaluate(() => document.querySelector('.wb-view[data-view="search"]')?.innerText.slice(0, 300) ?? ""));
 await shot(page, "plain-search-1440-g100");
+await page.locator("#find-in-files input").fill("");
+await page.evaluate(() => {
+  window.searchSeen = [];
+  const sample = () => {
+    const field = document.querySelector("#find-in-files");
+    window.searchSeen.push(field?.shadowRoot?.querySelector("input")?.value ?? field?.value ?? "");
+    if (window.searchSeen.length < 400) requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
+});
+const fast = "let columns_of twice";
+await page.locator("#find-in-files input").pressSequentially(fast, { delay: 0 });
+check(
+  "Search: typed fast, the field keeps every keystroke while the core answers",
+  await settled(page, (fast) => (document.querySelector("#find-in-files")?.shadowRoot?.querySelector("input")?.value ?? "") === fast, fast, 5000) &&
+    (await page.waitForTimeout(1500).then(() => page.evaluate((fast) => document.querySelector("#find-in-files")?.shadowRoot?.querySelector("input")?.value === fast, fast))),
+  await page.evaluate(() => document.querySelector("#find-in-files")?.shadowRoot?.querySelector("input")?.value),
+);
+const searched = await page.evaluate(() => window.searchSeen);
+check(
+  "Search: no frame shows the field with fewer letters than were typed before it, nor anything but what was typed",
+  searched.every((value, at) => fast.startsWith(value) && (at === 0 || value.length >= searched[at - 1].length)),
+  JSON.stringify([...new Set(searched)]),
+);
+await page.locator("#find-in-files input").fill("");
+await page.locator("#find-in-files input").pressSequentially("String_set", { delay: 0 });
+check(
+  "Search: the core searches for the last text typed, not a stale one",
+  await settled(page, () => { const marks = [...document.querySelectorAll('.wb-view[data-view="search"] .w-found')]; return marks.length > 0 && marks.every((mark) => mark.textContent.toLowerCase() === "string_set") && /lib\/prelude\.ml/.test(document.querySelector('.wb-view[data-view="search"]')?.innerText ?? ""); }, null, 30000),
+  await page.evaluate(() => document.querySelector('.wb-view[data-view="search"]')?.innerText.slice(0, 300) ?? ""),
+);
 await page.evaluate(() => document.activeElement?.blur());
 await page.keyboard.press(`${mod}+j`);
 check("plain: the bottom panel holds Problems and Project problems", await settled(page, () => !!document.querySelector('.wb-pane[data-pane="bottom"] cds-tab[data-view="problems"]') && !!document.querySelector('.wb-pane[data-pane="bottom"] cds-tab[data-view="project-problems"]'), null, 15000));

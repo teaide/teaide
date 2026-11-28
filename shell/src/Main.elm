@@ -46,6 +46,7 @@ import Review
 import Start
 import Task
 import Time
+import Typing
 import Threads
 import Tiles
 import Tiling
@@ -401,7 +402,8 @@ type alias Model =
     , revealed : List WidgetId
     , pins : Pin.Pins
     , code : Code.Model
-    , folds : Dict String Widget.Fold
+    , local : Widget.Local
+    , typing : Typing.Typing
     , catalog : Decode.Value
     , tools : List Palette.Tool
     , recent : List String
@@ -489,6 +491,8 @@ type Msg
     | FromStart Start.Event
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
+    | TypedInto String (List Encode.Value) String
+    | TypingTicked
     | ShowProblems
     | Refocus
     | Composed Composer.Msg
@@ -967,7 +971,8 @@ main =
                   , hushed = []
                   , pins = Pin.empty
                   , code = Code.empty
-                  , folds = Dict.empty
+                  , local = Widget.untouched
+                  , typing = Typing.empty
                   , catalog = Encode.list identity []
                   , tools = []
                   , recent = []
@@ -3176,7 +3181,28 @@ update msg model =
                     summoned folder { model | code = code }
 
         Folded key fold ->
-            ( { model | folds = Dict.insert key fold model.folds }, Cmd.none )
+            let
+                local =
+                    model.local
+            in
+            ( { model | local = { local | folds = Dict.insert key fold local.folds } }, Cmd.none )
+
+        TypedInto widget path text ->
+            let
+                ( typing, sent ) =
+                    Typing.typed widget path text model.typing
+
+                local =
+                    model.local
+            in
+            ( { model | typing = typing, local = { local | typed = Typing.texts typing } }, Cmd.batch (List.map typedOut sent) )
+
+        TypingTicked ->
+            let
+                ( typing, sent ) =
+                    Typing.ticked model.typing
+            in
+            ( { model | typing = typing }, Cmd.batch (List.map typedOut sent) )
 
         Saved text ->
             case model.overlay of
@@ -4395,7 +4421,7 @@ desktopOf name model =
                 (\tree ->
                     Result.toMaybe
                         (Decode.decodeValue
-                            (Chrome.decoder (wiring { folds = model.folds, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks } ("w-" ++ widgetIdToString hosted.id) hosted))
+                            (Chrome.decoder (wiring { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks } ("w-" ++ widgetIdToString hosted.id) hosted))
                             tree
                         )
                 )
@@ -5210,7 +5236,7 @@ packView model name toasting =
         Just ( _, Just tree ) ->
             let
                 drawing =
-                    { folds = model.folds, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks }
+                    { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks }
 
                 drawingFor hosted =
                     if Dict.member (widgetIdToString hosted.id) model.board.packs then
@@ -7031,6 +7057,7 @@ subscriptions model =
     in
     Sub.batch
         (inbound socket
+            :: Typing.ticking (\_ -> TypingTicked) model.typing
             :: (case model.room of
                     InLauncher ->
                         Time.every 15000 (\_ -> HomeTick)
@@ -8020,7 +8047,7 @@ workbench model =
                                             (List.map
                                                 (\hosted ->
                                                     Html.Lazy.lazy4 card
-                                                        model.folds
+                                                        model.local
                                                         (if List.member Protocol.Embeds hosted.parts then
                                                             model.board.hosted
 
@@ -8042,7 +8069,7 @@ workbench model =
 
                         Mobile.Page widget ->
                             Maybe.withDefault (Html.text "")
-                                (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] [ Html.Lazy.lazy3 screenBody model.folds model.board.hosted found ])
+                                (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] [ Html.Lazy.lazy3 screenBody model.local model.board.hosted found ])
                                     (List.head (List.filter (\found -> widgetIdToString found == widget) (List.map .id pages ++ List.map .id cards)))
                                 )
 
@@ -8359,7 +8386,7 @@ workbench model =
                                     ]
 
                                 ( _, Just page ) ->
-                                    [ Widget.surface (widgetIdToString page.id), Html.Lazy.lazy3 screenBody model.folds model.board.hosted page.id ]
+                                    [ Widget.surface (widgetIdToString page.id), Html.Lazy.lazy3 screenBody model.local model.board.hosted page.id ]
 
                                 _ ->
                                     []
@@ -8420,7 +8447,7 @@ gallery model cards =
                     (List.map
                         (\hosted ->
                             Html.Lazy.lazy4 card
-                                model.folds
+                                model.local
                                 (if List.member Protocol.Embeds hosted.parts then
                                     model.board.hosted
 
@@ -8441,8 +8468,8 @@ gallery model cards =
             ]
 
 
-card : Dict String Widget.Fold -> Dict String Hosted -> Sight -> Hosted -> Html Msg
-card folds all sight hosted =
+card : Widget.Local -> Dict String Hosted -> Sight -> Hosted -> Html Msg
+card local all sight hosted =
     let
         key =
             property "key" (Encode.string (Protocol.widgetIdToString hosted.id))
@@ -8464,7 +8491,7 @@ card folds all sight hosted =
                 ( Seen, _, _ ) ->
                     let
                         ( named, widget ) =
-                            case Widget.peek (drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted) of
+                            case Widget.peek (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted) of
                                 Stack Column ((Label label) :: rest) ->
                                     ( label, Stack Column rest )
 
@@ -8516,18 +8543,23 @@ wired drawing scope hosted tree =
     Wired (wiring drawing scope hosted) [] tree
 
 
-screenBody : Dict String Widget.Fold -> Dict String Hosted -> WidgetId -> Html Msg
-screenBody folds all widget =
+screenBody : Widget.Local -> Dict String Hosted -> WidgetId -> Html Msg
+screenBody local all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page Widget.Roomy (drawn { folds = folds, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page Widget.Roomy (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
 
-{-| What every widget tree is drawn with: the person's folds, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, and the hooks of its density.
+typedOut : Typing.Sent -> Cmd Msg
+typedOut sent =
+    send (Protocol.WidgetEvent { widget = Protocol.WidgetId sent.widget, path = Encode.list identity sent.path, text = Just sent.text })
+
+
+{-| What every widget tree is drawn with: the person's folds and typed texts, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, and the hooks of its density.
 -}
 type alias Drawing =
-    { folds : Dict String Widget.Fold, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg }
+    { local : Widget.Local, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg }
 
 
 wiring : Drawing -> String -> Hosted -> Widget.Wiring Msg
@@ -8535,7 +8567,7 @@ wiring drawing scope hosted =
     { hooks = drawing.hooks
     , widget = widgetIdToString hosted.id
     , scope = scope
-    , folds = drawing.folds
+    , local = drawing.local
     , embeds =
         if List.member Protocol.Embeds hosted.parts then
             drawing.all
@@ -8561,6 +8593,7 @@ hooks density =
     Widget.Hooks
         { press = \widget path -> Interacted (Protocol.WidgetId widget) path Nothing
         , submit = \widget path text -> Interacted (Protocol.WidgetId widget) path (Just text)
+        , typed = TypedInto
         , fold = Folded
         , embedded =
             \via site name ->
@@ -8589,7 +8622,7 @@ hooks density =
                                 Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
 
                             else
-                                Widget.compact (drawn { folds = via.folds, all = via.embeds, compositor = via.compositor, hooks = via.hooks } (site ++ "~" ++ name) embedded)
+                                Widget.compact (drawn { local = via.local, all = via.embeds, compositor = via.compositor, hooks = via.hooks } (site ++ "~" ++ name) embedded)
                         )
                         (Dict.get name via.embeds)
                     )
