@@ -190,6 +190,19 @@ app.ports.browser.subscribe(async (order) => {
       (field.shadowRoot?.querySelector("input") ?? field).focus();
     };
     apply(0);
+  } else if (order.action === "caret-end") {
+    // A field opened on words of its own (the palette on a prefix): the caret after them, once they are drawn.
+    const apply = (tries) => {
+      const host = document.getElementById(order.id);
+      const input = host?.shadowRoot?.querySelector("input") ?? host;
+      if (!input || input.value !== order.value) {
+        if (tries < 60) requestAnimationFrame(() => apply(tries + 1));
+        return;
+      }
+      input.focus();
+      input.setSelectionRange?.(input.value.length, input.value.length);
+    };
+    apply(0);
   } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
     location.assign(order.url);
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {

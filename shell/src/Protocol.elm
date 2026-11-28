@@ -1345,6 +1345,7 @@ workspacePlaceDecoder =
 type WorkspaceSurface
     = Widget
     | Layer
+    | Arrangement
 
 workspaceSurfaceDecoder : Decode.Decoder WorkspaceSurface
 workspaceSurfaceDecoder =
@@ -1358,8 +1359,212 @@ workspaceSurfaceDecoder =
                     "layer" ->
                         Decode.succeed Layer
 
+                    "arrangement" ->
+                        Decode.succeed Arrangement
+
                     _ ->
                         Decode.fail ("unknown workspace_surface " ++ tag)
+            )
+
+type FollowTarget
+    = ToGoal
+    | ToAgent { agent : AgentId }
+    | HandedOff { from : AgentId, model : Maybe String }
+
+followTargetDecoder : Decode.Decoder FollowTarget
+followTargetDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "goal" ->
+                        Decode.succeed ToGoal
+
+                    "agent" ->
+                        Decode.map
+                            (\agent -> ToAgent { agent = agent })
+                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+
+                    "handoff" ->
+                        Decode.map2
+                            (\from model -> HandedOff { from = from, model = model })
+                            (Decode.field "from" (Decode.map AgentId Decode.string))
+                            (Decode.field "model" (Decode.nullable Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown follow_target " ++ tag)
+            )
+
+type SessionSetting
+    = UsesModel { model : Maybe String }
+    | SpendsUpTo { budget : Int }
+    | RunsFreely { commands : List String, tools : List String }
+    | LandsIn { place : WorkspacePlace }
+
+sessionSettingDecoder : Decode.Decoder SessionSetting
+sessionSettingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "model" ->
+                        Decode.map
+                            (\model -> UsesModel { model = model })
+                            (Decode.field "model" (Decode.nullable Decode.string))
+
+                    "budget" ->
+                        Decode.map
+                            (\budget -> SpendsUpTo { budget = budget })
+                            (Decode.field "budget" Decode.int)
+
+                    "autonomy" ->
+                        Decode.map2
+                            (\commands tools -> RunsFreely { commands = commands, tools = tools })
+                            (Decode.field "commands" (Decode.list Decode.string))
+                            (Decode.field "tools" (Decode.list Decode.string))
+
+                    "place" ->
+                        Decode.map
+                            (\place -> LandsIn { place = place })
+                            (Decode.field "place" workspacePlaceDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown session_setting " ++ tag)
+            )
+
+type SessionRef
+    = GoalSession { goal : GoalId }
+    | ThreadSession { conversation : ConversationId }
+
+sessionRefDecoder : Decode.Decoder SessionRef
+sessionRefDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "goal" ->
+                        Decode.map
+                            (\goal -> GoalSession { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "thread" ->
+                        Decode.map
+                            (\conversation -> ThreadSession { conversation = conversation })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown session_ref " ++ tag)
+            )
+
+type SessionPin
+    = PinnedSession
+    | UnpinnedSession
+
+sessionPinDecoder : Decode.Decoder SessionPin
+sessionPinDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "pinned" ->
+                        Decode.succeed PinnedSession
+
+                    "unpinned" ->
+                        Decode.succeed UnpinnedSession
+
+                    _ ->
+                        Decode.fail ("unknown session_pin " ++ tag)
+            )
+
+type DockSide
+    = LeftDock
+    | RightDock
+    | BottomDock
+    | CodeDock
+
+dockSideDecoder : Decode.Decoder DockSide
+dockSideDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "left" ->
+                        Decode.succeed LeftDock
+
+                    "right" ->
+                        Decode.succeed RightDock
+
+                    "bottom" ->
+                        Decode.succeed BottomDock
+
+                    "code" ->
+                        Decode.succeed CodeDock
+
+                    _ ->
+                        Decode.fail ("unknown dock_side " ++ tag)
+            )
+
+type ArrangementOp
+    = PlaceView { view : String, dock : DockSide, layout : Maybe String }
+    | ShowDock { dock : DockSide, layout : Maybe String }
+    | HideDock { dock : DockSide, layout : Maybe String }
+    | SwitchLayout { layout : String }
+    | SaveLayout { name : String, from : Maybe String }
+    | DeleteLayout { name : String }
+    | ListLayouts
+    | SwitchWorkspace { pack : String }
+
+arrangementOpDecoder : Decode.Decoder ArrangementOp
+arrangementOpDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "place" ->
+                        Decode.map3
+                            (\view dock layout -> PlaceView { view = view, dock = dock, layout = layout })
+                            (Decode.field "view" Decode.string)
+                            (Decode.field "dock" dockSideDecoder)
+                            (Decode.field "layout" (Decode.nullable Decode.string))
+
+                    "show" ->
+                        Decode.map2
+                            (\dock layout -> ShowDock { dock = dock, layout = layout })
+                            (Decode.field "dock" dockSideDecoder)
+                            (Decode.field "layout" (Decode.nullable Decode.string))
+
+                    "hide" ->
+                        Decode.map2
+                            (\dock layout -> HideDock { dock = dock, layout = layout })
+                            (Decode.field "dock" dockSideDecoder)
+                            (Decode.field "layout" (Decode.nullable Decode.string))
+
+                    "switch" ->
+                        Decode.map
+                            (\layout -> SwitchLayout { layout = layout })
+                            (Decode.field "layout" Decode.string)
+
+                    "save" ->
+                        Decode.map2
+                            (\name from -> SaveLayout { name = name, from = from })
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "from" (Decode.nullable Decode.string))
+
+                    "delete" ->
+                        Decode.map
+                            (\name -> DeleteLayout { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "list" ->
+                        Decode.succeed ListLayouts
+
+                    "workspace" ->
+                        Decode.map
+                            (\pack -> SwitchWorkspace { pack = pack })
+                            (Decode.field "pack" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown arrangement_op " ++ tag)
             )
 
 type GoalTarget
@@ -1478,6 +1683,10 @@ type Problem
     | GoalNotSpent { goal : GoalId }
     | BudgetBelowSpent { goal : GoalId, spent : Int, budget : Int }
     | AgentNotRunning { agent : AgentId }
+    | NothingToRewind { goal : GoalId }
+    | NothingToUndo { goal : GoalId }
+    | SettingRefused { goal : GoalId, report : String }
+    | AgentNotFound { agent : AgentId }
     | ConversationNotFound { conversation : ConversationId }
     | ConversationGone { conversation : ConversationId }
     | TurnNotFound { conversation : ConversationId, turn : String }
@@ -1851,6 +2060,27 @@ problemDecoder =
                     "agent_not_running" ->
                         Decode.map
                             (\agent -> AgentNotRunning { agent = agent })
+                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+
+                    "nothing_to_rewind" ->
+                        Decode.map
+                            (\goal -> NothingToRewind { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "nothing_to_undo" ->
+                        Decode.map
+                            (\goal -> NothingToUndo { goal = goal })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+
+                    "setting_refused" ->
+                        Decode.map2
+                            (\goal report -> SettingRefused { goal = goal, report = report })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            (Decode.field "report" Decode.string)
+
+                    "agent_not_found" ->
+                        Decode.map
+                            (\agent -> AgentNotFound { agent = agent })
                             (Decode.field "agent" (Decode.map AgentId Decode.string))
 
                     "conversation_not_found" ->
@@ -3774,6 +4004,15 @@ type Body
     | MemberDeparted { person : String, by : String }
     | GithubConnected { person : String, login : String }
     | DesignShot { shot : ShotId, agent : Maybe AgentId, target : DesignTarget, width : Int, height : Int, label : String }
+    | GoalFollowed { goal : GoalId, turn : Int, text : String, target : FollowTarget }
+    | GoalRewound { goal : GoalId, turn : Int }
+    | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
+    | SessionUndone { goal : GoalId, by : String }
+    | SessionMarked { session : SessionRef, pin : SessionPin }
+    | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String }
+    | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value }
+    | GoalUnarranged { goal : GoalId }
+    | AgentUnresponsive { agent : AgentId, minutes : Int }
     | DesignCritiqued { shot : ShotId, scale : String, findings : List DesignFinding }
     | Unknown String
 
@@ -4301,6 +4540,57 @@ bodyDecoder kind =
                 (Decode.field "width" Decode.int)
                 (Decode.field "height" Decode.int)
                 (Decode.field "label" Decode.string)
+        "goal.followed" ->
+            Decode.map4
+                (\goal turn text target -> GoalFollowed { goal = goal, turn = turn, text = text, target = target })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "turn" Decode.int)
+                (Decode.field "text" Decode.string)
+                (Decode.field "target" followTargetDecoder)
+        "goal.rewound" ->
+            Decode.map2
+                (\goal turn -> GoalRewound { goal = goal, turn = turn })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "turn" Decode.int)
+        "session.set" ->
+            Decode.map3
+                (\goal setting by -> SessionSet { goal = goal, setting = setting, by = by })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "setting" sessionSettingDecoder)
+                (Decode.field "by" Decode.string)
+        "session.undone" ->
+            Decode.map2
+                (\goal by -> SessionUndone { goal = goal, by = by })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "by" Decode.string)
+        "session.marked" ->
+            Decode.map2
+                (\session pin -> SessionMarked { session = session, pin = pin })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "pin" sessionPinDecoder)
+        "widget.made" ->
+            Decode.map4
+                (\goal widget path previous -> WidgetMade { goal = goal, widget = widget, path = path, previous = previous })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "path" Decode.string)
+                (Decode.field "previous" (Decode.nullable Decode.string))
+        "goal.arranged" ->
+            Decode.map4
+                (\goal ops said before -> GoalArranged { goal = goal, ops = ops, said = said, before = before })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "ops" (Decode.list arrangementOpDecoder))
+                (Decode.field "said" Decode.string)
+                (Decode.field "before" Decode.value)
+        "goal.unarranged" ->
+            Decode.map
+                (\goal -> GoalUnarranged { goal = goal })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+        "agent.unresponsive" ->
+            Decode.map2
+                (\agent minutes -> AgentUnresponsive { agent = agent, minutes = minutes })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "minutes" Decode.int)
         "design.critiqued" ->
             Decode.map3
                 (\shot scale findings -> DesignCritiqued { shot = shot, scale = scale, findings = findings })

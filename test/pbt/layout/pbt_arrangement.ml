@@ -322,4 +322,112 @@ let () =
               Layout.Store.arrangement store viewer
               = reference (List.map (fun (device, layout, change) -> Gesture ({ person = owner; device; form = Desktop_form }, layout, [ change ])) commits) viewer)
             viewers);
+          Test.make ~name:"restoring takes the sheets back to how they were before any later changes, a pick made since standing empty"
+        ~count:(Pbt.count 500)
+        Gen.(pair (list_size (int_range 0 12) (pair layout change)) (list_size (int_range 1 12) (pair layout change)))
+        (fun (earlier, later) ->
+          let sheet_changes = List.filter (fun (_, change) -> match change with Protocol.Layout_arranged _ -> false | _ -> true) in
+          let folded sheets changes =
+            List.fold_left
+              (fun sheets (layout, change) -> match Layout.Arrangement.route ~layout change with Sheets edit -> edit sheets | Documents _ -> sheets)
+              sheets changes
+          in
+          let normal sheets =
+            let open Yojson.Safe.Util in
+            List.filter_map
+              (fun sheet ->
+                let kept key keep = `List (List.filter keep (to_list (member key sheet))) in
+                let picks = kept "picks" (fun pick -> member "item" pick <> `String "") in
+                let marks = kept "marks" (fun marks -> to_list (member "files" marks) <> []) in
+                let lists = [ member "sizes" sheet; member "shown" sheet; picks; marks; member "placed" sheet ] in
+                match (List.for_all (fun list -> list = `List []) lists, member "maximized" sheet, member "tiled" sheet, member "start" sheet) with
+                | true, `Null, `Null, `Null -> None
+                | _ -> Some (`Assoc [ ("name", member "name" sheet); ("lists", `List lists); ("maximized", member "maximized" sheet); ("tiled", member "tiled" sheet); ("start", member "start" sheet) ]))
+              (to_list (Layout.Arrangement.sheets_json sheets))
+          in
+          let before = folded Layout.Arrangement.no_sheets (sheet_changes earlier) in
+          let after = folded before (sheet_changes later) in
+          let restored = folded after (List.concat_map (fun (layout, changes) -> List.map (fun change -> (layout, change)) changes) (Layout.Arrangement.restoring ~before ~after)) in
+          normal restored = normal before || Test.fail_reportf "%s\nvs\n%s" (Yojson.Safe.to_string (`List (normal restored))) (Yojson.Safe.to_string (`List (normal before))));
+      Test.make ~name:"the model's arrangement reads back as the operations it wrote, a dock given as a word"
+        ~count:(Pbt.count 500)
+        Gen.(
+          list_size (int_range 1 5)
+            (let side = oneof_list Protocol.[ Left_dock; Right_dock; Bottom_dock; Code_dock ] in
+             let name = oneof_list [ "Code"; "Diff"; "Отладка"; "Review desk" ] in
+             oneof
+               [
+                 map3 (fun view dock layout -> Protocol.Place_view { view; dock; layout }) view side (option name);
+                 map2 (fun dock layout -> Protocol.Show_dock { dock; layout }) side (option name);
+                 map2 (fun dock layout -> Protocol.Hide_dock { dock; layout }) side (option name);
+                 map (fun layout -> Protocol.Switch_layout { layout }) name;
+                 map2 (fun name from -> Protocol.Save_layout { name; from }) name (option name);
+                 map (fun name -> Protocol.Delete_layout { name }) name;
+                 return Protocol.List_layouts;
+                 map (fun pack -> Protocol.Switch_workspace { pack }) (oneof_list [ "classic-ide"; "tiled"; "tiles" ]);
+               ]))
+        (fun ops ->
+          let written =
+            List.map
+              (fun op ->
+                match Protocol.arrangement_op_to_json op with
+                | `Assoc fields ->
+                    `Assoc (List.map (function "tag", tag -> ("op", tag) | "dock", dock -> ("dock", Yojson.Safe.Util.member "tag" dock) | other -> other) fields)
+                | other -> other)
+              ops
+          in
+          let answer = "Done.\n\n```json\n" ^ Yojson.Safe.to_string (`Assoc [ ("say", `String "Done."); ("ops", `List written) ]) ^ "\n```" in
+          match Layout.Arranging.read answer with Ok { ops = read; said } -> read = ops && said = "Done." | Error _ -> false);
+      Test.make ~name:"a saved layout is the person's, shown, and made from the layout it came from; deleting it shows that layout again"
+        ~count:(Pbt.count 300)
+        Gen.(triple (oneof_list [ "Code"; "Diff"; "Agents" ]) (oneof_list [ "Отладка"; "Focus" ]) (list_size (int_range 0 6) (pair layout change)))
+        (fun (shown, name, earlier) ->
+          let earlier = List.filter (fun (layout, change) -> match (layout, change) with "", _ -> false | _, Protocol.Layout_arranged _ -> false | _ -> true) earlier in
+          let folded sheets groups =
+            List.fold_left
+              (fun sheets (layout, changes) ->
+                List.fold_left (fun sheets change -> match Layout.Arrangement.route ~layout change with Sheets edit -> edit sheets | Documents _ -> sheets) sheets changes)
+              sheets groups
+          in
+          let start = folded Layout.Arrangement.no_sheets ((("", [ Protocol.Layout_picked { host = "layout"; item = shown } ])) :: List.map (fun (layout, change) -> (layout, [ change ])) earlier) in
+          let saved = folded start (Layout.Arranging.changes start ~fallback:"Agents" [ Save_layout { name; from = None } ]) in
+          let deleted = folded saved (Layout.Arranging.changes saved ~fallback:"Agents" [ Delete_layout { name } ]) in
+          Layout.Arranging.current saved = Some name
+          && Layout.Arranging.named saved = [ (name, shown) ]
+          && Layout.Arrangement.rebuilt saved ~layout:name = Layout.Arrangement.rebuilt start ~layout:shown
+          && Layout.Arranging.named deleted = []
+          && Layout.Arranging.current deleted = Some shown);
+          Test.make ~name:"a panel named by the catalogue is summoned, dismissed or moved by its name alone, with no model"
+        ~count:(Pbt.count 500)
+        Gen.(
+          let entries = Layout.Summoning.catalogue ~widgets:[ "SentryIssues"; "Snake" ] in
+          quad (oneof_list entries) (oneof_list [ `Show; `Hide; `Move ]) (int_range 0 10) (pair (list_size (int_range 0 2) (oneof_list [ "the"; "please"; "panel" ])) (oneof_list [ "left"; "right"; "bottom"; "справа" ])))
+        (fun ((entry : Layout.Summoning.entry), verb, at, (fillers, side)) ->
+          let name = List.nth entry.names (at mod List.length entry.names) in
+          let said =
+            match verb with
+            | `Show -> String.concat " " ([ "show" ] @ fillers @ [ name ])
+            | `Hide -> String.concat " " ([ "hide" ] @ fillers @ [ name ])
+            | `Move -> String.concat " " ([ "put" ] @ fillers @ [ name; "on"; "the"; side ])
+          in
+          let wanted : Protocol.dock_side = match side with "left" -> Code_dock | "right" | "справа" -> Right_dock | _ -> Bottom_dock in
+          match (verb, Layout.Summoning.read (Layout.Summoning.catalogue ~widgets:[ "SentryIssues"; "Snake" ]) ~last:None said) with
+          | `Show, Some { ops = [ Place_view { view; dock; _ } ]; _ } -> view = entry.view && dock = entry.dock
+          | `Hide, Some { ops = [ Hide_dock { dock; _ } ]; _ } -> dock = entry.dock
+          | `Move, Some { ops = [ Place_view { view; dock; _ } ]; _ } -> view = entry.view && dock = wanted
+          | _, found -> Test.fail_reportf "%s read as %s" said (match found with None -> "nothing" | Some { said; _ } -> said));
+      Test.make ~name:"“hide it” and “put it on the left” name the panel summoned last, and nothing without one; work for agents is never a summoning"
+        ~count:(Pbt.count 300)
+        Gen.(pair (oneof_list [ "explorer"; "terminal"; "widget:Snake"; "test-runs" ]) (oneof_list [ "fix the bug in lib/sql.ml"; "add a test for unique_by"; "show me why the build fails"; "open a pull request for this"; "make a widget that shows the tests" ]))
+        (fun (view, work) ->
+          let entries = Layout.Summoning.catalogue ~widgets:[ "Snake" ] in
+          let dock = (List.find (fun (entry : Layout.Summoning.entry) -> entry.view = view) entries).dock in
+          (match Layout.Summoning.read entries ~last:(Some view) "hide it" with Some { ops = [ Hide_dock { dock = hidden; _ } ]; _ } -> hidden = dock | _ -> false)
+          && (match Layout.Summoning.read entries ~last:(Some view) "put it on the left" with Some { ops = [ Place_view { view = placed; dock = Code_dock; _ } ]; _ } -> placed = view | _ -> false)
+          && Layout.Summoning.read entries ~last:None "hide it" = None
+          && (match Layout.Summoning.read (Layout.Summoning.catalogue ~widgets:[ "SentryIssues" ]) ~last:None "activate the Sentry panel" with
+             | Some { ops = [ Place_view { view = "widget:SentryIssues"; _ } ]; _ } -> true
+             | _ -> false)
+          && Layout.Summoning.read entries ~last:None "show test" = None
+          && Layout.Summoning.read entries ~last:(Some view) work = None);
     ]

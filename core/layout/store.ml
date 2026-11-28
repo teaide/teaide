@@ -23,7 +23,9 @@ type t = {
   path : string;
   mutable held : held;
   mutable since : int;  (** Commits since the snapshot was written. *)
-  changed : (Protocol.person_id * int) Lwt_condition.t;
+  mutable commits : (int * (Protocol.person_id * int)) list;  (** The latest commits, newest first: each one's stamp, person and committer. *)
+  mutable stamp : int;
+  changed : unit Lwt_condition.t;
 }
 
 let folded ~owner held (event : Protocol.event) =
@@ -116,7 +118,7 @@ let open_ log ~session ~owner ~dir =
   in
   let tail = Log.since log snapshot.seq in
   let t =
-    { log; session; owner; path; held = List.fold_left (folded ~owner) snapshot tail; since = List.length tail; changed = Lwt_condition.create () }
+    { log; session; owner; path; held = List.fold_left (folded ~owner) snapshot tail; since = List.length tail; commits = []; stamp = 0; changed = Lwt_condition.create () }
   in
   if tail <> [] then ignore (compact t);
   t
@@ -129,14 +131,23 @@ let commit t viewer ~by ~layout changes =
   t.held <- folded ~owner:t.owner t.held event;
   t.since <- t.since + 1;
   if t.since >= 64 then ignore (compact t);
-  Lwt_condition.broadcast t.changed (viewer.person, by)
+  t.stamp <- t.stamp + 1;
+  t.commits <- (t.stamp, (viewer.person, by)) :: List.filteri (fun index _ -> index < 255) t.commits;
+  Lwt_condition.broadcast t.changed ()
 
 let arrangement t viewer =
   Arrangement.loaded
     (Option.value ~default:Arrangement.no_sheets (Forms.find_opt (viewer.person, viewer.form) t.held.forms))
     (Devices.find_opt (viewer.person, viewer.device) t.held.devices)
 
-let changed t = Lwt_condition.wait t.changed
+let sheets t viewer = Option.value ~default:Arrangement.no_sheets (Forms.find_opt (viewer.person, viewer.form) t.held.forms)
+
+let stamp t = t.stamp
+
+let rec changed t ~since =
+  match List.filter (fun (stamp, _) -> stamp > since) t.commits with
+  | [] -> Lwt.bind (Lwt_condition.wait t.changed) (fun () -> changed t ~since)
+  | newer -> Lwt.return (t.stamp, List.rev_map snd newer)
 
 let host t ~owner hub =
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
@@ -168,7 +179,7 @@ let host t ~owner hub =
   let device = ("string", "The device's id: the viewer id the shell keeps per browser, or a paired device's id.") in
   let form = ("object", "The form of the device: {tag: desktop | tablet | phone}.") in
   Integration.Hub.host hub ~name:"layout" ~title:"Layout" ~category:"TeaIDE"
-    ~changed:(fun () -> Lwt.map ignore (changed t))
+    ~changed:(fun () -> Lwt_condition.wait t.changed)
     [
       tool "arrangement"
         "The owner's arrangement of the workspace pack on one device: per layout, sizes, shown docks and panes, picked views, placed views, the maximized pane, files marked viewed; and the device's open documents."

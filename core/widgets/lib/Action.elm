@@ -67,3 +67,4 @@ type Ref
     | AgentsBoard
     | Gallery
     | Projects
+    | Thread String

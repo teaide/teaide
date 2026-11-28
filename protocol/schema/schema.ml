@@ -337,7 +337,49 @@ let protocol =
             ];
         };
         { name = "workspace_place"; cases = [ case "personal" []; case "shared" [] ] };
-        { name = "workspace_surface"; cases = [ case "widget" []; case "layer" [] ] };
+        { name = "workspace_surface"; cases = [ case "widget" []; case "layer" []; case "arrangement" [] ] };
+        {
+          name = "follow_target";
+          cases =
+            [
+              named "goal" "to_goal" [];
+              named "agent" "to_agent" [ field "agent" (Id "agent") ];
+              named "handoff" "handed_off" [ field "from" (Id "agent"); field "model" (Option String) ];
+            ];
+        };
+        {
+          name = "session_setting";
+          cases =
+            [
+              named "model" "uses_model" [ field "model" (Option String) ];
+              named "budget" "spends_up_to" [ field "budget" Int ];
+              named "autonomy" "runs_freely" [ field "commands" (List String); field "tools" (List String) ];
+              named "place" "lands_in" [ field "place" (Variant "workspace_place") ];
+            ];
+        };
+        {
+          name = "session_ref";
+          cases = [ named "goal" "goal_session" [ field "goal" (Id "goal") ]; named "thread" "thread_session" [ field "conversation" (Id "conversation") ] ];
+        };
+        { name = "session_pin"; cases = [ named "pinned" "pinned_session" []; named "unpinned" "unpinned_session" [] ] };
+        {
+          name = "dock_side";
+          cases = [ named "left" "left_dock" []; named "right" "right_dock" []; named "bottom" "bottom_dock" []; named "code" "code_dock" [] ];
+        };
+        {
+          name = "arrangement_op";
+          cases =
+            [
+              named "place" "place_view" [ field "view" String; field "dock" (Variant "dock_side"); field "layout" (Option String) ];
+              named "show" "show_dock" [ field "dock" (Variant "dock_side"); field "layout" (Option String) ];
+              named "hide" "hide_dock" [ field "dock" (Variant "dock_side"); field "layout" (Option String) ];
+              named "switch" "switch_layout" [ field "layout" String ];
+              named "save" "save_layout" [ field "name" String; field "from" (Option String) ];
+              named "delete" "delete_layout" [ field "name" String ];
+              named "list" "list_layouts" [];
+              named "workspace" "switch_workspace" [ field "pack" String ];
+            ];
+        };
         {
           name = "goal_target";
           cases =
@@ -420,6 +462,10 @@ let protocol =
               case "goal_not_spent" [ field "goal" (Id "goal") ];
               case "budget_below_spent" [ field "goal" (Id "goal"); field "spent" Int; field "budget" Int ];
               case "agent_not_running" [ field "agent" (Id "agent") ];
+              case "nothing_to_rewind" [ field "goal" (Id "goal") ];
+              case "nothing_to_undo" [ field "goal" (Id "goal") ];
+              case "setting_refused" [ field "goal" (Id "goal"); field "report" String ];
+              case "agent_not_found" [ field "agent" (Id "agent") ];
               case "conversation_not_found" [ field "conversation" (Id "conversation") ];
               case "conversation_gone" [ field "conversation" (Id "conversation") ];
               case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
@@ -980,6 +1026,24 @@ let protocol =
               field "label" String;
             ];
         };
+        {
+          kind = "goal.followed";
+          fields = [ field "goal" (Id "goal"); field "turn" Int; field "text" String; field "target" (Variant "follow_target") ];
+        };
+        { kind = "goal.rewound"; fields = [ field "goal" (Id "goal"); field "turn" Int ] };
+        { kind = "session.set"; fields = [ field "goal" (Id "goal"); field "setting" (Variant "session_setting"); field "by" String ] };
+        { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };
+        { kind = "session.marked"; fields = [ field "session" (Variant "session_ref"); field "pin" (Variant "session_pin") ] };
+        {
+          kind = "widget.made";
+          fields = [ field "goal" (Id "goal"); field "widget" (Id "widget"); field "path" String; field "previous" (Option String) ];
+        };
+        {
+          kind = "goal.arranged";
+          fields = [ field "goal" (Id "goal"); field "ops" (List (Variant "arrangement_op")); field "said" String; field "before" Json ];
+        };
+        { kind = "goal.unarranged"; fields = [ field "goal" (Id "goal") ] };
+        { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int ] };
         {
           kind = "design.critiqued";
           fields = [ field "shot" (Id "shot"); field "scale" String; field "findings" (List (Record "design_finding")) ];

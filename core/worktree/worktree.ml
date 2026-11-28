@@ -119,6 +119,8 @@ let resolved ~into t (side : Protocol.side) =
   in
   succeeded ~cwd:into.directory [ "rev-parse"; "HEAD" ]
 
+let rewound t ~before = Lwt_result.map ignore (succeeded ~cwd:t.directory [ "reset"; "-q"; "--hard"; before ^ "^1" ])
+
 let report = function
   | Not_a_repository path -> "not a git repository: " ^ path
   | Git_failed { arguments; code; output } -> Printf.sprintf "git %s exited %d: %s" (String.concat " " arguments) code output

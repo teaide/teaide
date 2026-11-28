@@ -12,6 +12,7 @@ type agent = {
   since : float;  (** When it last started something: spawned, a step, a model turn, a resume. *)
   turns : int;  (** The model turns it took. *)
   reading : string list;  (** The files it read last. *)
+  turn : int;  (** The turn of its goal's session it works in: 0 for the goal itself, then each follow-up. *)
 }
 
 (** Something an agent waits on the human for; a question carries its options. *)
@@ -22,6 +23,15 @@ type waiting = {
   kind : [ `Question of string list | `Review | `Consent | `Conflict ];
 }
 
+(** Who a turn of a session came from: the person's words, or a hand-off the person asked for. *)
+type voice = Person | Handoff
+
+(** One turn of a session: its number, its words, who they came from and when. *)
+type turn = { number : int; said : string; voice : voice; at : float }
+
+(** A line of what the session did besides the person's words, after the turn it came in. *)
+type note = { after : int; line : string; noted : float }
+
 (** A goal as the log tells it: its words, its token budget and branch once agents run it, and how it ended. *)
 type goal = {
   id : string;
@@ -30,7 +40,14 @@ type goal = {
   branch : string;
   ended : string;
   target : string;  (** "workspace" for the person's TeaIDE, "project" for its code, "" until it is known. *)
+  turns : turn list;  (** The session's turns, oldest first: the goal's own words, then each follow-up. *)
+  notes : note list;  (** Oldest first. *)
+  made : string;  (** The widget its maker made last, or "". *)
+  touched : float;  (** When anything of it last happened. *)
 }
+
+(** An Ask thread as the log tells it: its first question, how its newest one stands, and when. *)
+type asking = { thread : string; title : string; standing : string; began : float; last : float }
 
 (** What one agent did: its steps, how it ended, the rules it was given, the files it changed, and what the person
     answered it. *)
@@ -65,6 +82,9 @@ type folded = {
   staged : staged list;
   hosted : hosted list;
   packed : string list;  (** Widgets that belong to a workspace pack. *)
+  threads : asking list;
+  asked_threads : (string * string) list;  (** The thread of each question. *)
+  pinned : Protocol.session_ref list;
 }
 
 let fold events =
@@ -84,16 +104,75 @@ let fold events =
        else folded.hosted @ [ { name; built = `Building; shape = `Card } ])
       |> List.map (fun (h : hosted) -> if h.name = name then change h else h)
     in
+    let folded =
+      let goal_of =
+        match event.body with
+        | Goal_created { goal; _ } | Goal_launched { goal; _ } | Goal_ended { goal; _ } | Goal_followed { goal; _ } | Goal_rewound { goal; _ }
+        | Goal_budget_raised { goal; _ } | Widget_made { goal; _ } | Diff_merged { goal; _ } | Goal_arranged { goal; _ } ->
+            Some goal
+        | Agent_spawned { goal; _ } -> Some goal
+        | Agent_step { agent = Agent_id key; _ } | Agent_finished { agent = Agent_id key; _ } | Budget_tick { agent = Agent_id key; _ } | Decision_asked { agent = Agent_id key; _ } ->
+            Option.map (fun (a : agent) -> Protocol.Goal_id a.goal) (List.find_opt (fun (a : agent) -> a.id = key) folded.agents)
+        | _ -> None
+      in
+      Option.fold ~none:folded
+        ~some:(fun (Protocol.Goal_id id) -> { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with touched = event.ts } else g) folded.goals })
+        goal_of
+    in
+    let latest_turn id = Option.fold ~none:0 ~some:(fun (g : goal) -> List.fold_left (fun _ (turn : turn) -> turn.number) 0 g.turns) (List.find_opt (fun (g : goal) -> g.id = id) folded.goals) in
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
-        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = "" } ] }
+        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; touched = event.ts } ] }
+    | Goal_followed { goal = Goal_id id; turn; text; target } ->
+        let voice = match target with Handed_off _ -> Handoff | To_goal | To_agent _ -> Person in
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
+    | Goal_rewound { goal = Goal_id id; turn } ->
+        let dropped = List.filter_map (fun (a : agent) -> if a.goal = id && a.turn = turn then Some a.id else None) folded.agents in
+        let gone key = List.mem key dropped in
+        {
+          folded with
+          goals =
+            List.map
+              (fun (g : goal) -> if g.id = id then { g with turns = List.filter (fun (kept : turn) -> kept.number <> turn) g.turns } else g)
+              folded.goals;
+          agents = List.filter (fun (a : agent) -> not (gone a.id)) folded.agents;
+          waiting = List.filter (fun (w : waiting) -> not (gone w.agent)) folded.waiting;
+          trails = List.filter (fun (t : trail) -> not (gone t.agent)) folded.trails;
+          staged = List.filter (fun (d : staged) -> not (gone d.author)) folded.staged;
+        }
+    | Widget_made { goal = Goal_id id; widget = Widget_id name; _ } ->
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with made = name } else g) folded.goals }
+    | Session_marked { session; pin = Pinned_session } -> { folded with pinned = session :: List.filter (fun known -> known <> session) folded.pinned }
+    | Session_marked { session; pin = Unpinned_session } -> { folded with pinned = List.filter (fun known -> known <> session) folded.pinned }
+    | Question_asked { question = Question_id key; text; conversation; _ } ->
+        let thread = Option.fold ~none:key ~some:(fun (Protocol.Conversation_id id) -> id) conversation in
+        {
+          folded with
+          threads =
+            (match List.exists (fun (a : asking) -> a.thread = thread) folded.threads with
+            | true -> List.map (fun (a : asking) -> if a.thread = thread then { a with standing = "running"; last = event.ts } else a) folded.threads
+            | false -> folded.threads @ [ { thread; title = text; standing = "running"; began = event.ts; last = event.ts } ]);
+          asked_threads = (key, thread) :: folded.asked_threads;
+        }
+    | Question_answered { question = Question_id key; _ } | Question_failed { question = Question_id key; _ } ->
+        let standing = match event.body with Question_answered _ -> "done" | _ -> "failed" in
+        Option.fold ~none:folded
+          ~some:(fun thread -> { folded with threads = List.map (fun (a : asking) -> if a.thread = thread then { a with standing; last = event.ts } else a) folded.threads })
+          (List.assoc_opt key folded.asked_threads)
     | Goal_routed { goal = Goal_id id; target; _ } ->
         let target = match target with Workspace _ -> "workspace" | Project -> "project" in
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with target } else g) folded.goals }
     | Goal_launched { goal = Goal_id id; budget; branch; _ } ->
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; branch } else g) folded.goals }
     | Goal_budget_raised { goal = Goal_id id; budget; _ } ->
-        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; ended = "" } else g) folded.goals }
+        let line = Printf.sprintf "Budget raised to %s · continued" (match budget >= 1_000_000 with true -> Printf.sprintf "%gM" (float_of_int budget /. 1e6) | false -> Printf.sprintf "%dk" (budget / 1000)) in
+        {
+          folded with
+          goals =
+            List.map
+              (fun (g : goal) -> if g.id = id then { g with budget; ended = ""; notes = g.notes @ [ { after = latest_turn id; line; noted = event.ts } ] } else g)
+              folded.goals;
+        }
     | Agent_resumed { agent = Agent_id key as id; _ } ->
         let steps = Option.fold ~none:[] ~some:(fun (t : trail) -> t.steps) (List.find_opt (fun (t : trail) -> t.agent = key) folded.trails) in
         agent id (fun a ->
@@ -116,7 +195,10 @@ let fold events =
     | Agent_spawned { agent = Agent_id id; goal = Goal_id goal; task; parent; title } ->
         let parent = Option.fold ~none:"" ~some:(fun (Protocol.Agent_id parent) -> parent) parent in
         let title = Option.value ~default:(Plan.Task.title_of task) title in
-        { folded with agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0; since = event.ts; turns = 0; reading = [] } ] }
+        {
+          folded with
+          agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0; since = event.ts; turns = 0; reading = []; turn = latest_turn goal } ];
+        }
     | Agent_step { agent = Agent_id key as id; step; description } ->
         let working = agent id (fun a -> { a with phase = Working { step; doing = description }; since = event.ts; reading = [] }) in
         { working with trails = traced key (fun t -> { t with steps = description :: t.steps }) working.trails }
@@ -180,8 +262,8 @@ let fold events =
         }
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
     | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
-    | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_asked _ | Question_step _
-    | Question_answered _ | Question_failed _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
+    | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_step _
+    | Session_set _ | Session_undone _ | Goal_arranged _ | Goal_unarranged _ | Agent_unresponsive _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _
     | Review_ruled _ | Review_stood _ | Goal_asked _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _
@@ -189,7 +271,7 @@ let fold events =
         folded
   in
   List.fold_left settle
-    { goals = []; authors = []; agents = []; waiting = []; trails = []; asked = []; staged = []; hosted = []; packed = [] }
+    { goals = []; authors = []; agents = []; waiting = []; trails = []; asked = []; staged = []; hosted = []; packed = []; threads = []; pinned = []; asked_threads = [] }
     events
 
 let sources events =
@@ -223,6 +305,7 @@ let sources events =
             ("since", `Float a.since);
             ("turns", `Int a.turns);
             ("reading", strings a.reading);
+            ("turn", `Int a.turn);
           ])
       folded.agents
   in
@@ -251,11 +334,25 @@ let sources events =
     ( "goals",
       `List
         (List.map
-           (fun ({ id = goal; text; budget; branch; ended; target } : goal) ->
+           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; _ } : goal) ->
              `Assoc
                [
                  ("id", `String goal);
                  ("text", `String text);
+                 ( "turns",
+                   `List
+                     (List.map
+                        (fun (turn : turn) ->
+                          `Assoc
+                            [
+                              ("number", `Int turn.number);
+                              ("text", `String turn.said);
+                              ("voice", `String (match turn.voice with Person -> "person" | Handoff -> "handoff"));
+                              ("at", `Float turn.at);
+                            ])
+                        turns) );
+                 ("notes", `List (List.map (fun (note : note) -> `Assoc [ ("after", `Int note.after); ("text", `String note.line); ("at", `Float note.noted) ]) notes));
+                 ("made", `String made);
                  ("budget", `Int budget);
                  ("branch", `String branch);
                  ("ended", `String ended);
@@ -348,4 +445,54 @@ let sources events =
                ])
            folded.trails) );
     ("pulls", `List (List.map Inbox.Queue.row (Inbox.Queue.items (Inbox.Queue.of_events events))));
+    ( "sessions",
+      let pinned session = List.mem session folded.pinned in
+      let goal_row (g : goal) =
+        let mine = List.filter (fun (a : agent) -> a.goal = g.id) folded.agents in
+        let standing =
+          match (g.ended, List.exists (fun (a : agent) -> waits a.id) mine) with
+          | "", true -> "needs-you"
+          | "", false -> "running"
+          | ("done" | "no-work"), _ -> "done"
+          | "failed", _ -> "failed"
+          | _, _ -> "stopped"
+        in
+        ( (pinned (Protocol.Goal_session { goal = Goal_id g.id }), g.touched),
+          `Assoc
+            [
+              ("kind", `String "goal");
+              ("id", `String g.id);
+              ("title", `String g.text);
+              ("standing", `String standing);
+              ("ended", `String g.ended);
+              ("target", `String g.target);
+              ("turns", `Int (List.length g.turns));
+              ("pinned", `Bool (pinned (Protocol.Goal_session { goal = Goal_id g.id })));
+              ("since", `Float g.touched);
+            ] )
+      in
+      let thread_row (a : asking) =
+        ( (pinned (Protocol.Thread_session { conversation = Conversation_id a.thread }), a.last),
+          `Assoc
+            [
+              ("kind", `String "thread");
+              ("id", `String a.thread);
+              ("title", `String a.title);
+              ("standing", `String a.standing);
+              ("ended", `String "");
+              ("target", `String "");
+              ("turns", `Int 0);
+              ("pinned", `Bool (pinned (Protocol.Thread_session { conversation = Conversation_id a.thread })));
+              ("since", `Float a.last);
+            ] )
+      in
+      `List
+        (List.map snd
+           (List.stable_sort
+              (fun ((first_pinned, first_since), _) ((second_pinned, second_since), _) ->
+                match (first_pinned, second_pinned) with
+                | true, false -> -1
+                | false, true -> 1
+                | true, true | false, false -> Float.compare second_since first_since)
+              (List.map goal_row folded.goals @ List.map thread_row folded.threads))) );
   ]

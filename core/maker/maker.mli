@@ -12,12 +12,16 @@ type progress =
   | Wrote of { attempt : int; widget : Protocol.widget_id }
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
 
+(** What the model starts from: nothing, or a widget it changes in place, with its whole source. *)
+type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
+
 val made :
   Log.t ->
   project:string ->
   skills:Skills.Catalog.roots ->
   folder:string ->
   on:(progress -> unit Lwt.t) ->
+  basis:basis ->
   Model.t ->
   string ->
   (made, Protocol.problem) result Lwt.t

@@ -64,7 +64,7 @@ let cli =
       map3 (fun item scope output -> Node.Cli.Logs { item; scope; output }) item scope output;
       map3
         (fun recipient text scope -> Node.Cli.Send { recipient; text; scope })
-        (oneof [ map (fun id -> Node.Cli.To_question id) (id "q"); map (fun id -> Node.Cli.To_agent id) (id "a") ])
+        (oneof [ map (fun id -> Node.Cli.To_question id) (id "q"); map (fun id -> Node.Cli.To_agent id) (id "a"); map (fun id -> Node.Cli.To_goal id) (id "g") ])
         text scope;
       map (fun (goal, scope, timeout, output) -> Node.Cli.Wait { goal; scope; timeout; output }) (quad (id "g") scope seconds output);
       map2 (fun item scope -> Node.Cli.Stop { item; scope }) item scope;
@@ -72,6 +72,8 @@ let cli =
       map (fun (worktree, branch, scope, output) -> Node.Cli.Threads { worktree; branch; scope; output }) (quad (option text) (option text) scope output);
       map3 (fun thread scope output -> Node.Cli.Thread { thread; scope; output }) text scope output;
       map2 (fun scope output -> Node.Cli.Usage { scope; output }) scope output;
+      map3 (fun query scope output -> Node.Cli.Sessions { query; scope; output }) (option text) scope output;
+      map2 (fun goal scope -> Node.Cli.Rewind { goal; scope }) (id "g") scope;
       map2 (fun remote output -> Option.fold ~none:Node.Cli.Help ~some:(fun remote -> Node.Cli.Remote { remote; output }) remote) remote output;
       map (fun output -> Node.Cli.Hosts output) output;
       map (fun host -> Node.Cli.Disconnect { host }) text;
@@ -426,7 +428,9 @@ let () =
               [ "wait"; "a3" ];
               [ "ls"; "--bogus" ];
               [ "ls"; "extra" ];
-              [ "send"; "g1"; "hi" ];
+              [ "send"; "x1"; "hi" ];
+              [ "rewind"; "a3" ];
+              [ "sessions"; "extra" ];
               [ "remote"; "-oProxyCommand=evil" ];
               [ "remote"; "box"; "--env"; "1X=2" ];
               [ "daemon"; "frobnicate" ];

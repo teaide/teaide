@@ -11,7 +11,9 @@ type progress =
   | Wrote of { attempt : int; widget : Protocol.widget_id }
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
 
-let made log ~project ~skills ~folder ~on model wish =
+type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
+
+let made log ~project ~skills ~folder ~on ~basis model wish =
   let patience = 30 in
   let system =
     String.concat "\n"
@@ -23,6 +25,10 @@ let made log ~project ~skills ~folder ~on model wish =
         "When none of the integrations below gives the data the person asks for, write no module: answer with one line `Needs: <the integration and what it must read>`, such as `Needs: a SQLite integration that lists the tables of a database file`.";
         "Start from the Auto module: first a widget that runs, such as `main = Auto.tool \"Title\" [ ... ] Jira.searchJiraIssuesUsingJqlFeed`, then customise only what the person asked for, reusing `Auto.view` for the parts you do not draw yourself.";
         "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design skill below (density, the colour budget, every state with its copy, readable in a 17 rem dock).";
+        (match basis with
+        | New_widget -> ""
+        | Changing { widget = Widget_id name; _ } ->
+            "This time you change a widget that exists, " ^ name ^ ": keep its module name, keep what the person did not ask to change, and send the whole module back.");
         "";
         Skills.Catalog.inlined ~cap:16_384 (Option.to_list (Skills.Catalog.find (Skills.Catalog.discover skills) "carbon-design"));
         "";
@@ -102,11 +108,13 @@ let made log ~project ~skills ~folder ~on model wish =
               let* () = on (Answered { attempt = number; input = reply.usage.input + reply.usage.cached + reply.usage.written; output = reply.usage.output }) in
               let source = code answer in
               let again note = history @ [ { Llm.role = Assistant; text = answer }; { Llm.role = User; text = note } ] in
-              match (named source, needed answer) with
-              | None, Some integration -> Lwt.return_ok (Needs integration)
-              | None, None when number < 3 -> attempt (number + 1) (again "It has no line `module Name exposing (main)`. Send the whole module.")
-              | None, None -> Lwt.return_error (Protocol.Model_sent_no_module { attempts = number })
-              | Some name, _ ->
+              match (named source, needed answer, basis) with
+              | Some name, _, Changing { widget = Widget_id kept; _ } when name <> kept && number < 3 ->
+                  attempt (number + 1) (again ("Keep the module name " ^ kept ^ ": this changes " ^ kept ^ " in place. Send the whole module again."))
+              | None, Some integration, _ -> Lwt.return_ok (Needs integration)
+              | None, None, _ when number < 3 -> attempt (number + 1) (again "It has no line `module Name exposing (main)`. Send the whole module.")
+              | None, None, _ -> Lwt.return_error (Protocol.Model_sent_no_module { attempts = number })
+              | Some name, _, _ ->
                   let widget = Protocol.Widget_id name and seen = Log.last log in
                   (match Sys.file_exists folder with
                   | true -> ()
@@ -121,7 +129,17 @@ let made log ~project ~skills ~folder ~on model wish =
                                 attempt (number + 1) (again ("The core answered:\n" ^ explained failure ^ "\n\nFix it and send the whole module.")))
                         | Breaks failure -> Lwt.return_error (Protocol.Widget_build_failed { widget; attempts = number; failure }))))))
   in
-  attempt 1 [ { Llm.role = User; text = "The person asks: " ^ wish } ]
+  attempt 1
+    [
+      {
+        Llm.role = User;
+        text =
+          (match basis with
+          | New_widget -> "The person asks: " ^ wish
+          | Changing { widget = Widget_id name; source } ->
+              "The person asks you to change the widget " ^ name ^ ": " ^ wish ^ "\n\nIts whole source now:\n\n```elm\n" ^ source ^ "\n```");
+      };
+    ]
 
 let ask log ~project ~skills ~reply wish =
   let info info = reply (Protocol.Info { info }) in
@@ -131,7 +149,7 @@ let ask log ~project ~skills ~reply wish =
       let attempts = ref 1 in
       Lwt.bind (info (Widget_requested { model = Model.name model })) (fun () ->
           Lwt.bind
-            (made log ~project ~skills ~folder:(Filename.concat project "widgets")
+            (made log ~project ~skills ~folder:(Filename.concat project "widgets") ~basis:New_widget
                ~on:(function
                  | Broke { attempt; widget; _ } -> info (Widget_retrying { widget; attempt = attempt + 1 })
                  | Asked { attempt } ->

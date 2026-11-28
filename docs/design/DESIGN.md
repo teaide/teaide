@@ -379,6 +379,72 @@ With the code panel open the column stays centred in what the canvas has left, 4
 at least; with a document open the canvas is about the column's width, so the column fills it. The canvas never shows a
 dead band beside a pane.
 
+### Chats
+
+Every goal is a chat to go on with (`core/sessions`, the events `goal.followed`, `goal.rewound`, `session.set`,
+`session.undone`, `session.marked`, `widget.made`), in the model people know from Claude, ChatGPT and Cursor:
+
+- **The rail** (only where the canvas is 75 rem wide or more, in the band left of the column from the canvas's left
+  edge, 18 rem at most, a hairline at its right; its list stays in view while the conversation scrolls, and never
+  stretches): "Chats" as its header, **New chat** (a primary `sm` button with its glyph, ⌘N in its tooltip), the search
+  field, then the chats newest first, pinned ones under Pinned: two-line rows at 40 px (the state's glyph, the title,
+  the state as a word, how long ago in `label-01` at the right), every text 16 px in, the chat shown picked with the
+  accent edge. A click shows the chat and continues it; an Ask thread opens.
+- **New chat** (the rail's button, the composer's quiet link, ⌘N) shows an empty chat: nothing picked, "New chat" and
+  one line of what happens, the composer's placeholder "A new chat: one change, in a sentence…". The empty start
+  works the same.
+- **The header**: the chat's title (`heading-03`) with Settings, Pin, Rewind (only once it ended and has a reply) and
+  Stop at its right edge; under it, on one line, the state tag, the branch of a project chat and the agent count in
+  `$text-secondary`, and a compact budget meter (16 rem at most) ending on the right edge. 8 px between them at every
+  window height.
+- **The transcript**, in reading order: the person's words as their turn ("You · 5 min ago", then the words in
+  `body-01`, newlines kept); each turn the system takes as one block under a quiet label of who took it (Widget maker,
+  Agents · 3, TeaIDE), its agents as rows with the picked one's thread under it, and what waits for the person (a
+  question, a consent, a change to review, a conflict) inline in that block with its buttons, never only as a tag. What
+  the chat did besides the person's words is one quiet line in `$text-helper` ("Handed off to a new agent", "Budget
+  raised to 1.5M · continued").
+- **The composer** replies in the chat shown: "Reply in “<title>”…". The person's words follow the chat's target,
+  place, branch and worktree after any ending: a widget's maker changes the same file in place; a project chat gets one
+  new agent that goes on from the planner on its branch; `@title` (or `@a7`) first sends them to one agent. Words that
+  ask for another kind of work than the chat's (by the router's target) start nothing at once: one quiet question over
+  the composer, "This asks for something new. Start a new chat for it?", with Keep it here and Start a new chat.
+- **Rewind** asks in a small danger modal naming the words it takes back, then drops that turn's merges from the branch,
+  puts a changed widget back as it was, and takes the turn out of the transcript. An ended agent offers "Hand off to a
+  new agent".
+- **The settings popover** (20 rem, Carbon's floating shadow, under its button on the right edge): Model (the
+  project's own or one of `.teaide/agents.json` `models`), the budget of each turn, Tests and Builds that run without
+  asking with the full list under them, where a workspace chat's work lands, and "Undo the change to …". Defaults come
+  from `.teaide/agents.json` with the person's own `agents.json` over it. Plain words change the same settings ("raise
+  the budget to 2M", "use a cheaper model", "let it run tests without asking"); every change is journaled and undoable,
+  and one that lets more run without asking first asks one plain question in the transcript.
+- **CLI**: `teaide send g3 "…"` (and `a7`), `teaide sessions [--query Q]`, `teaide rewind g3`.
+
+### TeaIDE by words
+
+Asks about TeaIDE itself are chats of their own whose turns change the person's arrangement at once (`Route` names
+them, `core/layout/summoning.ml` and `arranging.ml` read them, the events `goal.arranged` and `goal.unarranged`):
+
+- **By name, with no model**: "show the terminal", "open source control", "activate the Sentry panel", "hide it", "put it
+  on the left" resolve against the catalogue (the pack's views and the person's widgets, English and Russian names) and
+  apply in the same instant; anything else is one fast model turn that answers typed operations (place, show, hide,
+  switch, save, delete, list, workspace).
+- **Applied as arrangement changes** (`arrangement.committed`, pushed to every device of the person; nothing is missed
+  when two commits land together), with **Undo** in the chat's block, which puts the touched sheets back.
+- **Named layouts** are the person's own: "save the current layout as Отладка" or "make a layout for review…" makes one
+  from the layout shown and shows it; it is in the Layouts menu and the palette (⇧⌘L opens it on "Switch to your
+  layout"); "delete the Отладка layout" removes it.
+- **A made widget** offers Open, Place in sidebar and Pin to Agents.
+- **A new chat's empty composer**, while it has the focus, offers four quiet examples above it: Show the terminal, Move the
+  explorer right, Make a layout for review, Switch to Live tiles; a press puts the words in the field.
+- **The composer completes a panel's name**: after a verb (show, open, hide, close, покажи, открой, спрячь…) it offers
+  up to five panels of the catalogue whose name starts with what follows ("show t" offers Terminal, Tests, Timeline); a
+  press completes the words and leaves the caret after them. ⇧⌘L opens the palette on "Switch to your layout", the
+  caret after it, except in the editor, where it selects every occurrence.
+- **Motion**: a dock that opens fades in over 150 ms on Carbon's entrance curve, opacity only, so nothing moves under
+  the pointer; none with reduced motion.
+- **An agent's question** waits inline in its turn of the chat; outside Agents its corner notification names the agent
+  and opens that chat.
+
 ### Keyboard map
 
 The map is discoverable three ways: the header's switch and buttons name their keys, one quiet line under the canvas
@@ -440,10 +506,12 @@ blocks of a column on one left edge within 1 px, no word broken across lines) an
 
 ### Moving people to it
 
-A person whose Classic IDE arrangement remembers another layout is moved to Agents once, at the first load in a
-project after the upgrade, and told so once in one low-contrast inline notification at the top of the canvas, never
+A person whose Classic IDE arrangement remembers another of the pack's layouts is moved to Agents once on each
+device, at that device's first load in a project after the upgrade (a new browser of the same person inherits the
+person's layout and is moved like the first one), and told so once in one low-contrast inline notification at the top of the canvas, never
 over the composer ("TeaIDE now starts on Agents", the old layout named as still in the Layout menu) with **Back to
 <layout>** and **Keep Agents**, on the conversation's text edges; it goes by itself after 10 s or with the first goal
-sent. The choice is the arrangement's
-`agent-first` pick (`moved:`, `kept:`, `seen:`), journaled as `arrangement.committed` like every pick; a fresh
-arrangement is marked `seen:` at its first load, so a layout picked later is never moved.
+sent. Each device's move is the pick
+`agent-first/<device>` (`moved:`, `seen:`), and Back to, or any other layout the person switches to themselves, is the
+person's `agent-first` pick `kept:`, which stops the move on every device; all are journaled as `arrangement.committed` like every pick. A device is marked `seen:` at its first load
+whatever it shows, so a layout picked on it later is never moved, and the person's own layouts never are.

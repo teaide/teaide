@@ -8,8 +8,10 @@ type cue =
   | Planning of { goal : string }  (** The planner of a goal. *)
   | Doing of { goal : string; part : string; round : int }  (** One part of a goal, after [round] returns. *)
   | Asking of { question : string }  (** A read-only question about the project. *)
+  | Arranging of { words : string }  (** A change of the person's arrangement of TeaIDE, in their words. *)
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
 val name : t -> string
+val named : t -> string -> t
 val turn : t -> cue:cue -> system:string -> Llm.message list -> (Llm.reply, [> `Model of Protocol.model_fault ]) result Lwt.t
 val content : project:string -> Llm.message -> Yojson.Safe.t

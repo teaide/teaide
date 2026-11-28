@@ -4,6 +4,7 @@ module Board exposing
     , Board
     , Conflict
     , Consent
+    , Arranged(..)
     , Course(..)
     , Decision
     , Diff
@@ -57,7 +58,15 @@ type Course
 
 
 type alias Goal =
-    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem, target : Maybe Protocol.GoalTarget }
+    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem, target : Maybe Protocol.GoalTarget, follows : List String, arranged : Arranged }
+
+
+{-| What a goal did to the person's arrangement of TeaIDE: nothing, a change that stands, or one taken back.
+-}
+type Arranged
+    = Untouched
+    | Standing
+    | TakenBack
 
 
 type Resolution
@@ -170,12 +179,13 @@ type alias Board =
     , hostedOrder : List WidgetId
     , packs : Dict String String
     , shots : List Shot
+    , pins : List GoalId
     }
 
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [] }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [] }
 
 
 apply : Event -> Board -> Board
@@ -212,7 +222,7 @@ settle body board =
     in
     case body of
         GoalCreated goal ->
-            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [], target = Nothing } ] }
+            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [], target = Nothing, follows = [], arranged = Untouched } ] }
 
         GoalRouted routed ->
             goalOf routed.goal (\g -> { g | target = Just routed.target })
@@ -499,6 +509,46 @@ settle body board =
             }
 
         InviteIssued _ ->
+            board
+
+        GoalFollowed followed ->
+            goalOf followed.goal (\g -> { g | follows = followed.text :: g.follows })
+
+        GoalRewound rewound ->
+            goalOf rewound.goal (\g -> { g | follows = List.drop 1 g.follows })
+
+        SessionSet _ ->
+            board
+
+        SessionUndone _ ->
+            board
+
+        SessionMarked marked ->
+            case marked.session of
+                Protocol.GoalSession pinned ->
+                    { board
+                        | pins =
+                            case marked.pin of
+                                Protocol.PinnedSession ->
+                                    pinned.goal :: List.filter (\known -> known /= pinned.goal) board.pins
+
+                                Protocol.UnpinnedSession ->
+                                    List.filter (\known -> known /= pinned.goal) board.pins
+                    }
+
+                Protocol.ThreadSession _ ->
+                    board
+
+        WidgetMade _ ->
+            board
+
+        GoalArranged arranged ->
+            goalOf arranged.goal (\g -> { g | arranged = Standing })
+
+        GoalUnarranged taken ->
+            goalOf taken.goal (\g -> { g | arranged = TakenBack })
+
+        AgentUnresponsive _ ->
             board
 
         InviteRevoked _ ->

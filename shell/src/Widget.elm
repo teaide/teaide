@@ -144,6 +144,9 @@ type Icon
     | LeftPanelIcon
     | BottomPanelIcon
     | KeyboardIcon
+    | PinIcon
+    | PinnedIcon
+    | UndoIcon
 
 
 type Empty
@@ -313,6 +316,7 @@ type Ref
     | BoardRef
     | GalleryRef
     | ProjectsRef
+    | ThreadRef String
 
 
 {-| A decision only the person makes; the shell draws its words from the decision itself.
@@ -330,6 +334,14 @@ type Ruling
     | Continue String
     | StopGoal String
     | StopAgent String
+    | Rewind String
+    | HandOff String
+    | Tune String
+    | Pin String
+    | NewGoal
+    | Unarrange String
+    | PlaceWidget String
+    | PinWidget String
 
 
 {-| Which way a split lays its panes.
@@ -438,6 +450,11 @@ type Widget msg
     | Split { key : String, axis : Axis, panes : List { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }, kept : Encode.Value, resized : Maybe (String -> msg) }
     | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe msg }
     | Callout { kind : Support, label : String, body : List (Widget msg) }
+    | Rail { label : String, body : Widget msg }
+    | Spoken { text : String, at : Float }
+    | Note { text : String, at : Float }
+    | Turn { label : String, body : List (Widget msg) }
+    | Chat { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe msg }
     | Native (Html msg)
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
@@ -1946,6 +1963,50 @@ view widget =
             Html.div [ class ("w-callout w-callout-" ++ supportName callout.kind) ]
                 (Html.p [ class "cds--type-label-01 w-callout-label" ] [ Html.text callout.label ] :: List.map view callout.body)
 
+        Rail rail ->
+            Html.node "aside" [ class "w-rail", attribute "aria-label" rail.label ] [ view rail.body ]
+
+        Spoken said ->
+            Html.div [ class "w-said" ]
+                [ Html.p [ class "w-said-head cds--type-label-01" ] [ Html.span [ class "w-said-who" ] [ Html.text "You" ], Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat said.at), attribute "kind" "ago" ] [] ]
+                , Html.p [ class "w-said-text cds--type-body-01" ] [ Html.text said.text ]
+                ]
+
+        Note note ->
+            Html.p [ class "w-note cds--type-label-01" ] [ Html.text note.text, Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat note.at), attribute "kind" "ago" ] [] ]
+
+        Turn turn ->
+            Html.node "section" [ class "w-turn", attribute "aria-label" turn.label ] (Html.p [ class "w-turn-label cds--type-label-01" ] [ Html.text turn.label ] :: List.map view turn.body)
+
+        Chat chat ->
+            Html.div
+                ([ class
+                    (case chat.pick of
+                        Picked ->
+                            "w-row w-chat w-row-picked"
+
+                        Unpicked ->
+                            "w-row w-chat"
+                    )
+                 ]
+                    ++ (case chat.pick of
+                            Picked ->
+                                [ attribute "aria-current" "true" ]
+
+                            Unpicked ->
+                                []
+                       )
+                    ++ Maybe.withDefault [] (Maybe.map (\message -> [ attribute "role" "button", attribute "tabindex" "0", pressing message ]) chat.run)
+                )
+                (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ]) chat.icon)
+                    ++ [ Html.div [ class "w-row-text" ]
+                            [ Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" chat.title ] [ Html.text chat.title ]
+                            , Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text chat.detail ]
+                            ]
+                       , Html.node "x-since" [ class "w-row-meta cds--type-label-01", attribute "start" (String.fromFloat chat.at), attribute "kind" "ago" ] []
+                       ]
+                )
+
         Native html ->
             html
 
@@ -3077,7 +3138,44 @@ decoded depth wiring path =
                                                             else
                                                                 Unpicked
                                                         )
-                                                        (Maybe.andThen (\compositor -> compositor.chosen host) wiring.compositor)
+                                                        (Maybe.andThen (\compositor -> Maybe.andThen (\found -> if String.isEmpty found then Nothing else Just found) (compositor.chosen host)) wiring.compositor)
+                                                )
+                                                choosing
+                                            )
+                                    )
+                                    (Decode.field "pick" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
+                                    (Decode.field "run"
+                                        (Decode.oneOf
+                                            [ at 1 (Decode.map3 (\tag host item -> if tag == "Choose" then Just ( host, item ) else Nothing) (at 0 Decode.string) (at 1 Decode.string) (at 2 Decode.string))
+                                            , Decode.succeed Nothing
+                                            ]
+                                        )
+                                    )
+                                )
+                                (Decode.field "run" (Decode.oneOf [ at 1 (actionOf wiring (path ++ [ int 1, key "run", int 1 ])), Decode.succeed Nothing ]))
+                            )
+
+                    "Chat" ->
+                        at 1
+                            (Decode.map6 (\shape title detail moment pick run -> Chat { icon = shape, title = title, detail = detail, at = moment, pick = pick, run = run })
+                                (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
+                                (text "title")
+                                (text "detail")
+                                (Decode.field "at" Decode.float)
+                                (Decode.map2
+                                    (\pick choosing ->
+                                        Maybe.withDefault pick
+                                            (Maybe.andThen
+                                                (\( host, item ) ->
+                                                    Maybe.map
+                                                        (\found ->
+                                                            if found == item then
+                                                                Picked
+
+                                                            else
+                                                                Unpicked
+                                                        )
+                                                        (Maybe.andThen (\compositor -> Maybe.andThen (\found -> if String.isEmpty found then Nothing else Just found) (compositor.chosen host)) wiring.compositor)
                                                 )
                                                 choosing
                                             )
@@ -3136,7 +3234,7 @@ decoded depth wiring path =
 
                     "Ruling" ->
                         at 1
-                            (at 0 Decode.string
+                            (Decode.oneOf [ Decode.string, at 0 Decode.string ]
                                 |> Decode.andThen
                                     (\kind ->
                                         case kind of
@@ -3173,6 +3271,30 @@ decoded depth wiring path =
                                             "StopAgent" ->
                                                 Decode.map StopAgent (at 1 Decode.string)
 
+                                            "Rewind" ->
+                                                Decode.map Rewind (at 1 Decode.string)
+
+                                            "HandOff" ->
+                                                Decode.map HandOff (at 1 Decode.string)
+
+                                            "Tune" ->
+                                                Decode.map Tune (at 1 Decode.string)
+
+                                            "Pin" ->
+                                                Decode.map Pin (at 1 Decode.string)
+
+                                            "Unarrange" ->
+                                                Decode.map Unarrange (at 1 Decode.string)
+
+                                            "PlaceWidget" ->
+                                                Decode.map PlaceWidget (at 1 Decode.string)
+
+                                            "PinWidget" ->
+                                                Decode.map PinWidget (at 1 Decode.string)
+
+                                            "NewGoal" ->
+                                                Decode.succeed NewGoal
+
                                             _ ->
                                                 Decode.map Deny (at 1 Decode.string)
                                     )
@@ -3208,6 +3330,22 @@ decoded depth wiring path =
 
                     "PaneBar" ->
                         Decode.map PaneBar (at 1 (children [ int 1 ]))
+
+                    "Spoken" ->
+                        at 1 (Decode.map2 (\words moment -> Spoken { text = words, at = moment }) (text "text") (Decode.field "at" Decode.float))
+
+                    "Note" ->
+                        at 1 (Decode.map2 (\words moment -> Note { text = words, at = moment }) (text "text") (Decode.field "at" Decode.float))
+
+                    "Turn" ->
+                        at 1 (Decode.map2 (\label body -> Turn { label = label, body = body }) (text "label") (Decode.field "body" (children [ int 1, key "body" ])))
+
+                    "Rail" ->
+                        at 1
+                            (Decode.map2 (\label body -> Rail { label = label, body = body })
+                                (text "label")
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                            )
 
                     _ ->
                         Decode.fail ("unknown widget " ++ tag)
@@ -3278,6 +3416,9 @@ iconOf =
             , ( "LeftPanelIcon", LeftPanelIcon )
             , ( "BottomPanelIcon", BottomPanelIcon )
             , ( "KeyboardIcon", KeyboardIcon )
+            , ( "PinIcon", PinIcon )
+            , ( "PinnedIcon", PinnedIcon )
+            , ( "UndoIcon", UndoIcon )
             ]
     in
     Decode.string
@@ -3558,6 +3699,9 @@ refOf =
                         "Hosted" ->
                             Decode.map HostedRef (Decode.index 1 Decode.string)
 
+                        "Thread" ->
+                            Decode.map ThreadRef (Decode.index 1 Decode.string)
+
                         _ ->
                             Decode.fail ("unknown reference " ++ kind)
                 )
@@ -3774,6 +3918,15 @@ iconName shape =
 
         KeyboardIcon ->
             "keyboard"
+
+        PinIcon ->
+            "pin"
+
+        PinnedIcon ->
+            "pin--filled"
+
+        UndoIcon ->
+            "undo"
 
 
 iconTone : Icon -> List (Html.Attribute msg)

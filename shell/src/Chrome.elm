@@ -1,4 +1,4 @@
-module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), StartParts, TiledParts, View, chordText, decoder, dockVisibility, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, reviewMode, saved, scene, showing, tiling, toggling, view, visible, zooming)
+module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), StartParts, TiledParts, View, When(..), chordText, decoder, dockVisibility, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, reviewMode, saved, scene, showing, tiling, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -1284,6 +1284,9 @@ saved current arrangement center =
                 Widget.NewestReviewRef ->
                     Encode.string "NewestReview"
 
+                Widget.ThreadRef thread ->
+                    Encode.list identity [ Encode.string "Thread", Encode.string thread ]
+
         pin key =
             let
                 tagged tag rest =
@@ -2025,7 +2028,20 @@ view handlers parts arrangement current desktop =
                             )
                     )
                 ]
-                (List.map (\pane -> ( pane.key, Html.div [ class "wb-pane", attribute "slot" ("pane-" ++ pane.key), attribute "data-pane" pane.key ] [ pane.body ] )) panes)
+                (List.map (\pane -> ( pane.key, Html.div
+                            [ class "wb-pane"
+                            , attribute "slot" ("pane-" ++ pane.key)
+                            , attribute "data-pane" pane.key
+                            , attribute "data-fold"
+                                (case pane.shown of
+                                    Shown ->
+                                        "open"
+
+                                    Hidden ->
+                                        "shut"
+                                )
+                            ]
+                            [ pane.body ] )) panes)
 
         closer dockName label =
             Html.node "cds-icon-button"

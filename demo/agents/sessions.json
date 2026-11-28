@@ -1,0 +1,189 @@
+{
+ "goals": [
+  {
+   "goal": "greeting helper",
+   "planner": [
+    {
+     "reply": [
+      "Reading the project first.",
+      "```elm",
+      "module Main exposing (main)",
+      "",
+      "import Agent exposing (..)",
+      "",
+      "",
+      "main : Task String String",
+      "main =",
+      "    read \"README.md\"",
+      "        |> mapErr (\\_ -> \"no README\")",
+      "```"
+     ],
+     "input": 700,
+     "output": 60
+    },
+    {
+     "reply": [
+      "One helper in one new file.",
+      "",
+      "```json",
+      "{\"target\": \"project\", \"tasks\": [{\"title\": \"Greeting helper\", \"brief\": \"Add greet to lib/greet.ml: greet name says hello to the name\"}]}",
+      "```"
+     ],
+     "input": 900,
+     "output": 80
+    }
+   ],
+   "parts": [
+    {
+     "part": "also print it",
+     "turns": [
+      {
+       "reply": [
+        "Adding lib/main.ml, which prints a greeting.",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    write \"lib/main.ml\" \"let () = print_endline (Greet.greet \\\"world\\\")\\n\"",
+        "        |> mapErr (\\_ -> \"lib/main.ml could not be written\")",
+        "        |> map (\\_ -> \"lib/main.ml prints a greeting\")",
+        "```"
+       ],
+       "input": 1500,
+       "output": 120
+      },
+      {
+       "reply": [
+        "lib/main.ml prints the greeting of lib/greet.ml."
+       ],
+       "input": 1600,
+       "output": 30
+      }
+     ]
+    },
+    {
+     "part": "Add greet to lib/greet.ml",
+     "turns": [
+      {
+       "reply": [
+        "Writing lib/greet.ml.",
+        "```elm",
+        "module Main exposing (main)",
+        "",
+        "import Agent exposing (..)",
+        "",
+        "",
+        "main : Task String String",
+        "main =",
+        "    write \"lib/greet.ml\" \"let greet name = \\\"Hello, \\\" ^ name\\n\"",
+        "        |> mapErr (\\_ -> \"lib/greet.ml could not be written\")",
+        "        |> map (\\_ -> \"lib/greet.ml has greet\")",
+        "```"
+       ],
+       "input": 1200,
+       "output": 120
+      },
+      {
+       "reply": [
+        "lib/greet.ml has greet, which says hello to a name."
+       ],
+       "input": 1300,
+       "output": 30
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "questions": [],
+ "threads": [],
+ "widgets": [
+  {
+   "widget": "prettier and add a loop",
+   "turns": [
+    {
+     "reply": [
+      "The same Snake, prettier, with a round loop and Play again.",
+      "```elm",
+      "module Snake exposing (main)",
+      "",
+      "import Live",
+      "import Widget",
+      "",
+      "",
+      "type Msg",
+      "    = Turned String",
+      "    | Again",
+      "",
+      "",
+      "main : Live.Program Int Msg (Widget.Widget Msg)",
+      "main =",
+      "    Live.program",
+      "        { init = ( 0, Cmd.none )",
+      "        , update =",
+      "            \\msg moves ->",
+      "                case msg of",
+      "                    Turned _ ->",
+      "                        ( moves + 1, Cmd.none )",
+      "",
+      "                    Again ->",
+      "                        ( 0, Cmd.none )",
+      "        , view =",
+      "            \\moves ->",
+      "                Widget.column",
+      "                    [ Widget.line [ Widget.heading \"Snake\", Widget.tag Widget.Green \"Looping\" ]",
+      "                    , Widget.muted (\"Round \" ++ String.fromInt (moves // 10 + 1) ++ \" · \" ++ String.fromInt moves ++ \" moves\")",
+      "                    , Widget.line [ Widget.button \"Left\" (Turned \"left\"), Widget.button \"Right\" (Turned \"right\"), Widget.button \"Play again\" Again ]",
+      "                    ]",
+      "        , subscriptions = \\_ -> Sub.none",
+      "        }",
+      "```"
+     ],
+     "input": 2400,
+     "output": 600
+    }
+   ]
+  },
+  {
+   "widget": "snake",
+   "turns": [
+    {
+     "reply": [
+      "```elm",
+      "module Snake exposing (main)",
+      "",
+      "import Live",
+      "import Widget",
+      "",
+      "",
+      "type Msg",
+      "    = Turned String",
+      "",
+      "",
+      "main : Live.Program Int Msg (Widget.Widget Msg)",
+      "main =",
+      "    Live.program",
+      "        { init = ( 0, Cmd.none )",
+      "        , update = \\_ moves -> ( moves + 1, Cmd.none )",
+      "        , view =",
+      "            \\moves ->",
+      "                Widget.column",
+      "                    [ Widget.heading \"Snake\"",
+      "                    , Widget.text (\"Moves: \" ++ String.fromInt moves)",
+      "                    , Widget.line [ Widget.button \"Left\" (Turned \"left\"), Widget.button \"Right\" (Turned \"right\") ]",
+      "                    ]",
+      "        , subscriptions = \\_ -> Sub.none",
+      "        }",
+      "```"
+     ],
+     "input": 2000,
+     "output": 400
+    }
+   ]
+  }
+ ]
+}

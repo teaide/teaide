@@ -108,12 +108,18 @@ export const screens = async (page) => {
   return titles;
 };
 
-// Where a goal or a question is typed: the header's command line, or the pack's agent pane composer (shown first).
+// Where a new goal or a question is typed: the header's command line, or the pack's agent pane composer (shown first),
+// on a new chat: with a chat shown, the composer replies in it (docs/dogfood D28), so its New chat is pressed first.
 export const composer = async (page) => {
   if (packed) {
     if (!(await page.locator("#pack-composer").isVisible().catch(() => false)))
       await page.locator(tiles ? '.st-tile[data-tile="view:agent"]' : '[data-status="running"]').click();
     await page.locator("#pack-composer").waitFor({ state: "visible", timeout: 30000 });
+    const fresh = page.locator(".wb-composer-new").first();
+    if (await fresh.isVisible().catch(() => false)) {
+      await fresh.click();
+      await page.waitForFunction(() => /new chat/i.test(document.querySelector("#pack-composer")?.getAttribute("placeholder") ?? ""), null, { timeout: 5000 }).catch(() => null);
+    }
     return page.locator("#pack-composer");
   }
   return page.locator("#command-line input");

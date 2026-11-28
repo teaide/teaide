@@ -9,8 +9,9 @@ type scope = { host : string option; project : string option }
 (** A goal or an agent, by its id ([g3], [a7]). *)
 type item = Goal of string | Agent of string
 
-(** Who [send] speaks to: a question waiting for the person ([q12]), or a running agent ([a7]). *)
-type recipient = To_question of string | To_agent of string
+(** Who [send] speaks to: a question waiting for the person ([q12]), an agent ([a7]) or a goal's session ([g3]), whose
+    follow-up goes on after any ending. *)
+type recipient = To_question of string | To_agent of string | To_goal of string
 
 (** What happens to the cores when the daemon stops: they end with it, or keep running for the next daemon to adopt. *)
 type cores = End_cores | Keep_cores
@@ -52,6 +53,8 @@ type t =
   | Threads of { worktree : string option; branch : string option; scope : scope; output : output }
   | Thread of { thread : string; scope : scope; output : output }
   | Usage of { scope : scope; output : output }
+  | Sessions of { query : string option; scope : scope; output : output }
+  | Rewind of { goal : string; scope : scope }
   | Remote of { remote : remote; output : output }
   | Hosts of output
   | Disconnect of { host : string }

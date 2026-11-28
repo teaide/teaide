@@ -12,14 +12,22 @@ type question = { question : string; replies : turn list }
 (** A recorded widget the maker wrote: found by a piece of the person's words. *)
 type made = { wish : string; attempts : turn list }
 
+(** A recorded change of the arrangement: found by a piece of the person's words. *)
+type arranged = { words : string; replies : turn list }
+
 type t =
   | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
-  | Replay of { script : string; goals : goal list; questions : question list; widgets : made list; received : string }
+  | Replay of { script : string; goals : goal list; questions : question list; widgets : made list; arrangements : arranged list; received : string }
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
 
-type cue = Widget of { wish : string } | Planning of { goal : string } | Doing of { goal : string; part : string; round : int } | Asking of { question : string }
+type cue =
+  | Widget of { wish : string }
+  | Planning of { goal : string }
+  | Doing of { goal : string; part : string; round : int }
+  | Asking of { question : string }
+  | Arranging of { words : string }
 
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
@@ -94,6 +102,10 @@ let read ~project =
                        List.map
                          (fun made -> { wish = Option.value ~default:"" (to_string_option (member "widget" made)); attempts = turns (member "turns" made) })
                          (Option.value ~default:[] (to_option to_list (member "widgets" recorded)));
+                     arrangements =
+                       List.map
+                         (fun arranged -> { words = Option.value ~default:"" (to_string_option (member "words" arranged)); replies = turns (member "turns" arranged) })
+                         (Option.value ~default:[] (to_option to_list (member "arrangements" recorded)));
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                    }))
       | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
@@ -103,6 +115,14 @@ let name = function
   | Command { command; args } -> String.concat " " (command :: args)
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
+
+let named t chosen =
+  match t with
+  | Anthropic anthropic -> Anthropic { anthropic with model = chosen }
+  | Command { command; args } ->
+      let rec swapped = function "--model" :: _ :: rest -> "--model" :: chosen :: rest | arg :: rest -> arg :: swapped rest | [] -> [] in
+      Command { command; args = swapped args }
+  | Replay _ -> t
 
 let content ~project (message : Llm.message) =
   let pieces = Design.Shot.pieces message.text in
@@ -154,7 +174,7 @@ let turn t ~cue ~system history =
         result)
   @@
   match t with
-  | Replay { goals; questions; widgets; received; _ } ->
+  | Replay { goals; questions; widgets; arrangements; received; _ } ->
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -179,6 +199,7 @@ let turn t ~cue ~system history =
         | Planning { goal } -> "planner: " ^ goal
         | Doing { part; _ } -> "part: " ^ part
         | Asking { question } -> "question: " ^ question
+        | Arranging { words } -> "arrangement: " ^ words
       in
       (match Sys.is_directory (Filename.dirname received) with
       | exception Sys_error _ -> ( try Sys.mkdir (Filename.dirname received) 0o755 with Sys_error _ -> ())
@@ -219,6 +240,8 @@ let turn t ~cue ~system history =
               (List.find_opt (fun (made : made) -> within wish made.wish) widgets)
         | Asking { question } ->
             found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
+        | Arranging { words } ->
+            found label (Option.map (fun (recorded : arranged) -> recorded.replies) (List.find_opt (fun (recorded : arranged) -> within words recorded.words) arrangements))
         | Planning { goal } -> found ("planner: " ^ goal) (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
         | Doing { goal; part; round } ->
             found ("part: " ^ part)

@@ -120,6 +120,13 @@ let run (command : Node.Cli.t) =
     in
     [ Printf.sprintf "    %-28s %-22s %s, %d changes" (match text_of (member "relative" worktree) with "" -> "." | relative -> relative) (text_of (member "branch" worktree)) label changes ]
   in
+  let sent told =
+    match (member "followed" told, member "changed" told, member "asked" told) with
+    | (`Assoc _ as followed), _, _ -> [ Printf.sprintf "%s goes on: turn %s" (text_of (member "goal" followed)) (text_of (member "turn" followed)) ]
+    | _, (`Assoc _ as changed), _ -> [ Printf.sprintf "%s now runs with %s" (text_of (member "goal" changed)) (Yojson.Safe.to_string (member "setting" changed)) ]
+    | _, _, (`Assoc _ as asked) -> [ Printf.sprintf "%s waits for your yes (%s); teaide send %s Allow" (text_of (member "goal" asked)) (text_of (member "decision" asked)) (text_of (member "decision" asked)) ]
+    | _ -> [ Yojson.Safe.to_string told ]
+  in
   let project_line project =
     Printf.sprintf "%-4s %-9s %s  %s" (text_of (member "id" project)) (text_of (member "state" project)) (text_of (member "path" project)) (text_of (member "url" project))
   in
@@ -262,7 +269,25 @@ let run (command : Node.Cli.t) =
                       (Command { project; command = `Assoc [ ("kind", `String "decision.answer"); ("payload", `Assoc [ ("decision", `String question); ("choice", `String text) ]) ] })
                   in
                   match sent with Ok _ -> shown Text `Null (fun _ -> [ "answered " ^ question ]) | Error failure -> fail Text failure)
-          | To_agent agent -> call Text scope "agents" "tell" [ ("agent", `String agent); ("text", `String text) ] (fun _ told -> shown Text told (fun _ -> [ "told " ^ agent ])))
+          | To_agent agent -> call Text scope "agents" "send" [ ("agent", `String agent); ("text", `String text); ("keep", `String "here") ] (fun _ told -> shown Text told sent)
+          | To_goal goal -> call Text scope "agents" "send" [ ("goal", `String goal); ("text", `String text); ("keep", `String "here") ] (fun _ told -> shown Text told sent))
+  | Sessions { query; scope; output } ->
+      started output (fun () ->
+          call output scope "agents" "sessions" (Option.fold ~none:[] ~some:(fun query -> [ ("query", `String query) ]) query) (fun _ listed ->
+              shown output listed (fun listed ->
+                  match items (member "sessions" listed) with
+                  | [] -> [ "no sessions yet; teaide run GOAL starts one" ]
+                  | rows ->
+                      List.map
+                        (fun row ->
+                          Printf.sprintf "%s %-26s %-9s %-10s %s"
+                            (match member "pinned" row with `Bool true -> "*" | _ -> " ")
+                            (text_of (member "id" row)) (text_of (member "kind" row)) (text_of (member "standing" row)) (text_of (member "title" row)))
+                        rows)))
+  | Rewind { goal; scope } ->
+      started Text (fun () ->
+          call Text scope "agents" "rewind" [ ("goal", `String goal) ] (fun _ rewound ->
+              shown Text rewound (fun rewound -> [ Printf.sprintf "rewound %s: turn %s is taken back" goal (text_of (member "turn" rewound)) ])))
   | Wait { goal; scope; timeout; output } ->
       started output (fun () ->
           project_of output scope (fun project ->

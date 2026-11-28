@@ -37,6 +37,8 @@ let route text =
   | Workspace { place = Shared; surface = Widget } -> "shared widget"
   | Workspace { place = Personal; surface = Layer } -> "workspace layer"
   | Workspace { place = Shared; surface = Layer } -> "shared layer"
+  | Workspace { place = Personal; surface = Arrangement } -> "workspace arrangement"
+  | Workspace { place = Shared; surface = Arrangement } -> "shared arrangement"
   | Project -> "project"
   | Unclear -> "unclear"
 
@@ -95,6 +97,20 @@ let () =
               ("make a widjet with a clock", "workspace widget");
               ("make a wdiget with a clock", "workspace widget");
               ("покажи видео про миграцию", "project");
+              ("move the explorer right", "workspace arrangement");
+              ("hide the bottom panel", "workspace arrangement");
+              ("put Sentry issues next to the diff", "workspace arrangement");
+              ("make a layout for review: diff in the middle, queue on the left, tests below", "workspace arrangement");
+              ("save the current layout as Отладка", "workspace arrangement");
+              ("show my layouts", "workspace arrangement");
+              ("delete the Отладка layout", "workspace arrangement");
+              ("switch to Live tiles", "workspace arrangement");
+              ("add the Snake widget to the left rail", "workspace arrangement");
+              ("перенеси проводник вправо", "workspace arrangement");
+              ("спрячь нижнюю панель", "workspace arrangement");
+              ("сохрани раскладку как Отладка", "workspace arrangement");
+              ("fix the bug in the terminal output parser", "project");
+              ("make a widget that shows the terminal's last command", "workspace widget");
             ]
           in
           List.for_all (fun (text, wanted) -> route text = wanted || Test.fail_reportf "%s routes %s, not %s" text (route text) wanted) cases);
@@ -124,6 +140,24 @@ let () =
           in
           map2 (fun words word -> String.concat " " (words @ [ word ])) (list_size (int_range 0 4) (oneof_list [ "please"; "make"; "a"; "сделай"; "мне"; "нужен" ])) typed)
         (fun text -> route text = "workspace widget" || Test.fail_reportf "routed %s" (route text));
+      Test.make ~name:"asking to move, show, hide, save or switch a part of the IDE is an arrangement of it; code words with its parts and no such verb are not"
+        ~count ~print:Fun.id
+        Gen.(
+          oneof
+            [
+              map3
+                (fun verb part side -> String.concat " " [ verb; "the"; part; side ])
+                (oneof_list [ "move"; "put"; "hide"; "show"; "dock"; "перенеси"; "спрячь"; "покажи" ])
+                (oneof_list [ "explorer"; "terminal"; "bottom panel"; "sidebar"; "diff"; "проводник"; "терминал"; "панель" ])
+                (oneof_list [ ""; "right"; "left"; "away"; "вправо"; "слева"; "please" ]);
+              map2 (fun code part -> String.concat " " [ code; "the"; part ]) (oneof_list [ "fix"; "refactor"; "почини"; "add a test for" ]) (oneof_list [ "explorer"; "terminal"; "diff"; "editor" ]);
+            ])
+        (fun text ->
+          let placed = List.exists (fun verb -> String.starts_with ~prefix:(verb ^ " ") text) [ "move"; "put"; "hide"; "show"; "dock"; "перенеси"; "спрячь"; "покажи" ] in
+          match (placed, route text) with
+          | true, "workspace arrangement" -> true
+          | false, ("project" | "unclear") -> true
+          | _, routed -> Test.fail_reportf "%s routes %s" text routed);
       Test.make ~name:"routing ignores letter case, Latin and Cyrillic" ~count ~print:Fun.id
         Gen.(oneof [ sentence ~with_:[ surfaces ]; sentence ~with_:[ codes ]; sentence ~with_:[ surfaces; codes ] ])
         (fun text -> route (upper text) = route text);
