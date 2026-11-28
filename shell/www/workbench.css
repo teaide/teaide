@@ -38,6 +38,8 @@
 .wb-key { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); padding-inline: var(--cds-spacing-02); color: var(--cds-text-secondary); background: var(--cds-layer-02); border: 1px solid var(--cds-border-subtle-01); font-family: inherit; }
 .wb-header-action { flex: none; }
 .wb-people { display: flex; align-items: center; flex: none; padding-inline-end: var(--cds-spacing-03); }
+/* The header's text actions (Invite, Stop following) are chrome, not links: neutral, brighter on hover (visual.md 2.20) */
+.wb-people, .wb-header-menu { --cds-link-primary: var(--cds-text-secondary); --cds-link-primary-hover: var(--cds-text-primary); }
 
 /* Body: the rail, then the frame split into the docks and the centre */
 .wb-body { position: relative; display: flex; min-block-size: 0; min-inline-size: 0; }
@@ -67,53 +69,133 @@
 .wb-tab-count { margin-inline-start: var(--cds-spacing-03); }
 .wb-view:has(> x-terminal), .wb-view:has(> .w-terminal) { overflow: hidden; display: flex; flex-direction: column; }
 .wb-view > x-terminal, .wb-view > .w-terminal { flex: 1 1 0; min-block-size: 0; block-size: auto; }
+/* A terminal in a dock is the dock's surface: no box of its own, its sessions and tools as a 32 px strip on the chrome */
+.wb-view x-terminal { border: 0; }
+.wb-view .w-terminal-bar { block-size: var(--wb-bar); background: var(--cds-background); border-block-end: 1px solid var(--wb-line); }
+.wb-view .w-terminal-tabs { --cds-layer-accent-01: var(--cds-background); --cds-layer-01: var(--cds-background-selected); }
 
-/* Content drawn in a pane loses the page chrome it has on a screen: no page header, no 16 px inset, no tiles */
+/* Content drawn in a pane loses the page chrome it has on a screen: no page header, no tiles around the page */
 .wb-view .cds--page-header { display: none; }
-.wb-view .w-page-body { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
 .wb-view .w-page-fill { padding: 0; gap: 0; }
-/* A pack's own content: rows run edge to edge with their own 16 px inset; text, bars and buttons take the same inset */
-.wb-view > .cds--stack-vertical { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
-.wb-view .cds--stack-vertical > :is(.cds--type-heading-compact-01, .cds--type-body-compact-01, .cds--type-heading-03, .cds--progress-bar, .cds--stack-horizontal, cds-inline-notification) { padding-inline: var(--cds-spacing-05); }
-.wb-view .cds--stack-vertical > cds-inline-notification { margin-inline: var(--cds-spacing-05); padding-inline: 0; }
-.wb-view .w-callout { margin-inline: var(--cds-spacing-05); }
-/* A widget made for a page, drawn in a dock: its fields, choices and snippets take the same 16 px inset as its text, its
-   grid is one column (the grid's own container query), and a horizontal stack of controls wraps (os.md 4.2) */
-.wb-view { container: wb-view / inline-size; overflow-wrap: anywhere; }
-.wb-view .cds--stack-vertical > :is(cds-select, cds-dropdown, cds-combo-box, cds-multi-select, cds-text-input, cds-textarea, cds-search, cds-number-input, cds-code-snippet, cds-checkbox, cds-radio-button-group, cds-toggle, cds-button, cds-progress-bar, cds-accordion, .w-cds-tabs, .w-cds-content-switcher) { margin-inline: var(--cds-spacing-05); inline-size: auto; }
-.wb-view .cds--stack-vertical > .w-table:has(> .cds--structured-list) { padding-inline: var(--cds-spacing-03); }
+
+/* The inset (DESIGN.md §4, Insets). A pane (a dock's view, a document, a tile, a Live tiles app, a pane of a document's
+   grid, of a split or of a widget's tabs) sets --wb-gutter; the column at the root of its widget (its flow) takes it as
+   its side padding, so the title, text, fields, buttons, notifications and callouts share the pane's one left edge,
+   16 px in. A full-bleed block (rows, tables, accordions, trees, line tabs, lists, cards, grids of panes, the composer)
+   runs from edge to edge instead and puts its text on the same edge by its own padding. A column nested in the flow, or
+   an embedded widget, keeps the flow's gutter; anything else (a card, a row, a cell, a form) starts its own subtree
+   with none, so its own columns are left alone. */
+.wb :is(.wb-view, .wb-document-page, .w-split-pane) { --wb-gutter: var(--cds-spacing-05); }
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > :is(.cds--stack-vertical, .w-empty, clabs-empty-state),
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
+/* A pane of a widget's grid (a card's cell, a KPI, a pane of a document): whatever it holds starts 16 px in, and a
+   card or a table in it runs to its edges */
+.wb .w-grid > .cds--css-grid-column { --wb-gutter: var(--cds-spacing-05); --wb-flow: var(--cds-spacing-05); padding-inline: var(--cds-spacing-05); }
 .wb-view .w-grid, .wb-view .w-grid > .cds--css-grid-column { margin-inline: 0; }
-.wb-view .w-empty { padding-inline: var(--cds-spacing-05); }
+/* The root column of a dock's view, a split's pane and a document starts 8 px under the pane's top and ends 16 px
+   above its foot; a widget's tab panel starts 8 px under its strip */
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .cds--stack-vertical,
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
+.w-cds-tabs > .w-panel { padding-block-start: var(--cds-spacing-03); }
+.cds--stack-vertical { --wb-flow: var(--wb-gutter, 0px); }
+.cds--stack-vertical > :not(.cds--stack-vertical, .w-embed) { --wb-gutter: 0px; }
+/* A transcript's turn passes the flow on, so its rows hang like the column's; a picked row's thread keeps to its guide */
+.cds--stack-vertical > .w-turn { --wb-gutter: var(--wb-flow); }
+/* A card is a pane too, in every host (the built-in screens and the phone as well): its body spans the card, so its
+   tables, lists, accordions and tabs run to the card's edges and their text lines up with the card's title */
+.cds--tile > .cds--stack-vertical, .cds--tile > .cds--layer-two > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
+:is(.w-card-content > .w-card-body, .hosted > .cds--layer-two > .w-card-scroll) { --wb-gutter: var(--cds-spacing-05); --wb-flow: var(--cds-spacing-05); margin-inline: calc(-1 * var(--cds-spacing-05)); padding-inline: var(--cds-spacing-05); }
+:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+/* In the workbench, rows, cards, grids of panes, splits and the composer run to the edges as well (they inset their own
+   text there) */
+.wb :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy, .w-grid > .cds--css-grid-column) > :is(.w-row, .w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, .cds--tile, cds-tile, .w-grid-frame, .w-split, cds-structured-list, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+/* A widget's tabs or switcher that runs to the edges: its panels are panes, its switcher keeps the inset */
+:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel { --wb-gutter: var(--wb-flow); }
+:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty, clabs-empty-state, .w-grid-frame),
+:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
+:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-cds-content-switcher > cds-content-switcher { margin-inline: var(--wb-flow); inline-size: auto; }
+/* The built-in screens and the phone: the page's column is a flow too. Carbon's narrow grid keeps its 16 px margin at
+   the left and its column gives up the 16 px gutter at the right, so the column's blocks sit 16 px from both edges of
+   the place and a table, a list or a widget's tabs run to its edges like in a pane */
+.place .w-page-body > .cds--css-grid-column { margin-inline-end: 0; }
+.place .w-page-body > .cds--css-grid-column > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
+/* A grid of columns that are not all cards runs to the edges like a table; each column takes the flow as its padding,
+   with a 16 px gap between columns instead of Carbon's gutter margins, so its title, text, lists and tables share the
+   place's edge and lists in neighbouring columns stay apart. The grid, not its frame, runs out, so the frame's width
+   still picks the grid's breakpoint */
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) { margin-inline: calc(-1 * var(--wb-flow)); column-gap: var(--cds-spacing-05); }
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column { --wb-gutter: var(--wb-flow); margin-inline: 0; padding-inline: var(--wb-flow); }
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results, .cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+/* In any view, labels shrink before a content switcher runs out of the pane: each cuts with an ellipsis, its whole
+   text a title */
+.wb-view cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
+/* A row of ghost buttons at the start of a column hangs its first button by its padding, so its label, not its
+   invisible box, sits on the column's edge (its hover reaches into the inset, as a row's does) */
+.wb .cds--stack-vertical > .cds--stack-horizontal > cds-button[kind="ghost"]:first-child { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+/* A button never shrinks under its label: the row of buttons wraps instead of breaking a word */
+.cds--stack-horizontal > :is(cds-button, cds-icon-button) { min-inline-size: max-content; }
+/* A stack spaces its checkboxes and radios by its own gap; Carbon's 6 px under each would put them 14 px apart */
+.cds--stack-vertical > :is(cds-checkbox, cds-radio-button) { margin-block-end: 0; }
+/* A screen's page header drawn in a card keeps the card's inset instead of adding its grid's own */
+.cds--tile .cds--page-header .cds--css-grid { padding-inline: 0; }
+.cds--tile .cds--page-header .cds--css-grid-column { margin-inline: 0; }
+/* A card inside a card (a tile in a widget drawn as a card) is a group, not a second frame: its padding shrinks to
+   8 px above and below, so stacked groups stay a step of the scale apart instead of opening holes */
+:is(.wb, .place) :is(.cds--tile, cds-tile) :is(.cds--tile, cds-tile) { padding-block: var(--cds-spacing-03); }
+/* On a built-in screen and the phone, a widget drawn as a card inside its host card spans the host, as in the workbench */
+.place .hosted :is(.w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); }
+/* and so do a card's own cards and grids of cards there: they run to its edges, so their text keeps the card's edge
+   instead of sitting 16 px in */
+.place :is(.cds--tile, cds-tile) :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile, .w-grid-frame:has(> .w-grid-even)) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+/* A document that opens on a grid of panes keeps the grid flush under its bar */
+.wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical > .w-grid-frame:first-child { margin-block-start: calc(-1 * var(--cds-spacing-03)); }
+/* Steps in a table's place keep to the column: the first glyph on its edge */
+.w-table > cds-progress-indicator { padding-inline: var(--wb-flow, 0px); }
+/* A tree's label keeps the inset its nodes have */
+.w-tree { display: grid; grid-template-columns: minmax(0, 1fr); }
+.w-tree-label { padding-inline: var(--wb-flow, 0px); }
+/* Lists keep the table's inset: their first and last cells 16 px from the list's edges */
+.w-table .cds--structured-list :is(.cds--structured-list-th, .cds--structured-list-td):first-child { padding-inline-start: var(--cds-spacing-05); }
+.w-table .cds--structured-list :is(.cds--structured-list-th, .cds--structured-list-td):last-child { padding-inline-end: var(--cds-spacing-05); }
+/* A widget made for a page, drawn in a dock: its grid is one column (the grid's own container query), and a horizontal
+   stack of controls wraps (os.md 4.2); long words in text break, never in a label (DESIGN.md §4) */
+.wb-view { container: wb-view / inline-size; overflow-wrap: anywhere; }
 .wb-view cds-link { overflow-wrap: anywhere; }
+:is(h1, h2, h3, h4, h5, h6, [class*="cds--type-heading"], cds-table-header-cell, .cds--structured-list-th, th, cds-tab, cds-content-switcher-item, cds-button, .cds--btn, cds-tag) { overflow-wrap: break-word; word-break: normal; }
 /* A tree in a dock sits on $background: its nodes take the background's hover and selected tokens (visual.md 2.8) */
-.wb-view cds-tree-view { --cds-layer-01: var(--cds-background); --cds-layer-hover-01: var(--cds-background-hover); --cds-layer-selected-01: var(--cds-background-selected); --cds-layer-selected-hover-01: var(--cds-background-selected-hover); }
+.wb-view cds-tree-view { overflow-wrap: normal; white-space: nowrap; --cds-layer-01: var(--cds-background); --cds-layer-hover-01: var(--cds-background-hover); --cds-layer-selected-01: var(--cds-background-selected); --cds-layer-selected-hover-01: var(--cds-background-selected-hover); }
 @container wb-view (max-width: 30rem) {
   .wb-view .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > .w-date) { flex-wrap: wrap; }
   .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, .w-date) { flex: 1 1 100%; }
 }
 
-/* A table in a narrow dock (os.md 4.2), or in a gallery card of a narrow editor area, keeps its columns but gives up their width: tighter
+/* A table in a narrow dock (os.md 4.2), or in a gallery card or a document of a narrow editor area, keeps its columns but gives up their width: tighter
    cells whose words may break, the first column taking what is left, a row's controls kept on one line until the
    container is under 20 rem, where cells tighten again and controls may wrap */
 @container (max-width: 30rem) {
-  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; overflow-wrap: anywhere; }
-  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
-  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell, .cds--structured-list-td, .cds--structured-list-th):not(:first-child) { min-inline-size: 20cqi; }
-  :is(.wb-view, .wb-gallery) .w-table .w-clip { max-inline-size: 25cqi; }
-  :is(.wb-view, .wb-gallery) .w-table cds-code-snippet[type="inline"] { white-space: normal; }
-  :is(.wb-view, .wb-gallery) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
-  :is(.wb-view, .wb-gallery) .w-table :is(.cds--structured-list-td, .cds--structured-list-th) { padding-inline: var(--cds-spacing-03); overflow-wrap: anywhere; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell { overflow-wrap: anywhere; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell, .cds--structured-list-td, .cds--structured-list-th):last-child { padding-inline-end: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell, .cds--structured-list-td, .cds--structured-list-th):not(:first-child) { min-inline-size: 20cqi; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table .w-clip { max-inline-size: 25cqi; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-code-snippet[type="inline"] { white-space: normal; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(.cds--structured-list-td, .cds--structured-list-th) { padding-inline: var(--cds-spacing-03); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table .cds--structured-list-td { overflow-wrap: anywhere; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(.cds--structured-list-td, .cds--structured-list-th):first-child { padding-inline-start: var(--cds-spacing-05); }
 }
 @container (max-width: 20rem) {
-  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
-  :is(.wb-view, .wb-gallery) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
-  :is(.wb-view, .wb-gallery) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell):last-child { padding-inline-end: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
 }
 
-/* A widget's toolbar narrower than its controls (a card in the gallery document, a dock): they wrap onto more lines,
-   still at the right, instead of running out of the card under its neighbour */
-.wb cds-table-toolbar { block-size: auto; }
-.wb cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
+/* A widget's toolbar narrower than its controls (a card in the gallery document, a dock, the phone): they wrap onto
+   more lines, still at the right, instead of running out of the card under its neighbour or off the page's left edge */
+cds-table-toolbar { block-size: auto; }
+cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 
 /* An empty state in the IDE is text, as in a panel: no illustration (visual.md 2.16) */
 .w-empty { display: grid; gap: var(--cds-spacing-02); justify-items: start; padding-block: var(--cds-spacing-03); color: var(--cds-text-secondary); }
@@ -122,7 +204,7 @@
 .wb-view > .cds--stack-vertical > .wb-composer:last-child { margin-block-end: calc(-1 * var(--cds-spacing-05)); }
 
 /* Rows: xs (24 px), the icon in a 16 px column, a second line in label-01, a fact at the right in code-01 */
-.wb .w-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--wb-row); padding: var(--cds-spacing-01) var(--cds-spacing-03) var(--cds-spacing-01) var(--cds-spacing-05); cursor: default; }
+.wb .w-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--wb-row); padding: var(--cds-spacing-01) var(--cds-spacing-05); cursor: default; }
 .wb .w-row[role="button"] { cursor: pointer; }
 .wb .w-row[role="button"]:hover { background: var(--cds-background-hover); }
 .wb .w-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
@@ -147,7 +229,7 @@
 .w-callout > .cds--stack-horizontal { flex-wrap: wrap; }
 
 /* The centre: the editor groups flush with the area, 32 px line tabs, a 24 px breadcrumb, no insets */
-.wb-editors { flex: 1 1 0; min-block-size: 0; display: flex; flex-direction: column; background: var(--cds-layer-01); }
+.wb-editors { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-layer-01); }
 .wb-code-body { gap: 0; }
 .wb-editors .code-groups { gap: 0; }
 .wb-editors .code-group { gap: 0; border-block-start: 0; }
@@ -160,6 +242,8 @@
 .wb-editors .code-side { border-inline-start: 1px solid var(--wb-line); padding: var(--cds-spacing-03); }
 /* The editor's outline and the open files' problems as dock views: flush xs rows, a problem on one line, text insets */
 .code-docked { block-size: 100%; overflow: hidden auto; overscroll-behavior: contain; }
+/* A docked tree (the outline) starts 8 px under the pane header, as a view's column does */
+.code-docked > cds-tree-view { display: block; padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
 .code-docked .code-side-empty { padding: var(--cds-spacing-03) var(--cds-spacing-05); margin: 0; }
 .code-docked .code-problems .code-problem { display: flex; align-items: baseline; gap: var(--cds-spacing-03); min-inline-size: 0; }
 .code-docked .code-problem-message { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -179,13 +263,15 @@
   .wb-gallery .w-grid > .cds--css-grid-column { grid-column: 1 / -1; }
 }
 .wb-projects { padding: var(--cds-spacing-05); }
+/* A Carbon page header kept by a shell place shown as a document: a document's title (heading-03), not a page's */
+.wb-document .cds--page-header__content__title { font-size: var(--cds-heading-03-font-size); line-height: var(--cds-heading-03-line-height); font-weight: var(--cds-heading-03-font-weight); }
 .threads-pane { display: flex; flex-wrap: wrap; align-items: end; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-05); }
 .threads-pane > cds-search { flex: 1 1 14rem; }
 .threads-pane > cds-content-switcher { flex: 0 1 24rem; }
 .threads-pane > cds-dropdown { flex: 0 1 14rem; }
 .threads-pane > :is(#threads-list, #threads-empty) { flex: 1 1 100%; }
 .wb-watermark { flex: 1 1 0; display: flex; align-items: center; justify-content: center; color: var(--cds-text-helper); }
-.wb-watermark-list { display: grid; gap: var(--cds-spacing-03); }
+.wb-watermark-list { display: grid; gap: var(--cds-spacing-04); }
 .wb-watermark-row { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-spacing-07); }
 
 /* The surface layer (docs/os.md §4.5): views and editors live in one flat layer over the frame, each positioned over
@@ -219,12 +305,19 @@
    when it says more, what it says at the left, its actions as sm buttons at the right), its grid a set of panes split
    by hairlines, its cards panes with a 32 px header, its KPI tiles a summary strip */
 .w-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
-.w-page-bar-title { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-page-bar-title { flex: 0 1 auto; min-inline-size: 0; margin: 0; padding-block: var(--cds-spacing-03); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The clamp's room is margin, not padding: padding would show a slice of the third line */
+.w-page-bar-said { flex: 1 1 12rem; min-inline-size: 0; margin: var(--cds-spacing-03) 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .w-page-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02); }
 .wb-document-page .w-page-body { padding: 0; }
 .wb-document-page .cds--css-grid--narrow { padding-inline: 0; margin-inline: 0; max-inline-size: none; }
-.wb-document-page .w-grid { gap: 0; row-gap: 0; column-gap: 0; background: var(--wb-line); }
+.wb-document-page .w-page-body > .cds--css-grid-column { margin-inline: 0; }
+.wb-document-page .w-grid { gap: 0; row-gap: 0; column-gap: 0; align-items: stretch; margin-inline: 0; }
+/* The panes of a row share its height and draw the hairlines between them, so a short row or an odd pane never shows
+   the hairline colour as a block; a pane that is not a card takes a card's inset, a list of rows or a table stays
+   flush with the pane's top */
+.wb-document-page .w-grid > .cds--css-grid-column { padding-block: var(--cds-spacing-05); }
+.wb-document-page .w-grid > .cds--css-grid-column:has(> .cds--tile, > .w-row:first-child, > .cds--stack-vertical > .w-row:first-child, > .w-table:first-child, > .cds--stack-vertical > :is(.w-table, x-paged):first-child) { padding-block: 0; }
 .wb-document-page .w-grid > .cds--css-grid-column { margin-inline: 0; background: var(--cds-layer-01); box-shadow: inset 1px 0 0 var(--wb-line), inset 0 1px 0 var(--wb-line); }
 .wb-document-page .cds--tile { background: transparent; padding: var(--cds-spacing-03) var(--cds-spacing-05); min-block-size: 0; }
 .wb-document-page .cds--tile > .cds--layer-two > .cds--stack-horizontal > h3 { font-size: var(--cds-heading-compact-01-font-size); line-height: var(--cds-heading-compact-01-line-height); }
@@ -232,11 +325,20 @@
 .wb-document-page cds-big-number { --cds-big-number-font-size: var(--cds-heading-compact-02-font-size); }
 
 /* Review: a 40 px bar of what is compared and the decision, then every file in one scroller with sticky headers */
-.wb-review { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
-.wb-review-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
+.wb-review { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; container: wb-review / inline-size; }
+/* One line: what is compared and how to move through it at the left, the decision as a Carbon button pair (secondary
+   then primary, touching) at the right edge; the position gives way first, the stepper and toggles stay */
+.wb-review-bar { flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 0 var(--cds-spacing-03); min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); border-block-end: 1px solid var(--wb-line); }
+.wb-review-bar > * { flex: none; }
 .wb-review-count, .wb-review-stat { white-space: nowrap; }
+.wb-review-count { font-weight: 600; }
 .wb-review-position { color: var(--cds-text-secondary); white-space: nowrap; margin-inline-start: var(--cds-spacing-03); }
-.wb-review-spacer { flex: 1 1 auto; }
+.wb-review-spacer { flex: 1 1 auto; min-inline-size: 0; }
+.wb-review-decision { display: flex; align-items: center; gap: 0; margin-inline-start: auto; }
+@container wb-review (max-width: 46rem) { .wb-review-position { display: none; } }
+@container wb-review (max-width: 44rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
+/* Narrower than the pair itself (an editor area squeezed between two docks): the pair takes the bar's width, each half */
+@container wb-review (max-width: 26rem) { .wb-review-decision { flex: 1 1 100%; } .wb-review-decision > .wb-ruling { flex: 1 1 0; min-inline-size: 0; max-inline-size: none; } .wb-review-decision > .wb-ruling::part(button) { inline-size: 100%; max-inline-size: none; padding-inline-end: var(--cds-spacing-05); } }
 .wb-review-files { flex: 1 1 0; min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-layer-01); outline: none; }
 .wb-review-file + .wb-review-file { margin-block-start: var(--cds-spacing-05); }
 .wb-review-file-header { position: sticky; inset-block-start: 0; z-index: 3; display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--wb-bar); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); background: var(--cds-layer-02); border-block: 1px solid var(--wb-line); }
@@ -263,16 +365,61 @@
 .wb-evidence-section { padding-block: var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); }
 .wb-evidence-section > h3 { padding: var(--cds-spacing-03) var(--cds-spacing-05); margin: 0; }
 .wb-evidence-section > p { padding: 0 var(--cds-spacing-05) var(--cds-spacing-03); margin: 0; }
+/* A screenshot the agent took and its critique: the picture at the pane's width, its label, viewport and target, then the findings as rows */
+.wb-shot { display: grid; gap: var(--cds-spacing-03); margin: 0; padding-block: var(--cds-spacing-03); }
+.wb-shot x-shot { display: block; padding-inline: var(--cds-spacing-05); }
+.wb-shot x-shot img { display: block; inline-size: 100%; block-size: auto; border: 1px solid var(--wb-line); background: var(--cds-background-inverse); }
+.wb-shot figcaption, .wb-shot .wb-shot-tally { padding-inline: var(--cds-spacing-05); margin: 0; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
 .wb-empty { display: grid; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); color: var(--cds-text-secondary); }
 .wb-empty > p { margin: 0; }
 
 /* Composer: the shell's goal composer, laid in a pane */
 .wb-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-03); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); border-block-start: 1px solid var(--wb-line); }
-.wb-composer .command-panel { position: static; padding: 0; border: 0; background: transparent; }
-.wb-composer .command-panel-head > p { display: none; }
-.wb-composer-box { display: grid; background: var(--cds-field-01); border-block-end: 1px solid var(--cds-border-strong-01); }
-.wb-composer-field { display: block; }
-.wb-composer-bar { display: flex; align-items: center; gap: var(--cds-spacing-02); padding: var(--cds-spacing-02); }
+/* In a pane the composer stays at the pane's foot while the thread above it scrolls (Zed, Cursor, VS Code's chat) */
+.wb-view .wb-composer { position: sticky; inset-block-end: 0; z-index: 2; background: var(--cds-background); }
+.wb-view > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) { box-sizing: border-box; min-block-size: 100%; display: flex; flex-direction: column; }
+.wb-view > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) > .wb-composer:last-child { margin-block-start: auto; }
+/* One box, as the start prompt is: the context's tags, the field, and a bar of @, the Goal/Ask switch and Send, all
+   inside one $field-01 edge with Carbon's strong bottom edge; the focus is a 2 px $focus edge inside the box. The field
+   grows with its text up to 40 % of the window; @ mentions open above the box. */
+.wb-composer-box {
+  position: relative;
+  display: grid;
+  background: var(--cds-field-01);
+  box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01);
+  transition: box-shadow 70ms cubic-bezier(0.2, 0, 0.38, 0.9), background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
+}
+.wb-composer-box:has(.wb-composer-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus); }
+.wb-composer-box > .command-context { padding: var(--cds-spacing-04) var(--cds-spacing-05) 0; }
+.wb-composer-box > .command-mentions { position: absolute; inset-block-end: 100%; inset-inline: 0; z-index: 8; margin: 0; }
+/* A chat with no transcript yet keeps its composer at the top of the view, under the pane's header: there its mentions
+   open downward, into the empty view, instead of above the pane */
+.wb-view > .cds--stack-vertical:not(:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row)) > .wb-composer > .wb-composer-box > .command-mentions { inset-block: 100% auto; }
+.wb-composer-field {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  inline-size: 100%;
+  min-block-size: calc(2 * var(--cds-body-compact-01-line-height, 1.125rem) + var(--cds-spacing-04) + var(--cds-spacing-02));
+  max-block-size: 40vh;
+  field-sizing: content;
+  overflow: auto;
+  padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-02);
+  font-family: var(--cds-body-compact-01-font-family, "IBM Plex Sans", sans-serif);
+  font-size: var(--cds-body-compact-01-font-size, 0.875rem);
+  line-height: var(--cds-body-compact-01-line-height, 1.125rem);
+  letter-spacing: var(--cds-body-compact-01-letter-spacing, 0.16px);
+  color: var(--cds-text-primary);
+  caret-color: var(--cds-focus);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wb-composer-field::placeholder { color: var(--cds-text-helper); opacity: 1; }
+.wb-composer-bar { display: flex; align-items: center; gap: var(--cds-spacing-02); padding: 0 var(--cds-spacing-03) var(--cds-spacing-03); }
+.wb-composer-bar > cds-content-switcher { order: 1; flex: none; inline-size: 7.5rem; }
+.wb-composer-bar > .wb-spacer { order: 0; }
+.wb-composer-bar > :not(.wb-composer-at, .wb-spacer, cds-content-switcher) { order: 2; }
+.wb-composer-bar cds-icon-button[kind="ghost"] x-icon { color: var(--cds-icon-secondary); fill: var(--cds-icon-secondary); }
 .wb-spacer { flex: 1 1 auto; }
 
 /* Status bar: label-01 items with the states of Carbon's header menu items */
@@ -386,3 +533,13 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
   .wb-tiled [data-status="focused"] { display: none; }
   .wb-tiled .wb-status-trailing:has(.wb-status-message) > :is([data-status="branch"], [data-status="commands"], [data-status="problems"]) { display: none; }
 }
+
+/* A calm live line under a running agent: what it does, its turn, and how long; only the text changes. */
+.w-since { display: flex; min-width: 0; margin: 0; color: var(--cds-text-secondary); }
+.w-since-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-since-time { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* A long text a widget drew (a raw decoder report, a payload): one line, the rest behind Show details. */
+.w-bounded { display: flex; flex-direction: column; gap: var(--cds-spacing-02); min-width: 0; }
+.w-bounded-details > summary { cursor: pointer; color: var(--cds-link-primary); }
+.w-bounded-text { max-height: 16rem; overflow: auto; margin: var(--cds-spacing-02) 0 0; padding: var(--cds-spacing-03); background: var(--cds-layer-01); white-space: pre-wrap; word-break: break-word; }

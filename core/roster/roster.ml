@@ -62,7 +62,7 @@ let problem (problem : Protocol.problem) =
   | `Assoc (("tag", tag) :: fields) -> `Assoc (("code", tag) :: fields)
   | other -> failed "refused" [ ("problem", other) ]
 
-let host log ~session ~project agents converse ~owner hub =
+let host log ~session ~project ~skills agents converse ~owner hub =
   let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources (Log.since log 0))) in
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let number key arguments =
@@ -135,7 +135,7 @@ let host log ~session ~project agents converse ~owner hub =
       ]
   in
   let tool name about access properties required serve : Integration.Hub.served =
-    { tool = { name; about; access; schema = object_of properties required }; serve }
+    { tool = { name; about; access; schema = object_of properties required; answer = None }; serve }
   in
   let goal_id = ("goal", Text, "A goal id, such as g12.") in
   let viewer_id = ("viewer", Text, "The viewer's id, which the shell keeps per browser.") in
@@ -146,6 +146,24 @@ let host log ~session ~project agents converse ~owner hub =
        first, last, text}, {kind: symbol, name, path, line}, {kind: terminal, terminal}, {kind: output, terminal, text}, {kind: \
        commit, hash}, {kind: diff, path}, {kind: problem, path, line, message}, {kind: url, url}, {kind: result, integration, \
        tool, arguments} or {kind: goal, goal}." )
+  in
+  let by = match (owner : Chat.Author.t) with Person { name; _ } -> name | Assistant { model } -> model in
+  let told : Agents.sent -> Yojson.Safe.t = function
+    | Followed { goal = Goal_id goal; turn } -> `Assoc [ ("followed", `Assoc [ ("goal", `String goal); ("turn", `Int turn) ]) ]
+    | Started { goal = Goal_id goal } -> `Assoc [ ("started", `Assoc [ ("goal", `String goal) ]) ]
+    | Changed { goal = Goal_id goal; setting } -> `Assoc [ ("changed", `Assoc [ ("goal", `String goal); ("setting", Protocol.session_setting_to_json setting) ]) ]
+    | Asked { goal = Goal_id goal; decision = Decision_id decision } -> `Assoc [ ("asked", `Assoc [ ("goal", `String goal); ("decision", `String decision) ]) ]
+    | Elsewhere { goal = Goal_id goal } -> `Assoc [ ("elsewhere", `Assoc [ ("goal", `String goal) ]) ]
+  in
+  let marked arguments pin =
+    match (text "goal" arguments, text "thread" arguments) with
+    | Some goal, _ ->
+        Agents.mark agents (Goal_session { goal = Goal_id goal }) pin;
+        Lwt.return_ok (`Assoc [ ("goal", `String goal) ])
+    | None, Some thread ->
+        Agents.mark agents (Thread_session { conversation = Conversation_id thread }) pin;
+        Lwt.return_ok (`Assoc [ ("thread", `String thread) ])
+    | None, None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ])
   in
   let resolved arguments found =
     Lwt.bind
@@ -519,6 +537,95 @@ let host log ~session ~project agents converse ~owner hub =
         Integration.Client.Changes [ thread_id ] [ "thread" ] (fun arguments -> setting arguments Set_deleted);
       tool "export" "A thread as a Markdown document." Integration.Client.Reads [ thread_id ] [ "thread" ] (fun arguments ->
           needed "thread" arguments (fun thread -> Lwt.return (Result.map_error problem (Converse.exported converse (Conversation_id thread)))));
+      tool "skills" "Every skill agents can read: its name, description, where it comes from and its files; the skills a later place hides; folders that are not skills and why."
+        Integration.Client.Reads [] [] (fun _ ->
+          let catalog = Skills.Catalog.discover skills in
+          let described (skill : Skills.Skill.t) =
+            [ ("name", `String (Skills.Skill.name skill)); ("source", `String (Skills.Skill.Source.to_string skill.source)) ]
+          in
+          Lwt.return_ok
+            (`Assoc
+              [
+                ( "skills",
+                  `List
+                    (List.map
+                       (fun (skill : Skills.Skill.t) ->
+                         `Assoc
+                           (described skill
+                           @ [
+                               ("description", `String skill.manifest.description);
+                               ("globs", `List (List.map (fun glob -> `String (Assist.Glob.text glob)) skill.manifest.globs));
+                               ("files", `List (List.map (fun path -> `String path) (Skills.Skill.files skill)));
+                             ]))
+                       (Skills.Catalog.skills catalog)) );
+                ("hidden", `List (List.map (fun skill -> `Assoc (described skill)) (Skills.Catalog.hidden catalog)));
+                ( "rejected",
+                  `List
+                    (List.map
+                       (fun (rejected : Skills.Catalog.rejected) ->
+                         `Assoc
+                           [
+                             ("source", `String (Skills.Skill.Source.to_string rejected.source));
+                             ("folder", `String (Filename.basename rejected.folder));
+                             ( "error",
+                               `String
+                                 (match rejected.error with
+                                 | Unreadable _ -> "no readable SKILL.md"
+                                 | Misnamed { folder; name } -> Printf.sprintf "the folder %s holds the skill %s; name them alike" folder name
+                                 | Invalid No_front_matter -> "SKILL.md does not start with a --- line"
+                                 | Invalid Unterminated -> "no --- line closes the front matter"
+                                 | Invalid (Not_a_key line) -> "a front matter line is not key: value: " ^ line
+                                 | Invalid (Repeated key) -> "the key " ^ key ^ " is given twice"
+                                 | Invalid (Missing key) -> "the front matter has no " ^ key
+                                 | Invalid (Bad_name name) -> "the name " ^ name ^ " is not lowercase words joined by hyphens, at most 64 characters"
+                                 | Invalid (Long_description bytes) -> Printf.sprintf "the description is %d bytes, more than 1024" bytes
+                                 | Invalid (Bad_glob glob) -> "the glob " ^ glob ^ " does not parse") );
+                           ])
+                       (Skills.Catalog.rejected catalog)) );
+              ]));
+      tool "skill" "One skill to read before the work it describes: its SKILL.md text and the files beside it, which skill_file reads."
+        Integration.Client.Reads
+        [ ("name", Text, "The skill's name, such as carbon-design.") ]
+        [ "name" ]
+        (fun arguments ->
+          needed "name" arguments (fun name ->
+              let catalog = Skills.Catalog.discover skills in
+              Lwt.return
+                (Option.fold
+                   ~none:(Error (failed "unknown_skill" [ ("name", `String name); ("known", `List (List.map (fun skill -> `String (Skills.Skill.name skill)) (Skills.Catalog.skills catalog))) ]))
+                   ~some:(fun (skill : Skills.Skill.t) ->
+                     Ok
+                       (`Assoc
+                         [
+                           ("name", `String name);
+                           ("source", `String (Skills.Skill.Source.to_string skill.source));
+                           ("description", `String skill.manifest.description);
+                           ("text", `String skill.body);
+                           ("files", `List (List.map (fun path -> `String path) (Skills.Skill.files skill)));
+                         ]))
+                   (Skills.Catalog.find catalog name))));
+      tool "skill_file" "A file of a skill, by its path inside the skill's folder, such as reference/tokens.md. Text only; nothing outside the skill's folder."
+        Integration.Client.Reads
+        [ ("name", Text, "The skill's name."); ("path", Text, "The file's path inside the skill, as skill lists it.") ]
+        [ "name"; "path" ]
+        (fun arguments ->
+          needed "name" arguments (fun name ->
+              needed "path" arguments (fun path ->
+                  Lwt.return
+                    (Option.fold
+                       ~none:(Error (failed "unknown_skill" [ ("name", `String name) ]))
+                       ~some:(fun skill ->
+                         Result.fold
+                           ~ok:(fun text -> Ok (`Assoc [ ("name", `String name); ("path", `String path); ("text", `String text) ]))
+                           ~error:(fun (`Skill_file error) ->
+                             Error
+                               (match (error : Skills.Skill.file_error) with
+                               | Outside asked -> failed "outside_skill" [ ("path", `String asked) ]
+                               | Absent asked -> failed "no_such_file" [ ("path", `String asked) ]
+                               | Not_text asked -> failed "not_text" [ ("path", `String asked) ]
+                               | Too_large { path; bytes } -> failed "too_large" [ ("path", `String path); ("bytes", `Int bytes) ]))
+                           (Skills.Skill.file skill path))
+                       (Skills.Catalog.find (Skills.Catalog.discover skills) name)))));
       tool "questions" "Every question asked in Ask mode: its text, context, steps, and the answer with its sources or why it failed."
         Integration.Client.Reads [] [] (fun _ -> Lwt.return_ok (`Assoc [ ("questions", `List (questions (Log.since log 0))) ]));
       tool "rules" "Which project rules apply, and why: to a path, to the agents of a goal, or every rule in the project."
@@ -571,11 +678,142 @@ let host log ~session ~project agents converse ~owner hub =
                   | "goal" -> appended (Viewer_set { viewer; setting = Set_mode { mode = Goal_mode } }) (`Assoc [ ("mode", `String written) ])
                   | "ask" -> appended (Viewer_set { viewer; setting = Set_mode { mode = Ask_mode } }) (`Assoc [ ("mode", `String written) ])
                   | other -> Lwt.return_error (failed "unknown_mode" [ ("mode", `String other) ]))));
+      tool "sessions" "Every goal and Ask thread as a session to go on with, pinned first, then the newest: its title, kind, where it stands (running, needs-you, done, failed, stopped), its turns and whether it is pinned."
+        Integration.Client.Reads
+        [ ("query", Text, "Words every listed session's title contains.") ]
+        []
+        (fun arguments ->
+          let all = match rows "sessions" with `List sessions -> sessions | _ -> [] in
+          let words = List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.lowercase_ascii (Option.value ~default:"" (text "query" arguments)))) in
+          let within title word =
+            let n = String.length word in
+            let rec at i = i + n <= String.length title && (String.sub title i n = word || at (i + 1)) in
+            at 0
+          in
+          Lwt.return_ok
+            (`Assoc
+              [
+                ( "sessions",
+                  `List
+                    (List.filter
+                       (fun session ->
+                         let title = String.lowercase_ascii (Yojson.Safe.Util.(to_string (member "title" session))) in
+                         List.for_all (within title) words)
+                       all) );
+              ]));
+      tool "session" "One goal's session: where it stands, its turns, the settings it runs with (model, budget, what runs without asking, where its work lands) and the change an undo takes back."
+        Integration.Client.Reads [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal -> Lwt.return (Result.map_error problem (Agents.session agents (Goal_id goal)))));
+      tool "send" "Sends the person's words to a session: a follow-up to a goal (or, @title first, to one of its agents) that goes on with its target, place, branch and worktree after any ending; or a change of its settings in plain words, such as use a cheaper model, raise the budget to 2M, let it run tests without asking."
+        Integration.Client.Changes
+        [
+          goal_id;
+          ("agent", Text, "An agent id, such as a3, to send it to that agent.");
+          ("text", Text, "The person's words.");
+          ("keep", One_of [ "here" ], "here: follow up even when the words ask for another kind of work than the session's; left out, such words start nothing and answer elsewhere.");
+          context_argument;
+        ]
+        [ "text" ]
+        (fun arguments ->
+          needed "text" arguments (fun words ->
+              resolved arguments (fun context ->
+                  let to_ =
+                    match (text "agent" arguments, text "goal" arguments) with
+                    | Some agent, _ -> Some (Agents.Agent (Agent_id agent))
+                    | None, Some goal -> Some (Agents.Goal (Goal_id goal))
+                    | None, None -> None
+                  in
+                  Lwt.return
+                    (Option.fold
+                       ~none:(Error (failed "missing_argument" [ ("argument", `String "goal or agent") ]))
+                       ~some:(fun to_ -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.send agents ~by ~context ~to_ ~mixed:(match text "keep" arguments with Some "here" -> Agents.Keep_here | Some _ | None -> Offer_new) words))
+                       to_))));
+      tool "hand_off" "Hands an agent's work to a new agent of the same goal, with what the first one was given and did, and the model named if any."
+        Integration.Client.Changes
+        [ ("agent", Text, "The agent whose work goes on, such as a3."); ("text", Text, "What the new agent should do next."); ("model", Text, "The model the new agent runs on.") ]
+        [ "agent" ]
+        (fun arguments ->
+          needed "agent" arguments (fun agent ->
+              Lwt.return
+                (Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused))
+                   (Agents.hand_off agents ~context:[] (Agent_id agent) ~model:(text "model" arguments)
+                      (Option.value ~default:"Go on with this task from where it stands." (text "text" arguments))))));
+      tool "rewind" "Takes back a session's latest follow-up once it ended: the changes it merged leave the goal's branch, a widget it changed goes back to how it was, and its conversation leaves the session."
+        Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              Lwt.map
+                (Result.fold ~ok:(fun turn -> Ok (`Assoc [ ("goal", `String goal); ("turn", `Int turn) ])) ~error:(fun refused -> Error (problem refused)))
+                (Agents.rewind agents (Goal_id goal))));
+      tool "set" "Changes one setting of a session, journaled and undoable: model (\"\" for the project's), budget, allow (the terminal commands that run without asking), tools (integration.tool or integration.* that run without asking), or place. Letting more run without asking waits for the person's yes."
+        Integration.Client.Changes
+        [
+          goal_id;
+          ("model", Text, "A model's name, or \"\" for the project's own.");
+          ("budget", Whole, "The token budget of each turn.");
+          ("allow", Items, "Every terminal command, by prefix, that runs without asking.");
+          ("tools", Items, "Every integration tool, as integration.tool or integration.*, that runs without asking.");
+          ("place", One_of [ "personal"; "shared" ], "Where a workspace goal's work lands.");
+        ]
+        [ "goal" ]
+        (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              let goal = Protocol.Goal_id goal in
+              let listed key json = Option.map (List.filter_map Yojson.Safe.Util.to_string_option) Yojson.Safe.Util.(to_option to_list (member key json)) in
+              let current = Yojson.Safe.Util.member "settings" (Result.fold ~ok:Fun.id ~error:(fun _ -> `Null) (Agents.session agents goal)) in
+              let kept key = Option.value ~default:(Option.value ~default:[] (listed key current)) (listed key arguments) in
+              let setting : Protocol.session_setting option =
+                match (text "model" arguments, number "budget" arguments, (listed "allow" arguments, listed "tools" arguments), text "place" arguments) with
+                | Some "", _, _, _ -> Some (Uses_model { model = None })
+                | Some model, _, _, _ -> Some (Uses_model { model = Some model })
+                | None, Some budget, _, _ -> Some (Spends_up_to { budget })
+                | None, None, (Some _, _ | _, Some _), _ -> Some (Runs_freely { commands = kept "allow"; tools = kept "tools" })
+                | None, None, (None, None), Some "shared" -> Some (Lands_in { place = Shared })
+                | None, None, (None, None), Some _ -> Some (Lands_in { place = Personal })
+                | None, None, (None, None), None -> None
+              in
+              Lwt.return
+                (Option.fold
+                   ~none:(Error (failed "missing_argument" [ ("argument", `String "model, budget, allow, tools or place") ]))
+                   ~some:(fun setting -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.set agents ~by goal setting))
+                   setting)));
+      tool "undo_setting" "Takes back the newest change of a session's settings." Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              Lwt.return
+                (Result.fold
+                   ~ok:(fun setting -> Ok (`Assoc [ ("goal", `String goal); ("undone", Protocol.session_setting_to_json setting) ]))
+                   ~error:(fun refused -> Error (problem refused))
+                   (Agents.undo_setting agents ~by (Goal_id goal)))));
+      tool "undo_arrangement" "Takes back what a goal changed in the person's arrangement of TeaIDE: the docks, views and layouts go back to how they were."
+        Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              Lwt.map
+                (Result.fold ~ok:(fun () -> Ok (`Assoc [ ("goal", `String goal) ])) ~error:(fun refused -> Error (problem refused)))
+                (Agents.unarrange agents (Goal_id goal))));
+      tool "pin_session" "Pins a session, a goal or an Ask thread, to the top of the sessions list."
+        Integration.Client.Changes [ goal_id; thread_id ] []
+        (fun arguments -> marked arguments Pinned_session);
+      tool "unpin_session" "Unpins a session." Integration.Client.Changes [ goal_id; thread_id ] [] (fun arguments -> marked arguments Unpinned_session);
       tool "stop_goal" "Stops a running goal and all of its agents." Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
           needed "goal" arguments (fun goal ->
               Lwt.return
                 (Result.fold ~ok:(fun () -> Ok (`Assoc [ ("goal", `String goal) ])) ~error:(fun refused -> Error (problem refused))
                    (Agents.stop_goal agents (Goal_id goal)))));
+      tool "continue" "Goes on with a goal its token budget stopped, under a larger budget for that goal alone: each agent the budget stopped resumes in its own worktree from its journal, and parts never begun start."
+        Integration.Client.Changes
+        [ goal_id; ("budget", Whole, "The goal's new token budget, above the tokens it spent.") ]
+        [ "goal"; "budget" ]
+        (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              match number "budget" arguments with
+              | None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "budget") ])
+              | Some budget ->
+                  Lwt.return
+                    (Result.fold
+                       ~ok:(fun () -> Ok (`Assoc [ ("goal", `String goal); ("budget", `Int budget) ]))
+                       ~error:(fun refused -> Error (problem refused))
+                       (Agents.continue_goal agents
+                          ~by:(match owner with Person { name; _ } -> name | Assistant { model } -> model)
+                          (Goal_id goal) ~budget))));
       tool "stop_agent" "Stops one running agent." Integration.Client.Changes [ ("agent", Text, "An agent id, such as a3.") ] [ "agent" ]
         (fun arguments ->
           needed "agent" arguments (fun agent ->

@@ -1,0 +1,107 @@
+module Presets exposing (Place(..), Preset(..), named, view)
+
+{-| The workspace presets a person moves between, and the one small switcher every preset shows in the same words: in the header of the Classic IDE (its Agents and Diff canvases included), at the start of the Tiling WM's status line, and on the bar of Live tiles. It names the preset on screen and lists all four; moving is the person's explicit pick in it (or the palette's Switch workspace), never a key.
+-}
+
+import Html exposing (Html)
+import Html.Attributes exposing (attribute, class, id)
+import Html.Events
+
+
+type Preset
+    = AgentFirst
+    | ClassicIde
+    | TilingWm
+    | LiveTiles
+
+
+{-| Where the switcher stands, which sets its size and which way its menu opens.
+-}
+type Place
+    = Header
+    | StatusLine
+    | StartBar
+
+
+named : Preset -> String
+named preset =
+    case preset of
+        AgentFirst ->
+            "Agents"
+
+        ClassicIde ->
+            "Classic IDE"
+
+        TilingWm ->
+            "Tiling WM"
+
+        LiveTiles ->
+            "Live tiles"
+
+
+view : { current : Preset, pick : Preset -> msg, place : Place } -> Html msg
+view switcher =
+    let
+        ( size, alignment ) =
+            case switcher.place of
+                Header ->
+                    ( "lg", "bottom-start" )
+
+                StatusLine ->
+                    ( "xs", "top-start" )
+
+                StartBar ->
+                    ( "sm", "bottom-start" )
+
+        about preset =
+            case preset of
+                AgentFirst ->
+                    "Agents and Diff: give a goal, review the change"
+
+                ClassicIde ->
+                    "Docks around the editor"
+
+                TilingWm ->
+                    "Tiles driven by ⌘; keys"
+
+                LiveTiles ->
+                    "A start screen of live tiles"
+
+        item preset =
+            Html.node "cds-menu-item-selectable"
+                ([ attribute "label" (named preset)
+                 , attribute "data-preset-item" (named preset)
+                 , attribute "title" (about preset)
+                 , Html.Events.onClick (switcher.pick preset)
+                 ]
+                    ++ (if preset == switcher.current then
+                            [ attribute "selected" "" ]
+
+                        else
+                            []
+                       )
+                )
+                []
+    in
+    Html.node "cds-menu-button"
+        [ attribute "label" (named switcher.current)
+        , attribute "kind" "ghost"
+        , attribute "size" size
+        , attribute "menu-alignment" alignment
+        , class "wb-presets"
+        , id "presets"
+        , attribute "data-preset" (named switcher.current)
+        , attribute "data-place"
+            (case switcher.place of
+                Header ->
+                    "header"
+
+                StatusLine ->
+                    "status"
+
+                StartBar ->
+                    "start"
+            )
+        , attribute "title" "Workspace preset"
+        ]
+        [ Html.node "cds-menu" [ attribute "label" "Workspace preset" ] (List.map item [ AgentFirst, ClassicIde, TilingWm, LiveTiles ]) ]

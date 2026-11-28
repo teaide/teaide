@@ -17,8 +17,10 @@ type commands = {
   layouts : Layout.Store.t;
   team : team;
 }
+type push_key = { key : string; note : string option }
+
 type notifier = {
-  key : unit -> string option;
+  key : unit -> (push_key, string) result Lwt.t;
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
   unsubscribe : device:Protocol.device_id -> endpoint:string -> unit;
   test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
@@ -214,7 +216,7 @@ end
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
 type side = Loopback | Network
 
-let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
+let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -423,11 +425,22 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                         [
                           ("device", `String id);
                           ("name", `String (Collab.Person.Name.to_string device.name));
-                          ("push", Option.fold ~none:`Null ~some:(fun key -> `String key) (Option.bind notifier (fun notifier -> notifier.key ())));
+                          ("push", Option.fold ~none:`Null ~some:(fun _ -> `String "/push-key") notifier);
                           ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reached));
                         ])
                 | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
                 | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
+            | Request.Get, "/push-key", _ -> (
+                match (standing request, notifier) with
+                | Some (Devices.Registry.Paired _), Some notifier ->
+                    Lwt.bind (notifier.key ()) (function
+                      | Ok { key; note } ->
+                          answer output "200 OK" (`Assoc [ ("key", `String key); ("note", Option.fold ~none:`Null ~some:(fun note -> `String note) note) ])
+                      | Error reason -> answer output "503 Service Unavailable" (`Assoc [ ("reason", `String reason) ]))
+                | Some (Devices.Registry.Paired _), None ->
+                    answer output "503 Service Unavailable" (`Assoc [ ("reason", `String "Push notifications are off in the core on your computer.") ])
+                | Some (Devices.Registry.Revoked device), _ -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
+                | None, _ -> answer output "401 Unauthorized" (refusal Device_unpaired))
             | Request.Post body, "/pair", Some sent -> (
                 let field name =
                   match Yojson.Safe.from_string body with
@@ -527,11 +540,15 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
               Lwt.cancel !following;
-              let rec follow () =
-                Lwt.bind (Layout.Store.changed commands.layouts) (fun (person, by) ->
-                    Lwt.bind (if person = viewer.person && by <> socket then say (Layout.Store.arrangement commands.layouts viewer) else Lwt.return_unit) follow)
+              let rec follow since =
+                Lwt.bind (Layout.Store.changed commands.layouts ~since) (fun (stamp, commits) ->
+                    Lwt.bind
+                      (match List.find_opt (fun (person, by) -> person = viewer.person && by <> socket) commits with
+                      | Some _ -> say (Layout.Store.arrangement commands.layouts viewer)
+                      | None -> Lwt.return_unit)
+                      (fun () -> follow stamp))
               in
-              following := follow ();
+              following := follow (Layout.Store.stamp commands.layouts);
               Some (say (Layout.Store.arrangement commands.layouts viewer))
           | Protocol.Layout_commit { device; form; layout; changes }, _, _ ->
               Some (Lwt.return (Layout.Store.commit commands.layouts (viewing ~device ~form) ~by:socket ~layout changes))
@@ -653,6 +670,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                             | Error (`Browser (Telemetry.Browser.Not_json | Not_traces)) -> "400 Bad Request")
                       in
                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
+                  | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/shots/" path && String.ends_with ~suffix:".png" path ->
+                      let name = String.sub path 7 (String.length path - 11) in
+                      Lwt.bind
+                        (match (principal side request, Option.bind shots (fun found -> found name)) with
+                        | None, _ -> respond output "403 Forbidden" [] ""
+                        | Some _, None -> respond output "404 Not Found" [] ""
+                        | Some _, Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
+                        (fun () -> Lwt_io.flush output)
                   | Some request when side = Loopback && (String.starts_with ~prefix:"/sso/" request.path || String.starts_with ~prefix:"/scim/" request.path) ->
                       let meth, body =
                         match request.verb with Get -> ("GET", "") | Post body -> ("POST", body) | Patch body -> ("PATCH", body) | Delete -> ("DELETE", "")

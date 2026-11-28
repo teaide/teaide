@@ -8,8 +8,9 @@ let starter = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
 let pack = Filename.remove_extension (Filename.basename Sys.argv.(1))
 
 let git =
-  {elm|module Git exposing (gitRemotesFeed, gitStatusFeed)
+  {elm|module Git exposing (gitBranchesFeed, gitCheckout, gitRemotesFeed, gitStatusFeed)
 
+import Agent exposing (Task)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -20,9 +21,32 @@ gitStatusFeed _ toMsg =
     Live.listen "git.status" toMsg
 
 
+gitBranchesFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg
+gitBranchesFeed _ toMsg =
+    Live.listen "git.branches" toMsg
+
+
+gitCheckout : Encode.Value -> Task String Decode.Value
+gitCheckout _ =
+    Agent.fail "not in this check"
+
+
 gitRemotesFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg
 gitRemotesFeed _ toMsg =
     Live.listen "git.remotes" toMsg
+|elm}
+
+let node =
+  {elm|module Node exposing (hereFeed)
+
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Live
+
+
+hereFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg
+hereFeed _ toMsg =
+    Live.listen "node.here" toMsg
 |elm}
 
 let libraries =
@@ -35,6 +59,7 @@ let libraries =
     ("Desktop", Widgets.Library.desktop);
     ("Layer", Layers.Library.layer);
     ("Git", git);
+    ("Node", node);
   ]
 
 (** A layer as the core tells it: its scope, whether this program applies it, and its state. *)

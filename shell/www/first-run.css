@@ -1,0 +1,261 @@
+/* The start surface and what comes before a project's first goal. Carbon tokens only; docs/design/DESIGN.md, "First run
+   and empty states". */
+
+/* The start surface: a layout's centre while no document is open (Desktop.Welcome). The view's widget is drawn on
+   $background, one column 44rem wide at most, its top a little above the optical middle. */
+.wb-welcome {
+  container: welcome / inline-size;
+  box-sizing: border-box;
+  block-size: 100%;
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding: clamp(var(--cds-spacing-07), 20vh, 16rem) var(--cds-spacing-05) var(--cds-spacing-10);
+  background: var(--cds-background);
+  color: var(--cds-text-primary);
+}
+.wb-welcome > * { box-sizing: border-box; inline-size: min(100%, 44rem); min-inline-size: 0; }
+.wb-welcome > .cds--stack-vertical { display: grid; gap: var(--cds-spacing-09); }
+@media (max-width: 40rem) { .wb-welcome { padding-block-start: var(--cds-spacing-07); } }
+
+/* The start prompt: a heading, one field on the first layer with Carbon's strong bottom edge, what it completes to, one
+   quiet line. */
+.sp { display: grid; animation: sp-enter 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+@keyframes sp-enter { from { opacity: 0; transform: translateY(var(--cds-spacing-02)); } }
+@keyframes sp-fade { from { opacity: 0; } }
+.sp-heading { margin: 0 0 var(--cds-spacing-06); color: var(--cds-text-primary); text-wrap: balance; overflow-wrap: anywhere; }
+.sp-box {
+  position: relative;
+  display: grid;
+  background: var(--cds-layer-01);
+  box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01);
+  transition: box-shadow 70ms cubic-bezier(0.2, 0, 0.38, 0.9), background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
+}
+.sp-box:hover:not(:has(.sp-field:focus)) { background: var(--cds-layer-hover-01); }
+.sp-box:has(.sp-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus); }
+.sp-box > .command-context { padding: var(--cds-spacing-04) var(--cds-spacing-05) 0; }
+.sp-box > .command-mentions { position: absolute; inset-block-start: 100%; inset-inline: -1px; z-index: 8; margin: 0; }
+.sp-field {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: calc(3rem + var(--cds-spacing-05) + var(--cds-spacing-03));
+  max-block-size: 40vh;
+  field-sizing: content;
+  resize: none;
+  margin: 0;
+  border: 0;
+  padding: var(--cds-spacing-05) var(--cds-spacing-05) var(--cds-spacing-03);
+  background: transparent;
+  color: var(--cds-text-primary);
+  caret-color: var(--cds-focus);
+  outline: none;
+}
+.sp-field::placeholder { color: var(--cds-text-helper); opacity: 1; }
+.sp-bar { display: flex; align-items: center; gap: var(--cds-spacing-01); padding: 0 var(--cds-spacing-03) var(--cds-spacing-03); }
+.sp-bar cds-icon-button[kind="ghost"] x-icon { fill: var(--cds-icon-secondary); color: var(--cds-icon-secondary); }
+.sp-bar cds-icon-button[kind="ghost"]:hover x-icon, .sp-bar cds-icon-button[kind="ghost"]:focus-within x-icon { fill: var(--cds-icon-primary); color: var(--cds-icon-primary); }
+.sp-spacer { flex: 1; }
+
+/* What the field completes to: rows on the surface itself, no card; the chosen one on $background-selected with the 3 px
+   inner edge of section 7. Suggestions for an empty field show only while the prompt has the focus. */
+/* Rows hang: their label and glyphs sit on the column's edge with the question, the field and the line, and their
+   highlight reaches 16 px past it. Inside the field (and inside a panel) text sits 16 px in. */
+.sp-completions { display: grid; align-content: start; margin: var(--cds-spacing-04) calc(-1 * var(--cds-spacing-05)) 0; animation: sp-fade 110ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.sp:not(:focus-within) .sp-completions--on-focus, .sp:has(.fr-explain) .sp-completions--on-focus { display: none; }
+.sp-announce { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+.sp-group + .sp-group { margin-block-start: var(--cds-spacing-03); }
+.sp-group-label { padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-02); color: var(--cds-text-helper); }
+.sp-option {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--cds-spacing-04);
+  min-block-size: var(--cds-spacing-08);
+  padding: var(--cds-spacing-02) var(--cds-spacing-05);
+  color: var(--cds-text-secondary);
+  cursor: pointer;
+  transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
+}
+.sp-option:hover { background: var(--cds-background-hover); color: var(--cds-text-primary); }
+.sp-option--active, .sp-option--active:hover { background: var(--cds-background-selected); color: var(--cds-text-primary); box-shadow: inset 3px 0 0 var(--cds-border-interactive); }
+.sp-option-icon { inline-size: 1rem; block-size: 1rem; fill: var(--cds-icon-secondary); color: var(--cds-icon-secondary); }
+.sp-option--active .sp-option-icon, .sp-option:hover .sp-option-icon { fill: var(--cds-icon-primary); color: var(--cds-icon-primary); }
+.sp-option-title { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-option-end { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--cds-spacing-04); min-inline-size: 0; }
+.sp-option-end:empty { display: none; }
+.sp-option-detail { min-inline-size: 0; max-inline-size: 18rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-helper); }
+.sp-option--active .sp-option-detail, .sp-option:hover .sp-option-detail { color: var(--cds-text-secondary); }
+.sp-option-chord { display: inline-flex; gap: var(--cds-spacing-01); }
+@container welcome (max-width: 36rem) {
+  .sp-option { grid-template-columns: 1rem minmax(0, 1fr); row-gap: var(--cds-spacing-01); padding-block: var(--cds-spacing-03); }
+  .sp-option-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .sp-option-end { grid-column: 2; justify-content: flex-start; }
+  .sp-option-detail { max-inline-size: none; }
+  .sp-option-chord { display: none; }
+}
+
+/* Under the field: why a goal waits, the model's explanation, a refusal, a hint, then the one quiet line. */
+.sp > .fr-held, .sp > .fr-problem, .sp > .sp-problem { margin-block-start: var(--cds-spacing-05); max-inline-size: none; }
+.sp > .fr-explain { margin-block-start: var(--cds-spacing-05); }
+.sp-hint { margin: var(--cds-spacing-04) 0 0; color: var(--cds-text-secondary); }
+.sp-status { margin-block-start: var(--cds-spacing-04); }
+.sp-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cds-spacing-03) var(--cds-spacing-06);
+  margin: var(--cds-spacing-04) 0 0;
+  min-block-size: var(--cds-spacing-06);
+  color: var(--cds-text-helper);
+}
+.sp-state { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); min-inline-size: 0; color: var(--cds-text-secondary); }
+.sp-state:empty { display: none; }
+.sp-state-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-state-icon { inline-size: 1rem; block-size: 1rem; flex: none; fill: var(--cds-icon-secondary); }
+.sp-dot { color: var(--cds-text-helper); }
+.sp-link { all: unset; flex: none; cursor: pointer; color: var(--cds-text-primary); text-decoration: underline; text-decoration-color: var(--cds-border-strong-01); text-underline-offset: 3px; transition: text-decoration-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.sp-link:hover { text-decoration-color: currentColor; }
+.sp-link:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
+.sp-keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02) var(--cds-spacing-05); margin-inline-start: auto; }
+.sp-key { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); white-space: nowrap; }
+.sp-key .wb-key:last-of-type { margin-inline-end: var(--cds-spacing-02); }
+.sp-trying { min-block-size: 0; }
+.wb-welcome:has(.fr-setup) .sp-state { display: none; }
+.sp-state:empty + .sp-keys, .wb-welcome:has(.fr-setup) .sp-keys { margin-inline-start: 0; }
+
+/* A desktop with no status items (the start surface with no project open) draws no status bar; the header's global
+   actions are neutral like its menus, never link-blue. */
+.wb:has(.wb-status > .wb-status-side:first-child:empty + .wb-status-side:empty) { grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr) 0; }
+.wb-status:has(> .wb-status-side:first-child:empty + .wb-status-side:empty) { display: none; }
+.wb-header-action, cds-header-global-action { --cds-link-primary: var(--cds-icon-secondary); --cds-link-primary-hover: var(--cds-icon-primary); }
+.wb-header:not(:has(> .wb-command-centre)) > cds-header-name { margin-inline-end: auto; }
+.app:has(.mobile-start) .header-actions { margin-inline-start: auto; }
+@media (pointer: coarse) {
+  .sp-keys { display: none; }
+  .sp-bar cds-icon-button::part(button) { min-block-size: var(--cds-spacing-09); min-inline-size: var(--cds-spacing-09); }
+  .sp-link { display: inline-flex; align-items: center; min-block-size: var(--cds-spacing-09); }
+}
+@media (max-width: 42rem) { .wb:has(.wb-welcome) .wb-command-centre { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .sp, .fr-explain, .fr-setup, .hm-projects, .hm-setup { animation-name: sp-fade; }
+  .sp-option, .sp-box, .sp-link, .hm-row, .fr-suggestion { transition: none; }
+}
+
+/* The recent projects under the prompt: 48 px rows whose facts line up in fixed tracks. */
+.hm-projects { container: home / inline-size; display: grid; margin-inline: calc(-1 * var(--cds-spacing-05)); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.hm-group-label, .hm-side-label { margin: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-03); color: var(--cds-text-helper); }
+.hm-rows { display: grid; }
+.hm-row, .hm-side-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); box-sizing: border-box; }
+.hm-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.hm-row:hover { background: var(--cds-background-hover); }
+.hm-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.hm-row--skeleton { cursor: default; grid-template-columns: minmax(0, 1fr); padding-inline-start: var(--cds-spacing-09); }
+.hm-row--skeleton .cds--skeleton__text { inline-size: 40%; margin: 0; }
+.hm-icon { inline-size: 1rem; block-size: 1rem; fill: var(--cds-icon-secondary); color: var(--cds-icon-secondary); }
+.hm-row:hover .hm-icon, .hm-row:focus-visible .hm-icon, .hm-side-button:hover .hm-icon { fill: var(--cds-icon-primary); color: var(--cds-icon-primary); }
+.hm-icon--running, .hm-row .hm-icon--running { fill: var(--cds-support-info); color: var(--cds-support-info); }
+.hm-main { display: grid; gap: var(--cds-spacing-01); min-inline-size: 0; }
+.hm-name, .hm-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-primary); }
+.hm-sub { color: var(--cds-text-secondary); }
+.hm-sub--wrap { white-space: normal; }
+.hm-sub--waiting { display: flex; align-items: center; gap: var(--cds-spacing-02); min-inline-size: 0; }
+.hm-sub--waiting .hm-icon { flex: none; }
+.hm-waits { flex: none; color: var(--cds-text-primary); }
+.hm-said { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hm-said::before { content: "·"; padding-inline: var(--cds-spacing-02); color: var(--cds-text-helper); }
+.hm-facts { display: grid; grid-auto-flow: column; grid-template-columns: 6rem 8rem 6.5rem; column-gap: var(--cds-spacing-05); align-items: center; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+.hm-fact { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--cds-spacing-02); min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hm-none { margin: 0; padding: var(--cds-spacing-03) var(--cds-spacing-05); color: var(--cds-text-secondary); }
+.hm-first { display: grid; gap: var(--cds-spacing-03); padding-inline: var(--cds-spacing-05); }
+.hm-first-title, .hm-first-body { margin: 0; }
+.hm-first-body { max-inline-size: 36rem; color: var(--cds-text-secondary); }
+.hm-how-list { display: grid; gap: var(--cds-spacing-02); margin: var(--cds-spacing-06) 0 0; padding: 0; list-style: none; }
+.hm-side-row { grid-template-columns: 1rem minmax(0, 1fr); align-items: start; }
+.hm-side-row .hm-icon { margin-block-start: 2px; }
+@container home (max-width: 40rem) {
+  .hm-facts { grid-template-columns: auto 6.5rem; }
+  .hm-branch { display: none; }
+  .hm-fact--running > span { display: none; }
+}
+@container home (max-width: 26rem) { .hm-facts { grid-template-columns: auto auto; } }
+
+/* With no project open, the setup: the ways to start, the model, the machines, side by side where there is room. */
+.hm-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--cds-spacing-07); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.hm-side { display: grid; align-content: start; }
+.hm-side .hm-side-label { padding-inline: 0; }
+.hm-side .hm-side-row { padding-inline: 0; }
+.hm-side-button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr); column-gap: var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-05); margin-inline: calc(-1 * var(--cds-spacing-05)); cursor: pointer; }
+.hm-side-button:hover { background: var(--cds-background-hover); }
+.hm-side-button:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.hm-start { gap: var(--cds-spacing-03); }
+.hm-start cds-button { inline-size: 100%; }
+.hm-start cds-button::part(button) { inline-size: 100%; max-inline-size: none; }
+
+/* The goal composer in the agent pane before work can start: the repository's one missing step above the field, the
+   model's beside Send, the repository's suggestions under it. */
+.fr-repo { display: grid; justify-items: start; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); background: var(--cds-layer-01); }
+.fr-repo-title, .fr-repo-body { margin: 0; }
+.fr-repo-body { color: var(--cds-text-secondary); }
+.fr-model { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; margin-inline-end: var(--cds-spacing-03); color: var(--cds-text-secondary); }
+.fr-model-reason { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fr-link { all: unset; flex: none; cursor: pointer; color: var(--cds-text-primary); text-decoration: underline; text-underline-offset: 2px; }
+.fr-link:hover { color: var(--cds-text-secondary); }
+.fr-link:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
+.fr-held { margin: 0; max-inline-size: none; }
+.fr-problem { max-inline-size: none; }
+.fr-explain { display: grid; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); background: var(--cds-layer-01); animation: sp-enter 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.fr-explain p { margin: 0; }
+.fr-explain-head { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-spacing-03); margin-block: calc(-1 * var(--cds-spacing-03)); }
+.fr-explain-body { color: var(--cds-text-secondary); }
+.fr-explain-body code, .fr-explain-key code { color: var(--cds-text-primary); }
+.fr-explain-list { display: grid; gap: var(--cds-spacing-02); margin: 0; }
+.fr-explain-list dt { margin-block-start: var(--cds-spacing-03); color: var(--cds-text-secondary); }
+.fr-explain-list dd { margin: 0; }
+.fr-explain-list cds-code-snippet { max-inline-size: none; inline-size: 100%; }
+.fr-explain-key { display: flex; align-items: center; gap: var(--cds-spacing-02); margin-block-start: var(--cds-spacing-03) !important; color: var(--cds-text-secondary); }
+.fr-explain-key-icon { inline-size: 1rem; block-size: 1rem; flex: none; }
+.fr-explain-key-icon--set { fill: var(--cds-support-success); color: var(--cds-support-success); }
+.fr-explain-missing { margin-block-start: var(--cds-spacing-03); max-inline-size: none; }
+.fr-explain:focus { outline: none; }
+.fr-explain:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.fr-suggestions { display: grid; margin-block-start: var(--cds-spacing-03); margin-inline: calc(-1 * var(--cds-spacing-05)); }
+.fr-suggestions-label { margin: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-02); color: var(--cds-text-helper); }
+.fr-suggestion { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr); column-gap: var(--cds-spacing-04); row-gap: var(--cds-spacing-01); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.fr-suggestion:hover { background: var(--cds-layer-hover-01); }
+.fr-suggestion:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.fr-suggestion-icon { grid-row: 1 / span 2; inline-size: 1rem; block-size: 1rem; margin-block-start: 2px; fill: var(--cds-icon-secondary); }
+.fr-suggestion-text { color: var(--cds-text-primary); overflow-wrap: anywhere; }
+.fr-suggestion-source { color: var(--cds-text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* The setup under the start prompt: what stands between the project and its agents, one step per row, each with its state
+   in an icon and words and its one action in a fixed track; then the repository's suggestions. */
+.fr-setup { box-sizing: border-box; display: grid; gap: var(--cds-spacing-05); color: var(--cds-text-primary); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.fr-setup-title { margin: 0; color: var(--cds-text-secondary); }
+.fr-steps { list-style: none; margin: 0; padding: 0; display: grid; border-block: 1px solid var(--cds-border-subtle-01); }
+.fr-step { display: grid; grid-template-columns: 1rem minmax(0, 1fr) 11rem; column-gap: var(--cds-spacing-05); align-items: start; padding-block: var(--cds-spacing-05); }
+.fr-step + .fr-step { border-block-start: 1px solid var(--cds-border-subtle-01); }
+.fr-step-icon { inline-size: 1rem; block-size: 1rem; margin-block-start: 1px; fill: var(--cds-icon-secondary); color: var(--cds-icon-secondary); }
+.fr-step--done .fr-step-icon { fill: var(--cds-support-success); color: var(--cds-support-success); }
+.fr-step--blocked .fr-step-icon { fill: var(--cds-support-warning); color: var(--cds-support-warning); }
+.fr-step--blocked .fr-step-icon [data-icon-path="inner-path"] { fill: var(--cds-background-inverse); opacity: 1; }
+.fr-step-text { display: grid; gap: var(--cds-spacing-02); min-inline-size: 0; }
+.fr-step-detail { color: var(--cds-text-secondary); }
+.fr-step-action { align-self: center; display: grid; --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); }
+.fr-step-action cds-button { inline-size: 100%; }
+.fr-step-action cds-button::part(button) { inline-size: 100%; max-inline-size: none; }
+.fr-step-below { grid-column: 2 / -1; margin-block-start: var(--cds-spacing-05); }
+.fr-setup .fr-suggestions { margin: 0 calc(-1 * var(--cds-spacing-05)); }
+@container welcome (max-width: 36rem) {
+  .fr-step { grid-template-columns: 1rem minmax(0, 1fr); row-gap: var(--cds-spacing-04); }
+  .fr-step-action { grid-column: 2; justify-self: start; }
+}
+
+/* The Tiling WM's keys tile: the three keys that need no leader, then what follows the leader, which is said once. */
+.wb-hints-leader { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--cds-spacing-03); margin: var(--cds-spacing-05) 0 var(--cds-spacing-02); color: var(--cds-text-secondary); }
+
+.mobile-waits { max-inline-size: none; margin-block-end: var(--cds-spacing-03); }
+
+/* A phone's inbox before the first goal is the start prompt itself, on the page's 16 px gutter. */
+.mobile-start { container: welcome / inline-size; box-sizing: border-box; padding: var(--cds-spacing-07) var(--cds-spacing-05) var(--cds-spacing-09); }

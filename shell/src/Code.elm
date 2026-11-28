@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, Shown(..), activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, closing, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, revealed, select, showProblems, step, tabGroups, Groups, docked, tally, tiled, toggleBlame, toggleLayout, unopenable, update, view, workbench)
+module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, Shown(..), activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, tabCount, answered, closing, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, revealed, select, showProblems, step, tabGroups, Groups, docked, tally, tiled, toggleBlame, toggleLayout, unopenable, update, view, workbench)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -393,6 +393,11 @@ groupList model =
 
         Laid laid ->
             laid.before ++ laid.focused :: laid.after
+
+
+tabCount : Model -> Int
+tabCount model =
+    List.length (List.concatMap (\group -> tabList group.tabs) (groupList model))
 
 
 openPaths : Model -> List String
@@ -1825,7 +1830,7 @@ workbench wrap documents model =
                                         , Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) keys)
                                         ]
                                 )
-                                [ ( "Find a file", [ "Space" ] ), ( "Show all commands", [ "⇧", "⌘", "P" ] ), ( "Go to a symbol", [ "⌘", "T" ] ), ( "Ask about the selection", [ "⌘", "K" ] ) ]
+                                [ ( "Give the agents a goal", [ "⌘", "I" ] ), ( "Find a file", [ "⌘", "P" ] ), ( "Run a command", [ "⇧", "⌘", "P" ] ), ( "Find in files", [ "⇧", "⌘", "F" ] ), ( "Go to a symbol", [ "⌘", "T" ] ) ]
                             )
                         ]
 
@@ -2082,7 +2087,27 @@ groups wrap documents model editing laid =
                                                     [ Widget.icon "view" [ class "code-dirty", attribute "aria-label" "Read only" ], Html.text (label tab) ]
 
                                                 ( Protocol.Writable, Clean ) ->
-                                                    [ Html.text (label tab) ]
+                                                    let
+                                                        ends suffixes =
+                                                            List.any (\suffix -> String.endsWith suffix tab.path) suffixes
+
+                                                        glyph =
+                                                            if ends [ ".ts", ".tsx", ".js", ".mjs", ".jsx" ] then
+                                                                "script"
+
+                                                            else if ends [ ".ml", ".mli", ".elm" ] then
+                                                                "code"
+
+                                                            else if ends [ ".prisma", ".sql" ] then
+                                                                "data--base"
+
+                                                            else if ends [ ".json", "/dune", "dune-project" ] then
+                                                                "settings"
+
+                                                            else
+                                                                "document"
+                                                    in
+                                                    [ Widget.icon glyph [ class "code-file-icon" ], Html.text (label tab) ]
 
                                                 _ ->
                                                     [ Widget.icon "circle--filled" [ class "code-dirty", attribute "aria-label" "Unsaved" ], Html.text (label tab) ]
@@ -2410,6 +2435,7 @@ editor blame visibility group tab buffer =
                                 ]
                             , Html.node "cds-content-switcher"
                                 [ attribute "size" "sm"
+                                , attribute "low-contrast" ""
                                 , class "code-diff-layout"
                                 , attribute "value"
                                     (case presentation of
@@ -2844,6 +2870,7 @@ side panes pane active symbols references problems tree =
         [ Html.div [ class "code-side-head" ]
             [ Html.node "cds-content-switcher"
                 [ attribute "size" "sm"
+                , attribute "low-contrast" ""
                 , attribute "value"
                     (case pane of
                         Outline ->

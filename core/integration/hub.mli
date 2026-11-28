@@ -42,6 +42,8 @@ type bound = {
   arguments : Yojson.Safe.t;
   access : Client.access;
   side : [ `Demo | `Live ];  (** A demo integration answers from made-up data. *)
+  answered_by : [ `Core | `Server ];
+      (** The core answers the call on this machine ([Hub.host]), or an integration's own server (MCP, OpenAPI). *)
   run : unit -> (Value.t, Value.t) result Lwt.t;
 }
 

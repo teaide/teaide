@@ -31,9 +31,12 @@ type commands = {
   team : team;
 }
 
+(** The VAPID public key a browser subscribes with, and a sentence for the person when it is kept somewhere unusual. *)
+type push_key = { key : string; note : string option }
+
 (** What the core does for a paired device's push notifications. *)
 type notifier = {
-  key : unit -> string option;  (** The VAPID public key a browser subscribes with, when push works. *)
+  key : unit -> (push_key, string) result Lwt.t;  (** Read or made on the first ask, never at startup; or why push is off. *)
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
   unsubscribe : device:Protocol.device_id -> endpoint:string -> unit;
   test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
@@ -46,7 +49,7 @@ type started = { url : string; origin : string; stopped : unit Lwt.t }
     WebSocket whose path it routes gets the same origin and token checks as [/ws], then goes to it. With [pairing],
     [/pair], [/device] and [/unpair] pair phones, a paired device's cookie opens every socket a token opens, and its
     sockets close when it is revoked. With [lan], a second listener on that address admits only paired devices and
-    pairing. *)
+    pairing. With [shots], [/shots/<id>.png] answers a screenshot's PNG to whoever a token or a paired cookie admits. *)
 val start :
   ?callback:((string * string) list -> string Lwt.t) ->
   root:string ->
@@ -56,5 +59,6 @@ val start :
   ?pairing:Devices.Pairing.t ->
   ?lan:Devices.Lan.t ->
   ?notifier:notifier ->
+  ?shots:(string -> string option) ->
   commands ->
   started Lwt.t

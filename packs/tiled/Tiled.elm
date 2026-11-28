@@ -110,6 +110,9 @@ desktop context model =
         widgetOr names title text =
             Maybe.withDefault (Drawn (Widget.column [ Widget.label title, Widget.muted text ])) (Maybe.map WidgetNamed (List.head (List.filter has names)))
 
+        shipped names own =
+            WidgetNamed (Maybe.withDefault own (List.head (List.filter has names)))
+
         waiting =
             List.length model.decisions
 
@@ -139,8 +142,8 @@ desktop context model =
         views =
             [ view "hints" "Keys" Widget.ListIcon (System Hints)
             , view "explorer" "Explorer" Widget.FolderIcon (WidgetNamed "IdeExplorer")
-            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] "Find in files" "Add demo/widgets/24-Search.elm to the project's widgets/ for find and replace in files.")
-            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] "Source control" "Add a source control widget, such as demo/widgets/26-SourceControl.elm.")
+            , view "search" "Search" Widget.SearchIcon (shipped [ "Search" ] "IdeSearch")
+            , view "scm" "Source control" Widget.BranchIcon (shipped [ "SourceControl" ] "IdeSourceControl")
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
             , { id = "agents"
@@ -159,12 +162,12 @@ desktop context model =
             , view "threads" "Threads" Widget.HistoryIcon (System Threads)
             , view "problems" "Problems" Widget.FailureIcon (System Problems)
             , view "outline" "Outline" Widget.ListIcon (System Outline)
-            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] "Run and debug" "Add demo/widgets/29-Debugger.elm to debug over DAP.")
+            , view "debug" "Run and debug" Widget.DebugIcon (shipped [ "Debugger" ] "IdeDebugger")
             , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] "Tests" "Add a test widget, such as TestExplorer or TestRunner.")
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] "No output" "The dev server's or the build's output shows here.")
-            , view "timeline" "Timeline" Widget.HistoryIcon (widgetOr [ "Timeline" ] "Timeline" "Add demo/widgets/23-Timeline.elm for the active file's commits.")
+            , view "timeline" "Timeline" Widget.HistoryIcon (shipped [ "Timeline" ] "IdeTimeline")
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
-            , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off.")
+            , view "integrations" "Integrations" Widget.PlugIcon (shipped [ "Integrations" ] "IdeIntegrations")
             , view "gallery" "Widget gallery" Widget.DashboardIcon (Opens Gallery)
             ]
 
@@ -285,22 +288,33 @@ desktop context model =
         [ { id = "spaces", side = Leading, rank = 0, shows = Indicator Workspaces }
         , { id = "tiling", side = Leading, rank = 1, shows = Indicator TileLayout }
         , { id = "focused", side = Leading, rank = 2, shows = Indicator TileTitle }
-        , fact "running" Trailing 0 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
-        , fact "waiting"
-            Trailing
-            1
-            (Just Widget.AttentionIcon)
-            (String.fromInt waiting
-                ++ (if waiting == 1 then
-                        " needs you"
+        , if model.budget.running > 0 then
+            fact "running" Trailing 0 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
 
-                    else
-                        " need you"
-                   )
-            )
-            "Questions, changes and calls waiting for you"
-            (Just (Show "agents"))
-        , fact "branch"
+          else
+            fact "running" Trailing 0 (Just Widget.BotIcon) "Agents" "The agents' tile: give them a goal" (Just (Show "agent"))
+        ]
+            ++ (if waiting > 0 then
+                    [ fact "waiting"
+                        Trailing
+                        1
+                        (Just Widget.AttentionIcon)
+                        (String.fromInt waiting
+                            ++ (if waiting == 1 then
+                                    " needs you"
+
+                                else
+                                    " need you"
+                               )
+                        )
+                        "Questions, changes and calls waiting for you"
+                        (Just (Show "agents"))
+                    ]
+
+                else
+                    []
+               )
+            ++ [ fact "branch"
             Trailing
             2
             (Just Widget.BranchIcon)

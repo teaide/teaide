@@ -10,11 +10,11 @@ let () =
   let script =
     [
       Protocol.Goal_created { goal; text = "Add CSV export of the report" };
-      Agent_spawned { agent = Protocol.Agent_id "plan"; goal; parent = None; task = "Planner" };
+      Agent_spawned { agent = Protocol.Agent_id "plan"; goal; parent = None; task = "Planner"; title = None };
       Agent_step { agent = Protocol.Agent_id "plan"; step = 1; description = "reads report.ml" };
       Budget_tick { agent = Protocol.Agent_id "plan"; input_tokens = 900; output_tokens = 120 };
-      Agent_spawned { agent = Protocol.Agent_id "code"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Export code" };
-      Agent_spawned { agent = Protocol.Agent_id "test"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Tests" };
+      Agent_spawned { agent = Protocol.Agent_id "code"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Export code"; title = None };
+      Agent_spawned { agent = Protocol.Agent_id "test"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Tests"; title = None };
       Agent_finished { agent = Protocol.Agent_id "plan"; summary = "two subtasks" };
       Agent_step { agent = Protocol.Agent_id "code"; step = 1; description = "writes Csv.encode" };
       Agent_step { agent = Protocol.Agent_id "test"; step = 1; description = "writes test_csv.ml" };
@@ -31,9 +31,9 @@ let () =
       let host =
         Option.map
           (fun folder ->
-            Widgets.Host.create log
-              ~hub:(Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name))
-              ~project ~session ~packs:[ folder ] ~display
+            let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
+            ignore (Node.Served.host hub ~project ~room:Node.Served.Project);
+            Widgets.Host.create log ~hub ~project ~session ~packs:[ folder ] ~display
               ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []) })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in

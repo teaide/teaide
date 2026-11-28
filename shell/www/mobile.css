@@ -22,6 +22,10 @@
 [data-arrangement="mobile"] .mobile-header .cds--page-header__content__title.mobile-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; display: block; -webkit-line-clamp: none; }
 .mobile-back { justify-self: start; margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
 .mobile-body { padding-block-end: var(--cds-spacing-07); }
+/* With nobody else on the item, its watchers take no room, so the first block sits one step under the header */
+.mobile-body x-watchers[data-alone] { display: none; }
+/* A consent's arguments run to the column's edges like a list, so their text keeps the column's edge */
+.mobile-body .consent-arguments { margin-inline: calc(-1 * var(--cds-spacing-05)); }
 .mobile-agents { padding: 0; margin: 0; list-style: none; }
 .mobile-said, .mobile-writing { white-space: normal; font-family: 'IBM Plex Sans', sans-serif; }
 

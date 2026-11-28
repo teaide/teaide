@@ -168,3 +168,51 @@ let equal_sheets =
       && a.maximized = b.maximized
       && a.tiled = b.tiled
       && a.start = b.start)
+
+let picks sheets ~layout = Option.fold ~none:[] ~some:(fun sheet -> Names.bindings sheet.picks) (Names.find_opt layout sheets)
+
+let rebuilt sheets ~layout =
+  Option.fold ~none:[]
+    ~some:(fun sheet ->
+      List.map
+        (fun (split, panes) -> Protocol.Layout_resized { split; sizes = List.map (fun (pane, size) : Protocol.pane_size -> { pane; size }) (Names.bindings panes) })
+        (Names.bindings sheet.sizes)
+      @ List.map (fun (pane, fold) -> Protocol.Layout_folded { pane; fold }) (Names.bindings sheet.shown)
+      @ List.map (fun (host, item) -> Protocol.Layout_picked { host; item }) (Names.bindings sheet.picks)
+      @ List.concat_map
+          (fun (review, files) -> List.map (fun file -> Protocol.Layout_marked { review; file; mark = File_viewed }) (Files.elements files))
+          (Names.bindings sheet.marks)
+      @ List.map (fun (view, place) -> Protocol.Layout_placed { view; place }) (Names.bindings sheet.placed)
+      @ Option.fold ~none:[] ~some:(fun pane -> [ Protocol.Layout_maximized { pane } ]) sheet.maximized
+      @ Option.fold ~none:[] ~some:(fun (tiled : Protocol.tile_tiling) -> [ Protocol.Layout_tiled { spaces = tiled.spaces; current = tiled.current } ]) sheet.tiled
+      @ Option.fold ~none:[] ~some:(fun (start : Protocol.start_screen) -> [ Protocol.Layout_start { groups = start.groups } ]) sheet.start)
+    (Names.find_opt layout sheets)
+
+let restoring ~before ~after =
+  let named = Names.union (fun _ kept _ -> Some kept) (Names.map ignore before) (Names.map ignore after) in
+  List.filter_map
+    (fun (layout, ()) ->
+      let was = Names.find_opt layout before and now = Names.find_opt layout after in
+      let unpicked =
+        List.filter_map
+          (fun (host, _) -> Option.fold ~none:(Some (Protocol.Layout_picked { host; item = "" })) ~some:(fun _ -> None) (List.assoc_opt host (picks before ~layout)))
+          (picks after ~layout)
+      in
+      let unmarked =
+        Option.fold ~none:[]
+          ~some:(fun (sheet : sheet) ->
+            List.concat_map
+              (fun (review, files) ->
+                List.filter_map
+                  (fun file ->
+                    Option.fold ~none:(Some (Protocol.Layout_marked { review; file; mark = File_unviewed })) ~some:(fun _ -> None)
+                      (Option.bind was (fun (old : sheet) -> Option.bind (Names.find_opt review old.marks) (Files.find_opt file))))
+                  (Files.elements files))
+              (Names.bindings sheet.marks))
+          now
+      in
+      match (was, now) with
+      | Some old, Some current when equal_sheets (Names.singleton layout old) (Names.singleton layout current) -> None
+      | None, None -> None
+      | (Some _ | None), (Some _ | None) -> Some (layout, (Protocol.Layout_reset :: rebuilt before ~layout) @ unpicked @ unmarked))
+    (Names.bindings named)

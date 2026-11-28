@@ -49,6 +49,8 @@ type bound = {
   arguments : Yojson.Safe.t;
   access : Client.access;
   side : [ `Demo | `Live ];  (** A demo integration answers from made-up data. *)
+  answered_by : [ `Core | `Server ];
+      (** The core answers the call on this machine ([Hub.host]), or an integration's own server (MCP, OpenAPI). *)
   run : unit -> (Value.t, Value.t) result Lwt.t;
 }
 
@@ -286,14 +288,24 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
         match tool.access with Reads -> [ (name, action); (name ^ "Feed", feed) ] | Changes -> [ (name, action) ])
       tools
   in
+  let typed =
+    Typed.declared
+      (List.filter_map
+         (fun ((tool : Client.tool), _) -> Option.map (fun answer -> { Typed.call = function_name tool.name; access = tool.access; answer }) tool.answer)
+         tools)
+  in
   Device.hosted ~name:(module_name config.name)
     ~source:
       (Printf.sprintf
-         "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s"
+         "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\n%simport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s%s"
          (module_name config.name)
-         (String.concat ", " (List.map fst functions))
+         (String.concat ", " (List.map fst functions @ typed.exposed))
          config.title config.category
-         (String.concat "\n\n" (List.map snd functions)))
+         (match typed.exposed with [] -> "" | _ :: _ -> "import Feed exposing (Feed)\n")
+         (String.concat "\n\n" (List.map snd functions))
+         (match typed.exposed with
+         | [] -> ""
+         | _ :: _ -> "\n\n-- Typed answers\n\n\n" ^ typed.outline ^ "\n\n" ^ Typed.coders_heading ^ "\n\n\n" ^ typed.coders))
     ~calls:
       (List.map
          (fun ((tool : Client.tool), _) ->
@@ -808,7 +820,7 @@ let bound t ~name argument =
       List.find_map
         (fun entry ->
           match (module_name entry.config.name = module_called, entry.link) with
-          | true, Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
+          | true, Ready { service = (Mcp { tools; _ } | Core { tools; _ }) as service; _ } ->
               Option.bind (Result.to_option (Bridge.api ~module_name:module_called ~integration:entry.config.name tools)) (fun api ->
                   Option.bind (Api.operation api key) (fun operation ->
                       let tool = String.sub operation.path 1 (String.length operation.path - 1) in
@@ -824,6 +836,7 @@ let bound t ~name argument =
                             arguments;
                             access = found.access;
                             side = side entry;
+                            answered_by = (match service with Core _ -> `Core | Mcp _ | Rest _ -> `Server);
                             run =
                               (fun () ->
                                 Lwt.map
@@ -843,6 +856,7 @@ let bound t ~name argument =
                     arguments = Bridge.arguments (Openapi.api api) operation argument;
                     access = (match operation.meth with Get | Head -> Client.Reads | Post | Put | Patch | Delete -> Client.Changes);
                     side = side entry;
+                    answered_by = `Server;
                     run =
                       (fun () ->
                         Option.value
@@ -856,7 +870,7 @@ let bound t ~name argument =
       List.find_map
         (fun entry ->
           match (String.lowercase_ascii (module_name entry.config.name) = lower, entry.link) with
-          | true, Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
+          | true, Ready { service = (Mcp { tools; _ } | Core { tools; _ }) as service; _ } ->
               Option.map
                 (fun (found : Client.tool) : bound ->
                   let arguments = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Assoc [] in
@@ -866,6 +880,7 @@ let bound t ~name argument =
                     arguments;
                     access = found.access;
                     side = side entry;
+                    answered_by = (match service with Core _ -> `Core | Mcp _ | Rest _ -> `Server);
                     run =
                       (fun () ->
                         Lwt.map

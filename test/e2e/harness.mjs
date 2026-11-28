@@ -1,10 +1,22 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const isolated = process.env.TEAIDE_CONFIG === undefined ? mkdtempSync(join(tmpdir(), "teaide-e2e-config-")) : undefined;
 if (isolated !== undefined) process.env.TEAIDE_CONFIG = isolated;
+// Secrets a test core makes stay in its own files, never in the person's Keychain
+for (const [name, value] of [["TEAIDE_VAPID_STORE", "file"], ["TEAIDE_TEAM_STORE", "file"], ["TEAIDE_KEYCHAIN", "off"]]) if (process.env[name] === undefined) process.env[name] = value;
+
+const shipped = { "23-Timeline.elm": "IdeTimeline", "24-Search.elm": "IdeSearch", "25-Integrations.elm": "IdeIntegrations", "26-SourceControl.elm": "IdeSourceControl", "29-Debugger.elm": "IdeDebugger", "29-Problems.elm": "IdeProblems", "72-Terminals.elm": "IdeTerminals" };
+
+export const widgetSource = (root, file) => {
+  const own = shipped[file];
+  const name = file.replace(/^\d+-/, "").replace(/\.elm$/, "");
+  return own === undefined
+    ? readFileSync(join(root, "demo/widgets", file), "utf8")
+    : readFileSync(join(root, "packs/classic-ide", `${own}.elm`), "utf8").replace(`module ${own} exposing`, `module ${name} exposing`);
+};
 
 const started = new Set();
 

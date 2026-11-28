@@ -1,0 +1,29 @@
+(library
+ (name design)
+ (public_name teaide.design)
+ (libraries yojson lwt lwt.unix unix base64))
+
+(rule
+ (target scripts.ml)
+ (deps audit.js styles.js marks.js probe.js pixelmatch.js diff.js axe/axe.min.js ace/ace.js)
+ (action
+  (with-stdout-to
+   %{target}
+   (progn
+    (echo "let audit = {js|")
+    (cat audit.js)
+    (echo "|js}\n\nlet styles = {js|")
+    (cat styles.js)
+    (echo "|js}\n\nlet marks = {js|")
+    (cat marks.js)
+    (echo "|js}\n\nlet probe = {js|")
+    (cat probe.js)
+    (echo "|js}\n\nlet pixelmatch = {js|")
+    (cat pixelmatch.js)
+    (echo "|js}\n\nlet diff = {js|")
+    (cat diff.js)
+    (echo "|js}\n\nlet axe = {js|")
+    (cat axe/axe.min.js)
+    (echo "|js}\n\nlet ace = {js|")
+    (cat ace/ace.js)
+    (echo "|js}\n")))))

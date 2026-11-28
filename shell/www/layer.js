@@ -9,6 +9,10 @@
 // that takes the focus back by itself must not move the person) (a tiled centre focuses that
 // tile); `focus(key)` puts the keyboard's focus into a surface once it is placed: the editor's text, the terminal's
 // input, else the surface itself.
+// A surface marked data-flip (an agent-first canvas) glides from where it is drawn when the code panel comes or goes
+// (the workbench's data-code changed since the last placement): one transform on the compositor, the panel under it
+// uncovered as it passes; a glide caught midway starts again from where it is; a key makes it shorter than a pointer
+// does; with prefers-reduced-motion it fades in place instead.
 // <x-float> is a view floating over the workbench: its header moves it and its grip resizes it at frame rate, and
 // letting go tells the shell once, with float-moved {x, y, width, height}.
 globalThis.TeaideLayer = (() => {
@@ -26,13 +30,42 @@ globalThis.TeaideLayer = (() => {
   const slots = new Map();
   const layers = new Set();
   let scheduled = false;
+  let panel = null;
+  let keyed = 0;
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  addEventListener("keydown", () => (keyed = performance.now()), true);
+  addEventListener("pointerdown", () => (keyed = 0), true);
 
-  const put = (surface, at) => {
+  const put = (surface, at, moved) => {
+    const glide = (surface, from, at, panel) => {
+      const running = surface.getAnimations().filter((found) => found.id === "glide");
+      const drawn = running.length > 0 ? new DOMMatrixReadOnly(getComputedStyle(surface).transform).m41 : 0;
+      for (const found of running) found.cancel();
+      const by = from + drawn - at.x;
+      if (Math.abs(by) < 1 || surface.dataset.placed !== "here") return;
+      if (reduced.matches) {
+        surface.animate([{ opacity: 0.6 }, { opacity: 1 }], { id: "glide", duration: 110, easing: "cubic-bezier(0, 0, 0.38, 0.9)" });
+        return;
+      }
+      const pace = performance.now() - keyed < 400 ? "key" : "pointer";
+      surface.dataset.sliding = "";
+      const run = surface.animate([{ transform: `translateX(${by}px)` }, { transform: "none" }], {
+        id: "glide",
+        duration: { pointer: { shown: 240, hidden: 150 }, key: { shown: 150, hidden: 110 } }[pace][panel],
+        easing: "cubic-bezier(0.2, 0, 0.38, 0.9)",
+      });
+      const done = () => {
+        if (!surface.getAnimations().some((found) => found.id === "glide" && found.playState === "running")) delete surface.dataset.sliding;
+      };
+      run.addEventListener("finish", done);
+      run.addEventListener("cancel", done);
+    };
     if (at === null) {
       if (surface.dataset.placed !== "away") surface.dataset.placed = "away";
       return;
     }
     const style = surface.style;
+    const from = surface.dataset.placed === "here" && surface.hasAttribute("data-flip") ? parseFloat(style.left) : NaN;
     for (const [property, value] of [
       ["left", at.x],
       ["top", at.y],
@@ -43,13 +76,17 @@ globalThis.TeaideLayer = (() => {
       if (style[property] !== pixels) style[property] = pixels;
     }
     if (surface.dataset.placed !== "here") surface.dataset.placed = "here";
+    if (moved !== null && Number.isFinite(from)) glide(surface, from, at, moved);
   };
   const place = (layer) => {
     const base = layer.getBoundingClientRect();
+    const now = layer.closest(".wb")?.dataset.code ?? null;
+    const moved = panel !== null && now !== null && now !== panel ? now : null;
+    panel = now;
     for (const surface of layer.children) {
       const key = surface.dataset.surface;
       if (!key) continue;
-      put(surface, placement(base, [...(slots.get(key) ?? [])].map((slot) => ({ rect: slot.getBoundingClientRect(), shown: slot.isConnected && !slot.hidden }))));
+      put(surface, placement(base, [...(slots.get(key) ?? [])].map((slot) => ({ rect: slot.getBoundingClientRect(), shown: slot.isConnected && !slot.hidden }))), moved);
     }
   };
   const placeAll = () => {

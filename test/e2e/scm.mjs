@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import { builtinOnly } from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +40,7 @@ for (const [file, name] of [
   ["22-Changes.elm", "Changes"],
   ["23-History.elm", "History"],
 ])
-  copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", `${name}.elm`));
+  writeFileSync(join(project, "widgets", `${name}.elm`), widgetSource(root, file));
 
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("uncaughtException", (error) => {

@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Local, Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -12,6 +12,7 @@ import Dict exposing (Dict)
 import Markdown
 import Patch
 import Tiling
+import Typing
 
 
 type Direction
@@ -126,6 +127,7 @@ type Icon
     | FilterIcon
     | SyncIcon
     | MeterIcon
+    | ModelIcon
     | ConnectIcon
     | BellIcon
     | ListIcon
@@ -140,6 +142,12 @@ type Icon
     | DataIcon
     | TableIcon
     | RemoveIcon
+    | LeftPanelIcon
+    | BottomPanelIcon
+    | KeyboardIcon
+    | PinIcon
+    | PinnedIcon
+    | UndoIcon
 
 
 type Empty
@@ -233,6 +241,7 @@ type Hooks msg
     = Hooks
         { press : String -> List Encode.Value -> msg
         , submit : String -> List Encode.Value -> String -> msg
+        , typed : String -> List Encode.Value -> String -> msg
         , fold : String -> Fold -> msg
         , embedded : Wiring msg -> String -> String -> Widget msg
         , density : Density
@@ -252,10 +261,21 @@ type alias Wiring msg =
     { hooks : Hooks msg
     , widget : String
     , scope : String
-    , folds : Dict String Fold
+    , local : Local
     , embeds : Dict String Hosted
     , compositor : Maybe (Compositor msg)
     }
+
+
+{-| What the shell keeps of the person's hand in every widget's drawing: the branches they folded, and the newest text they typed into each field (`Typing.key`), drawn back whatever the core echoes.
+-}
+type alias Local =
+    { folds : Dict String Fold, typed : Dict String String }
+
+
+untouched : Local
+untouched =
+    { folds = Dict.empty, typed = Dict.empty }
 
 
 {-| What the compositor gives a tree: the sizes the person kept for a split (by the split's scoped key), one message when the person lets go of a sash (to keep the sizes and tell the program), the local actions, and the parts only the shell draws: a person's decision and the goal composer.
@@ -267,6 +287,9 @@ type alias Compositor msg =
     , act : Act -> msg
     , ruled : Ruling -> Html msg
     , composer : String -> Html msg
+    , prompt : String -> Html msg
+    , projects : Html msg
+    , setup : Html msg
     }
 
 
@@ -306,6 +329,7 @@ type Ref
     | BoardRef
     | GalleryRef
     | ProjectsRef
+    | ThreadRef String
 
 
 {-| A decision only the person makes; the shell draws its words from the decision itself.
@@ -320,6 +344,18 @@ type Ruling
     | TakeChange String
     | AcceptPull String
     | ReturnPull String
+    | Continue String
+    | StopGoal String
+    | StopAgent String
+    | Retry String
+    | Rewind String
+    | HandOff String
+    | Tune String
+    | Pin String
+    | NewGoal
+    | Unarrange String
+    | PlaceWidget String
+    | PinWidget String
 
 
 {-| Which way a split lays its panes.
@@ -417,16 +453,22 @@ type Widget msg
     | Terminal { session : Maybe String, place : String }
     | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg, density : Density }
     | Excerpt { before : String, match : String, after : String, swap : Swap }
-    | TextInput { label : String, placeholder : String, onInput : String -> msg }
-    | FindInFiles { placeholder : String, onInput : String -> msg }
-    | ReplaceInFiles { placeholder : String, onInput : String -> msg }
+    | TextInput { label : String, placeholder : String, onInput : String -> msg, typed : Maybe String }
+    | FindInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
+    | ReplaceInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
     | Copy { label : String, text : String }
+    | Since { text : String, since : Float }
     | Markdown { source : String, embeds : List ( String, Widget msg ) }
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
     | Split { key : String, axis : Axis, panes : List { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }, kept : Encode.Value, resized : Maybe (String -> msg) }
     | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe msg }
     | Callout { kind : Support, label : String, body : List (Widget msg) }
+    | Rail { label : String, body : Widget msg }
+    | Spoken { text : String, at : Float }
+    | Note { text : String, at : Float }
+    | Turn { label : String, body : List (Widget msg) }
+    | Chat { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe msg }
     | Native (Html msg)
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
@@ -439,6 +481,25 @@ type Widget msg
 view : Widget msg -> Html msg
 view widget =
     let
+        columnScale kept =
+            case
+                List.filterMap
+                    (\child ->
+                        case peek child of
+                            Stack Column ((Label title) :: _) ->
+                                Just title
+
+                            _ ->
+                                Nothing
+                    )
+                    kept
+            of
+                _ :: _ ->
+                    "cds--stack-scale-6"
+
+                [] ->
+                    "cds--stack-scale-3"
+
         stack direction children =
             let
                 kept =
@@ -448,25 +509,13 @@ view widget =
                 [ class
                     ("cds--stack-"
                         ++ directionName direction
-                        ++ (case
-                                ( direction
-                                , List.filterMap
-                                    (\child ->
-                                        case peek child of
-                                            Stack Column ((Label title) :: _) ->
-                                                Just title
+                        ++ " "
+                        ++ (case direction of
+                                Column ->
+                                    columnScale kept
 
-                                            _ ->
-                                                Nothing
-                                    )
-                                    kept
-                                )
-                            of
-                                ( Column, _ :: _ ) ->
-                                    " cds--stack-scale-6"
-
-                                _ ->
-                                    " cds--stack-scale-3"
+                                Row ->
+                                    "cds--stack-scale-3"
                            )
                     )
                 ]
@@ -485,7 +534,7 @@ view widget =
                     (List.indexedMap
                         (\index panel ->
                             Html.node itemTag
-                                [ attribute "value" (String.fromInt index), attribute "target" (panelId key index), attribute "data-label" panel.label ]
+                                [ attribute "value" (String.fromInt index), attribute "target" (panelId key index), attribute "data-label" panel.label, attribute "title" panel.label ]
                                 (title panel)
                         )
                         panels
@@ -516,6 +565,9 @@ view widget =
 
         picked eventName decoder onPick =
             Html.Events.on eventName (Decode.map onPick decoder)
+
+        typedValue typed =
+            Maybe.withDefault [] (Maybe.map (\text -> [ property "value" (Encode.string text) ]) typed)
 
         spaced value =
             List.any (\gap -> String.contains gap (String.trim value)) [ " ", "\n", "\t" ]
@@ -599,6 +651,9 @@ view widget =
                     Fits
 
                 Copy _ ->
+                    Fits
+
+                Since _ ->
                     Fits
 
                 ExternalLink _ ->
@@ -896,7 +951,34 @@ view widget =
             stack direction children
 
         Text tone text ->
-            Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+            let
+                lines =
+                    String.lines text
+            in
+            if String.length text <= 480 && List.length lines <= 6 then
+                Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+
+            else
+                Html.div [ class "w-bounded" ]
+                    [ Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ]
+                        [ Html.text
+                            (let
+                                first =
+                                    Maybe.withDefault "" (List.head (List.filter (not << String.isEmpty << String.trim) lines))
+                             in
+                             if String.length first > 160 then
+                                String.left 157 first ++ "…"
+
+                             else
+                                first
+                            )
+                        ]
+                    , Html.node "details"
+                        [ class "w-bounded-details" ]
+                        [ Html.node "summary" [ class "cds--type-label-01" ] [ Html.text ("Show details (" ++ String.fromInt (List.length lines) ++ " lines)") ]
+                        , Html.pre [ class "w-bounded-text cds--type-code-01" ] [ Html.text (String.left 20000 text) ]
+                        ]
+                    ]
 
         Label text ->
             Html.span [ class "cds--type-heading-compact-01" ] [ Html.text text ]
@@ -1079,7 +1161,13 @@ view widget =
                 )
 
         Keyed items ->
-            Html.Keyed.node "div" [ class "cds--stack-vertical cds--stack-scale-3 w-keyed" ] (List.map (\( itemKey, body ) -> ( itemKey, view body )) items)
+            let
+                kept =
+                    List.concatMap (\( itemKey, body ) -> List.map (\shown -> ( itemKey, shown )) (present [ body ])) items
+            in
+            Html.Keyed.node "div"
+                [ class ("cds--stack-vertical " ++ columnScale (List.map Tuple.second kept) ++ " w-keyed") ]
+                (List.map (\( itemKey, body ) -> ( itemKey, view body )) kept)
 
         Code code ->
             Html.node "cds-code-snippet"
@@ -1179,7 +1267,7 @@ view widget =
             switching "cds-tabs" "cds-tab" (\panel -> Html.text panel.label :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
 
         Switcher switcher ->
-            switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (selecting "cds-content-switcher-selected" switcher.onSelect)
+            switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (attribute "low-contrast" "" :: selecting "cds-content-switcher-selected" switcher.onSelect)
 
         Accordion accordion ->
             paged (List.length accordion.panels)
@@ -1273,51 +1361,60 @@ view widget =
                 branchOfTarget =
                     Decode.at [ "target", "dataset", "branch" ] Decode.string
             in
-            Html.Keyed.node "cds-tree-view"
-                [ attribute "label" tree.label
-                , attribute "size" (rowSize tree.density)
-                , Html.Events.on "click" (Decode.map tree.onSelect branchOfTarget)
-                , Html.Events.on "keydown"
-                    (Decode.field "key" Decode.string
-                        |> Decode.andThen
-                            (\pressedKey ->
-                                if pressedKey == "Enter" || pressedKey == " " then
-                                    Decode.map tree.onSelect branchOfTarget
+            Html.div [ class "w-tree" ]
+                [ case tree.label of
+                    "" ->
+                        Html.text ""
 
-                                else
-                                    Decode.fail pressedKey
-                            )
-                    )
-                , Html.Events.on "cds-tree-node-toggled"
-                    (Decode.map3
-                        (\branch open given ->
-                            ( tree.key ++ " " ++ branch
-                            , open
-                            , if given == "expanded" then
-                                Expanded
+                    label ->
+                        Html.span [ class "cds--label w-tree-label" ] [ Html.text label ]
+                , Html.Keyed.node "cds-tree-view"
+                    [ attribute "label" tree.label
+                    , attribute "hide-label" ""
+                    , attribute "size" (rowSize tree.density)
+                    , Html.Events.on "click" (Decode.map tree.onSelect branchOfTarget)
+                    , Html.Events.on "keydown"
+                        (Decode.field "key" Decode.string
+                            |> Decode.andThen
+                                (\pressedKey ->
+                                    if pressedKey == "Enter" || pressedKey == " " then
+                                        Decode.map tree.onSelect branchOfTarget
 
-                              else
-                                Collapsed
-                            )
+                                    else
+                                        Decode.fail pressedKey
+                                )
                         )
-                        branchOfTarget
-                        (Decode.at [ "detail", "expanded" ] Decode.bool)
-                        (Decode.at [ "target", "dataset", "fold" ] Decode.string)
-                        |> Decode.andThen
-                            (\( key, open, given ) ->
-                                case ( open, Maybe.withDefault given (Dict.get key tree.folds) ) of
-                                    ( True, Collapsed ) ->
-                                        Decode.succeed (tree.onFold key Expanded)
+                    , Html.Events.on "cds-tree-node-toggled"
+                        (Decode.map3
+                            (\branch open given ->
+                                ( tree.key ++ " " ++ branch
+                                , open
+                                , if given == "expanded" then
+                                    Expanded
 
-                                    ( False, Expanded ) ->
-                                        Decode.succeed (tree.onFold key Collapsed)
-
-                                    _ ->
-                                        Decode.fail "unchanged"
+                                  else
+                                    Collapsed
+                                )
                             )
-                    )
+                            branchOfTarget
+                            (Decode.at [ "detail", "expanded" ] Decode.bool)
+                            (Decode.at [ "target", "dataset", "fold" ] Decode.string)
+                            |> Decode.andThen
+                                (\( key, open, given ) ->
+                                    case ( open, Maybe.withDefault given (Dict.get key tree.folds) ) of
+                                        ( True, Collapsed ) ->
+                                            Decode.succeed (tree.onFold key Expanded)
+
+                                        ( False, Expanded ) ->
+                                            Decode.succeed (tree.onFold key Collapsed)
+
+                                        _ ->
+                                            Decode.fail "unchanged"
+                                )
+                        )
+                    ]
+                    (branchViews tree tree.branches)
                 ]
-                (branchViews tree tree.branches)
 
         Pagination pagination ->
             Html.node "cds-pagination"
@@ -1501,21 +1598,9 @@ view widget =
 
         OverflowMenu items ->
             Html.node "cds-overflow-menu"
-                [ attribute "enable-v12-overflowmenu" "", attribute "label" "Options", attribute "size" "md" ]
+                [ attribute "enable-v12-overflowmenu" "", attribute "kind" "ghost", attribute "label" "Options", attribute "size" "md" ]
                 [ glyph "overflow-menu--vertical"
-                , Html.node "cds-menu"
-                    []
-                    (List.map
-                        (\item ->
-                            case item of
-                                Pressing pressing ->
-                                    Html.node "cds-menu-item" [ attribute "label" pressing.label, Html.Events.onClick pressing.onPress ] []
-
-                                Copying copying ->
-                                    Html.node "cds-menu-item" [ attribute "label" copying.label, attribute "data-copy" copying.text ] []
-                        )
-                        items
-                    )
+                , Html.node "cds-menu" [] (List.map menuEntry items)
                 ]
 
         MenuButton button ->
@@ -1619,7 +1704,7 @@ view widget =
             Html.node "cds-layer" [ class "w-embed", attribute "data-widget" embedded.name ] [ surface embedded.name, view embedded.body ]
 
         Wired wiring path json ->
-            Html.Lazy.lazy8 wired wiring.hooks wiring.widget wiring.scope wiring.folds wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json
+            Html.Lazy.lazy8 wired wiring.hooks wiring.widget wiring.scope wiring.local wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json
 
         Terminal terminal ->
             Html.node "x-terminal"
@@ -1777,39 +1862,51 @@ view widget =
 
         TextInput input ->
             Html.node "cds-text-input"
-                [ class "w-input"
-                , attribute "label" input.label
-                , attribute "placeholder" input.placeholder
-                , attribute "size" "sm"
-                , Html.Events.on "input" (Decode.map input.onInput (Decode.at [ "target", "value" ] Decode.string))
-                ]
+                ([ class "w-input"
+                 , attribute "label" input.label
+                 , attribute "placeholder" input.placeholder
+                 , attribute "size" "sm"
+                 , Html.Events.on "input" (Decode.map input.onInput (Decode.at [ "target", "value" ] Decode.string))
+                 ]
+                    ++ typedValue input.typed
+                )
                 []
 
         FindInFiles find ->
             Html.node "cds-search"
-                [ id "find-in-files"
-                , class "w-input"
-                , attribute "label-text" find.placeholder
-                , attribute "placeholder" find.placeholder
-                , attribute "size" "md"
-                , picked "cds-search-input" (Decode.at [ "detail", "value" ] Decode.string) find.onInput
-                ]
+                ([ id "find-in-files"
+                 , class "w-input"
+                 , attribute "label-text" find.placeholder
+                 , attribute "placeholder" find.placeholder
+                 , attribute "size" "md"
+                 , picked "cds-search-input" (Decode.at [ "detail", "value" ] Decode.string) find.onInput
+                 ]
+                    ++ typedValue find.typed
+                )
                 []
 
         ReplaceInFiles replace ->
             Html.node "cds-text-input"
-                [ id "replace-in-files"
-                , class "w-input"
-                , attribute "label" replace.placeholder
-                , attribute "hide-label" ""
-                , attribute "placeholder" replace.placeholder
-                , attribute "size" "md"
-                , Html.Events.on "input" (Decode.map replace.onInput (Decode.at [ "target", "value" ] Decode.string))
-                ]
+                ([ id "replace-in-files"
+                 , class "w-input"
+                 , attribute "label" replace.placeholder
+                 , attribute "hide-label" ""
+                 , attribute "placeholder" replace.placeholder
+                 , attribute "size" "md"
+                 , Html.Events.on "input" (Decode.map replace.onInput (Decode.at [ "target", "value" ] Decode.string))
+                 ]
+                    ++ typedValue replace.typed
+                )
                 []
 
         Copy copy ->
             Html.node "cds-copy-button" [ attribute "data-copy" copy.text, attribute "size" "sm", attribute "feedback" "Copied" ] [ Html.text copy.label ]
+
+        Since since ->
+            Html.p [ class "w-since cds--type-helper-text-01" ]
+                [ Html.span [ class "w-since-text" ] [ Html.text since.text ]
+                , Html.span [ class "w-since-time" ] [ Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat since.since) ] [] ]
+                ]
 
         Markdown markdown ->
             Markdown.view
@@ -1901,6 +1998,50 @@ view widget =
         Callout callout ->
             Html.div [ class ("w-callout w-callout-" ++ supportName callout.kind) ]
                 (Html.p [ class "cds--type-label-01 w-callout-label" ] [ Html.text callout.label ] :: List.map view callout.body)
+
+        Rail rail ->
+            Html.node "aside" [ class "w-rail", attribute "aria-label" rail.label ] [ view rail.body ]
+
+        Spoken said ->
+            Html.div [ class "w-said" ]
+                [ Html.p [ class "w-said-head cds--type-label-01" ] [ Html.span [ class "w-said-who" ] [ Html.text "You" ], Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat said.at), attribute "kind" "ago" ] [] ]
+                , Html.p [ class "w-said-text cds--type-body-01" ] [ Html.text said.text ]
+                ]
+
+        Note note ->
+            Html.p [ class "w-note cds--type-label-01" ] [ Html.text note.text, Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat note.at), attribute "kind" "ago" ] [] ]
+
+        Turn turn ->
+            Html.node "section" [ class "w-turn", attribute "aria-label" turn.label ] (Html.p [ class "w-turn-label cds--type-label-01" ] [ Html.text turn.label ] :: List.map view turn.body)
+
+        Chat chat ->
+            Html.div
+                ([ class
+                    (case chat.pick of
+                        Picked ->
+                            "w-row w-chat w-row-picked"
+
+                        Unpicked ->
+                            "w-row w-chat"
+                    )
+                 ]
+                    ++ (case chat.pick of
+                            Picked ->
+                                [ attribute "aria-current" "true" ]
+
+                            Unpicked ->
+                                []
+                       )
+                    ++ Maybe.withDefault [] (Maybe.map (\message -> [ attribute "role" "button", attribute "tabindex" "0", pressing message ]) chat.run)
+                )
+                (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ]) chat.icon)
+                    ++ [ Html.div [ class "w-row-text" ]
+                            [ Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" chat.title ] [ Html.text chat.title ]
+                            , Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text chat.detail ]
+                            ]
+                       , Html.node "x-since" [ class "w-row-meta cds--type-label-01", attribute "start" (String.fromFloat chat.at), attribute "kind" "ago" ] []
+                       ]
+                )
 
         Native html ->
             html
@@ -2289,6 +2430,26 @@ peek widget =
             decodedNode
 
 
+menuEntries : Widget msg -> Maybe (List (Html msg))
+menuEntries widget =
+    case opened (Levels 1) widget of
+        OverflowMenu items ->
+            Just (List.map menuEntry items)
+
+        _ ->
+            Nothing
+
+
+menuEntry : MenuItem msg -> Html msg
+menuEntry item =
+    case item of
+        Pressing pressing ->
+            Html.node "cds-menu-item" [ attribute "label" pressing.label, Html.Events.onClick pressing.onPress ] []
+
+        Copying copying ->
+            Html.node "cds-menu-item" [ attribute "label" copying.label, attribute "data-copy" copying.text ] []
+
+
 opened : Depth -> Widget msg -> Widget msg
 opened depth widget =
     case widget of
@@ -2299,16 +2460,16 @@ opened depth widget =
             widget
 
 
-wired : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
-wired hooks widget scope folds embeds compositor path json =
-    view (opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
+wired : Hooks msg -> String -> String -> Local -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
+wired hooks widget scope local embeds compositor path json =
+    view (opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, local = local, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
 
 
 afterFirst : Widget msg -> Widget msg
 afterFirst widget =
     case widget of
         Wired wiring path json ->
-            Native (Html.Lazy.lazy8 wiredAfterFirst wiring.hooks wiring.widget wiring.scope wiring.folds wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json)
+            Native (Html.Lazy.lazy8 wiredAfterFirst wiring.hooks wiring.widget wiring.scope wiring.local wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json)
 
         _ ->
             case peek widget of
@@ -2319,9 +2480,9 @@ afterFirst widget =
                     other
 
 
-wiredAfterFirst : Hooks msg -> String -> String -> Dict String Fold -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
-wiredAfterFirst hooks widget scope folds embeds compositor path json =
-    case opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, folds = folds, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json) of
+wiredAfterFirst : Hooks msg -> String -> String -> Local -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
+wiredAfterFirst hooks widget scope local embeds compositor path json =
+    case opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, local = local, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json) of
         Stack direction (_ :: rest) ->
             view (Stack direction rest)
 
@@ -2372,6 +2533,9 @@ decoded depth wiring path =
 
         sent steps =
             hooks.submit wiring.widget (path ++ steps)
+
+        typing steps =
+            ( hooks.typed wiring.widget (path ++ steps), Dict.get (Typing.key wiring.widget (path ++ steps)) wiring.local.typed )
 
         nullary decoders =
             Decode.string
@@ -2497,7 +2661,7 @@ decoded depth wiring path =
                     )
                 )
     in
-    at 0 Decode.string
+    Decode.oneOf [ at 0 Decode.string, Decode.string ]
         |> Decode.andThen
             (\tag ->
                 case tag of
@@ -2634,7 +2798,7 @@ decoded depth wiring path =
 
                     "Tree" ->
                         at 1
-                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.folds, onFold = hooks.fold, density = hooks.density })
+                            (Decode.map2 (\label branches -> Tree { label = label, branches = branches, onSelect = sent [ int 1, key "onSelect" ], key = scoped, folds = wiring.local.folds, onFold = hooks.fold, density = hooks.density })
                                 (text "label")
                                 (Decode.field "branches" (Decode.list (branchOf ())))
                             )
@@ -2906,16 +3070,50 @@ decoded depth wiring path =
                             )
 
                     "TextInput" ->
-                        at 1 (Decode.map2 (\label placeholder -> TextInput { label = label, placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "label") (text "placeholder"))
+                        at 1
+                            (Decode.map2
+                                (\label placeholder ->
+                                    let
+                                        ( onInput, typed ) =
+                                            typing [ int 1, key "onInput" ]
+                                    in
+                                    TextInput { label = label, placeholder = placeholder, onInput = onInput, typed = typed }
+                                )
+                                (text "label")
+                                (text "placeholder")
+                            )
 
                     "FindInFiles" ->
-                        at 1 (Decode.map (\placeholder -> FindInFiles { placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "placeholder"))
+                        at 1
+                            (Decode.map
+                                (\placeholder ->
+                                    let
+                                        ( onInput, typed ) =
+                                            typing [ int 1, key "onInput" ]
+                                    in
+                                    FindInFiles { placeholder = placeholder, onInput = onInput, typed = typed }
+                                )
+                                (text "placeholder")
+                            )
 
                     "ReplaceInFiles" ->
-                        at 1 (Decode.map (\placeholder -> ReplaceInFiles { placeholder = placeholder, onInput = sent [ int 1, key "onInput" ] }) (text "placeholder"))
+                        at 1
+                            (Decode.map
+                                (\placeholder ->
+                                    let
+                                        ( onInput, typed ) =
+                                            typing [ int 1, key "onInput" ]
+                                    in
+                                    ReplaceInFiles { placeholder = placeholder, onInput = onInput, typed = typed }
+                                )
+                                (text "placeholder")
+                            )
 
                     "Copy" ->
                         at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))
+
+                    "Since" ->
+                        at 1 (Decode.map2 (\label moment -> Since { text = label, since = moment }) (text "text") (Decode.field "since" Decode.float))
 
                     "Markdown" ->
                         Decode.map (\source -> Markdown { source = source, embeds = List.map (\name -> ( name, hooks.embedded wiring scoped name )) (Markdown.widgets source) }) (at 1 Decode.string)
@@ -3010,7 +3208,44 @@ decoded depth wiring path =
                                                             else
                                                                 Unpicked
                                                         )
-                                                        (Maybe.andThen (\compositor -> compositor.chosen host) wiring.compositor)
+                                                        (Maybe.andThen (\compositor -> Maybe.andThen (\found -> if String.isEmpty found then Nothing else Just found) (compositor.chosen host)) wiring.compositor)
+                                                )
+                                                choosing
+                                            )
+                                    )
+                                    (Decode.field "pick" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
+                                    (Decode.field "run"
+                                        (Decode.oneOf
+                                            [ at 1 (Decode.map3 (\tag host item -> if tag == "Choose" then Just ( host, item ) else Nothing) (at 0 Decode.string) (at 1 Decode.string) (at 2 Decode.string))
+                                            , Decode.succeed Nothing
+                                            ]
+                                        )
+                                    )
+                                )
+                                (Decode.field "run" (Decode.oneOf [ at 1 (actionOf wiring (path ++ [ int 1, key "run", int 1 ])), Decode.succeed Nothing ]))
+                            )
+
+                    "Chat" ->
+                        at 1
+                            (Decode.map6 (\shape title detail moment pick run -> Chat { icon = shape, title = title, detail = detail, at = moment, pick = pick, run = run })
+                                (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
+                                (text "title")
+                                (text "detail")
+                                (Decode.field "at" Decode.float)
+                                (Decode.map2
+                                    (\pick choosing ->
+                                        Maybe.withDefault pick
+                                            (Maybe.andThen
+                                                (\( host, item ) ->
+                                                    Maybe.map
+                                                        (\found ->
+                                                            if found == item then
+                                                                Picked
+
+                                                            else
+                                                                Unpicked
+                                                        )
+                                                        (Maybe.andThen (\compositor -> Maybe.andThen (\found -> if String.isEmpty found then Nothing else Just found) (compositor.chosen host)) wiring.compositor)
                                                 )
                                                 choosing
                                             )
@@ -3069,7 +3304,7 @@ decoded depth wiring path =
 
                     "Ruling" ->
                         at 1
-                            (at 0 Decode.string
+                            (Decode.oneOf [ Decode.string, at 0 Decode.string ]
                                 |> Decode.andThen
                                     (\kind ->
                                         case kind of
@@ -3097,6 +3332,42 @@ decoded depth wiring path =
                                             "ReturnPull" ->
                                                 Decode.map ReturnPull (at 1 Decode.string)
 
+                                            "Continue" ->
+                                                Decode.map Continue (at 1 Decode.string)
+
+                                            "StopGoal" ->
+                                                Decode.map StopGoal (at 1 Decode.string)
+
+                                            "StopAgent" ->
+                                                Decode.map StopAgent (at 1 Decode.string)
+
+                                            "Retry" ->
+                                                Decode.map Retry (at 1 Decode.string)
+
+                                            "Rewind" ->
+                                                Decode.map Rewind (at 1 Decode.string)
+
+                                            "HandOff" ->
+                                                Decode.map HandOff (at 1 Decode.string)
+
+                                            "Tune" ->
+                                                Decode.map Tune (at 1 Decode.string)
+
+                                            "Pin" ->
+                                                Decode.map Pin (at 1 Decode.string)
+
+                                            "Unarrange" ->
+                                                Decode.map Unarrange (at 1 Decode.string)
+
+                                            "PlaceWidget" ->
+                                                Decode.map PlaceWidget (at 1 Decode.string)
+
+                                            "PinWidget" ->
+                                                Decode.map PinWidget (at 1 Decode.string)
+
+                                            "NewGoal" ->
+                                                Decode.succeed NewGoal
+
                                             _ ->
                                                 Decode.map Deny (at 1 Decode.string)
                                     )
@@ -3105,6 +3376,15 @@ decoded depth wiring path =
 
                     "Composer" ->
                         Decode.map (\placeholder -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.composer placeholder) wiring.compositor))) (at 1 Decode.string)
+
+                    "Prompt" ->
+                        Decode.map (\placeholder -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.prompt placeholder) wiring.compositor))) (at 1 Decode.string)
+
+                    "Projects" ->
+                        Decode.succeed (Native (Maybe.withDefault (Html.text "") (Maybe.map .projects wiring.compositor)))
+
+                    "Setup" ->
+                        Decode.succeed (Native (Maybe.withDefault (Html.text "") (Maybe.map .setup wiring.compositor)))
 
                     "IconButton" ->
                         at 1
@@ -3123,6 +3403,22 @@ decoded depth wiring path =
 
                     "PaneBar" ->
                         Decode.map PaneBar (at 1 (children [ int 1 ]))
+
+                    "Spoken" ->
+                        at 1 (Decode.map2 (\words moment -> Spoken { text = words, at = moment }) (text "text") (Decode.field "at" Decode.float))
+
+                    "Note" ->
+                        at 1 (Decode.map2 (\words moment -> Note { text = words, at = moment }) (text "text") (Decode.field "at" Decode.float))
+
+                    "Turn" ->
+                        at 1 (Decode.map2 (\label body -> Turn { label = label, body = body }) (text "label") (Decode.field "body" (children [ int 1, key "body" ])))
+
+                    "Rail" ->
+                        at 1
+                            (Decode.map2 (\label body -> Rail { label = label, body = body })
+                                (text "label")
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                            )
 
                     _ ->
                         Decode.fail ("unknown widget " ++ tag)
@@ -3175,6 +3471,7 @@ iconOf =
             , ( "FilterIcon", FilterIcon )
             , ( "SyncIcon", SyncIcon )
             , ( "MeterIcon", MeterIcon )
+            , ( "ModelIcon", ModelIcon )
             , ( "ConnectIcon", ConnectIcon )
             , ( "BellIcon", BellIcon )
             , ( "ListIcon", ListIcon )
@@ -3189,6 +3486,12 @@ iconOf =
             , ( "DataIcon", DataIcon )
             , ( "TableIcon", TableIcon )
             , ( "RemoveIcon", RemoveIcon )
+            , ( "LeftPanelIcon", LeftPanelIcon )
+            , ( "BottomPanelIcon", BottomPanelIcon )
+            , ( "KeyboardIcon", KeyboardIcon )
+            , ( "PinIcon", PinIcon )
+            , ( "PinnedIcon", PinnedIcon )
+            , ( "UndoIcon", UndoIcon )
             ]
     in
     Decode.string
@@ -3469,6 +3772,9 @@ refOf =
                         "Hosted" ->
                             Decode.map HostedRef (Decode.index 1 Decode.string)
 
+                        "Thread" ->
+                            Decode.map ThreadRef (Decode.index 1 Decode.string)
+
                         _ ->
                             Decode.fail ("unknown reference " ++ kind)
                 )
@@ -3632,6 +3938,9 @@ iconName shape =
         MeterIcon ->
             "meter"
 
+        ModelIcon ->
+            "machine-learning-model"
+
         ConnectIcon ->
             "connect"
 
@@ -3673,6 +3982,24 @@ iconName shape =
 
         RemoveIcon ->
             "subtract"
+
+        LeftPanelIcon ->
+            "open-panel--left"
+
+        BottomPanelIcon ->
+            "open-panel--bottom"
+
+        KeyboardIcon ->
+            "keyboard"
+
+        PinIcon ->
+            "pin"
+
+        PinnedIcon ->
+            "pin--filled"
+
+        UndoIcon ->
+            "undo"
 
 
 iconTone : Icon -> List (Html.Attribute msg)

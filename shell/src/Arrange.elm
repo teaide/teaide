@@ -1,4 +1,4 @@
-module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, picked, placed, placements, size, started, tiled, visibility)
+module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, named, picked, placed, placements, size, started, tiled, visibility)
 
 {-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane, a tiled centre's workspaces, a start screen's groups of tiles) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
 -}
@@ -141,6 +141,21 @@ kept layout split arrangement =
 visibility : String -> String -> Arrangement -> Maybe Visibility
 visibility layout pane arrangement =
     Maybe.andThen (\found -> Dict.get pane found.shown) (Dict.get layout arrangement.sheets)
+
+
+{-| The person's own layouts: each one's name and the layout it was made from (the picks `named:<name>` of the sheet "", "" once deleted).
+-}
+named : Arrangement -> List ( String, String )
+named arrangement =
+    List.filterMap
+        (\( host, base ) ->
+            if String.startsWith "named:" host && not (String.isEmpty base) then
+                Just ( String.dropLeft 6 host, base )
+
+            else
+                Nothing
+        )
+        (Maybe.withDefault [] (Maybe.map (\sheet -> Dict.toList sheet.picks) (Dict.get "" arrangement.sheets)))
 
 
 picked : String -> String -> Arrangement -> Maybe String

@@ -126,7 +126,7 @@ let () =
       in
       let spawn goal parent task acts =
         let agent = Protocol.Agent_id (fresh "a") in
-        append (Agent_spawned { agent; goal; parent; task });
+        append (Agent_spawned { agent; goal; parent; task; title = None });
         Lwt.bind (pause 0.5 1.5) (fun () -> run agent acts)
       in
       let worker task =
@@ -151,7 +151,7 @@ let () =
         append (Goal_created { goal; text });
         Lwt.bind (pause 0.5 1.) (fun () ->
             let planner = Protocol.Agent_id (fresh "a") in
-            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner" });
+            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner"; title = None });
             Lwt.bind
               (run planner [ Step "reads the task"; Step "splits it into subtasks" ])
               (fun () ->
@@ -182,16 +182,23 @@ let () =
           ~display
           ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []) }
       in
-      let agents = Agents.create log ~session ~project ~hub in
+      let skills =
+        Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project
+          ~built_in:(List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "skills" ])
+      in
+      let studio = Studio.create log ~session ~project ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
+      ignore (Studio.host studio hub);
+      let agents = Agents.create log ~session ~project ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) in
       Result.iter
         (fun converse ->
           ignore
-            (Roster.host log ~session ~project agents converse
+            (Roster.host log ~session ~project ~skills agents converse
                ~owner:(Converse.person converse (Person_id "p1") ~name:"Sandbox" ~colour:"purple")
                hub))
         (Converse.create log ~project ~agents ~hub);
       let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project in
       ignore (Layout.Store.host layouts ~owner:(Person_id "owner") hub);
+      ignore (Node.Served.host hub ~project ~room:Node.Served.Project);
       let pulls = Inbox.Pulls.create log ~session hub in
       ignore (Inbox.Pulls.host pulls);
       let elsewhere =
@@ -209,7 +216,7 @@ let () =
               | None -> (
                   match Maker.wish text with
                   | Some wish ->
-                      Lwt.async (fun () -> Maker.ask log ~project ~reply wish);
+                      Lwt.async (fun () -> Maker.ask log ~project ~skills ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; studio; caller = Person } ~reply wish);
                       Lwt.return_unit
                   | None ->
                       let started = Protocol.Goal_id (fresh "g") in
@@ -221,7 +228,9 @@ let () =
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
           auto_view = Widgets.Host.view host;
           goal_stop = (fun ~goal ~reply -> reply (Protocol.Problem { problem = Goal_not_running { goal } }));
+          goal_continue = (fun ~goal ~budget:_ ~reply -> reply (Protocol.Problem { problem = Goal_not_found { goal } }));
           agent_stop = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
+          agent_retry = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
           editor_focused = Widgets.Host.focus host;
         }
       in

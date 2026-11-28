@@ -156,6 +156,7 @@ view actions at drawn board =
             if List.any fromGitHub (Board.queue board) || at.filter /= External.Everything then
                 [ Html.node "cds-content-switcher"
                     [ class "queue-filter"
+                    , attribute "low-contrast" ""
                     , attribute "size" "sm"
                     , attribute "value" (External.filterKey at.filter)
                     , Html.Events.on "cds-content-switcher-selected"
@@ -312,10 +313,10 @@ view actions at drawn board =
                                             case
                                                 Decode.decodeValue
                                                     (Widget.fromWire
-                                                        { hooks = Widget.Hooks { press = \_ _ -> actions.ignored, submit = \_ _ _ -> actions.ignored, fold = \_ _ -> actions.ignored, embedded = \_ _ _ -> Text Muted "", density = Widget.Roomy }
+                                                        { hooks = Widget.Hooks { press = \_ _ -> actions.ignored, submit = \_ _ _ -> actions.ignored, typed = \_ _ _ -> actions.ignored, fold = \_ _ -> actions.ignored, embedded = \_ _ _ -> Text Muted "", density = Widget.Roomy }
                                                         , widget = "consent"
                                                         , scope = "consent"
-                                                        , folds = Dict.empty
+                                                        , local = Widget.untouched
                                                         , embeds = Dict.empty
                                                         , compositor = Nothing
                                                       }

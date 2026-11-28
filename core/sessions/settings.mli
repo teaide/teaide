@@ -1,0 +1,29 @@
+(** What a session runs with: the model, its token budget, what runs without the person's yes, where a workspace goal's
+    work lands, and the integrations its agents do not get. The defaults come from [.teaide/agents.json] with the
+    person's own [agents.json] over it; a session's [session.set] changes stack on them, and [session.undone] takes the
+    newest one off. *)
+
+(** The model: the project's own ([.teaide/model.json]), or one named for this session. *)
+type model = Project_model | Named of string
+
+(** What runs without asking: terminal commands by prefix, and integration tools as [integration.tool] or
+    [integration.*]. *)
+type autonomy = { commands : string list; tools : string list }
+
+type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.workspace_place; skipped : string list; models : string list;  (** The models the person named, most capable first. *)
+  patience : Watch.Patience.t;  (** How long an agent may stay quiet before it counts as not responding. *)
+}
+
+(** What a change adds to what runs without asking, if anything. *)
+type widening = Same_or_narrower | Wider of autonomy
+
+val defaults : project:string -> person:string -> t
+val overlaid : t -> Yojson.Safe.t -> t
+val applied : t -> Protocol.session_setting -> t
+val of_events : t -> Protocol.goal_id -> Protocol.event list -> t
+val newest : Protocol.goal_id -> Protocol.event list -> Protocol.session_setting option
+val widening : t -> Protocol.session_setting -> widening
+val frees : autonomy -> command:string -> string option
+val frees_tool : autonomy -> integration:string -> tool:string -> string option
+val cheaper : t -> current:string -> string option
+val json : t -> Yojson.Safe.t

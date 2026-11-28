@@ -26,7 +26,18 @@
     {
      "reply": [
       "example/3-router mounts its routes in router.ml with Dream.router, so GET /users/:id goes there as a Users module with an expect test that runs it through Dream.test.",
-      "- Add GET /users/:id to example/3-router: answer 400 for an id that is not a number, with an expect test, and run its dune test"
+      "",
+      "```json",
+      "{",
+      "  \"target\": \"project\",",
+      "  \"tasks\": [",
+      "    {",
+      "      \"title\": \"Users route\",",
+      "      \"brief\": \"Add GET /users/:id to example/3-router: answer 400 for an id that is not a number, with an expect test, and run its dune test\"",
+      "    }",
+      "  ]",
+      "}",
+      "```"
      ],
      "input": 6300,
      "output": 140

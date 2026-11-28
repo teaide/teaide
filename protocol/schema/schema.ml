@@ -53,7 +53,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -67,6 +67,10 @@ let protocol =
             [ field "path" String; field "scope" (Variant "rule_scope"); field "reason" (Variant "rule_reason"); field "fit" (Variant "fit") ];
         };
         { name = "citation"; fields = [ field "path" String; field "line" (Option Int) ] };
+        {
+          name = "design_finding";
+          fields = [ field "check" (Variant "design_check"); field "severity" (Variant "design_severity"); field "summary" String; field "places" (List String) ];
+        };
         { name = "pane_size"; fields = [ field "pane" String; field "size" Int ] };
         { name = "tab_group"; fields = [ field "tabs" (List String); field "active" String ] };
         { name = "split_sizes"; fields = [ field "split" String; field "panes" (List (Record "pane_size")) ] };
@@ -305,6 +309,7 @@ let protocol =
         { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
+        { name = "agent_wait"; cases = [ case "awaiting_model" []; case "awaiting_tool" [ field "tool" String ]; case "own_work" [] ] };
         {
           name = "agent_fault";
           cases =
@@ -316,6 +321,7 @@ let protocol =
               case "hole_open" [ field "question" String ];
               case "merge_failed" [ field "report" String ];
               case "returned_too_often" [ field "times" Int ];
+              case "run_broke" [ field "report" String ];
             ];
         };
         {
@@ -328,8 +334,63 @@ let protocol =
               case "plan_failed" [];
               case "plan_empty" [];
               case "isolation_failed" [ field "report" String ];
+              case "no_work" [ field "reason" String ];
+              case "plan_unreadable" [ field "report" String ];
             ];
         };
+        { name = "workspace_place"; cases = [ case "personal" []; case "shared" [] ] };
+        { name = "workspace_surface"; cases = [ case "widget" []; case "layer" []; case "arrangement" [] ] };
+        {
+          name = "follow_target";
+          cases =
+            [
+              named "goal" "to_goal" [];
+              named "agent" "to_agent" [ field "agent" (Id "agent") ];
+              named "handoff" "handed_off" [ field "from" (Id "agent"); field "model" (Option String) ];
+            ];
+        };
+        {
+          name = "session_setting";
+          cases =
+            [
+              named "model" "uses_model" [ field "model" (Option String) ];
+              named "budget" "spends_up_to" [ field "budget" Int ];
+              named "autonomy" "runs_freely" [ field "commands" (List String); field "tools" (List String) ];
+              named "place" "lands_in" [ field "place" (Variant "workspace_place") ];
+            ];
+        };
+        {
+          name = "session_ref";
+          cases = [ named "goal" "goal_session" [ field "goal" (Id "goal") ]; named "thread" "thread_session" [ field "conversation" (Id "conversation") ] ];
+        };
+        { name = "session_pin"; cases = [ named "pinned" "pinned_session" []; named "unpinned" "unpinned_session" [] ] };
+        {
+          name = "dock_side";
+          cases = [ named "left" "left_dock" []; named "right" "right_dock" []; named "bottom" "bottom_dock" []; named "code" "code_dock" [] ];
+        };
+        {
+          name = "arrangement_op";
+          cases =
+            [
+              named "place" "place_view" [ field "view" String; field "dock" (Variant "dock_side"); field "layout" (Option String) ];
+              named "show" "show_dock" [ field "dock" (Variant "dock_side"); field "layout" (Option String) ];
+              named "hide" "hide_dock" [ field "dock" (Variant "dock_side"); field "layout" (Option String) ];
+              named "switch" "switch_layout" [ field "layout" String ];
+              named "save" "save_layout" [ field "name" String; field "from" (Option String) ];
+              named "delete" "delete_layout" [ field "name" String ];
+              named "list" "list_layouts" [];
+              named "workspace" "switch_workspace" [ field "pack" String ];
+            ];
+        };
+        {
+          name = "goal_target";
+          cases =
+            [
+              case "workspace" [ field "place" (Variant "workspace_place"); field "surface" (Variant "workspace_surface") ];
+              case "project" [];
+            ];
+        };
+        { name = "routing"; cases = [ case "hints" []; case "planner" []; case "person" [] ] };
         {
           name = "problem";
           cases =
@@ -398,7 +459,16 @@ let protocol =
               case "conflict_not_found" [ field "diff" (Id "diff") ];
               case "conflict_settled" [ field "diff" (Id "diff") ];
               case "goal_not_running" [ field "goal" (Id "goal") ];
+              case "goal_not_found" [ field "goal" (Id "goal") ];
+              case "goal_still_running" [ field "goal" (Id "goal") ];
+              case "goal_not_spent" [ field "goal" (Id "goal") ];
+              case "budget_below_spent" [ field "goal" (Id "goal"); field "spent" Int; field "budget" Int ];
               case "agent_not_running" [ field "agent" (Id "agent") ];
+              case "agent_not_retryable" [ field "agent" (Id "agent") ];
+              case "nothing_to_rewind" [ field "goal" (Id "goal") ];
+              case "nothing_to_undo" [ field "goal" (Id "goal") ];
+              case "setting_refused" [ field "goal" (Id "goal"); field "report" String ];
+              case "agent_not_found" [ field "agent" (Id "agent") ];
               case "conversation_not_found" [ field "conversation" (Id "conversation") ];
               case "conversation_gone" [ field "conversation" (Id "conversation") ];
               case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
@@ -687,6 +757,40 @@ let protocol =
               named "binds" "may_bind" [ field "chord" String ];
             ];
         };
+        {
+          name = "design_target";
+          cases =
+            [
+              named "page" "shot_of_page" [ field "url" String ];
+              named "file" "shot_of_file" [ field "path" String ];
+              named "widget" "shot_of_widget" [ field "widget" String ];
+            ];
+        };
+        {
+          name = "design_check";
+          cases =
+            [
+              named "contrast" "design_contrast" [];
+              named "hierarchy" "design_hierarchy" [];
+              named "spacing" "design_spacing" [];
+              named "type_scale" "design_type_scale" [];
+              named "overflow" "design_overflow" [];
+              named "states" "design_states" [];
+              named "density" "design_density" [];
+              named "inset" "design_inset" [];
+              named "alignment" "design_alignment" [];
+              named "word_breaks" "design_word_breaks" [];
+              named "clipped_text" "design_clipped_text" [];
+              named "gaps" "design_gaps" [];
+              named "field_icons" "design_field_icons" [];
+              named "accessibility" "design_accessibility" [];
+            ];
+        };
+        {
+          name = "design_severity";
+          cases =
+            [ named "must_fix" "must_fix" []; named "should_fix" "should_fix" []; named "consider" "consider_fixing" []; named "verify" "verify_yourself" [] ];
+        };
       ];
     events =
       [
@@ -699,6 +803,7 @@ let protocol =
               field "goal" (Id "goal");
               field "parent" (Option (Id "agent"));
               field "task" String;
+              field "title" (Option String);
             ];
         };
         {
@@ -781,6 +886,15 @@ let protocol =
           fields = [ field "agent" (Id "agent"); field "read" (List String); field "changed" (List String) ];
         };
         { kind = "agent.stopped"; fields = [ field "agent" (Id "agent"); field "cause" (Variant "stop_cause") ] };
+        {
+          kind = "goal.budget_raised";
+          fields = [ field "goal" (Id "goal"); field "previous" Int; field "budget" Int; field "by" String ];
+        };
+        { kind = "agent.resumed"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };
+        {
+          kind = "goal.routed";
+          fields = [ field "goal" (Id "goal"); field "target" (Variant "goal_target"); field "by" (Variant "routing") ];
+        };
         { kind = "agent.faulted"; fields = [ field "agent" (Id "agent"); field "fault" (Variant "agent_fault") ] };
         {
           kind = "consent.asked";
@@ -904,6 +1018,42 @@ let protocol =
         { kind = "member.signed_in"; fields = [ field "person" String; field "name" String; field "role" (Variant "team_role"); field "entry" (Variant "entry") ] };
         { kind = "member.departed"; fields = [ field "person" String; field "by" String ] };
         { kind = "github.connected"; fields = [ field "person" String; field "login" String ] };
+        {
+          kind = "design.shot";
+          fields =
+            [
+              field "shot" (Id "shot");
+              field "agent" (Option (Id "agent"));
+              field "target" (Variant "design_target");
+              field "width" Int;
+              field "height" Int;
+              field "label" String;
+            ];
+        };
+        {
+          kind = "goal.followed";
+          fields = [ field "goal" (Id "goal"); field "turn" Int; field "text" String; field "target" (Variant "follow_target") ];
+        };
+        { kind = "goal.rewound"; fields = [ field "goal" (Id "goal"); field "turn" Int ] };
+        { kind = "session.set"; fields = [ field "goal" (Id "goal"); field "setting" (Variant "session_setting"); field "by" String ] };
+        { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };
+        { kind = "session.marked"; fields = [ field "session" (Variant "session_ref"); field "pin" (Variant "session_pin") ] };
+        {
+          kind = "widget.made";
+          fields = [ field "goal" (Id "goal"); field "widget" (Id "widget"); field "path" String; field "previous" (Option String) ];
+        };
+        {
+          kind = "goal.arranged";
+          fields = [ field "goal" (Id "goal"); field "ops" (List (Variant "arrangement_op")); field "said" String; field "before" Json ];
+        };
+        { kind = "goal.unarranged"; fields = [ field "goal" (Id "goal") ] };
+        { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int; field "waiting" (Variant "agent_wait") ] };
+        { kind = "agent.responding"; fields = [ field "agent" (Id "agent") ] };
+        { kind = "agent.retried"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };
+        {
+          kind = "design.critiqued";
+          fields = [ field "shot" (Id "shot"); field "scale" String; field "findings" (List (Record "design_finding")) ];
+        };
       ];
     commands =
       [
@@ -968,7 +1118,9 @@ let protocol =
         { kind = "source.watch"; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
         { kind = "goal.stop"; fields = [ field "goal" (Id "goal") ] };
+        { kind = "goal.continue"; fields = [ field "goal" (Id "goal"); field "budget" Int ] };
         { kind = "agent.stop"; fields = [ field "agent" (Id "agent") ] };
+        { kind = "agent.retry"; fields = [ field "agent" (Id "agent") ] };
         { kind = "consent.answer"; fields = [ field "consent" (Id "consent"); field "grant" String ] };
         { kind = "merge.resolve"; fields = [ field "diff" (Id "diff"); field "side" String ] };
         { kind = "editor.focused"; fields = [ field "path" (Option String) ] };

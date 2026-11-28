@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +45,7 @@ const original = readFileSync(join(project, docs), "utf8");
 const edited = original.replace('      title: "Documentation",\n      href: "/docs",', '      title: "Docs",\n      href: "/docs",').replace('          title: "Introduction",\n          href: "/docs",', '          title: "Introduction",\n          href: "/docs/introduction",');
 writeFileSync(join(project, docs), edited);
 mkdirSync(join(project, "widgets"));
-for (const file of ["22-Changes.elm", "26-SourceControl.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of ["22-Changes.elm", "26-SourceControl.elm"]) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],
@@ -432,8 +432,8 @@ check("the widget's diff shows the new line", await settled(() => [...document.q
 await showSourceControl();
 await page.locator(sourceControl).scrollIntoViewIfNeeded();
 await page.locator(sourceControl).getByText("config/site.ts", { exact: true }).first().click();
-await page.locator(`${sourceControl} cds-button`, { hasText: "Open changes" }).first().click();
-check("Open changes in the Source control widget opens the unstaged diff against the index", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "index:config/site.ts", null, 20000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+if (!chrome.packed) await page.locator(`${sourceControl} cds-button`, { hasText: "Open changes" }).first().click();
+check(chrome.packed ? "picking a file in the Source control dock opens its unstaged diff in the main area" : "Open changes in the Source control widget opens the unstaged diff against the index", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "index:config/site.ts", null, 20000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
 await browser.close();

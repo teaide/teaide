@@ -36,6 +36,10 @@ import commit from "@carbon/icons/es/commit/16.js";
 import plug from "@carbon/icons/es/plug/16.js";
 import notification20 from "@carbon/icons/es/notification/20.js";
 import task20 from "@carbon/icons/es/task/20.js";
+import code20 from "@carbon/icons/es/code/20.js";
+import openPanelBottom20 from "@carbon/icons/es/open-panel--bottom/20.js";
+import openPanelLeft20 from "@carbon/icons/es/open-panel--left/20.js";
+import keyboard20 from "@carbon/icons/es/keyboard/20.js";
 import add20 from "@carbon/icons/es/add/20.js";
 import mobile20 from "@carbon/icons/es/mobile/20.js";
 import arrowLeft from "@carbon/icons/es/arrow--left/16.js";
@@ -85,6 +89,10 @@ import wNotification16 from "@carbon/icons/es/notification/16.js";
 import wList16 from "@carbon/icons/es/list/16.js";
 import wCompare16 from "@carbon/icons/es/compare/16.js";
 import wOpenPanelRight16 from "@carbon/icons/es/open-panel--right/16.js";
+import wOpenPanelLeft16 from "@carbon/icons/es/open-panel--left/16.js";
+import wOpenPanelBottom16 from "@carbon/icons/es/open-panel--bottom/16.js";
+import wKeyboard16 from "@carbon/icons/es/keyboard/16.js";
+import wStopOutline16 from "@carbon/icons/es/stop--outline/16.js";
 import wCollapseAll16 from "@carbon/icons/es/collapse-all/16.js";
 import wDocumentAdd16 from "@carbon/icons/es/document--add/16.js";
 import wFolderAdd16 from "@carbon/icons/es/folder--add/16.js";
@@ -103,6 +111,11 @@ import wSubtract16 from "@carbon/icons/es/subtract/16.js";
 import wErrorOutline16 from "@carbon/icons/es/error--outline/16.js";
 import wDotMark16 from "@carbon/icons/es/dot-mark/16.js";
 import wLayers16 from "@carbon/icons/es/layers/16.js";
+import wDownload16 from "@carbon/icons/es/download/16.js";
+import wVirtualMachine16 from "@carbon/icons/es/virtual-machine/16.js";
+import wMachineLearningModel16 from "@carbon/icons/es/machine-learning-model/16.js";
+import wLaptop16 from "@carbon/icons/es/laptop/16.js";
+import wIdea16 from "@carbon/icons/es/idea/16.js";
 
 const icons = {
   "folder": folder,
@@ -142,6 +155,10 @@ const icons = {
   "plug": plug,
   "notification/20": notification20,
   "task/20": task20,
+  "code/20": code20,
+  "open-panel--bottom/20": openPanelBottom20,
+  "open-panel--left/20": openPanelLeft20,
+  "keyboard/20": keyboard20,
   "add/20": add20,
   "mobile/20": mobile20,
   "arrow--left": arrowLeft,
@@ -190,6 +207,10 @@ const icons = {
   "list": wList16,
   "compare": wCompare16,
   "open-panel--right": wOpenPanelRight16,
+  "open-panel--left": wOpenPanelLeft16,
+  "open-panel--bottom": wOpenPanelBottom16,
+  "keyboard": wKeyboard16,
+  "stop--outline": wStopOutline16,
   "collapse-all": wCollapseAll16,
   "document--add": wDocumentAdd16,
   "folder--add": wFolderAdd16,
@@ -208,6 +229,11 @@ const icons = {
   "error--outline": wErrorOutline16,
   "dot-mark": wDotMark16,
   "layers": wLayers16,
+  "download": wDownload16,
+  "virtual-machine": wVirtualMachine16,
+  "machine-learning-model": wMachineLearningModel16,
+  "laptop": wLaptop16,
+  "idea": wIdea16,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

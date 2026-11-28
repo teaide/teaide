@@ -123,7 +123,7 @@ let () =
         (fun tools ->
           match
             Integration.Bridge.api ~module_name:"Sample" ~integration:"sample"
-              (List.map (fun (name, schema) -> { Integration.Client.name; about = ""; access = Reads; schema }) tools)
+              (List.map (fun (name, schema) -> { Integration.Client.name; about = ""; access = Reads; schema; answer = None }) tools)
           with
           | Ok _ | Error _ -> true
           | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));

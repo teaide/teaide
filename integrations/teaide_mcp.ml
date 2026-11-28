@@ -21,7 +21,8 @@ let () =
           if List.mem name [ "lsp"; "terminal"; "tests"; "debug"; "ocaml" ] then
             Result.iter Toolchain.apply (Toolchain.detect root);
           let calls, tools = List.assoc name servers in
-          Rpc.serve ~name ~calls (tools ())
+          let answers = [ ("workspace", Files.answers); ("git", Git.answers); ("terminal", Terminal.answers) ] in
+          Rpc.serve ~name ~calls ~answers:(Option.value ~default:[] (List.assoc_opt name answers)) (tools ())
       | _ ->
           prerr_endline ("usage: teaide-mcp catalog|" ^ String.concat "|" (List.map fst servers));
           exit 2)

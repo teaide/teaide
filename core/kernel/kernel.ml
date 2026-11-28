@@ -25,7 +25,9 @@ type elsewhere = {
   widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  goal_continue : goal:Protocol.goal_id -> budget:int -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   editor_focused : path:string option -> unit Lwt.t;
 }
 
@@ -135,7 +137,9 @@ let handle t elsewhere ~reply (command : Protocol.command) =
       | Closed Settled -> problem (Decision_settled { decision })
       | Closed Missing -> problem (Decision_not_found { decision }))
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply
+  | Goal_continue { goal; budget } -> elsewhere.goal_continue ~goal ~budget ~reply
   | Agent_stop { agent } -> elsewhere.agent_stop ~agent ~reply
+  | Agent_retry { agent } -> elsewhere.agent_retry ~agent ~reply
   | Consent_answer { consent; grant } -> (
       match
         ( List.assoc_opt grant [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny) ],

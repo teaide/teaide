@@ -7,7 +7,12 @@ let () =
         ^ Yojson.Safe.to_string (match failure with `Cli error -> Node.Cli.json_of_error error | `Target error -> Node.Target.json_of_error error));
       exit (Verbs.code Usage)
   | Ok (Core { project; shell; packs; mode }) -> (
-      let project = Option.value project ~default:(Sys.getcwd ()) in
+      let room, project =
+        Option.fold
+          ~none:(Node.Served.Launcher { started_in = Sys.getcwd () }, Node.Home.launcher (Node.Home.resolve ()))
+          ~some:(fun folder -> (Node.Served.Project, folder))
+          project
+      in
       let built = List.fold_left Filename.concat (Filename.dirname Sys.executable_name) [ Filename.parent_dir_name; Filename.parent_dir_name ] in
       let root =
         Option.value shell
@@ -33,6 +38,9 @@ let () =
           exit 1
       | Ok log ->
           Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+          Result.iter_error
+            (fun (`Local_state report) -> prerr_endline ("teaide: .teaide/.gitignore is not written: " ^ report))
+            (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());
           let root_dir = project in
           let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
           let toolchain =
@@ -46,6 +54,14 @@ let () =
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
           let config = Layers.Stack.config () in
+          let skills =
+            Skills.Catalog.roots ~config ~project:root_dir
+              ~built_in:(match Sys.getenv_opt "TEAIDE_SKILLS" with Some folder when folder <> "" -> folder | Some _ | None -> Filename.concat built "skills")
+          in
+          let shell_address, located = Lwt.wait () in
+          let studio =
+            Studio.create log ~session ~project:root_dir ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:shell_address
+          in
           let door =
             let profile = Result.to_option (Onboarding.Profile.read ~config) in
             let org_folder = Filename.concat config "org" in
@@ -75,7 +91,8 @@ let () =
                 }
           in
           let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode; viewers = Organization.viewers ~door } in
-          let agents = Agents.create log ~session ~project:root_dir ~hub in
+          let arranged, arranging = Lwt.wait () in
+          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~person:config ~arranged in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
             | Ok converse -> converse
@@ -128,17 +145,22 @@ let () =
           in
           let owner = author (Collab.Relay.owner collab) in
           let layouts = Layout.Store.open_ log ~session ~owner:(Collab.Relay.owner collab).id ~dir:root_dir in
+          Lwt.wakeup_later arranging (layouts, (Collab.Relay.owner collab).id);
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
             (Converse.migrate converse ~asker:owner);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-            (Roster.host log ~session ~project:root_dir agents converse ~owner hub);
+            (Roster.host log ~session ~project:root_dir ~skills agents converse ~owner hub);
+          Result.iter_error
+            (fun (`Hub problem) ->
+              prerr_endline ("teaide: the design integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Studio.host studio hub);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-            (Node.Served.host hub ~project:root_dir);
+            (Node.Served.host hub ~project:root_dir ~room);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
@@ -189,7 +211,10 @@ let () =
                   | None -> (
                       match Maker.wish text with
                       | Some wish ->
-                          Lwt.async (fun () -> Maker.ask log ~project:root_dir ~reply wish);
+                          Lwt.async (fun () ->
+                              Maker.ask log ~project:root_dir ~skills
+                                ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; studio; caller = Person }
+                                ~reply wish);
                           Lwt.return_unit
                       | None ->
                           reply
@@ -205,9 +230,17 @@ let () =
               goal_stop =
                 (fun ~goal ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_goal agents goal));
+              goal_continue =
+                (fun ~goal ~budget ~reply ->
+                  Result.fold ~ok:Lwt.return
+                    ~error:(fun problem -> reply (Protocol.Problem { problem }))
+                    (Agents.continue_goal agents ~by:(Collab.Person.Name.to_string (Collab.Relay.owner collab).name) goal ~budget));
               agent_stop =
                 (fun ~agent ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_agent agents agent));
+              agent_retry =
+                (fun ~agent ~reply ->
+                  Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.retry_agent agents agent));
               editor_focused = Widgets.Host.focus host;
             }
           in
@@ -228,79 +261,75 @@ let () =
                 access = answer;
               }
           in
-          let store =
-            match (Sys.getenv_opt "TEAIDE_VAPID_STORE", Sys.file_exists "/usr/bin/security") with
-            | Some "file", _ | None, false | Some _, false ->
-                (try Unix.mkdir (Filename.concat root_dir ".teaide") 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
-                (try Unix.mkdir (Filename.concat (Filename.concat root_dir ".teaide") "push") 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
-                Push.Keys.File (List.fold_left Filename.concat root_dir [ ".teaide"; "push"; "vapid.key" ])
-            | (None | Some _), true -> Push.Keys.Keychain
+          let keys =
+            let file = List.fold_left Filename.concat root_dir [ ".teaide"; "push"; "vapid.key" ] in
+            Push.Keys.lazily
+              (match (Sys.getenv_opt "TEAIDE_VAPID_STORE", Sys.file_exists "/usr/bin/security") with
+              | Some "file", _ | (None | Some _), false -> Push.Keys.File file
+              | (None | Some _), true -> Push.Keys.Keychain { otherwise = file })
+          in
+          let outbox =
+            Outbox.create ~log ~session ~dir:root_dir ~keys
+              ~subject:
+                (Option.value (Sys.getenv_opt "TEAIDE_PUSH_CONTACT")
+                   ~default:(Option.fold ~none:"mailto:teaide@localhost" ~some:Collab.Origin.to_string (Collab.Relay.remote collab)))
+              ~also:(Sys.getenv_opt "TEAIDE_PUSH_SERVICE")
           in
           Lwt_main.run
-            (Lwt.bind (Push.Keys.load store) (fun loaded ->
-                 let outbox =
-                   match loaded with
-                   | Ok keys ->
-                       Some
-                         (Outbox.create ~log ~session ~dir:root_dir ~keys
-                            ~subject:
-                              (Option.value (Sys.getenv_opt "TEAIDE_PUSH_CONTACT")
-                                 ~default:(Option.fold ~none:"mailto:teaide@localhost" ~some:Collab.Origin.to_string (Collab.Relay.remote collab)))
-                            ~also:(Sys.getenv_opt "TEAIDE_PUSH_SERVICE"))
-                   | Error (`Keys (Push.Keys.Unreadable reason | Push.Keys.Unwritable reason)) ->
-                       prerr_endline ("teaide: push notifications are off, the VAPID key: " ^ reason);
-                       None
-                   | Error (`Keychain error) ->
-                       prerr_endline ("teaide: push notifications are off, the Keychain: " ^ Yojson.Safe.to_string (Integration.Keychain.json_of_error error));
-                       None
-                 in
-                 let notifier =
-                   Option.map
-                     (fun outbox ->
-                       {
-                         Server.key = (fun () -> Some (Outbox.key outbox));
-                         subscribe =
-                           (fun ~device json ->
-                             Result.map_error
-                               (fun (`Subscription refusal) ->
-                                 Protocol.Push_subscription_refused
-                                   {
-                                     refusal =
-                                       (match refusal with
-                                       | Push.Subscription.Not_json -> Protocol.Not_json
-                                       | Push.Subscription.Not_https endpoint -> Protocol.Not_https { endpoint }
-                                       | Push.Subscription.Unknown_service host -> Protocol.Unknown_service { host }
-                                       | Push.Subscription.Bad_key -> Protocol.Bad_key
-                                       | Push.Subscription.Bad_secret -> Protocol.Bad_secret);
-                                   })
-                               (Outbox.subscribe outbox ~device json));
-                         unsubscribe = Outbox.unsubscribe outbox;
-                         test =
-                           (fun ~device ->
-                             Lwt.map
-                               (Result.map_error (function
-                                 | `Outbox Outbox.Unsubscribed -> Protocol.Push_failed { device; report = "this device has no push subscription" }
-                                 | `Outbox (Outbox.Undelivered report) -> Protocol.Push_failed { device; report }))
-                               (Outbox.test outbox ~device));
-                       })
-                     outbox
-                 in
-                 Lwt.bind
-                   (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ?notifier
-                      {
-                        handle = Kernel.handle kernel elsewhere;
-                        watch = Widgets.Host.watch host;
-                        display;
-                        layouts;
-                        team;
-                      })
-                   (fun started ->
-                     Printf.printf "TeaIDE: %s\nlog: %d events\n%!" started.url (Log.last log);
-                     Integration.Hub.serving hub ~origin:started.origin;
-                     Lwt.async (fun () -> Widgets.Host.run host);
-                     Lwt.async (fun () -> Inbox.Pulls.run pulls);
-                     Lwt.async (fun () -> Converse.watch converse ~owner);
-                     Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
-                     Option.iter (fun outbox -> Lwt.async (fun () -> Outbox.run outbox)) outbox;
-                     started.stopped))))
+            (let notifier =
+                {
+                  Server.key =
+                    (fun () ->
+                      Lwt.map
+                        (function
+                          | Ok (key, (Push.Keys.In_keychain | In_file _)) -> Ok { Server.key; note = None }
+                          | Ok (key, Instead_of_keychain { path; reason }) ->
+                              Ok { Server.key; note = Some (Printf.sprintf "The push key is kept in %s (only you can read it), because %s." path reason) }
+                          | Error (`Keys (Push.Keys.Unreadable reason | Unwritable reason)) -> Error ("The push key: " ^ reason)
+                          | Error (`Keychain error) -> Error ("The Keychain: " ^ Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))
+                        (Outbox.key outbox));
+                  subscribe =
+                    (fun ~device json ->
+                      Result.map_error
+                        (fun (`Subscription refusal) ->
+                          Protocol.Push_subscription_refused
+                            {
+                              refusal =
+                                (match refusal with
+                                | Push.Subscription.Not_json -> Protocol.Not_json
+                                | Push.Subscription.Not_https endpoint -> Protocol.Not_https { endpoint }
+                                | Push.Subscription.Unknown_service host -> Protocol.Unknown_service { host }
+                                | Push.Subscription.Bad_key -> Protocol.Bad_key
+                                | Push.Subscription.Bad_secret -> Protocol.Bad_secret);
+                            })
+                        (Outbox.subscribe outbox ~device json));
+                  unsubscribe = Outbox.unsubscribe outbox;
+                  test =
+                    (fun ~device ->
+                      Lwt.map
+                        (Result.map_error (function
+                          | `Outbox Outbox.Unsubscribed -> Protocol.Push_failed { device; report = "this device has no push subscription" }
+                          | `Outbox (Outbox.Undelivered report) -> Protocol.Push_failed { device; report }))
+                        (Outbox.test outbox ~device));
+                }
+             in
+             Lwt.bind
+               (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~shots:(Studio.png studio)
+                  {
+                    handle = Kernel.handle kernel elsewhere;
+                    watch = Widgets.Host.watch host;
+                    display;
+                    layouts;
+                    team;
+                  })
+               (fun started ->
+                 Printf.printf "TeaIDE: %s%s\nlog: %d events\n%!" started.url (match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "") (Log.last log);
+                 Integration.Hub.serving hub ~origin:started.origin;
+                 Lwt.wakeup_later located started.url;
+                 Lwt.async (fun () -> Widgets.Host.run host);
+                 Lwt.async (fun () -> Inbox.Pulls.run pulls);
+                 Lwt.async (fun () -> Converse.watch converse ~owner);
+                 Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
+                 Lwt.async (fun () -> Outbox.run outbox);
+                 started.stopped)))
   | Ok command -> exit (Verbs.code (Lwt_main.run (Verbs.run command)))

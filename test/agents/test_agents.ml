@@ -28,6 +28,7 @@ let tool name access properties required : Integration.Client.tool =
           ("properties", `Assoc (List.map (fun (key, kind) -> (key, `Assoc [ ("type", `String kind) ])) properties));
           ("required", `List (List.map (fun key -> `String key) required));
         ];
+    answer = None;
   }
 
 let git ~cwd arguments =
@@ -104,8 +105,34 @@ let () =
         (match turn (Planning { goal = "something else" }) [ user ] with
         | Error (`Model (Protocol.Replay_unmatched _)) -> Ok ()
         | _ -> Error "matched");
-      check "a widget is not replayed"
-        (match turn Widget [ user ] with Error (`Model Protocol.Replay_for_agents_only) -> Ok () | _ -> Error "replayed"));
+      check "a widget the script does not record is unmatched"
+        (match turn (Widget { wish = "a clock" }) [ user ] with Error (`Model (Protocol.Replay_unmatched _)) -> Ok () | _ -> Error "replayed"));
+  write (Filename.concat project "script.json") {|{ "goals": [ { "goal": "lost call", "planner": [ { "reply": "never", "wait": "never" } ] } ] }|};
+  (match Model.read ~project with
+  | Error _ -> check "a replay script with a lost call reads" (Error "not read")
+  | Ok model ->
+      check "a recorded turn that waits forever never answers"
+        (match
+           Lwt_main.run
+             (Lwt.pick
+                [
+                  Lwt.map (fun _ -> `Answered) (Model.turn model ~cue:(Planning { goal = "a lost call" }) ~system:"" [ { Llm.role = User; text = "task" } ]);
+                  Lwt.map (fun () -> `Waiting) (Lwt_unix.sleep 0.3);
+                ])
+         with
+        | `Waiting -> Ok ()
+        | `Answered -> Error "answered"));
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  write (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) {|{ "provider": "command", "command": "/bin/sh", "args": ["-c", "exit 3"] }|};
+  (match Model.read ~project with
+  | Error _ -> check "the command provider reads its setup" (Error "not read")
+  | Ok model ->
+      check "a model command that exits before it reads a long prompt is a fault of the turn, not a lost call"
+        (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~system:(String.make 400_000 'x') [ { Llm.role = User; text = "task" } ]) with
+        | Error (`Model (Protocol.Command_exited { code = 3; _ })) -> Ok ()
+        | Error (`Model fault) -> Error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
+        | Ok _ -> Error "answered"
+        | exception problem -> Error ("raised " ^ Printexc.to_string problem)));
   let repo = Filename.temp_dir "teaide-worktree" "" in
   git ~cwd:repo [ "init"; "-q"; "-b"; "main" ];
   write (Filename.concat repo "notes.txt") "one\ntwo\nthree\n";
@@ -145,8 +172,8 @@ let () =
   | Ok log ->
       let session = Protocol.Session_id "s" and agent = Protocol.Agent_id "a1" in
       ignore (Log.append log ~session (Goal_created { goal = Goal_id "g1"; text = "goal" }));
-      ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t" }));
-      ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t" }));
+      ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
+      ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
       let call = Protocol.Integration_call { integration = "slack"; tool = "slack_send_message"; arguments = `Assoc [] } in
       let asked = Consent.ask log ~session (For_agent agent) call in
       check "a call without a grant asks the person" (match Lwt.state asked with Sleep -> Ok () | _ -> Error "answered");
@@ -165,4 +192,25 @@ let () =
          with
         | Sleep -> Ok ()
         | _ -> Error "granted"));
+  let recorded =
+    List.filter_map
+      (fun line -> Result.to_option (Protocol.event_of_json (Yojson.Safe.from_string line)))
+      (In_channel.with_open_bin "sqlgg-g71.jsonl" In_channel.input_lines)
+  in
+  let course = Agents.Course.of_events (Goal_id "g71") recorded in
+  check "sqlgg's g71, which its budget stopped, goes on with its three agents from where they stopped"
+    (match course with
+    | Spent { spent = 418_054; budget = 400_000; plan = Planned { planner = Agent_id "a74"; parts }; _ } -> (
+        match parts with
+        | [ Resumable first; Resumable second; Resumable third ]
+          when (first.agent, second.agent, third.agent) = (Agent_id "a83", Agent_id "a84", Agent_id "a85")
+               && String.starts_with ~prefix:"Data source:" first.task
+               && third.steps = [ "I need the JSON contract from the first part, which another agent writes in its own copy. Next I'll read the goal and its agents to find it." ] ->
+            Ok ()
+        | _ -> Error "other parts")
+    | _ -> Error "not a spent goal");
+  check "g71 goes on only above the 418054 tokens it spent"
+    (match (Agents.Course.raised course ~budget:418_054, Agents.Course.raised course ~budget:600_000) with
+    | Error (Below_spent { spent = 418_054; asked = 418_054 }), Ok raised when raised.budget = 600_000 -> Ok ()
+    | _ -> Error "raised otherwise");
   if !failures > 0 then exit 1

@@ -1,17 +1,21 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
+import { probe as geometry } from "./geometry-probe.mjs";
 
 // The layout rules of docs/design.md, checked on the demo as the person runs it (demo/run.sh --step 1, or --step 2 with
 // TEAIDE_LAYOUT_STEP=2), on every screen and state at four viewports: one scroll owner per axis and region, no
 // horizontal page overflow, spacing on Carbon's scale, the wheel moves every scroll owner, no clipped text in tiles and
 // headers, every icon drawn; and the dashboard rules: no card stretched empty beside a taller one, no card taller than
 // 1.5 screens, no screen taller than 4, no table cell cut at its card's edge, table columns that line up and prose that
-// is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead).
+// is not squeezed into a narrow column (a data grid of six or more columns may scroll sideways instead); and at the
+// first viewport the insets of DESIGN.md §4 on every pane in front (geometry-probe.mjs; geometry.mjs runs them on every
+// widget in every host).
 // Usage: node layout.mjs [shots-dir]; TEAIDE_LAYOUT_URL=<url> checks an already running demo instead;
 // TEAIDE_WORKSPACE=builtin or classic-ide picks the chrome (chrome.mjs); a pack's own states (its layouts, docks,
 // review tab) come first, then the same walk as the built-in screens through the pack's chrome. TEAIDE_WORKSPACE=tiled
@@ -273,8 +277,8 @@ const probe = () =>
           for (let at = parentOf(cell); at; at = parentOf(at)) {
             if (at.matches?.(".cds--tile, .place, cds-modal, [slot^='node-']")) {
               const edge = at.getBoundingClientRect();
-              if (own.right > edge.right - parseFloat(getComputedStyle(at).paddingRight || "0") + 1)
-                cut.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" ends ${Math.round(own.right - edge.right + parseFloat(getComputedStyle(at).paddingRight || "0"))}px past ${describe(at)}`);
+              const room = table.getBoundingClientRect().left <= edge.left + 1 ? 0 : parseFloat(getComputedStyle(at).paddingRight || "0");
+              if (own.right > edge.right - room + 1) cut.push(`${describe(cell)} "${cell.textContent.trim().slice(0, 30)}" ends ${Math.round(own.right - edge.right + room)}px past ${describe(at)}`);
               break;
             }
             if (/hidden|clip|auto|scroll/.test(getComputedStyle(at).overflowX)) {
@@ -373,6 +377,16 @@ const examine = async (name) => {
     check(`${label}: no table cell is cut at its card's edge`, found.cut.length === 0, found.cut.slice(0, 8).join("; "));
     check(`${label}: table columns line up and prose gets the room`, found.ragged.length === 0, found.ragged.slice(0, 8).join("; "));
     if (mobile) check(`${label}: touch targets are at least 44 px`, found.targets.length === 0, found.targets.slice(0, 8).join("; "));
+    if (viewport === viewports[0]) {
+      const panes = mobile ? "#mobile-place" : chrome.packed ? '.wb-layer > .wb-view[data-placed="here"]:not(:has(> x-terminal, > .w-terminal)), .wb-layer .wb-document:not([hidden])' : "#screen.place";
+      const measured = await page.evaluate(geometry, { pane: panes, inset: 16, top: 8 });
+      check(`${label}: text keeps the pane's inset`, measured.inset.length === 0, measured.inset.slice(0, 6).join("; "));
+      check(`${label}: a column's blocks share one left edge`, measured.edge.length === 0, measured.edge.slice(0, 6).join("; "));
+      check(`${label}: no word breaks in a heading, header, tab or button`, measured.words.length === 0, measured.words.slice(0, 6).join("; "));
+      check(`${label}: a title's gap is on the spacing scale`, measured.rhythm.length === 0, measured.rhythm.slice(0, 6).join("; "));
+      check(`${label}: no text cut or covered, no hole in a column, a field's icons inside it`, [...measured.clipped, ...measured.gaps, ...measured.fields].length === 0, [...measured.clipped, ...measured.gaps, ...measured.fields].slice(0, 6).join("; "));
+      check(`${label}: no pane scrolls sideways or holds more than its width`, measured.sideways.length === 0, measured.sideways.slice(0, 6).join("; "));
+    }
     if (shots) await page.screenshot({ path: join(shots, `${name}-${viewport.width}x${viewport.height}.png`) });
     const dead = await wheel();
     check(`${label}: the wheel moves every scroll owner`, dead.length === 0, dead.join("; "));
@@ -414,6 +428,59 @@ const switchTo = async (name) => {
   await frames();
 };
 
+// The launcher (teaide with no folder) on a TEAIDE_HOME with no project yet: the first-ever state and the folder mode,
+// at every viewport of the walk (the phone's too).
+// The Classic IDE's default and its start surfaces: a project opened with no layout picked starts on Agents (a canvas:
+// the start prompt before the first goal, the conversation after it), Diff is the other canvas, the code panel comes
+// beside either; then the start surfaces, Chat only, Projects and Setup, and back to Code for the rest of the run (the
+// pick is the person's, kept across loads).
+if (chrome.workspace === "classic-ide" && !mobile) {
+  const back = page.url();
+  const fresh = new URL(back);
+  fresh.searchParams.delete("layout");
+  await page.goto(fresh.toString());
+  if (await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="start"] #start-prompt, #canvas[data-view="agent"]'), null, 60000)) await examine("agents-canvas");
+  await chrome.command(page, "Switch to Diff");
+  if (await settled(() => !!document.querySelector('#canvas[data-view="diff"] x-review, #canvas[data-view="diff"] .wb-canvas-empty'), null, 30000)) await examine("diff-canvas");
+  await chrome.command(page, "Show or hide the code panel");
+  if (await settled(() => document.querySelector(".wb")?.dataset.code === "shown", null, 30000)) await examine("diff-code-panel");
+  await chrome.command(page, "Show or hide the code panel");
+  await settled(() => document.querySelector(".wb")?.dataset.code === "hidden", null, 10000);
+  await chrome.command(page, "Start: Chat only");
+  if (await settled(() => !!document.querySelector(".wb-welcome #start-prompt"), null, 60000)) await examine("start-chat");
+  await chrome.command(page, "Start: Projects");
+  if (await settled(() => !!document.querySelector(".wb-welcome .hm-projects"), null, 30000)) await examine("start-projects");
+  await chrome.command(page, "Start: Setup");
+  if (await settled(() => !!document.querySelector(".wb-welcome .fr-setup"), null, 30000)) await examine("start-setup");
+  await chrome.command(page, "Switch to the Code layout");
+  await page.goto(back);
+  await chrome.drawn(page);
+}
+
+if (!chrome.tiled && !chrome.tiles) {
+  const nowhere = realpathSync(mkdtempSync(join(tmpdir(), "teaide-layout-launcher-")));
+  const launcher = start(join(root, "_build/default/core/bin/main.exe"), ["--shell", join(root, "_build/default/shell/www"), "--packs", join(root, "packs")], {
+    cwd: nowhere,
+    env: { ...process.env, TEAIDE_HOME: nowhere },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const launcherUrl = await new Promise((found) =>
+    createInterface({ input: launcher.stdout }).on("line", (line) => {
+      if (line.startsWith("TeaIDE: ")) found(line.slice("TeaIDE: ".length));
+    }),
+  );
+  const back = page.url();
+  await page.goto(`${launcherUrl}${mobile ? "&arrangement=mobile" : ""}`);
+  if (await settled(() => !!document.querySelector("#start-prompt"), null, 60000)) await examine("launcher-start");
+  await page.locator("#start-prompt").focus();
+  await page.keyboard.press(`${mod}+o`);
+  if (await settled(() => document.querySelectorAll(".sp-option").length > 0, null, 10000)) await examine("launcher-folder");
+  await page.goto(back);
+  if (mobile) await page.waitForSelector("cds-side-nav-link", { state: "attached", timeout: 120000 });
+  else await chrome.drawn(page);
+  launcher.kill("SIGTERM");
+}
+
 // The Tiled pack: its workspaces and layouts, reached with the leader, as the person drives it.
 if (chrome.tiled && !mobile) {
   const lead = async (...keys) => {
@@ -451,8 +518,8 @@ if (chrome.tiled && !mobile) {
   await page.locator('.wb-layer [data-surface="view:agent"] .wb-composer-field').click();
   await page.keyboard.type(demo.goal);
   await page.keyboard.press("Enter");
-  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling'), null, demo.wait * 3)) await examine("tiled-agents-question");
-  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling').first();
+  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])'), null, demo.wait * 3)) await examine("tiled-agents-question");
+  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])').first();
   if (await ruling.count()) await ruling.click();
   if (await settled(() => [...document.querySelectorAll(".wb-tiles .wb-tile")].some((tile) => /^tab:doc:review:/.test(tile.dataset.tile)), null, demo.wait * 6)) {
     await settled(() => !!document.querySelector(".wb-layer .wb-review-file x-diff .cm-content"), null, 10000);
@@ -529,8 +596,8 @@ if (chrome.tiles && !mobile) {
   await page.locator('.wb-layer [data-surface="view:agent"] .wb-composer-field').click();
   await page.keyboard.type(demo.goal);
   await page.keyboard.press("Enter");
-  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .wb-ruling'), null, demo.wait * 3)) await examine("tiles-agents-question");
-  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling').first();
+  if (await settled(() => !!document.querySelector('.wb-layer [data-surface="view:agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])'), null, demo.wait * 3)) await examine("tiles-agents-question");
+  const ruling = page.locator('.wb-layer [data-surface="view:agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])').first();
   if (await ruling.count()) await ruling.click();
   await home();
   await page.waitForTimeout(2000);
@@ -560,6 +627,7 @@ if (chrome.packed && !mobile) {
     await settled((branch) => !!document.querySelector(`cds-tree-node[data-branch="${branch}"] cds-tree-node`) || document.querySelector("#code-tabs")?.getAttribute("value") === branch, branch, 8000);
   };
   await settled(() => !!document.querySelector('cds-tree-node[data-branch]'), null, 60000);
+  await settled(() => !!document.querySelector("[data-setup] .fr-steps"), null, 30000);
   await examine("pack-code-empty");
   const parts = demo.file.split("/");
   for (let at = 1; at <= parts.length; at++) await pick(parts.slice(0, at).join("/"));
@@ -590,8 +658,8 @@ if (chrome.packed && !mobile) {
   await page.locator(".wb-composer-field").click();
   await page.keyboard.type(demo.goal);
   await page.keyboard.press("Enter");
-  if (await settled(() => !!document.querySelector('.wb-view[data-view="agent"] .wb-ruling'), null, demo.wait * 3)) await examine("pack-question");
-  const ruling = page.locator('.wb-view[data-view="agent"] .wb-ruling').first();
+  if (await settled(() => !!document.querySelector('.wb-view[data-view="agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])'), null, demo.wait * 3)) await examine("pack-question");
+  const ruling = page.locator('.wb-view[data-view="agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])').first();
   if (await ruling.count()) await ruling.click();
   const review = page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" });
   if (await review.first().waitFor({ timeout: demo.wait * 6 }).then(() => true, () => false)) {
@@ -629,7 +697,7 @@ await page.locator(chrome.composerSelector).press("Enter");
 if (await settled(() => !!document.querySelector("#command-panel cds-dismissible-tag"), null, 5000)) await examine("command-context");
 await page.locator(chrome.composerSelector).fill("");
 await page.evaluate(() => [...document.querySelectorAll("#command-panel cds-dismissible-tag")].forEach((tag) => tag.shadowRoot?.querySelector("button")?.click()));
-await settled(() => !document.querySelector("#command-panel"), null, 5000);
+await settled(() => !document.querySelector("#command-panel cds-dismissible-tag"), null, 5000);
 await page.click("#notifications-action");
 if (await settled(() => !!document.querySelector("#notifications-panel"), null, 5000)) await examine("notifications-empty");
 await page.click("#notifications-action");

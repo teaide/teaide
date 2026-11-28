@@ -4,7 +4,7 @@ type t = {
   log : Log.t;
   session : Protocol.session_id;
   file : string;
-  keys : Push.Vapid.t;
+  keys : Push.Keys.t;
   subject : string;
   also : string option;
   mutable subscriptions : (Protocol.device_id * Push.Subscription.t) list;
@@ -26,7 +26,7 @@ let create ~log ~session ~dir ~keys ~subject ~also =
   in
   { log; session; file; keys; subject; also; subscriptions }
 
-let key t = Push.Vapid.public_key t.keys
+let key t = Lwt.map (Result.map (fun (keys, kept) -> (Push.Vapid.public_key keys, kept))) (Push.Keys.get t.keys)
 
 let save t =
   let temporary = t.file ^ ".tmp" in
@@ -79,7 +79,11 @@ let deliver t device ~urgency payload =
           | Error (`Delivery (Push.Delivery.Refused { status; reason })) -> Error (`Outbox (Undelivered (Printf.sprintf "status %d: %s" status reason)))
           | Error (`Delivery (Push.Delivery.Unreachable reason)) -> Error (`Outbox (Undelivered reason))
           | Error (`Message (Push.Message.Too_long length)) -> Error (`Outbox (Undelivered (Printf.sprintf "%d bytes do not fit one message" length))))
-        (Push.Delivery.send t.keys ~subject:t.subject ~urgency ~ttl:86_400 subscription (Yojson.Safe.to_string payload)))
+        (Lwt.bind (Push.Keys.get t.keys) (function
+           | Ok (keys, _) -> Push.Delivery.send keys ~subject:t.subject ~urgency ~ttl:86_400 subscription (Yojson.Safe.to_string payload)
+           | Error (`Keys (Push.Keys.Unreadable reason | Unwritable reason)) -> Lwt.return_error (`Delivery (Push.Delivery.Unreachable ("the push key: " ^ reason)))
+           | Error (`Keychain error) ->
+               Lwt.return_error (`Delivery (Push.Delivery.Unreachable ("the Keychain: " ^ Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))))))
     (List.assoc_opt device t.subscriptions)
 
 let test t ~device =

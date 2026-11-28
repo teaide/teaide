@@ -30,8 +30,23 @@
     {
      "reply": [
       "example/3-router mounts its routes in router.ml, and Dream.test runs a handler on one request without a server, so GET /health can carry an expect test next to it.",
-      "- Add GET /health to example/3-router as a Health module with an expect test, ask the person what it answers, and run its dune test",
-      "- Run the whole project's dune test and report what passes and what fails"
+      "",
+      "```json",
+      "{",
+      "  \"target\": \"project\",",
+      "  \"tasks\": [",
+      "    {",
+      "      \"title\": \"Health route\",",
+      "      \"brief\": \"Add GET /health to example/3-router as a Health module with an expect test, ask the person what it answers, and run its dune test\"",
+      "    },",
+      "    {",
+      "      \"title\": \"Whole test run\",",
+      "      \"brief\": \"Run the whole project's dune test and report what passes and what fails\"",
+      "    }",
+      "  ],",
+      "  \"split\": \"The new route and a run of every test are independent; the run reports on the whole project.\"",
+      "}",
+      "```"
      ],
      "input": 6900,
      "output": 190

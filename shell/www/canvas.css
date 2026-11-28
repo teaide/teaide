@@ -1,0 +1,281 @@
+/* The agent-first shell: a layout whose centre is one view (Desktop.Canvas), the agents' conversation or the diff waiting
+   for review, with the code panel and the bottom panel summoned beside it. Carbon tokens only; docs/design/DESIGN.md,
+   "Agent-first shell". */
+
+/* A canvas layout has no status bar: its facts are in the header and the panels it summons. */
+.wb:not([data-canvas=""]) { grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr); }
+
+/* The header's modes: a low-contrast Carbon content switcher between the two layouts, its keys as quiet text, the
+   count of changes waiting on Diff. It sits in the header's middle; the command centre gives way first. */
+.wb-modes { flex: none; inline-size: max-content; margin-inline: auto; }
+.wb-modes cds-content-switcher-item { flex: none; inline-size: max-content; }
+.wb-modes .wb-mode-name { padding-inline-end: var(--cds-spacing-03); }
+.wb-modes .wb-keys { gap: 0; }
+.wb-modes .wb-key { min-inline-size: 0; block-size: auto; padding: 0; background: transparent; color: var(--cds-text-helper); }
+.wb-mode-count { display: inline-grid; place-items: center; min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); margin-inline-end: var(--cds-spacing-03); padding-inline: var(--cds-spacing-02); background: var(--cds-support-warning); color: var(--cds-text-on-color-disabled, #161616); color: #161616; font-variant-numeric: tabular-nums; }
+.wb-header:has(.wb-modes) .wb-command-centre { flex: 0 1 16rem; margin-inline: 0; min-inline-size: 10rem; }
+.wb-summon[aria-pressed="true"] { background: var(--cds-background-selected); box-shadow: inset 0 -2px 0 var(--cds-border-interactive); }
+
+/* The canvas fills the centre; its view is a surface of the layer over the slot, so it can move over the code panel
+   as the panel comes in. Under it, one quiet line names the keys of what it can summon. */
+.wb-canvas { position: relative; box-sizing: border-box; display: flex; flex-direction: column; block-size: 100%; min-inline-size: 0; background: var(--cds-background); }
+.wb-canvas-slot { display: block; flex: 1 1 auto; min-block-size: 0; min-inline-size: 0; }
+.wb-canvas-keys { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: var(--cds-spacing-02) var(--cds-spacing-06); padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-04); color: var(--cds-text-helper); }
+.wb-canvas-key { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); white-space: nowrap; }
+.wb-canvas-key .wb-keys { gap: var(--cds-spacing-01); }
+
+.wb-canvas-surface { container: canvas / size; box-sizing: border-box; overflow: auto; background: var(--cds-background); scrollbar-gutter: stable both-edges; }
+.wb-canvas-surface:focus { outline: none; }
+
+/* The agents' conversation: one reading column, 45 rem at most, the composer pinned to the canvas's foot. */
+.wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { box-sizing: border-box; inline-size: min(100%, 45rem); min-block-size: 100%; margin-inline: auto; padding-block-start: var(--cds-spacing-07); display: flex; flex-direction: column; }
+.wb-canvas-surface[data-view="agent"] > .cds--stack-vertical > .wb-composer:last-child { margin-block: auto 0; }
+.wb-canvas-surface[data-view="agent"] .wb-composer { border-block-start: 0; padding: var(--cds-spacing-07) var(--cds-spacing-05) var(--cds-spacing-03); background: linear-gradient(to top, var(--cds-background) 70%, transparent); }
+/* The hero: the composer floats over the thread it answers, so it takes Carbon's floating shadow; body-02 type, 16 px
+   inside, two lines tall at rest */
+.wb-canvas-surface[data-view="agent"] .wb-composer-box { background: var(--cds-layer-01); box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01), 0 2px 6px var(--cds-shadow); }
+.wb-canvas-surface[data-view="agent"] .wb-composer-box:has(.wb-composer-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus), 0 2px 6px var(--cds-shadow); }
+.wb-canvas-surface[data-view="agent"] .wb-composer-field { min-block-size: calc(3rem + var(--cds-spacing-05) + var(--cds-spacing-02)); padding: var(--cds-spacing-05) var(--cds-spacing-05) var(--cds-spacing-02); font-size: var(--cds-body-02-font-size, 1rem); line-height: var(--cds-body-02-line-height, 1.5); letter-spacing: 0; }
+
+/* The start prompt alone, before the first goal: the start surface's column (first-run.css). */
+.wb-canvas-surface[data-view="start"] { display: grid; align-content: start; justify-items: center; padding: clamp(var(--cds-spacing-07), 20vh, 16rem) var(--cds-spacing-05) var(--cds-spacing-10); }
+.wb-canvas-surface[data-view="start"] > * { box-sizing: border-box; inline-size: min(100%, 44rem); min-inline-size: 0; }
+
+/* The diff: the review document fills the canvas edge to edge, on the editor area's layer. */
+.wb-canvas-surface[data-view="diff"] { background: var(--cds-layer-01); scrollbar-gutter: auto; overflow: hidden; display: flex; flex-direction: column; }
+.wb-canvas-surface[data-view="diff"] > x-review { flex: 1 1 auto; min-block-size: 0; }
+.wb-canvas-empty { box-sizing: border-box; display: grid; align-content: start; gap: var(--cds-spacing-03); inline-size: min(100%, 44rem); margin-inline: auto; padding: clamp(var(--cds-spacing-07), 20vh, 16rem) var(--cds-spacing-05) 0; color: var(--cds-text-primary); }
+.wb-canvas-empty > p { margin: 0; }
+.wb-canvas-empty-text { color: var(--cds-text-secondary); max-inline-size: 36rem; }
+.wb-canvas-surface[data-view="diff"]:has(> .wb-canvas-empty) { background: var(--cds-background); }
+
+/* The code panel: the editor area beside the canvas, with the way back to where a jump came from. */
+.wb-code-panel { box-sizing: border-box; display: flex; flex-direction: column; block-size: 100%; min-inline-size: 0; }
+.wb-code-panel > :last-child { flex: 1 1 auto; min-block-size: 0; }
+.wb-code-back { flex: none; display: flex; justify-content: flex-end; block-size: var(--wb-bar); padding-inline: var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); background: var(--cds-background); }
+.wb-code-back-button { all: unset; display: inline-flex; align-items: center; gap: var(--cds-spacing-03); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-code-back-button:hover { background: var(--cds-background-hover); color: var(--cds-text-primary); }
+.wb-code-back-button:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.wb-code-back-icon { color: var(--cds-icon-secondary); }
+
+/* Motion: the code panel is under the canvas, and the canvas slides aside to uncover it (layer.js moves the canvas
+   surface from where it stood). While it moves it is opaque to its left, so the panel shows only where it has passed. */
+.wb-canvas-surface[data-sliding] { z-index: 2; box-shadow: -25vw 0 0 0 var(--cds-background), -50vw 0 0 0 var(--cds-background), -75vw 0 0 0 var(--cds-background), -100vw 0 0 0 var(--cds-background); }
+
+/* The keyboard map (⌘/): a floating list under the header, as the palette floats; Esc or ⌘/ again closes it. */
+.wb-keymap-scrim { position: fixed; inset: 0; z-index: 9000; }
+.wb-keymap { position: absolute; inset-block-start: calc(var(--cds-spacing-09) - var(--cds-spacing-02)); inset-inline-start: 50%; transform: translateX(-50%); box-sizing: border-box; inline-size: min(44rem, calc(100vw - var(--cds-spacing-07))); max-block-size: calc(100vh - var(--cds-spacing-11, 5rem)); overflow: auto; background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-palette-in 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+.wb-keymap-head { position: sticky; inset-block-start: 0; display: flex; align-items: center; gap: var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-03) var(--cds-spacing-03) var(--cds-spacing-05); background: var(--cds-layer-01); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.wb-keymap-head > h2 { margin: 0; }
+.wb-keymap-hint { flex: 1 1 auto; color: var(--cds-text-secondary); }
+.wb-keymap-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 0 var(--cds-spacing-07); padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-05); }
+.wb-keymap-group { display: grid; align-content: start; }
+.wb-keymap-label { margin: 0; padding: var(--cds-spacing-04) 0 var(--cds-spacing-03); color: var(--cds-text-secondary); }
+.wb-keymap-row { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-07); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.wb-keymap-title { min-inline-size: 0; }
+.wb-keymap-row .wb-keys { flex: none; }
+@media (prefers-reduced-motion: reduce) { .wb-keymap { animation-name: wb-palette-fade; } }
+
+/* A phone-width window: the header keeps the modes and the actions; the canvas column takes the page's 16 px gutter. */
+@media (max-width: 42rem) {
+  .wb-header:has(.wb-modes) .wb-command-centre, .wb-header:has(.wb-modes) .wb-header-menu { display: none; }
+  .wb-modes { margin-inline: auto var(--cds-spacing-03); }
+  .wb-modes .wb-keys { display: none; }
+  .wb-canvas-keys { display: none; }
+  .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { padding-block-start: var(--cds-spacing-05); }
+}
+
+/* Toasts sit at the bottom right of the canvas, as they sit at the editor area's in the other layouts. */
+.wb:not([data-canvas=""]) .wb-editors { anchor-name: none; }
+.wb:not([data-canvas=""]) .wb-canvas-slot { anchor-name: --wb-editors; }
+
+/* In the conversation a ghost action's label sits on the column's edge, its hover band hanging 16 px past it, as rows do. */
+.wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="danger-ghost"], .wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="ghost"] { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+/* Inside an agent's thread its actions sit on the thread's text edge, as its steps do. */
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical cds-button.wb-ruling[kind="ghost"] { margin-inline-start: 0; }
+
+
+/* A code span in an agent's words is a way into the code: a path opens the code panel there, a name the symbols. */
+.wb-view code.w-md-code { cursor: pointer; text-decoration: underline; text-decoration-color: var(--cds-border-subtle-01); text-underline-offset: 3px; transition: text-decoration-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-view code.w-md-code:hover { text-decoration-color: var(--cds-border-strong-01); }
+
+/* The column has one right edge: the budget bar, the rows' facts and the composer's box all end 16 px inside it. */
+.wb-canvas-surface[data-view="agent"] .w-row { padding-inline-end: var(--cds-spacing-05); }
+
+/* Beside the code panel the column stays centred in what the canvas has left, 16 px off its edges at least, so the
+   canvas never reads as a missing pane. */
+.wb[data-code="shown"] .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { inline-size: min(100% - 2 * var(--cds-spacing-05), 45rem); }
+
+/* The conversation's text edges, shared by the offer above it, its blocks, the composer's box and the key line under
+   it: 16 px inside the column. */
+.wb[data-canvas="agent"] .wb-canvas-keys { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); margin-inline: auto; justify-content: flex-start; padding-inline: 0; }
+
+/* The goal: a heading-03 title with its status tag and a quiet stop at the column's right edge (danger waits in the
+   confirmation), its branch and agents under it, then the budget meter with its count at the right. */
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) { display: flex; align-items: flex-start; flex-wrap: nowrap; justify-self: stretch; box-sizing: border-box; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > h3 { flex: 1 1 auto; min-inline-size: 0; margin: 0; text-wrap: balance; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > .cds--stack-horizontal { flex: none; margin-block-start: var(--cds-spacing-02); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal > span:empty { display: none; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) { padding-block-start: var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); margin-block-start: var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar__label { grid-area: 1 / 2; margin: 0; }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar__label-text { font-family: var(--cds-code-01-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: 0; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+.wb-canvas-surface[data-view="agent"] .cds--progress-bar__track { grid-area: 1 / 1; }
+.wb-canvas-surface[data-view="agent"] .wb-ruling-stop { flex: none; margin-inline: auto calc(-1 * var(--cds-spacing-03)); margin-block-start: calc(-1 * var(--cds-spacing-01)); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .wb-ruling-stop):not(:has(> h3)) { display: flex; align-items: center; justify-self: stretch; box-sizing: border-box; }
+
+/* The code panel reads as a page of its own: the gutter stands 8 px off the panel's edge, the path above the code has
+   the height of a row. */
+.wb:not([data-canvas=""]) .wb-layer .cm-gutters { padding-inline-start: var(--cds-spacing-03); }
+.wb:not([data-canvas=""]) .wb-editors .code-crumbs { block-size: var(--cds-spacing-07); }
+
+/* The agents: one list under a hairline, a hairline under each agent; the picked agent's thread hangs under its row,
+   indented to the titles behind a guide that drops from the row's icon. */
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) { gap: 0; margin-block-start: var(--cds-spacing-06); border-block-start: 1px solid var(--cds-border-subtle-00); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) > * { border-block-end: 1px solid var(--cds-border-subtle-00); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) > :is(.w-row, .cds--stack-vertical > .w-row) { min-block-size: var(--cds-spacing-09); }
+/* An agent's thread is a column behind its guide: its steps keep to the guide (they do not hang), and its prose sits
+   on its text edge, where the steps' icons and the actions' labels sit */
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { --wb-gutter: 0px; }
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical > .w-markdown { padding-inline: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { margin: 0 0 0 calc(var(--cds-spacing-05) + var(--cds-spacing-03) - 1px); padding: var(--cds-spacing-02) 0 var(--cds-spacing-05); border-inline-start: 1px solid var(--cds-border-subtle-01); }
+
+/* The offer to go back after the move to Agents: once, inline at the top of the canvas, over nothing. */
+.wb-canvas-notice { flex: none; display: grid; justify-items: center; padding-block-start: var(--cds-spacing-05); }
+.wb-canvas-notice > cds-actionable-notification { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); max-inline-size: none; }
+.wb[data-canvas="start"] .wb-canvas-notice > cds-actionable-notification { inline-size: min(100% - 2 * var(--cds-spacing-05), 44rem); }
+
+/* The chats: a quiet rail in the band left of the column, from the canvas's left edge, only where it fits (the column
+   keeps its place); its list stays in view while the conversation scrolls. New chat first, the search under it, then
+   the chats, newest first: a state glyph, the title and its state, how long ago; the chat shown is picked with the
+   accent edge. Every text sits 16 px in, as in every pane. The rail hangs off the whole column (the transcript and the
+   composer), so it can stay pinned to the canvas's top however far the transcript scrolls, and it is exactly as tall
+   as the canvas (a size container). */
+.wb .w-rail { display: none; }
+@container canvas (min-width: 75rem) {
+  .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical:has(> .cds--stack-vertical > .w-rail) { position: relative; }
+  .wb-canvas-surface[data-view="agent"] .w-rail { display: block; position: absolute; inset-block: 0; inset-inline-start: calc((100% - 100cqi) / 2); inline-size: min(18rem, (100cqi - 100%) / 2); }
+  .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { position: sticky; inset-block-start: 0; box-sizing: border-box; block-size: 100cqb; overflow-y: auto; border-inline-end: 1px solid var(--cds-border-subtle-00); }
+}
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { display: flex; flex-direction: column; justify-content: flex-start; gap: 0; padding-block: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > h3 { margin: 0 0 var(--cds-spacing-04); padding-inline: var(--cds-spacing-05); font-size: var(--cds-heading-compact-01-font-size, 0.875rem); font-weight: 600; line-height: var(--cds-heading-compact-01-line-height, 1.28572); letter-spacing: var(--cds-heading-compact-01-letter-spacing, 0.16px); }
+.wb-canvas-surface[data-view="agent"] .w-rail .wb-new-chat { align-self: stretch; margin: 0 var(--cds-spacing-05) var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .w-rail cds-search { inline-size: auto; margin: 0 var(--cds-spacing-05) var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .cds--type-heading-compact-01 { margin: var(--cds-spacing-05) 0 var(--cds-spacing-02); padding-inline: var(--cds-spacing-05); color: var(--cds-text-secondary); font-size: var(--cds-label-01-font-size, 0.75rem); font-weight: 400; line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); }
+.wb-canvas-surface[data-view="agent"] .w-rail .w-chat { box-sizing: border-box; min-block-size: var(--cds-spacing-08); margin: 0; padding: var(--cds-spacing-02) var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-rail .w-chat .w-row-meta { align-self: start; padding-block-start: var(--cds-spacing-01); color: var(--cds-text-helper); font-variant-numeric: tabular-nums; }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .tone-muted { padding-inline: var(--cds-spacing-05); }
+
+/* New chat beside the composer's switch: quiet, a word and its key in the tooltip. */
+.wb-composer-new { appearance: none; margin: 0; border: 0; background: transparent; font: inherit; font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); box-sizing: border-box; display: inline-flex; align-items: center; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-composer-new:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
+.wb-composer-new:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+
+/* Words that ask for something new in a chat: one quiet question over the composer, its two answers at its right. */
+.wb-composer-offer:empty, .wb-composer-examples:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) { .wb-pane[data-fold="open"] { animation: wb-pane-in 150ms cubic-bezier(0, 0, 0.38, 0.9); } }
+@keyframes wb-pane-in { from { opacity: 0; } }
+.wb-composer-offer { display: flex; align-items: center; gap: var(--cds-spacing-03); margin-block-end: var(--cds-spacing-03); padding: var(--cds-spacing-02) var(--cds-spacing-02) var(--cds-spacing-02) var(--cds-spacing-05); background: var(--cds-layer-01); box-shadow: inset 3px 0 0 var(--cds-support-info), inset 0 0 0 1px var(--cds-border-subtle-01); }
+.wb-composer-offer > p { flex: 1 1 auto; margin: 0; }
+
+/* The chat's header: the title with its quiet actions at the right edge, then one line of its state tag, its branch and
+   agents, and a compact budget meter ending on the right edge; tight at every height. */
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar), .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .tone-muted):not(:has(> h3)) { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) { justify-self: stretch; box-sizing: border-box; inline-size: 100%; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > * { flex: none; white-space: nowrap; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > .cds--progress-bar { flex: 0 1 16rem; min-inline-size: 8rem; margin: 0 0 0 auto; }
+.wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) { gap: var(--cds-spacing-03); align-content: start; }
+
+/* The transcript, in reading order: the person's words as their turn ("You", how long ago), each turn the system took as
+   one block under a label (who took it), its agents as rows and what waits for the person inline in it; what the chat did
+   besides the person's words is one quiet line. */
+.wb-canvas-surface[data-view="agent"] .w-said { display: grid; gap: var(--cds-spacing-02); margin-block-start: var(--cds-spacing-07); }
+.wb-canvas-surface[data-view="agent"] .w-said-head, .wb-canvas-surface[data-view="agent"] .w-said-text { margin: 0; }
+.wb-canvas-surface[data-view="agent"] .w-said-head { color: var(--cds-text-secondary); }
+.wb-canvas-surface[data-view="agent"] .w-said-who { color: var(--cds-text-primary); font-weight: 600; }
+.wb-canvas-surface[data-view="agent"] .w-said-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-canvas-surface[data-view="agent"] .w-turn { display: grid; gap: var(--cds-spacing-03); margin-block-start: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-turn-label { margin: 0; color: var(--cds-text-secondary); }
+.wb-canvas-surface[data-view="agent"] .w-turn > .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) { margin-block-start: 0; }
+.wb-canvas-surface[data-view="agent"] .w-note { margin: var(--cds-spacing-05) 0 0; color: var(--cds-text-helper); }
+/* The transcript's words sit on the column's edge, where the title and the composer sit; its rows' bands hang 16 px past
+   it, as every row does (workbench.css, "The inset": a turn passes the flow on). */
+
+/* A session's settings: a small popover under its button, floating with Carbon's shadow, on the column's right edge. */
+.wb-tune { position: relative; flex: none; }
+.wb-tune-panel { position: absolute; inset-block-start: calc(100% + var(--cds-spacing-02)); inset-inline-end: calc(-1 * var(--cds-spacing-03)); z-index: 5; box-sizing: border-box; inline-size: 20rem; display: grid; gap: var(--cds-spacing-05); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-tune-in 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+@keyframes wb-tune-in { from { opacity: 0; transform: translateY(calc(-1 * var(--cds-spacing-02))); } }
+.wb-tune-head { display: flex; align-items: center; justify-content: space-between; margin-inline-end: calc(-1 * var(--cds-spacing-03)); }
+.wb-tune-head > p { margin: 0; }
+.wb-tune-hint { margin: calc(-1 * var(--cds-spacing-03)) 0 0; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+.wb-tune-undo { justify-self: start; margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+@media (prefers-reduced-motion: reduce) { .wb-tune-panel { animation-name: wb-examples-in; } }
+
+/* What TeaIDE can do to itself, under words the person can send: quiet chips over the empty composer while it has the
+   focus; a press puts the words in the field. */
+.wb-composer-examples { display: none; flex-wrap: wrap; gap: var(--cds-spacing-03); margin-block-end: var(--cds-spacing-03); }
+.wb-composer:focus-within .wb-composer-examples:not(:empty) { display: flex; animation: wb-examples-in 110ms cubic-bezier(0, 0, 0.38, 0.9); }
+@keyframes wb-examples-in { from { opacity: 0; } }
+.wb-composer-example { all: unset; box-sizing: border-box; block-size: var(--cds-spacing-06); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-spacing-06); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); white-space: nowrap; padding-inline: var(--cds-spacing-03); border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-composer-example:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
+.wb-composer-example:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+
+/* Diff in two sections (docs/design/DESIGN.md §13, The Diff canvas): Carbon line tabs on the review bar's 16 px edge,
+   Waiting for your review (a list of what waits, the picked one with the accent edge, then its page) and Your changes
+   (the person's working tree drawn as every review is, with staging, discarding and the commit). */
+.wb-canvas-surface[data-view="diff"] > .wb-diffing { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; }
+.wb-diffing > x-review, .wb-diffing > .wb-changes { flex: 1 1 auto; min-block-size: 0; }
+.wb-diffing > .wb-canvas-empty { flex: 1 1 auto; }
+.wb-canvas-surface[data-view="diff"]:has(> .wb-diffing > .wb-canvas-empty, > .wb-diffing > .wb-changes > .wb-canvas-empty) { background: var(--cds-background); }
+.wb-diffing-head { position: relative; z-index: 5; flex: none; display: flex; align-items: flex-end; min-block-size: var(--cds-spacing-08); background: var(--cds-background); border-block-end: 1px solid var(--cds-border-subtle-00); }
+.wb-diffing-tabs { flex: 1 1 auto; min-inline-size: 0; }
+.wb-diffing-tabs cds-tab { white-space: nowrap; }
+.wb-awaiting { flex: none; max-block-size: calc(4.5 * var(--cds-spacing-09)); overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-background); border-block-end: 1px solid var(--cds-border-subtle-00); }
+.wb-awaiting-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-04); inline-size: 100%; min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; color: var(--cds-text-primary); box-shadow: inset 0 -1px 0 var(--cds-border-subtle-00); }
+.wb-awaiting-row:last-child { box-shadow: none; }
+.wb-awaiting-row:hover { background: var(--cds-background-hover); }
+.wb-awaiting-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.wb-awaiting-row[aria-current="true"] { background: var(--cds-layer-selected-01, var(--cds-background-selected)); box-shadow: inset 3px 0 0 var(--cds-border-interactive); }
+.wb-awaiting-glyph { flex: none; color: var(--cds-icon-secondary); }
+.wb-awaiting-text { display: grid; min-inline-size: 0; }
+.wb-awaiting-title, .wb-awaiting-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-awaiting-meta { color: var(--cds-text-secondary); }
+.wb-changes { display: flex; flex-direction: column; min-block-size: 0; }
+.wb-changes > x-review { flex: 1 1 auto; min-block-size: 0; }
+.wb-changes-commit { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-04); padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.wb-changes-commit[data-working] { cursor: progress; }
+.wb-changes-message { flex: 0 1 40rem; min-inline-size: 12rem; }
+.wb-changes-commit-button { flex: none; }
+.wb-changes-said { flex: 1 1 100%; margin: 0; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+.wb-changes-said.tone-danger { color: var(--cds-text-error); }
+.wb-review-group { position: sticky; inset-block-start: 0; z-index: 4; margin: 0; padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-layer-01); color: var(--cds-text-secondary); }
+.wb-review-group ~ .wb-review-group { margin-block-start: var(--cds-spacing-05); }
+.wb-review-group + .wb-review-file .wb-review-file-header { inset-block-start: calc(var(--cds-spacing-04) + var(--cds-spacing-03) + 1.125rem); }
+.wb-changes-hunks { display: grid; background: var(--cds-layer-01); }
+.wb-changes-hunk { display: flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); box-shadow: inset 0 -1px 0 var(--cds-border-subtle-01); }
+.wb-changes-hunk-header { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-secondary); }
+.wb-changes-note { margin: 0; padding: var(--cds-spacing-04) var(--cds-spacing-05); color: var(--cds-text-secondary); }
+.wb-incoming-how { flex: none; padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.wb-incoming-how > p { margin: 0; max-inline-size: 48rem; color: var(--cds-text-secondary); }
+.wb-incoming-how + .wb-changes-said { flex: none; padding: var(--cds-spacing-03) var(--cds-spacing-05); }
+.wb-conflict-rulings { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); margin-block-start: var(--cds-spacing-05); }
+
+/* A header menu in sections (Desktop.Sections, the branch picker): each heading a label-01 line on the menu's own layer,
+   on the items' text edge, the menu wide enough for a goal's words. */
+cds-header-menu:has(> .wb-menu-heading) { --wb-menu-inline: 18rem; }
+cds-header-menu > .wb-menu-heading { display: block; box-sizing: border-box; min-inline-size: var(--wb-menu-inline); max-inline-size: 22rem; padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-02); background: var(--cds-layer-01); color: var(--cds-text-secondary); list-style: none; overflow-wrap: anywhere; }
+cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size: var(--wb-menu-inline); }
+
+/* The workspace preset switcher (Presets.elm), the same small menu button in every preset: beside TeaIDE's name in a
+   header, at the start of a status line, on the Live tiles bar. The key map's search, and a which-key panel that scrolls. */
+.wb-header > .wb-presets { flex: none; align-self: stretch; }
+.wb-header > .wb-presets::part(button) { block-size: 100%; }
+.wb-status .wb-presets { flex: none; margin-inline-end: var(--cds-spacing-03); }
+.st-top .wb-presets { flex: none; }
+.wb-keymap-search { flex: 1 1 auto; min-inline-size: 0; }
+.wb-which-key { max-block-size: calc(100% - 2 * var(--cds-spacing-05)); overflow-y: auto; overscroll-behavior: contain; }
+.wb-presets { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); --cds-icon-primary: var(--cds-icon-secondary); }
+.wb-view > .wb-hints, .wb-tiles-empty { justify-content: safe center; }
+@media (max-width: 89.99rem) { .wb-header:has(> .wb-presets) > cds-header-name { display: none; } .wb-header:has(.wb-modes) .wb-command-centre { min-inline-size: 8rem; } }
+@container wb-review (max-width: 48rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
+.wb > cds-header.wb-header { min-inline-size: 0; }

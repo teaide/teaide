@@ -13,8 +13,12 @@
   --st-group: calc(6 * var(--st-pitch) - var(--st-gap));
   --st-move: 240ms;
   --st-ease: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --st-mix: 22%;
+  --st-mix-hover: 32%;
   grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr);
 }
+/* g10's tag backgrounds are pale pastels: at g100's 22 % a tile melts into the page, so the light theme mixes more */
+:root[data-theme="g10"] .wb.st { --st-mix: 40%; --st-mix-hover: 55%; }
 .wb.st:not([data-showing="start"]) { grid-template-rows: var(--cds-spacing-07) minmax(0, 1fr); }
 
 /* Toasts sit at the bottom right, over the start screen's empty corner, never over the bar */
@@ -75,7 +79,7 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
   inline-size: calc(var(--w) * var(--st-pitch) - var(--st-gap));
   block-size: calc(var(--h) * var(--st-pitch) - var(--st-gap));
   transform: translate(calc(var(--x) * var(--st-pitch)), calc(var(--y) * var(--st-pitch)));
-  background: color-mix(in srgb, var(--st-tint) 22%, var(--cds-layer-01));
+  background: color-mix(in srgb, var(--st-tint) var(--st-mix, 22%), var(--cds-layer-01));
   color: var(--cds-text-primary);
   overflow: hidden;
   cursor: pointer;
@@ -86,7 +90,7 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 }
 /* Tiles flow to their places only while one is dragged; a change of the data or a menu's resize lands at once */
 .st-moving .st-tile { transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color 70ms var(--st-ease); }
-.st-tile:hover { background: color-mix(in srgb, var(--st-tint) 32%, var(--cds-layer-hover-01)); }
+.st-tile:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
 .st-tile:active { scale: 0.98; }
 .st-tile:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-tone-blue { --st-tint: var(--cds-tag-background-blue); }
@@ -101,12 +105,18 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 .st-face { position: absolute; inset: var(--cds-spacing-04) var(--cds-spacing-04) var(--cds-spacing-07) var(--cds-spacing-04); overflow: hidden; }
 .st-face.st-flips-0 { display: none; }
 .st-inner:has(> .st-flips-0) > .st-icon { inset: 0; margin: auto; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); color: var(--cds-icon-primary); }
-.st-frame { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--cds-spacing-02); padding-inline-end: var(--cds-spacing-06); min-inline-size: 0; }
+/* A face shows whole lines: a line or a row of figures that does not fit wraps to a second column, out of sight past
+   the face's edge */
+.st-frame { position: absolute; inset: 0; display: flex; flex-flow: column wrap; align-content: flex-start; gap: var(--cds-spacing-02) var(--cds-spacing-06); padding-inline-end: var(--cds-spacing-06); min-inline-size: 0; }
+.st-frame > * { flex-shrink: 0; inline-size: 100%; }
+.st-frame:has(> .st-figures) { row-gap: var(--cds-spacing-03); }
+/* A row of figures shows its first line of figures whole, and in a medium face its heading keeps to one line so the
+   figures fit under it */
+.st-figures { display: flex; flex-wrap: wrap; align-items: flex-start; row-gap: var(--cds-spacing-03); max-block-size: 3.25rem; overflow: hidden; }
+.st-medium .st-frame:has(> .st-figures) > .st-heading { -webkit-line-clamp: 1; }
 .st-line { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .st-note { color: var(--cds-text-secondary); }
 .st-figure { display: inline-flex; flex-direction: column; margin-inline-end: var(--cds-spacing-05); min-inline-size: 0; }
-.st-frame:has(> .st-figure) { flex-direction: row; flex-wrap: wrap; align-content: flex-start; row-gap: var(--cds-spacing-03); }
-.st-frame:has(> .st-figure) > .st-line { flex: 1 0 100%; }
 .st-figure-value { line-height: 1.15; }
 .st-figure-label { color: var(--cds-text-secondary); white-space: nowrap; }
 .st-name { position: absolute; inset-inline: var(--cds-spacing-04) var(--cds-spacing-04); inset-block-end: var(--cds-spacing-03); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-primary); }
@@ -166,9 +176,9 @@ html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: g
 .st-switcher { position: fixed; inset-block-start: 30%; inset-inline-start: 50%; transform: translateX(-50%); z-index: 9000; max-inline-size: calc(100vw - 2 * var(--cds-spacing-07)); padding: var(--cds-spacing-05); background: var(--cds-layer-02); box-shadow: 0 2px 6px var(--cds-shadow); }
 .st-switcher-title { margin: 0 0 var(--cds-spacing-04); color: var(--cds-text-secondary); }
 .st-switcher-row { display: flex; gap: var(--cds-spacing-03); overflow-x: auto; }
-.st-switch-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; inline-size: 8rem; block-size: 5rem; flex: none; padding: var(--cds-spacing-03); background: color-mix(in srgb, var(--st-tint) 22%, var(--cds-layer-01)); cursor: pointer; }
+.st-switch-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; inline-size: 8rem; block-size: 5rem; flex: none; padding: var(--cds-spacing-03); background: color-mix(in srgb, var(--st-tint) var(--st-mix, 22%), var(--cds-layer-01)); cursor: pointer; }
 .st-switch-item > span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.st-switch-item:hover { background: color-mix(in srgb, var(--st-tint) 32%, var(--cds-layer-hover-01)); }
+.st-switch-item:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
 .st-switch-current { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-apps { position: fixed; inset-block: var(--cds-spacing-09) 0; inset-inline-start: 0; z-index: 8500; inline-size: min(24rem, 100vw); display: flex; flex-direction: column; background: var(--cds-layer-01); border-inline-end: 1px solid var(--cds-border-subtle-01); box-shadow: 0 2px 6px var(--cds-shadow); }
 .st-apps-head { display: flex; align-items: center; justify-content: space-between; block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); }

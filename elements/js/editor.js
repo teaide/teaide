@@ -44,6 +44,7 @@ const look = EditorView.theme(
     "&": { height: "100%", backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "13px" },
     ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", caretColor: "var(--cds-focus)" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--cds-focus)" },
+    "&.cm-focused": { outline: "none" },
     ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-secondary)", border: "none" },
     ".cm-activeLine": { backgroundColor: "var(--cds-layer-hover-01)" },
     ".cm-activeLineGutter": { backgroundColor: "var(--cds-layer-hover-01)", color: "var(--cds-text-primary)" },

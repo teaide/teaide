@@ -1,4 +1,7 @@
-type turn = { reply : string; usage : Llm.usage }
+(** How long a recorded turn takes: at once, some seconds as a slow model would, or forever as a lost call does. *)
+type pace = At_once | After of float | Never
+
+type turn = { reply : string; usage : Llm.usage; pace : pace }
 
 (** One part of a recorded goal: its first replies, and those after the person returned its diff. *)
 type part = { part : string; turns : turn list; again : turn list }
@@ -9,13 +12,37 @@ type goal = { goal : string; planner : turn list; parts : part list }
 (** A recorded question: found by a piece of its text. *)
 type question = { question : string; replies : turn list }
 
+(** A recorded widget the maker wrote: found by a piece of the person's words. *)
+type made = { wish : string; attempts : turn list }
+
+(** A recorded change of the arrangement: found by a piece of the person's words. *)
+type arranged = { words : string; replies : turn list }
+
+(** A recorded critique: found by a piece of its subject. *)
+type critiqued = { subject : string; answers : turn list }
+
 type t =
   | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
-  | Anthropic of { model : string; key : string }  (** The Claude Messages API. *)
-  | Replay of { script : string; goals : goal list; questions : question list; received : string }
+  | Anthropic of { model : string; key : string; project : string }
+      (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
+  | Replay of {
+      script : string;
+      goals : goal list;
+      questions : question list;
+      widgets : made list;
+      arrangements : arranged list;
+      critiques : critiqued list;
+      received : string;
+    }
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
 
-type cue = Widget | Planning of { goal : string } | Doing of { goal : string; part : string; round : int } | Asking of { question : string }
+type cue =
+  | Widget of { wish : string }
+  | Planning of { goal : string }
+  | Doing of { goal : string; part : string; round : int }
+  | Asking of { question : string }
+  | Arranging of { words : string }
+  | Critiquing of { subject : string }
 
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
@@ -34,7 +61,7 @@ let read ~project =
       | Some "anthropic" ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
-               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key })
+               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key; project })
                (Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") (fun key -> if key = "" then None else Some key)))
       | Some "replay" -> (
           let script =
@@ -52,6 +79,10 @@ let read ~project =
                     | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
                     | other -> Option.value ~default:"" (to_string_option other));
                   usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = 0 };
+                  pace =
+                    (match member "wait" turn with
+                    | `String "never" -> Never
+                    | wait -> Option.fold ~none:At_once ~some:(fun seconds -> if seconds > 0. then After seconds else At_once) (to_number_option wait));
                 })
               (Option.value ~default:[] (to_option to_list json))
           in
@@ -85,6 +116,18 @@ let read ~project =
                          (fun question ->
                            { question = Option.value ~default:"" (to_string_option (member "question" question)); replies = turns (member "turns" question) })
                          (Option.value ~default:[] (to_option to_list (member "questions" recorded)));
+                     widgets =
+                       List.map
+                         (fun made -> { wish = Option.value ~default:"" (to_string_option (member "widget" made)); attempts = turns (member "turns" made) })
+                         (Option.value ~default:[] (to_option to_list (member "widgets" recorded)));
+                     arrangements =
+                       List.map
+                         (fun arranged -> { words = Option.value ~default:"" (to_string_option (member "words" arranged)); replies = turns (member "turns" arranged) })
+                         (Option.value ~default:[] (to_option to_list (member "arrangements" recorded)));
+                     critiques =
+                       List.map
+                         (fun critiqued -> { subject = Option.value ~default:"" (to_string_option (member "subject" critiqued)); answers = turns (member "turns" critiqued) })
+                         (Option.value ~default:[] (to_option to_list (member "critiques" recorded)));
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                    }))
       | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
@@ -94,6 +137,37 @@ let name = function
   | Command { command; args } -> String.concat " " (command :: args)
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
+
+let named t chosen =
+  match t with
+  | Anthropic anthropic -> Anthropic { anthropic with model = chosen }
+  | Command { command; args } ->
+      let rec swapped = function "--model" :: _ :: rest -> "--model" :: chosen :: rest | arg :: rest -> arg :: swapped rest | [] -> [] in
+      Command { command; args = swapped args }
+  | Replay _ -> t
+
+let content ~project (message : Llm.message) =
+  let pieces = Design.Shot.pieces message.text in
+  match (message.role, List.exists (function Design.Shot.Shown _ -> true | Words _ -> false) pieces) with
+  | Assistant, _ | User, false -> `String message.text
+  | User, true ->
+      `List
+        (List.filter_map
+           (function
+             | Design.Shot.Words "" -> None
+             | Words text -> Some (`Assoc [ ("type", `String "text"); ("text", `String text) ])
+             | Shown id -> (
+                 match In_channel.with_open_bin (Design.Shot.path ~project id) In_channel.input_all with
+                 | exception Sys_error _ ->
+                     Some (`Assoc [ ("type", `String "text"); ("text", `String ("(the shot " ^ Design.Shot.Id.to_string id ^ " is no longer kept)")) ])
+                 | png ->
+                     Some
+                       (`Assoc
+                         [
+                           ("type", `String "image");
+                           ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String "image/png"); ("data", `String (Base64.encode_string png)) ]);
+                         ])))
+           pieces)
 
 let turn t ~cue ~system history =
   let estimated text = (String.length text + 3) / 4 in
@@ -122,7 +196,7 @@ let turn t ~cue ~system history =
         result)
   @@
   match t with
-  | Replay { goals; questions; received; _ } ->
+  | Replay { goals; questions; widgets; arrangements; critiques; received; _ } ->
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -137,16 +211,18 @@ let turn t ~cue ~system history =
           ~some:(fun turns ->
             Option.to_result
               ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 }))
-              (Option.map (fun turn -> { Llm.text = turn.reply; usage = turn.usage }) (List.nth_opt turns told)))
+              (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt turns told)))
           turns
       in
       let recorded text = List.find_opt (fun (goal : goal) -> within text goal.goal) goals in
       let label =
         match cue with
-        | Widget -> "widget"
+        | Widget { wish } -> "widget: " ^ wish
         | Planning { goal } -> "planner: " ^ goal
         | Doing { part; _ } -> "part: " ^ part
         | Asking { question } -> "question: " ^ question
+        | Arranging { words } -> "arrangement: " ^ words
+        | Critiquing { subject } -> "critic: " ^ subject
       in
       (match Sys.is_directory (Filename.dirname received) with
       | exception Sys_error _ -> ( try Sys.mkdir (Filename.dirname received) 0o755 with Sys_error _ -> ())
@@ -170,11 +246,29 @@ let turn t ~cue ~system history =
                      ])
                ^ "\n"))
        with Sys_error _ -> ());
-      Lwt.return
+      (fun found ->
+        match found with
+        | Ok (reply, At_once) -> Lwt.return_ok reply
+        | Ok (reply, After seconds) -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep seconds)
+        | Ok (_, Never) -> fst (Lwt.task ())
+        | Error fault -> Lwt.return_error fault)
         (match cue with
-        | Widget -> Error (`Model Protocol.Replay_for_agents_only)
+        | Widget { wish } ->
+            let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) in
+            Option.fold
+              ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
+              ~some:(fun (made : made) ->
+                Option.to_result
+                  ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked }))
+                  (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt made.attempts (asked - 1))))
+              (List.find_opt (fun (made : made) -> within wish made.wish) widgets)
         | Asking { question } ->
             found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
+        | Arranging { words } ->
+            found label (Option.map (fun (recorded : arranged) -> recorded.replies) (List.find_opt (fun (recorded : arranged) -> within words recorded.words) arrangements))
+        | Critiquing { subject } ->
+            found label
+              (Option.map (fun (recorded : critiqued) -> recorded.answers) (List.find_opt (fun (recorded : critiqued) -> within subject recorded.subject) critiques))
         | Planning { goal } -> found ("planner: " ^ goal) (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
         | Doing { goal; part; round } ->
             found ("part: " ^ part)
@@ -195,23 +289,31 @@ let turn t ~cue ~system history =
                    history
               @ [ "## You" ])
       in
-      let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
-      Lwt.bind (Lwt_io.write process#stdin prompt) (fun () ->
-          Lwt.bind (Lwt_io.close process#stdin) (fun () ->
-              Lwt.bind (Lwt_io.read process#stdout) (fun output ->
-                  Lwt.map
-                    (function
-                      | Unix.WEXITED 0 ->
-                          Ok
-                            {
-                              Llm.text = output;
-                              usage = { Llm.unused with input = estimated prompt; output = estimated output };
-                            }
-                      | Unix.WEXITED code -> Error (`Model (Protocol.Command_exited { command; code }))
-                      | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-                          Error (`Model (Protocol.Command_killed { command; signal })))
-                    process#close)))
-  | Anthropic { model; key } ->
+      Lwt.catch
+        (fun () ->
+          let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
+          let answered =
+            Lwt.bind
+              (Lwt.both
+                 (Lwt.finalize
+                    (fun () -> Lwt.catch (fun () -> Lwt_io.write process#stdin prompt) (function Unix.Unix_error (EPIPE, _, _) -> Lwt.return_unit | other -> Lwt.reraise other))
+                    (fun () -> Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit)))
+                 (Lwt_io.read process#stdout))
+              (fun ((), output) ->
+                Lwt.map
+                  (function
+                    | Unix.WEXITED 0 ->
+                        Ok { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }
+                    | Unix.WEXITED code -> Error (`Model (Protocol.Command_exited { command; code }))
+                    | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Error (`Model (Protocol.Command_killed { command; signal })))
+                  process#close)
+          in
+          Lwt.on_cancel answered (fun () -> process#terminate);
+          answered)
+        (function
+          | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+          | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = command ^ ": " ^ Printexc.to_string problem })))
+  | Anthropic { model; key; project } ->
       Lwt_preemptive.detach
         (fun () ->
           let body = Buffer.create 16384 in
@@ -241,12 +343,15 @@ let turn t ~cue ~system history =
                         ("system", `String system);
                         ( "messages",
                           `List
-                            (List.map
-                               (fun (message : Llm.message) ->
+                            (List.mapi
+                               (fun index (message : Llm.message) ->
                                  `Assoc
                                    [
                                      ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
-                                     ("content", `String message.text);
+                                     ( "content",
+                                       match index = List.length history - 1 with
+                                       | true -> content ~project message
+                                       | false -> `String message.text );
                                    ])
                                history) );
                       ]));
@@ -284,5 +389,3 @@ let turn t ~cue ~system history =
                           Error (`Model (Protocol.Api_refused { code = text "type"; message = text "message" }))))))
         ()
 
-let answer t ~system prompt =
-  Lwt.map (Result.map (fun (reply : Llm.reply) -> reply.text)) (turn t ~cue:Widget ~system [ { Llm.role = User; text = prompt } ])

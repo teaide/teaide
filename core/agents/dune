@@ -3,12 +3,22 @@
  (public_name teaide.agents)
  (libraries
   protocol
+  watch
   assist
   log
   consent
   worktree
   integration
   model
+  skills
+  design
+  maker
+  plan
+  route
+  sessions
+  layout
+  studio
+  widgets
   telemetry
   trace.core
   lwt

@@ -21,7 +21,7 @@ let succeeded ~cwd arguments =
 let ignored ~common =
   let exclude = List.fold_left Filename.concat common [ "info"; "exclude" ] in
   let listed = match In_channel.with_open_bin exclude In_channel.input_all with text -> text | exception Sys_error _ -> "" in
-  let ours = [ "/.teaide/*"; "!/.teaide/threads/" ] in
+  let ours = [ "/.teaide/*"; "!/.teaide/threads/"; "!/.teaide/workspace/" ] in
   let others =
     List.filter
       (fun line -> not (List.mem (String.trim line) ([ ".teaide/"; ".teaide"; "/.teaide/"; "/.teaide"; ".teaide/*" ] @ ours)))
@@ -55,6 +55,21 @@ let opened ~project ~name =
 let branched t ~name =
   let directory = Filename.concat (Filename.dirname t.directory) name and branch = "teaide/" ^ name in
   Lwt_result.map (fun _ -> { directory; branch }) (succeeded ~cwd:t.directory [ "worktree"; "add"; "-b"; branch; directory; t.branch ])
+
+let reopened ~project ~name =
+  let open Lwt_result.Syntax in
+  let* top =
+    Lwt.map
+      (function 0, out, _ -> Ok out | _ -> Error (`Worktree (Not_a_repository project)))
+      (git ~cwd:project [ "rev-parse"; "--show-toplevel" ])
+  in
+  let directory = List.fold_left Filename.concat top [ ".teaide"; "worktrees"; name ] and branch = "teaide/" ^ name in
+  match Sys.file_exists (Filename.concat directory ".git") with
+  | true -> Lwt.return_ok { directory; branch }
+  | false ->
+      let* _ = succeeded ~cwd:top [ "worktree"; "prune" ] in
+      let+ _ = succeeded ~cwd:top [ "worktree"; "add"; directory; branch ] in
+      { directory; branch }
 
 let directory t = t.directory
 let branch t = t.branch
@@ -103,6 +118,8 @@ let resolved ~into t (side : Protocol.side) =
           Lwt_result.map ignore (succeeded ~cwd:into.directory [ "commit"; "-q"; "--no-edit" ]))
   in
   succeeded ~cwd:into.directory [ "rev-parse"; "HEAD" ]
+
+let rewound t ~before = Lwt_result.map ignore (succeeded ~cwd:t.directory [ "reset"; "-q"; "--hard"; before ^ "^1" ])
 
 let report = function
   | Not_a_repository path -> "not a git repository: " ^ path

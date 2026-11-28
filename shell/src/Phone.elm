@@ -17,7 +17,7 @@ type Pushing
     = Unsupported String
     | Off
     | Asking
-    | On
+    | On (Maybe String)
     | Blocked
 
 
@@ -62,10 +62,13 @@ heard =
         problem =
             Decode.oneOf [ Decode.field "problem" (Decode.map Just Protocol.problemDecoder), Decode.succeed Nothing ]
 
-        pushing state reason =
+        note =
+            Decode.oneOf [ Decode.field "note" (Decode.map Just Decode.string), Decode.succeed Nothing ]
+
+        pushing state reason kept =
             case state of
                 "on" ->
-                    On
+                    On kept
 
                 "off" ->
                     Off
@@ -92,7 +95,7 @@ heard =
                                             Decode.map3 (\device name pushed -> Standing (Paired { device = device, name = name, pushing = pushed }))
                                                 (Decode.field "device" Decode.string)
                                                 (Decode.field "name" Decode.string)
-                                                (Decode.map2 pushing (Decode.oneOf [ Decode.field "push" Decode.string, Decode.succeed "off" ]) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]))
+                                                (Decode.map3 pushing (Decode.oneOf [ Decode.field "push" Decode.string, Decode.succeed "off" ]) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]) note)
 
                                         "refused" ->
                                             Decode.map PairRefused (Decode.field "problem" Protocol.problemDecoder)
@@ -118,7 +121,7 @@ heard =
 
                     "push" ->
                         Decode.map2 Pushed
-                            (Decode.map2 pushing (Decode.field "state" Decode.string) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]))
+                            (Decode.map3 pushing (Decode.field "state" Decode.string) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]) note)
                             (Decode.oneOf [ Decode.field "subscription" (Decode.map Just Decode.value), Decode.succeed Nothing ])
 
                     "arrangement" ->

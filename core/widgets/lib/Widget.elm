@@ -54,9 +54,13 @@ module Widget exposing
     , columns
     , comboBox
     , composer
+    , prompt
+    , projects
+    , setup
     , changed
     , controlledToggle
     , copy
+    , since
     , dashboard
     , date
     , details
@@ -116,6 +120,11 @@ module Widget exposing
     , preview
     , progress
     , radio
+    , rail
+    , said
+    , note
+    , turn
+    , chat
     , replaceInFiles
     , replacedExcerpt
     , row
@@ -298,6 +307,7 @@ type Icon
     | FilterIcon
     | SyncIcon
     | MeterIcon
+    | ModelIcon
     | ConnectIcon
     | BellIcon
     | ListIcon
@@ -312,6 +322,12 @@ type Icon
     | DataIcon
     | TableIcon
     | RemoveIcon
+    | LeftPanelIcon
+    | BottomPanelIcon
+    | KeyboardIcon
+    | PinIcon
+    | PinnedIcon
+    | UndoIcon
 
 
 {-| What an empty state says is missing.
@@ -494,7 +510,7 @@ type Pick
     | Unpicked
 
 
-{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes.
+{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes, raise the budget of a goal its budget stopped and let it go on (the shell asks how much), stop a running goal or one of its agents (the shell asks to confirm), try the turn of an agent that is not responding again.
 -}
 type Ruling
     = Accept String
@@ -506,6 +522,18 @@ type Ruling
     | TakeChange String
     | AcceptPull String
     | ReturnPull String
+    | Continue String
+    | StopGoal String
+    | StopAgent String
+    | Retry String
+    | Rewind String
+    | HandOff String
+    | Tune String
+    | Pin String
+    | NewGoal
+    | Unarrange String
+    | PlaceWidget String
+    | PinWidget String
 
 
 type Widget msg
@@ -592,6 +620,8 @@ type Widget msg
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
       -- Carbon's copy button: puts the text on the clipboard.
     | Copy { label : String, text : String }
+      -- What something is doing now and since when (seconds of the core's clock); the shell keeps the time current.
+    | Since { text : String, since : Float }
       -- Markdown as GitHub writes it; raw HTML stays text and images show their alt text.
     | Markdown String
       -- A unified diff with review threads under their lines; a line number reports "LEFT:n" or "RIGHT:n".
@@ -610,6 +640,22 @@ type Widget msg
     | Ruling Ruling
       -- The shell's goal composer: context, mentions, Goal or Ask, send.
     | Composer String
+      -- The shell's start prompt: one wide field to begin with (a goal in a project; a project, a folder, a git URL or user@host with none open), and under it one quiet line.
+    | Prompt String
+      -- The shell's recent projects on this machine, by last activity, each with its branch and what waits there.
+    | Projects
+      -- The shell's setup: before a project's first goal its repository, model and first goal; with no project open, the ways to start and the machines.
+    | Setup
+      -- A quiet list beside a canvas's column, at the canvas's left edge when both fit; on a narrow canvas it waits behind its label.
+    | Rail { label : String, body : Widget msg }
+      -- The person's own words in a chat, with how long ago they said them (seconds of the core's clock).
+    | Spoken { text : String, at : Float }
+      -- A quiet line of what a chat did besides the person's words, with how long ago.
+    | Note { text : String, at : Float }
+      -- One turn the system took in a chat: who took it, then what it did and what waits.
+    | Turn { label : String, body : List (Widget msg) }
+      -- A chat in a list of chats: its state's glyph, title, a second line, how long ago it last moved, and what pressing it does.
+    | Chat { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe (Action msg) }
       -- A ghost icon-only button with a tooltip.
     | IconButton { icon : Icon, label : String, run : Action msg }
       -- A ghost text button that runs an action.
@@ -972,6 +1018,13 @@ replaceInFiles placeholder toMsg =
 copy : String -> String -> Widget msg
 copy name value =
     Copy { label = name, text = value }
+
+
+{-| A calm live line: what something is doing and how long it has been at it, such as "Reading doc/sql/ddl.md · turn 2 · 14 s". The time is the core's clock in seconds, as the Bus gives it; the shell counts on from it.
+-}
+since : String -> Float -> Widget msg
+since text moment =
+    Since { text = text, since = moment }
 
 
 pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg
@@ -1550,6 +1603,21 @@ composer placeholder =
     Composer placeholder
 
 
+prompt : String -> Widget msg
+prompt placeholder =
+    Prompt placeholder
+
+
+projects : Widget msg
+projects =
+    Projects
+
+
+setup : Widget msg
+setup =
+    Setup
+
+
 iconButton : Icon -> String -> Action msg -> Widget msg
 iconButton glyph name run =
     IconButton { icon = glyph, label = name, run = run }
@@ -1558,6 +1626,31 @@ iconButton glyph name run =
 act : Action msg -> String -> Widget msg
 act run name =
     Act { label = name, run = run }
+
+
+said : String -> Float -> Widget msg
+said text at =
+    Spoken { text = text, at = at }
+
+
+note : String -> Float -> Widget msg
+note text at =
+    Note { text = text, at = at }
+
+
+turn : String -> List (Widget msg) -> Widget msg
+turn label body =
+    Turn { label = label, body = body }
+
+
+chat : { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe (Action msg) } -> Widget msg
+chat spec =
+    Chat spec
+
+
+rail : String -> Widget msg -> Widget msg
+rail label body =
+    Rail { label = label, body = body }
 
 
 paneBar : List (Widget msg) -> Widget msg

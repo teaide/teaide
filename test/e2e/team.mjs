@@ -213,7 +213,7 @@ await maya.waitForSelector('.idp-person[data-email="maya@dream.dev"]', { timeout
 check("SSO sends Maya to the provider with PKCE, state and nonce", /code_challenge=.*code_challenge_method=S256/.test(maya.url()) && /state=/.test(maya.url()) && /nonce=/.test(maya.url()), maya.url());
 await maya.locator('.idp-person[data-email="maya@dream.dev"]').click();
 await maya.waitForURL(/\/\?token=s[0-9a-f]+/, { timeout: 10000 });
-if (!chrome.packed) await maya.goto(chrome.address(maya.url()));
+await maya.goto(chrome.address(maya.url()));
 await chrome.drawn(maya);
 check(
   "Maya comes in as an approver from her groups, journaled as signed in through SSO",

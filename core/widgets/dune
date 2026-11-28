@@ -10,6 +10,7 @@
   workspace
   layers
   inbox
+  plan
   lwt
   lwt.unix
   yojson

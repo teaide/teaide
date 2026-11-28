@@ -692,3 +692,41 @@ let terminal () =
   ]
 
 let servers : (string * (unit -> Tool.t list)) list = [ ("terminal", terminal) ]
+
+let answers =
+  let ran =
+    Answer.(
+      Fields
+        [
+          required "exitCode" Whole;
+          required "output" Text;
+          required "durationMs" Whole;
+          required "timedOut" (Maybe (Fields [ required "seconds" Whole ]));
+          required "truncated" (Maybe (Fields [ required "shownBytes" Whole; required "totalBytes" Whole ]));
+        ])
+  in
+  Answer.
+    [
+      ("run_command", ran);
+      ("run_task", ran);
+      ("list_tasks", Fields [ required "tasks" (Many (Fields [ required "name" Text; required "command" Text; required "source" Text ])) ]);
+      ( "list_processes",
+        Fields
+          [
+            required "processes"
+              (Many
+                 (Fields
+                    [
+                      required "name" Text;
+                      required "command" Text;
+                      required "state" (Choice [ "running"; "exited"; "failed" ]);
+                      required "pid" Whole;
+                      optional "exitCode" Whole;
+                      required "startedAt" Text;
+                      required "session" Text;
+                      optional "port" Whole;
+                      optional "url" Text;
+                    ]));
+          ] );
+      ("process_logs", Fields [ required "lines" (Many Text) ]);
+    ]

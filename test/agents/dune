@@ -1,3 +1,4 @@
 (test
  (name test_agents)
- (libraries protocol log consent integration model worktree yojson lwt lwt.unix unix teagent.api teagent.value teagent.llm teagent.device))
+ (deps sqlgg-g71.jsonl)
+ (libraries protocol log consent integration model worktree agents yojson lwt lwt.unix unix teagent.api teagent.value teagent.llm teagent.device))

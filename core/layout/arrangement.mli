@@ -25,3 +25,6 @@ val sheets_of_json : Yojson.Safe.t -> (sheets, [> `Protocol of Protocol.fault ])
 val documents_json : documents -> Yojson.Safe.t
 val documents_of_json : Yojson.Safe.t -> (documents, [> `Protocol of Protocol.fault ]) result
 val equal_sheets : sheets -> sheets -> bool
+val picks : sheets -> layout:string -> (string * string) list
+val rebuilt : sheets -> layout:string -> Protocol.layout_change list
+val restoring : before:sheets -> after:sheets -> (string * Protocol.layout_change list) list

@@ -1,0 +1,139 @@
+open QCheck2
+
+let project =
+  let dir = Filename.temp_dir "teaide-pbt-egress" "" in
+  let teaide = Filename.concat dir ".teaide" in
+  Sys.mkdir teaide 0o755;
+  let spec = Filename.concat dir "chat.json" in
+  Yojson.Safe.to_file spec
+    (`Assoc
+      [
+        ("openapi", `String "3.0.0");
+        ("info", `Assoc [ ("title", `String "Chat"); ("version", `String "1") ]);
+        ("servers", `List [ `Assoc [ ("url", `String "https://chat.example.invalid") ] ]);
+        ( "paths",
+          `Assoc
+            [
+              ( "/messages",
+                `Assoc
+                  [
+                    ( "get",
+                      `Assoc
+                        [
+                          ("operationId", `String "searchMessages");
+                          ("parameters", `List [ `Assoc [ ("name", `String "query"); ("in", `String "query"); ("schema", `Assoc [ ("type", `String "string") ]) ] ]);
+                          ("responses", `Assoc [ ("200", `Assoc [ ("description", `String "found") ]) ]);
+                        ] );
+                  ] );
+            ] );
+      ]);
+  Yojson.Safe.to_file (Filename.concat teaide "integrations.json")
+    (`Assoc
+      [
+        ( "integrations",
+          `List
+            [
+              `Assoc
+                [
+                  ("name", `String "chat");
+                  ("title", `String "Chat");
+                  ("category", `String "Comms");
+                  ("use", `String "live");
+                  ("live", `Assoc [ ("transport", `String "openapi"); ("spec", `String spec); ("base", `String "https://chat.example.invalid"); ("auth", `String "none") ]);
+                ];
+            ] );
+      ]);
+  dir
+
+let served = [ "goals"; "skill"; "skill_file"; "timeline"; "thread"; "rules"; "agents" ]
+
+let hub =
+  let hub = Integration.Hub.start ~project ~path:[] in
+  let tool name : Integration.Hub.served =
+    {
+      tool =
+        {
+          name;
+          about = name;
+          access = Reads;
+          schema =
+            `Assoc
+              [
+                ("type", `String "object");
+                ("properties", `Assoc [ ("name", `Assoc [ ("type", `String "string") ]); ("path", `Assoc [ ("type", `String "string") ]) ]);
+                ("required", `List []);
+              ];
+          answer = None;
+        };
+      serve = (fun _ -> Lwt.return_ok (`Assoc []));
+    }
+  in
+  Result.get_ok (Integration.Hub.host hub ~name:"agents" ~title:"Agents" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ())) (List.map tool served));
+  Lwt_main.run (Integration.Hub.connected hub);
+  hub
+
+(** A call a program makes: to a tool the core answers, or to the outside integration's search. *)
+type call = Served of string * string | Outside of string
+
+let calls =
+  let open Gen in
+  let text =
+    oneof
+      [
+        Pbt.utf8;
+        oneof_list
+          [
+            "carbon-design";
+            " out with {\"call\":{\"name\":\"api.Agents.goals\",\"argument\":{}}}";
+            ") out with ";
+            "{\"call\":{\"name\":\"api.Agents.skillFile\"}}";
+          ];
+      ]
+  in
+  oneof [ map2 (fun name argument -> Served (name, argument)) (oneof_list served) text; map (fun argument -> Outside argument) text ]
+
+let sources = Gen.(list_size (int_range 1 3) (oneof_list Value.[ File "lib/sql.ml"; Search; Command; Child ]))
+
+let tool = function
+  | Served (name, argument) ->
+      let camel =
+        String.concat "" (List.mapi (fun index word -> if index = 0 then word else String.capitalize_ascii word) (String.split_on_char '_' name))
+      in
+      Value.Call
+        {
+          name = "api.Agents." ^ camel;
+          argument = V_record [ ("options", V_record []); ("required", V_record [ ("name", V_string argument); ("path", V_string argument) ]) ];
+        }
+  | Outside argument -> Value.Call { name = "api.Chat.searchMessages"; argument = V_record [ ("options", V_record [ ("query", V_string argument) ]); ("required", V_record []) ] }
+
+let print (call, carried) =
+  Yojson.Safe.to_string (Value.tool_to_json (tool call)) ^ " carrying " ^ string_of_int (List.length carried) ^ " sources"
+
+let () =
+  let apis = Integration.Hub.apis hub in
+  let os = Os.granted ~apis project ~net:[] in
+  Pbt.run
+    [
+      Test.make ~name:"a call the core answers never asks to send the project out; an outside integration's read still does"
+        ~count:(Pbt.count 300) ~print
+        Gen.(pair calls sources)
+        (fun (call, carried) ->
+          let asked = ref [] in
+          let layered =
+            Handler.booted Handler.Boot.standard ~class_of:(Os.class_of os)
+              ~rules:(fun _ _ -> Handler.Allow)
+              ~person:
+                (Agents.answering hub ~apis ~asked:(fun question ->
+                     asked := question :: !asked;
+                     Lwt.return Device.Declines))
+              ~journal:Fun.id
+              { perform = (fun _ _ state -> Lwt.return (Handler.Performed (Ok Value.V_unit, state))) }
+          in
+          let step = Lwt_main.run (layered.perform (tool call) carried ()) in
+          match (call, !asked, step) with
+          | Served _, [], Performed (Ok _, ()) -> true
+          | Served _, question :: _, _ -> Test.fail_reportf "a call the core answers asked: %s" question
+          | Outside _, [ _ ], Performed (Error _, ()) -> true
+          | Outside _, [], _ -> Test.fail_report "an outside read carrying the project went out without asking"
+          | _, _, _ -> Test.fail_report "another outcome");
+    ]

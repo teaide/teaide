@@ -74,6 +74,7 @@ let asked text =
 
 let written hub ~project ~taken order =
   let folder = Filename.concat project "widgets" in
+  (match Sys.file_exists folder with true -> () | false -> ( try Sys.mkdir folder 0o755 with Sys_error _ -> ()));
   let path name = Filename.concat folder (name ^ ".elm") in
   let elm_string text =
     let buffer = Buffer.create (String.length text + 2) in

@@ -1,0 +1,3 @@
+(tests
+ (names pbt_sessions)
+ (libraries pbt protocol sessions watch yojson qcheck-core))

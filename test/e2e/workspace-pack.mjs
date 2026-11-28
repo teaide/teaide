@@ -10,7 +10,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start } from "./harness.mjs";
+import { start, widgetSource } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -48,7 +48,7 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 mkdirSync(join(project, "widgets"));
 const widgets =
   process.env.PACK_WIDGETS === "all" ? readdirSync(join(root, "demo/widgets")).filter((file) => file.endsWith(".elm")) : ["24-Search.elm", "26-SourceControl.elm", "29-Problems.elm"];
-for (const file of widgets) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of widgets) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 const logged = (kind) => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter((line) => line.includes(`"kind":"${kind}"`));
@@ -64,7 +64,7 @@ process.on("uncaughtException", (error) => {
   process.exit(1);
 });
 const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
-const packed = `${url}&workspace=classic-ide`;
+const packed = `${url}&workspace=classic-ide&layout=Code`;
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
@@ -252,7 +252,7 @@ check("the dock keeps the dragged size across a reload", Math.abs(widthReloaded 
 check("the open tabs and their order come back after a reload", await settled(() => [...document.querySelectorAll("#code-tabs cds-tab")].map((tab) => tab.getAttribute("value")).join(",") === "components/ui/button.tsx,app/api/posts/route.ts", null, 15000), (await order()).join(","));
 
 // the agent pane: a goal from its composer, the question answered with a decision only the person makes
-check("the status bar says nobody waits yet", await settled(() => /^0 need you/.test(document.querySelector('[data-status="waiting"]')?.textContent ?? ""), null, 5000), await page.locator('[data-status="waiting"]').innerText());
+check("the status bar shows no waiting count while nothing waits", await settled(() => !document.querySelector('[data-status="waiting"]') && /Agents/.test(document.querySelector('[data-status="running"]')?.textContent ?? ""), null, 5000), (await page.locator(".wb-status").innerText()).replace(/\s+/g, " "));
 await page.locator(".wb-composer-field").click();
 await page.keyboard.type("Fix the posts API crash after the Prisma migration");
 await page.keyboard.press("Enter");
@@ -280,9 +280,11 @@ check(
 check("at most two decision toasts show", toastPlace.toasts <= 2, String(toastPlace.toasts));
 check("a decision toast does not take the focus from what the person is doing", await page.evaluate(() => !document.querySelector("#notices")?.contains(document.activeElement)), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""));
 await shoot("code-question-1440");
+check("the toast names the agent that asks, and offers its chat", await page.evaluate((selector) => / asks you$/.test(document.querySelector(selector)?.getAttribute("title") ?? "") && /^An agent/.test(document.querySelector(selector)?.getAttribute("title") ?? "") === false && document.querySelector(`${selector} cds-actionable-notification-button`)?.textContent === "Open chat", decisionToast), await page.evaluate((selector) => document.querySelector(selector)?.getAttribute("title") ?? "", decisionToast));
 await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
-check("the toast's Review opens the queue on the question", await settled(() => /both routes/.test(document.querySelector("#queue")?.innerText ?? ""), null, 5000), await page.evaluate(() => document.querySelector("#queue cds-modal-heading")?.innerText ?? "no queue"));
-await page.keyboard.press("Escape");
+check("Open chat shows the agents' chat with the question inline, and the toast goes", await settled((selector) => !!document.querySelector('.wb-view[data-view="agent"]')?.checkVisibility() && /Yes, both routes/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? "") && !document.querySelector(selector), decisionToast, 5000));
+await page.locator('.wb-pane[data-pane="right"] .wb-dock-close').first().click();
+await settled((selector) => !!document.querySelector(selector), decisionToast, 10000);
 await page.locator(`${decisionToast} .cds--actionable-notification__close-button`).first().click();
 check(
   "Not now puts the toast away while the question still waits",
@@ -319,8 +321,9 @@ check("Accept in the review's bar accepts the diff", accepted);
 check("an accepted review offers no Accept any more", await settled(() => !document.querySelector(".wb-review-bar .wb-ruling"), null, 10000));
 
 // the agent picked in the agent pane is each person's own: a guest and the owner pick apart
-const pickedIn = (target) => target.evaluate(() => document.querySelector('.wb-view[data-view="agent"] .w-row-picked .w-row-title')?.textContent ?? "");
-const agentRows = '.wb-view[data-view="agent"] .w-row[role="button"]';
+// The agents' rows, not the chats' in the rail beside them
+const pickedIn = (target) => target.evaluate(() => document.querySelector('.wb-view[data-view="agent"] .w-row-picked:not(.w-chat) .w-row-title')?.textContent ?? "");
+const agentRows = '.wb-view[data-view="agent"] .w-row[role="button"]:not(.w-chat)';
 await page.locator("#people .invite").click();
 await page.locator(".invite-name input").fill("Ada");
 await page.locator(".invite-create").click();
@@ -329,13 +332,13 @@ await page.locator(".invite-modal cds-modal-close-button").click().catch(() => n
 const guestContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const guest = await guestContext.newPage();
 guest.on("pageerror", (e) => errors.push(`guest: ${e}`));
-await guest.goto(`${invite}&workspace=classic-ide`);
+await guest.goto(`${invite}&workspace=classic-ide&layout=Code`);
 await guest.waitForFunction((rows) => document.querySelectorAll(rows).length >= 3, agentRows, { timeout: 60000 }).catch(() => null);
 const guestDefault = await pickedIn(guest);
 const rowTitles = await page.locator(agentRows).locator(".w-row-title").allTextContents();
 const another = rowTitles.find((title) => title !== guestDefault) ?? "";
 await page.locator(agentRows, { hasText: another }).first().click();
-check("the owner picks another agent in the agent pane", await settled((title) => document.querySelector('.wb-view[data-view="agent"] .w-row-picked .w-row-title')?.textContent === title, another, 5000), `${await pickedIn(page)} (wanted ${another})`);
+check("the owner picks another agent in the agent pane", await settled((title) => document.querySelector('.wb-view[data-view="agent"] .w-row-picked:not(.w-chat) .w-row-title')?.textContent === title, another, 5000), `${await pickedIn(page)} (wanted ${another})`);
 await guest.waitForTimeout(1500);
 check("the guest's agent pane keeps the guest's own pick", (await pickedIn(guest)) === guestDefault && guestDefault !== "", `${await pickedIn(guest)} (was ${guestDefault})`);
 await guest.locator(agentRows, { hasText: rowTitles.find((title) => title !== another && title !== guestDefault) ?? guestDefault }).first().click();

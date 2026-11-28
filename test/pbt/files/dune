@@ -1,4 +1,4 @@
-(copy_files# ../../../integrations/{tool,files,files_search,lsp_text,lsp_json}.ml)
+(copy_files# ../../../integrations/{tool,answer,files,files_search,lsp_text,lsp_json}.ml)
 
 (test
  (name pbt_files)

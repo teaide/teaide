@@ -4,6 +4,7 @@ import { EditorState, Compartment } from "@codemirror/state";
 import { syntaxHighlighting } from "@codemirror/language";
 import { languageOf } from "./editor.js";
 import { carbon } from "./syntax.js";
+import { navigation } from "./navigate.js";
 
 const look = EditorView.theme(
   {
@@ -38,29 +39,37 @@ const review = EditorView.theme(
   { dark: true },
 );
 
-const side = (language) => ({
+const side = (language, navigating) => ({
   doc: "",
-  extensions: [lineNumbers(), look, syntaxHighlighting(carbon), language.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+  extensions: [lineNumbers(), look, syntaxHighlighting(carbon), language.of([]), navigating.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
 });
 
 export const create = (parent, layout) => {
   if (layout === "unified") {
     const language = new Compartment();
     const original = new Compartment();
+    const navigating = new Compartment();
     const view = new EditorView({
       parent,
       root: parent.getRootNode(),
       state: EditorState.create({
         doc: "",
-        extensions: [lineNumbers(), review, syntaxHighlighting(carbon), language.of([]), original.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+        extensions: [lineNumbers(), review, syntaxHighlighting(carbon), language.of([]), original.of([]), navigating.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
       }),
     });
-    return { kind: "unified", view, language, original };
+    return { kind: "unified", host: parent, view, language, original, navigating, path: null };
   }
   const before = new Compartment();
   const after = new Compartment();
-  const merge = new MergeView({ a: side(before), b: side(after), parent, root: parent.getRootNode(), collapseUnchanged: { margin: 2, minSize: 4 } });
-  return { kind: "split", merge, before, after };
+  const navigating = new Compartment();
+  const merge = new MergeView({ a: side(before, new Compartment()), b: side(after, navigating), parent, root: parent.getRootNode(), collapseUnchanged: { margin: 2, minSize: 4 } });
+  return { kind: "split", host: parent, merge, before, after, navigating, path: null };
+};
+
+const navigable = (view, editor, path) => {
+  if (view.path === path) return [];
+  view.path = path;
+  return [view.navigating.reconfigure(path === "" ? [] : navigation(view.host, path, editor))];
 };
 
 const replaceDoc = (editor, text) => {
@@ -78,12 +87,13 @@ export const show = (view, path, language, before, after) => {
         view.original.reconfigure(
           unifiedMergeView({ original: before, gutter: true, highlightChanges: before !== "", syntaxHighlightDeletions: true, mergeControls: false, collapseUnchanged: { margin: 3, minSize: 6 } }),
         ),
+        ...navigable(view, view.view, path),
       ],
     });
     return;
   }
   view.merge.a.dispatch({ effects: view.before.reconfigure(highlight) });
-  view.merge.b.dispatch({ effects: view.after.reconfigure(highlight) });
+  view.merge.b.dispatch({ effects: [view.after.reconfigure(highlight), ...navigable(view, view.merge.b, path)] });
   replaceDoc(view.merge.a, before);
   replaceDoc(view.merge.b, after);
 };

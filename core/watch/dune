@@ -1,0 +1,4 @@
+(library
+ (name watch)
+ (public_name teaide.watch)
+ (libraries protocol))

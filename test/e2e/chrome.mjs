@@ -13,10 +13,13 @@ export const tiled = workspace === "tiled";
 export const tiles = workspace === "tiles";
 export const mode = `${workspace}${asked === "" ? " (the default)" : ""}`;
 
-export const address = (url) => {
-  if (asked === "") return url;
+// The Classic IDE opens a project on Agents until the person picks a layout; a suite that drives the IDE asks for the
+// Code layout in the address, as a person would pick it once from the Layout menu, unless it asks for none (the
+// workspace's own first layout).
+export const address = (url, { layout = "Code" } = {}) => {
   const parsed = new URL(url);
-  parsed.searchParams.set("workspace", asked);
+  if (asked !== "") parsed.searchParams.set("workspace", asked);
+  if (workspace === "classic-ide" && layout !== "") parsed.searchParams.set("layout", layout);
   return parsed.toString();
 };
 
@@ -29,11 +32,11 @@ export const builtinOnly = (url) => {
 
 const exactly =(text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
 
-// The chrome a page drew, once it drew one: the pack's rail or the built-in side navigation. A suite that asked for
-// one and got the other stops here instead of failing every later check.
+// The chrome a page drew, once it drew one: the pack's rail or canvas, or the built-in side navigation. A suite that
+// asked for one and got the other stops here instead of failing every later check.
 export const drawn = async (page, timeout = 120000) => {
-  await page.waitForSelector(".wb-rail, .wb-tiles, .st-groups, cds-side-nav", { state: "attached", timeout });
-  const got = await page.evaluate(() => (document.querySelector(".wb-rail, .wb-tiles, .st-groups") ? "pack" : "builtin"));
+  await page.waitForSelector(".wb-rail, .wb-canvas, .wb-tiles, .st-groups, cds-side-nav", { state: "attached", timeout });
+  const got = await page.evaluate(() => (document.querySelector(".wb-rail, .wb-canvas, .wb-tiles, .st-groups") ? "pack" : "builtin"));
   if ((got === "pack") !== packed) throw new Error(`asked for the ${mode} workspace, the shell drew the ${got} chrome`);
 };
 
@@ -105,18 +108,24 @@ export const screens = async (page) => {
   return titles;
 };
 
-// Where a goal or a question is typed: the header's command line, or the pack's agent pane composer (shown first).
+// Where a new goal or a question is typed: the header's command line, or the pack's agent pane composer (shown first),
+// on a new chat: with a chat shown, the composer replies in it (docs/dogfood D28), so its New chat is pressed first.
 export const composer = async (page) => {
   if (packed) {
     if (!(await page.locator("#pack-composer").isVisible().catch(() => false)))
       await page.locator(tiles ? '.st-tile[data-tile="view:agent"]' : '[data-status="running"]').click();
     await page.locator("#pack-composer").waitFor({ state: "visible", timeout: 30000 });
-    return page.locator("#pack-composer textarea");
+    const fresh = page.locator(".wb-composer-new").first();
+    if (await fresh.isVisible().catch(() => false)) {
+      await fresh.click();
+      await page.waitForFunction(() => /new chat/i.test(document.querySelector("#pack-composer")?.getAttribute("placeholder") ?? ""), null, { timeout: 5000 }).catch(() => null);
+    }
+    return page.locator("#pack-composer");
   }
   return page.locator("#command-line input");
 };
 
-export const composerSelector = packed ? "#pack-composer textarea" : "#command-line input";
+export const composerSelector = packed ? "#pack-composer" : "#command-line input";
 
 // What the shell said: its toasts' subtitles on the built-in screens; in a pack the status bar's message beside the
 // bell, else an error toast.

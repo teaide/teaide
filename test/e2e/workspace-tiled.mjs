@@ -11,7 +11,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start } from "./harness.mjs";
+import { start, widgetSource } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync, rmdirSync, symlinkSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -49,7 +49,7 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 mkdirSync(join(project, "widgets"));
 const widgets =
   process.env.PACK_WIDGETS === "all" ? readdirSync(join(root, "demo/widgets")).filter((file) => file.endsWith(".elm")) : ["24-Search.elm", "26-SourceControl.elm", "29-Problems.elm"];
-for (const file of widgets) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of widgets) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 const logPath = join(project, ".teaide/log/events.jsonl");
@@ -399,18 +399,23 @@ check("the status line counts what waits", await settled(() => /^[1-9]\d* needs?
 await lead("1");
 check("on another workspace, the question is an actionable toast over the tiles", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 await shoot("decision-toast-1440");
+check("the question's toast names the agent and offers its chat", /asks/.test(await page.locator(decisionToast).first().getAttribute("title")) && (await page.locator(`${decisionToast} cds-actionable-notification-button`).first().innerText()).trim() === "Open chat", await page.locator(decisionToast).first().evaluate((toast) => `${toast.getAttribute("title")} / ${toast.innerText}`));
 await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
-check("the toast's Review opens the queue on the question", await settled(() => /both routes/.test(document.querySelector("#queue")?.innerText ?? ""), null, 5000));
-await page.locator("#queue :is(cds-button, button)", { hasText: "Yes, both routes" }).first().click();
-check("answering in the queue answers the agent", await settled(() => true, null, 100).then(async () => {
+check(
+  "the toast's Open chat shows the agent's chat with the question and its rulings",
+  await settled(() => { const tile = document.querySelector('.wb-layer [data-surface="view:agent"]'); return !!tile?.checkVisibility() && /both routes/.test(tile.innerText); }, null, 10000),
+  JSON.stringify(await state()),
+);
+await answer.first().click();
+check("answering in the chat answers the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 50; tries++) {
     if (logged("decision.answered").some((line) => line.includes("Yes, both routes"))) return true;
     await page.waitForTimeout(200);
   }
   return false;
 }));
-await page.keyboard.press("Escape");
-await settled(() => !document.querySelector("#queue"), null, 5000);
+await lead("1");
+await settled(() => document.querySelector(".wb-tiles")?.dataset.space === "1", null, 5000);
 check("the agent's change lands on the Agents workspace as a review tile beside the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 600; tries++) {
     const landed = logged("arrangement.committed").some((line) =>
@@ -479,9 +484,9 @@ await page.locator('[data-status="tiling"] cds-menu-item[label="Reset Tiles"]').
 check("after Reset the saved code's tiling shows: the same tiles of workspace 1", await settled((expected) => [...document.querySelectorAll(".wb-tiles .wb-tile")].map((tile) => tile.dataset.tile).filter((key) => key.startsWith("view:")).join(",") === expected, savedBefore.filter((key) => key.startsWith("view:")).join(","), 30000), `${savedBefore.join(",")} → ${(await state()).tiles.join(",")}`);
 
 // switching workspaces: the layout menu offers the Classic IDE pack and back
-await page.locator('[data-status="tiling"]').click();
-await page.locator('[data-status="tiling"] cds-menu-item[label="Workspace: Classic IDE"]').click();
-check("the layout menu switches to the Classic IDE pack", await settled(() => !!document.querySelector(".wb-rail") && !document.querySelector(".wb-tiles"), null, 30000));
+await page.locator("#presets").click();
+await page.locator('#presets [data-preset-item="Agents"]').click();
+check("the workspace switcher at the start of the status line switches to the Classic IDE pack, on Agents", await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector("#canvas") && !document.querySelector(".wb-tiles"), null, 30000));
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill(">Switch workspace: Tiling WM");

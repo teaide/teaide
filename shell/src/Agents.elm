@@ -21,7 +21,9 @@ type Event
     | Accepted DiffId
     | Consented ConsentId Grant
     | StoppedGoal GoalId
+    | RaisedGoal GoalId
     | StoppedAgent AgentId
+    | RetriedAgent AgentId
     | ShowedThreads
 
 
@@ -97,7 +99,7 @@ canvas : List Goal -> Dict String Agent -> Dict String Diff -> Dict String Board
 canvas goals agents diffs decisions consents conflicts order =
     let
         board =
-            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, consents = consents, conflicts = conflicts, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = order, hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, consents = consents, conflicts = conflicts, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = order, hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [] }
 
         courseOf goalId =
             List.head
@@ -253,6 +255,40 @@ canvas goals agents diffs decisions consents conflicts order =
                         ]
 
                 _ ->
+                    case ( agent.silence, agent.phase ) of
+                        ( Board.Unheard waiting, Spawned ) ->
+                            unheard agent waiting
+
+                        ( Board.Unheard waiting, Working _ ) ->
+                            unheard agent waiting
+
+                        _ ->
+                            heard agent
+
+        unheard agent waiting =
+            tile (agentKey agent.id) agent.goal
+                "agent needs-you"
+                [ Widget.statusTag NeedsYou "Not responding"
+                , title agent.task
+                , detail ""
+                    (case waiting of
+                        Protocol.AwaitingModel ->
+                            "It asked the model and no reply came."
+
+                        Protocol.AwaitingTool called ->
+                            "It called " ++ called.tool ++ " and no answer came."
+
+                        Protocol.OwnWork ->
+                            "No model call or tool of it is open, and it did nothing."
+                    )
+                , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                    [ button "tertiary" "Retry the turn" (RetriedAgent agent.id)
+                    , button "ghost" "Stop" (StoppedAgent agent.id)
+                    ]
+                , spent agent
+                ]
+
+        heard agent =
                     tile (agentKey agent.id) agent.goal
                         "agent"
                         [ Widget.statusTag (phaseState agent.phase) (Widget.stateWord (phaseState agent.phase))
@@ -326,6 +362,14 @@ canvas goals agents diffs decisions consents conflicts order =
                                         [ budget launched.budget
                                         , branch launched.branch
                                         , Widget.statusTag (endingState ending) (endingText ending)
+                                        , case ending of
+                                            Protocol.OverBudget _ ->
+                                                Html.node "cds-button"
+                                                    [ attribute "kind" "primary", attribute "size" "sm", class "goal-raise", Html.Events.onClick (RaisedGoal goal.id) ]
+                                                    [ Html.text "Raise budget and continue" ]
+
+                                            _ ->
+                                                Html.text ""
                                         ]
                                )
                         )
@@ -442,6 +486,12 @@ endingText ending =
         Protocol.PlanEmpty ->
             "The plan had no parts"
 
+        Protocol.NoWork none ->
+            "No work: " ++ none.reason
+
+        Protocol.PlanUnreadable unread ->
+            "The plan could not be read: " ++ unread.report
+
         Protocol.IsolationFailed failed ->
             "No worktree for the goal: " ++ failed.report
 
@@ -482,6 +532,9 @@ faultText fault =
 
         Protocol.ReturnedTooOften returned ->
             "You returned its diff " ++ String.fromInt returned.times ++ " times"
+
+        Protocol.RunBroke broke ->
+            "Its run broke: " ++ broke.report
 
 
 modelFaultText : Protocol.ModelFault -> String

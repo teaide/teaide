@@ -4,6 +4,7 @@ module Board exposing
     , Board
     , Conflict
     , Consent
+    , Arranged(..)
     , Course(..)
     , Decision
     , Diff
@@ -16,21 +17,26 @@ module Board exposing
     , Ruled
     , Hosted
     , Resolution(..)
+    , Reviewing(..)
     , Reviewed
     , Shown(..)
+    , Shot
+    , Silence(..)
     , agentsOf
     , apply
+    , titleOf
     , displayed
     , empty
     , pendingFor
     , queue
     , review
+    , reviewing
     , widgets
     )
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -42,8 +48,15 @@ type Phase
     | Stopped StopCause
 
 
+{-| Whether a working agent is heard from, as the watchdog journaled it: heard, or not responding while it waited on something.
+-}
+type Silence
+    = Heard
+    | Unheard AgentWait
+
+
 type alias Agent =
-    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String }
+    { id : AgentId, goal : GoalId, parent : Maybe AgentId, title : String, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String, silence : Silence }
 
 
 {-| How far a goal got: only written down, run by agents on a branch with a token budget, or ended.
@@ -51,11 +64,19 @@ type alias Agent =
 type Course
     = Written
     | Launched { budget : Int, branch : String, model : String }
-    | Ended { budget : Int, branch : String } GoalEnding
+    | Ended { budget : Int, branch : String, model : String } GoalEnding
 
 
 type alias Goal =
-    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem }
+    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem, target : Maybe Protocol.GoalTarget, follows : List String, arranged : Arranged }
+
+
+{-| What a goal did to the person's arrangement of TeaIDE: nothing, a change that stands, or one taken back.
+-}
+type Arranged
+    = Untouched
+    | Standing
+    | TakenBack
 
 
 type Resolution
@@ -144,6 +165,12 @@ type alias Frame =
     { surface : WidgetId, tree : Decode.Value }
 
 
+{-| A screenshot an agent or the person took, at one viewport, with its critique once there is one.
+-}
+type alias Shot =
+    { id : ShotId, agent : Maybe AgentId, target : DesignTarget, width : Int, height : Int, label : String, critique : Maybe { scale : String, findings : List DesignFinding } }
+
+
 type alias Board =
     { last : Int
     , goals : List Goal
@@ -161,12 +188,14 @@ type alias Board =
     , hosted : Dict String Hosted
     , hostedOrder : List WidgetId
     , packs : Dict String String
+    , shots : List Shot
+    , pins : List GoalId
     }
 
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [] }
 
 
 apply : Event -> Board -> Board
@@ -203,7 +232,10 @@ settle body board =
     in
     case body of
         GoalCreated goal ->
-            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [] } ] }
+            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [], target = Nothing, follows = [], arranged = Untouched } ] }
+
+        GoalRouted routed ->
+            goalOf routed.goal (\g -> { g | target = Just routed.target })
 
         GoalContexted contexted ->
             goalOf contexted.goal (\g -> { g | context = contexted.items })
@@ -215,16 +247,101 @@ settle body board =
             goalOf launched.goal (\g -> { g | course = Launched { budget = launched.budget, branch = launched.branch, model = launched.model } })
 
         GoalEnded ended ->
-            goalOf ended.goal
+            let
+                closed =
+                    goalOf ended.goal
+                        (\g ->
+                            { g
+                                | course =
+                                    case g.course of
+                                        Launched launched ->
+                                            Ended { budget = launched.budget, branch = launched.branch, model = launched.model } ended.ending
+
+                                        _ ->
+                                            Ended { budget = 0, branch = "", model = "" } ended.ending
+                            }
+                        )
+
+                ours id =
+                    Maybe.withDefault False (Maybe.map (\a -> goalIdToString a.goal == goalIdToString ended.goal) (Dict.get (agentIdToString id) closed.agents))
+
+                withdrawn record =
+                    case record.resolution of
+                        Open ->
+                            { record | resolution = Withdrawn }
+
+                        _ ->
+                            record
+
+                asked asker record =
+                    case asker of
+                        ForAgent id ->
+                            if ours id then
+                                withdrawn record
+
+                            else
+                                record
+
+                        ForWidget _ ->
+                            record
+
+                        ForReview _ ->
+                            record
+            in
+            { closed
+                | decisions = Dict.map (\_ d -> asked (ForAgent d.agent) d) closed.decisions
+                , consents = Dict.map (\_ c -> asked c.asker c) closed.consents
+                , diffs =
+                    Dict.map
+                        (\_ d ->
+                            case d.author of
+                                ByAgent id ->
+                                    asked (ForAgent id) d
+
+                                ByPerson ->
+                                    d
+                        )
+                        closed.diffs
+                , conflicts =
+                    Dict.map
+                        (\_ c ->
+                            if goalIdToString c.goal == goalIdToString ended.goal then
+                                withdrawn c
+
+                            else
+                                c
+                        )
+                        closed.conflicts
+            }
+
+        GoalBudgetRaised raised ->
+            goalOf raised.goal
                 (\g ->
                     { g
                         | course =
                             case g.course of
-                                Launched launched ->
-                                    Ended { budget = launched.budget, branch = launched.branch } ended.ending
+                                Ended ended _ ->
+                                    Launched { budget = raised.budget, branch = ended.branch, model = ended.model }
 
-                                _ ->
-                                    Ended { budget = 0, branch = "" } ended.ending
+                                Launched launched ->
+                                    Launched { launched | budget = raised.budget }
+
+                                Written ->
+                                    Written
+                    }
+                )
+
+        AgentResumed resumed ->
+            agent resumed.agent
+                (\a ->
+                    { a
+                        | phase =
+                            case List.reverse a.steps of
+                                last :: _ ->
+                                    Working { step = List.length a.steps, doing = last }
+
+                                [] ->
+                                    Spawned
                     }
                 )
 
@@ -332,7 +449,16 @@ settle body board =
                     , resolution = Open
                     }
             in
-            { board | conflicts = Dict.insert (diffIdToString conflicted.diff) conflict board.conflicts, order = board.order ++ [ Clash conflict ] }
+            { board
+                | conflicts = Dict.insert (diffIdToString conflicted.diff) conflict board.conflicts
+                , order =
+                    case Dict.get (diffIdToString conflicted.diff) board.conflicts of
+                        Just _ ->
+                            board.order
+
+                        Nothing ->
+                            board.order ++ [ Clash conflict ]
+            }
 
         LayerProposed proposed ->
             let
@@ -438,8 +564,71 @@ settle body board =
         GoalAsked _ ->
             board
 
+        DesignShot shot ->
+            { board | shots = board.shots ++ [ { id = shot.shot, agent = shot.agent, target = shot.target, width = shot.width, height = shot.height, label = shot.label, critique = Nothing } ] }
+
+        DesignCritiqued critiqued ->
+            { board
+                | shots =
+                    List.map
+                        (\shot ->
+                            if shotIdToString shot.id == shotIdToString critiqued.shot then
+                                { shot | critique = Just { scale = critiqued.scale, findings = critiqued.findings } }
+
+                            else
+                                shot
+                        )
+                        board.shots
+            }
+
         InviteIssued _ ->
             board
+
+        GoalFollowed followed ->
+            goalOf followed.goal (\g -> { g | follows = followed.text :: g.follows })
+
+        GoalRewound rewound ->
+            goalOf rewound.goal (\g -> { g | follows = List.drop 1 g.follows })
+
+        SessionSet _ ->
+            board
+
+        SessionUndone _ ->
+            board
+
+        SessionMarked marked ->
+            case marked.session of
+                Protocol.GoalSession pinned ->
+                    { board
+                        | pins =
+                            case marked.pin of
+                                Protocol.PinnedSession ->
+                                    pinned.goal :: List.filter (\known -> known /= pinned.goal) board.pins
+
+                                Protocol.UnpinnedSession ->
+                                    List.filter (\known -> known /= pinned.goal) board.pins
+                    }
+
+                Protocol.ThreadSession _ ->
+                    board
+
+        WidgetMade _ ->
+            board
+
+        GoalArranged arranged ->
+            goalOf arranged.goal (\g -> { g | arranged = Standing })
+
+        GoalUnarranged taken ->
+            goalOf taken.goal (\g -> { g | arranged = TakenBack })
+
+        AgentUnresponsive quiet ->
+            agent quiet.agent (\a -> { a | silence = Unheard quiet.waiting })
+
+        AgentResponding heard ->
+            agent heard.agent (\a -> { a | silence = Heard })
+
+        AgentRetried retried ->
+            agent retried.agent (\a -> { a | silence = Heard })
 
         InviteRevoked _ ->
             board
@@ -481,18 +670,20 @@ settle body board =
                         { id = spawned.agent
                         , goal = spawned.goal
                         , parent = spawned.parent
+                        , title = Maybe.withDefault (titleOf spawned.task) spawned.title
                         , task = spawned.task
                         , phase = Spawned
                         , tokens = 0
                         , touched = []
                         , steps = []
                         , rules = []
+                        , silence = Heard
                         }
                         board.agents
             }
 
         AgentStep step ->
-            agent step.agent (\a -> { a | phase = Working { step = step.step, doing = step.description }, steps = a.steps ++ [ step.description ] })
+            agent step.agent (\a -> { a | phase = Working { step = step.step, doing = step.description }, steps = a.steps ++ [ step.description ], silence = Heard })
 
         AgentFinished finished ->
             agent finished.agent (\a -> { a | phase = Finished finished.summary })
@@ -506,7 +697,7 @@ settle body board =
                     tick.inputTokens + tick.outputTokens
 
                 charged =
-                    agent tick.agent (\a -> { a | tokens = a.tokens + spent })
+                    agent tick.agent (\a -> { a | tokens = a.tokens + spent, silence = Heard })
             in
             { charged | tokens = board.tokens + spent }
 
@@ -768,6 +959,43 @@ queue board =
     List.filter (not << fromGitHub) waiting ++ List.filter fromGitHub waiting
 
 
+{-| What the Diff canvas lists under Waiting for your review, in the queue's order: an agent's change, a merge conflict that accepting one ran into, or a pull request from GitHub.
+-}
+type Reviewing
+    = Change Diff
+    | Clashed Conflict
+    | Pulled Pull
+
+
+reviewing : Board -> List Reviewing
+reviewing board =
+    List.filterMap
+        (\pending ->
+            case pending of
+                Review diff ->
+                    Just (Change diff)
+
+                Clash conflict ->
+                    Just (Clashed conflict)
+
+                External pull ->
+                    Just (Pulled pull)
+
+                Question _ ->
+                    Nothing
+
+                Permission _ ->
+                    Nothing
+
+                Proposed _ ->
+                    Nothing
+
+                Requested _ ->
+                    Nothing
+        )
+        (queue board)
+
+
 standing : Pull -> Pull
 standing pull =
     let
@@ -891,3 +1119,95 @@ pendingFor id board =
                     False
         )
         (queue board)
+
+
+{-| The short title of a task given only its brief (an agent spawned before tasks had titles): the label before its first colon when that is short, else its first clause cut on a word boundary.
+-}
+titleOf : String -> String
+titleOf brief =
+    let
+        line =
+            List.foldl
+                (\prefix text ->
+                    if String.startsWith prefix text then
+                        String.trim (String.dropLeft (String.length prefix) text)
+
+                    else
+                        text
+                )
+                (Maybe.withDefault "" (List.head (List.filter (not << String.isEmpty) (List.map String.trim (String.lines brief)))))
+                [ "- ", "* ", "### ", "## ", "# " ]
+
+        ticks text =
+            List.length (String.indexes "`" text)
+
+        balanced text =
+            if modBy 2 (ticks text) == 0 then
+                text
+
+            else
+                String.trim (String.left (Maybe.withDefault (String.length text) (List.head (List.reverse (String.indexes "`" text)))) text)
+
+        label =
+            case String.indexes ":" line of
+                at :: _ ->
+                    let
+                        before =
+                            String.trim (String.left at line)
+                    in
+                    if not (String.isEmpty before) && String.length before <= 40 && List.length (String.words before) <= 6 && modBy 2 (ticks before) == 0 then
+                        Just before
+
+                    else
+                        Nothing
+
+                [] ->
+                    Nothing
+
+        clause =
+            List.foldl
+                (\separator text ->
+                    case List.filter (\at -> at >= 2 && modBy 2 (ticks (String.left at text)) == 0) (String.indexes separator text) of
+                        at :: _ ->
+                            String.left at text
+
+                        [] ->
+                            text
+                )
+                line
+                [ ". ", "; ", " — ", " – ", " (" ]
+
+        fitted =
+            if String.length clause <= 40 then
+                clause
+
+            else
+                let
+                    kept =
+                        List.foldl
+                            (\word ( words, size, open ) ->
+                                if open && (List.isEmpty words || size + 1 + String.length word <= 40) then
+                                    ( words ++ [ word ], size + 1 + String.length word, True )
+
+                                else
+                                    ( words, size, False )
+                            )
+                            ( [], -1, True )
+                            (String.words clause)
+                            |> (\( words, _, _ ) -> String.join " " words)
+
+                    trimmed =
+                        List.foldl
+                            (\suffix text ->
+                                if String.endsWith suffix text then
+                                    String.dropRight (String.length suffix) text
+
+                                else
+                                    text
+                            )
+                            (balanced kept)
+                            [ ",", ":", ";", "." ]
+                in
+                trimmed ++ "…"
+    in
+    Maybe.withDefault (balanced fitted) label

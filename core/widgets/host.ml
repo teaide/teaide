@@ -58,7 +58,7 @@ type t = {
   log : Log.t;
   hub : Integration.Hub.t;
   project : string;
-  folder : string;
+  folders : string list;  (** Where widgets are read from, the person's own first: an earlier folder's widget wins. *)
   packs : string list;  (** Folders of workspace packs, one folder per pack; an earlier folder's pack wins over a later one's. *)
   packed : (string, string) Hashtbl.t;  (** The widgets of packs already announced, with their pack. *)
   teaide : Device.t list;
@@ -129,7 +129,12 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
     log;
     hub;
     project;
-    folder = Filename.concat project "widgets";
+    folders =
+      [
+        Filename.concat workspace.config "widgets";
+        List.fold_left Filename.concat project [ ".teaide"; "workspace"; "widgets" ];
+        Filename.concat project "widgets";
+      ];
     packs = Filename.concat project "packs" :: packs;
     packed = Hashtbl.create 4;
     teaide =
@@ -315,7 +320,7 @@ let ran bus program task =
                           (to_string_option (member "tool" json)))))
            else
              match Integration.Hub.bound bus.host.hub ~name argument with
-             | Some { access = Changes; side = `Live; integration; tool; arguments; run } ->
+             | Some { access = Changes; side = `Live; integration; tool; arguments; run; _ } ->
                  Lwt.bind
                    (Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget)
                       (Integration_call { integration; tool; arguments }))
@@ -670,7 +675,7 @@ let run (t : t) =
     let found =
       List.fold_left
         (fun found (name, path, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, path, origin) ])
-        (files t.folder Project)
+        (List.concat_map (fun folder -> files folder Project) t.folders)
         (List.filter
            (fun (name, _, origin) ->
              match origin with
@@ -761,7 +766,19 @@ let run (t : t) =
     if generation <> Integration.Hub.generation t.hub then begin
       let modules =
         List.filter_map
-          (function (Device.Hosted _ | Device.Api _) as device -> Some ("```elm\n" ^ Device.source device ^ "```") | _ -> None)
+          (function
+            | (Device.Hosted _ | Device.Api _) as device ->
+                let source = Device.source device and heading = Integration.Typed.coders_heading in
+                let cut =
+                  let rec at index =
+                    if index + String.length heading > String.length source then source
+                    else if String.sub source index (String.length heading) = heading then String.sub source 0 index
+                    else at (index + 1)
+                  in
+                  at 0
+                in
+                Some ("```elm\n" ^ String.trim cut ^ "\n```")
+            | _ -> None)
           (devices t)
       in
       let debugger = Integration.Hub.module_name "debug" in
@@ -862,7 +879,6 @@ let run (t : t) =
                Lwt.return_unit))
           watched)
   in
-  if not (Sys.file_exists t.folder) then Sys.mkdir t.folder 0o755;
   Lwt.bind (Integration.Hub.connected t.hub) (fun () ->
       Lwt.async watched;
       loop (Log.last t.log) (-1))
@@ -1021,3 +1037,23 @@ let preview (t : t) ~scope ~source =
                             List.filter (fun capability -> not (List.mem capability had)) (List.sort_uniq compare (Layers.Desktop.capabilities after @ called source));
                         })
                 (candidate t name (Layers.Stack.modules proposed (Layers.Stack.size proposed)))))
+
+type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list }
+
+let sighted t (Protocol.Widget_id name) ~patience =
+  let deadline = Unix.gettimeofday () +. patience in
+  let rec look () =
+    let late = Unix.gettimeofday () > deadline in
+    match Hashtbl.find_opt t.entries name with
+    | Some { built = Broken; _ } -> Lwt.return_none
+    | None when late -> Lwt.return_none
+    | Some { built = Running running; _ } -> (
+        let sources = Result.fold ~ok:(List.map (fun (listening : Live.listening) -> listening.source)) ~error:(fun _ -> []) (Live.listening running.live) in
+        let fed, silent = List.partition (fun source -> List.mem_assoc source running.fed) sources in
+        match (Live.drawn running.live, silent, late) with
+        | Error _, _, _ -> Lwt.return_none
+        | Ok value, [], _ | Ok value, _ :: _, true -> Lwt.return_some { tree = Wire.json value; fed; silent }
+        | Ok _, _ :: _, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
+    | None -> Lwt.bind (Lwt_unix.sleep 0.25) look
+  in
+  look ()

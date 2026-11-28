@@ -1,0 +1,88 @@
+---
+name: project-widgets
+description: "Recipes for widgets about the person's own project: typed integration answers as a Feed, every state of a source, Carbon tables, trees, code spans and diffs, opening a file at a line, and running a project command through the terminal integration. The widget maker reads it before writing a widget."
+globs:
+  - "widgets/**/*.elm"
+  - ".teaide/workspace/widgets/**/*.elm"
+---
+
+# Project widgets
+
+A project widget shows something of the person's repository: its files, its tests, its build output, its changes. It
+reads the project only through the integrations (Workspace, Git, Terminal, Tests, Lsp), never by guessing.
+
+## Typed answers, every state
+
+Each integration module declares a record type for the answers it knows (`Workspace.DirectoryTree`,
+`Terminal.RunCommand`, `Git.GitChanges`) and two typed calls per tool: `nameLive arguments ToMsg` (a `Sub`, for a
+tool that only reads; the answer arrives again whenever it changes) and `nameOnce arguments ToMsg` (a `Cmd`). Both
+hand your `update` a `Feed T`. Keep the Feed in the model and draw all four of its states:
+
+```elm
+type Msg
+    = Listed (Feed Workspace.DirectoryTree)
+
+subscriptions _ =
+    Workspace.directoryTreeLive (Encode.object []) Listed
+
+files feed =
+    case feed of
+        Feed.Waiting ->
+            Widget.skeleton 4
+
+        Feed.Refused error ->
+            Widget.notification Widget.Error "Workspace refused" (Feed.reason error)
+
+        Feed.Garbled report ->
+            Widget.notification Widget.Error "The answer did not fit" report
+
+        Feed.Ready tree ->
+            case List.filter (\entry -> String.endsWith ".sql" entry.path) tree.entries of
+                [] ->
+                    Widget.emptyState Widget.NoData "No SQL files" "Nothing in the project ends in .sql." []
+
+                found ->
+                    Widget.keyedTable [ "File", "Folder" ] (List.map (\entry -> ( entry.path, [ Widget.text entry.name, Widget.muted entry.path ] )) found)
+```
+
+Never write `Decode.field` for an integration's answer: the record type is the contract, and a wrong guess about
+its shape is what the core's trial catches and sends back. An empty state says what is missing in one line and,
+when it helps, one action; it is not an error.
+
+## Running a project command
+
+Commands run through `Terminal.runCommandOnce` (`/bin/sh -c` in the project root). Run them when the person presses
+something, never in `init`: the first run asks the person, who can allow it for this widget. The answer is
+`{ exitCode, output, durationMs, timedOut, truncated }`; stdout and stderr come together in `output`.
+
+```elm
+Run ->
+    ( { model | run = Feed.Waiting }
+    , Terminal.runCommandOnce (Encode.object [ ( "command", Encode.string ("_build/default/src/cli.exe -gen xml " ++ model.path) ) ]) Ran
+    )
+```
+
+Hand text to a command through a here-document, never by pasting it into the command line:
+`"cli.exe - <<'SQL'\n" ++ text ++ "\nSQL"`. Show a run as it stands: `Widget.loading Widget.Active "Running…"` while it
+runs, the exit code as a tag (`Widget.tag Widget.Green "exit 0"` or `Widget.Red`), and the output in `Widget.code`.
+
+## Parts that read like an IDE
+
+- **Tables**: `Widget.keyedTable [ "Query", "Params", "Row" ] rows`, the identifying column first, few columns, short
+  cells; `Widget.table` only for rows that never move.
+- **Trees**: `Widget.tree "Files" [ Widget.folder "test" "test" [ Widget.file "test/a.sql" "a.sql" ] ] Picked`.
+- **Code**: `Widget.code text` for output, signatures and generated code; `Widget.editableEditor path "sql" text Edited Saved`
+  for text the person edits (⌘S calls `Saved`); `Widget.codeDiff path "xml" expected actual` for expected against actual.
+- **Open a file at a line**: `Widget.act (Action.Open (Action.Line "test/a.sql" 3)) "test/a.sql:3"` with
+  `import Action exposing (Action(..), Ref(..))`; the shell opens it at once.
+- **Status**: a tag with a word (`Widget.tag Widget.Green "pass"`, `Widget.tag Widget.Red "fail"`), never colour alone.
+- **Choices**: `Widget.select "Generator" [ "caml", "cxx", "java", "xml" ] model.gen PickedGen` in a `Widget.line`.
+- **Split**: `Widget.split "tester" Widget.Across [ { key = "sql", extent = Widget.Share 1, least = 240, most = Nothing, body = left }, ... ]`
+  puts the input left of its result in a tab; in a dock it stacks.
+- **Pane actions**: `Widget.paneBar [ Widget.iconButton Widget.RefreshIcon "Run again" (Action.Tell Run) ]`.
+
+## Errors with line numbers
+
+A tool that prints `file:line: message` or `Error: line N: message` gets one row per error: the line as a link that
+opens it (`Action.Line path n`), the message in the second column. Count them in the panel's title ("2 errors"), and
+keep the rest of the output under `Widget.details "Output" (Widget.code output)`.

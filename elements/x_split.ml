@@ -90,7 +90,22 @@ let () =
             | Still, Attached _ ->
                 let length = extent host - max 0 (List.length (shown layout) - 1) in
                 if length > 0 then begin
-                  let current = List.filter (fun (pane, size) -> size > 0 && not (List.mem_assoc pane layout.kept)) !state.sizes in
+                  let held = List.filter (fun (pane, size) -> size > 0 && not (List.mem_assoc pane layout.kept)) !state.sizes in
+                  let current =
+                    Option.fold ~none:held
+                      ~some:(fun _ ->
+                        List.filter
+                          (fun (key, _) ->
+                            List.exists
+                              (fun (pane : Geometry.Split.pane) ->
+                                pane.key = key && match pane.extent with Pixels _ -> true | Share _ -> false)
+                              layout.panes)
+                          held)
+                      (List.find_opt
+                         (fun (pane : Geometry.Split.pane) ->
+                           pane.fold = Open && not (List.exists (fun (key, size) -> key = pane.key && size > 0) !state.sizes))
+                         layout.panes)
+                  in
                   let sizes = Geometry.Split.solve ~length layout.panes ~kept:(layout.kept @ current) in
                   state := { !state with sizes };
                   placed layout sizes
