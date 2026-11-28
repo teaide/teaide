@@ -85,8 +85,11 @@ let read (path : Path.t) =
     if String.is_valid_utf_8 text then Text { text; version = version text } else Binary
 
 let write (path : Path.t) text =
-  let temporary = path.absolute ^ ".teaide-tmp" in
-  Out_channel.with_open_bin temporary (fun channel -> output_string channel text);
+  let mode = match Unix.stat path.absolute with { Unix.st_perm; _ } -> st_perm | exception Unix.Unix_error _ -> 0o644 in
+  let temporary = Printf.sprintf "%s.teaide-%d-%s.tmp" path.absolute (Unix.getpid ()) (String.sub (version (Printf.sprintf "%f" (Unix.gettimeofday ()))) 0 8) in
+  let descriptor = Unix.openfile temporary [ O_WRONLY; O_CREAT; O_EXCL; O_CLOEXEC ] mode in
+  let channel = Unix.out_channel_of_descr descriptor in
+  Fun.protect ~finally:(fun () -> close_out channel) (fun () -> output_string channel text);
   Unix.rename temporary path.absolute
 
 let reveal (path : Path.t) =

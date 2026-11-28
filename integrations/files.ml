@@ -190,7 +190,40 @@ let language path =
   | ".sh" -> "shell"
   | _ -> "text"
 
+let located root path =
+  let rec resolve candidate rest =
+    match Unix.realpath candidate with
+    | real -> Some (List.fold_left Filename.concat real rest)
+    | exception Unix.Unix_error _ -> (
+        match Unix.lstat candidate with
+        | _ -> None
+        | exception Unix.Unix_error _ ->
+            if Filename.dirname candidate = candidate then None else resolve (Filename.dirname candidate) (Filename.basename candidate :: rest))
+  in
+  let real_root = match Unix.realpath root with real -> real | exception Unix.Unix_error _ -> root in
+  let standing relative =
+    match String.split_on_char '/' (String.lowercase_ascii relative) with
+    | ".git" :: _ -> `Private
+    | ".teaide" :: ("agents.json" | "integrations.json" | "toolchain.json" | "model.json" | "brief.md") :: [] -> `Shared
+    | ".teaide" :: ("rules" | "threads" | "workspace") :: _ :: _ -> `Shared
+    | ".teaide" :: _ -> `Private
+    | _ -> `Shared
+  in
+  match resolve (Filename.concat root path) [] with
+  | Some real when real = real_root -> Ok path
+  | Some real when String.starts_with ~prefix:(real_root ^ "/") real && not (String.contains path '\000') -> (
+      match standing (String.sub real (String.length real_root + 1) (String.length real - String.length real_root - 1)) with
+      | `Shared -> Ok path
+      | `Private -> Error (`Files (Outside path)))
+  | Some _ | None -> Error (`Files (Outside path))
+
 let tools root =
+  let inside path = Result.bind (inside path) (located root) in
+  let editable path = Result.bind (editable path) (located root) in
+  let paths arguments =
+    Result.bind (paths arguments) (fun given ->
+        List.fold_right (fun path rest -> Result.bind rest (fun rest -> Result.map (fun path -> path :: rest) (located root path))) given (Ok []))
+  in
   let read path = In_channel.with_open_bin (Filename.concat root path) In_channel.input_all in
   let files () = List.filter_map (fun (path, kind, _) -> if kind = `File then Some path else None) (walk root) in
   let current path = match read path with exception Sys_error _ -> None | text -> Some text in
@@ -198,7 +231,8 @@ let tools root =
     let full = Filename.concat root path in
     let temporary = Filename.concat (Filename.dirname full) (Printf.sprintf ".%s.teaide-%d" (Filename.basename full) (Unix.getpid ())) in
     match
-      Out_channel.with_open_bin temporary (fun channel -> Out_channel.output_string channel text);
+      (let channel = Unix.out_channel_of_descr (Unix.openfile temporary [ O_WRONLY; O_CREAT; O_EXCL; O_CLOEXEC ] 0o600) in
+       Fun.protect ~finally:(fun () -> close_out channel) (fun () -> Out_channel.output_string channel text));
       Option.iter (Unix.chmod temporary) (match Unix.stat full with exception Unix.Unix_error _ -> None | stat -> Some stat.st_perm);
       Unix.rename temporary full
     with
