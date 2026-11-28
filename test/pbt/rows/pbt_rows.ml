@@ -62,10 +62,54 @@ let source name bodies = Yojson.Safe.Util.to_list (List.assoc name (Widgets.Rows
 let field name json = Yojson.Safe.Util.(to_string (member name json))
 let print (stories, _) = String.concat " | " (List.map (fun story -> Printf.sprintf "%S %d workers %d asks" story.words (List.length story.workers) (List.length story.asks)) stories)
 
+(** What the watchdog and the agent journal about one running agent, in order. *)
+type said = Quiet of Protocol.agent_wait | Back | Retried | Ticked | Stepped | Asked | Answered
+
+let said = Gen.oneof_list [ Quiet Awaiting_model; Quiet (Awaiting_tool { tool = "shell" }); Quiet Own_work; Back; Retried; Ticked; Stepped; Asked; Answered ]
+let watched = Gen.pair (Gen.list_size (Gen.int_range 0 12) said) (Gen.oneof_list [ `Finished; `Working ])
+
 let () =
   let count = Pbt.count 300 in
   Pbt.run
     [
+      Test.make ~name:"an agent reads not responding, with why, exactly while its last word from the watchdog is that it went quiet and nothing it did since"
+        ~count
+        ~print:(fun (steps, _) -> string_of_int (List.length steps) ^ " steps")
+        watched
+        (fun (steps, ending) ->
+          let agent = Protocol.Agent_id "a2" in
+          let bodies =
+            [ Protocol.Goal_created { goal = Goal_id "g1"; text = "Fix it" }; Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "Plan the goal"; title = Some "Plan the goal" } ]
+            @ List.mapi
+                (fun at step ->
+                  match step with
+                  | Quiet waiting -> Protocol.Agent_unresponsive { agent; minutes = 5; waiting }
+                  | Back -> Agent_responding { agent }
+                  | Retried -> Agent_retried { agent; replayed = at }
+                  | Ticked -> Budget_tick { agent; input_tokens = 1; output_tokens = 1 }
+                  | Stepped -> Agent_step { agent; step = at; description = "Reading" }
+                  | Asked -> Decision_asked { decision = Decision_id ("q" ^ string_of_int at); agent; question = "Which?"; options = [ "A" ] }
+                  | Answered -> Decision_answered { decision = Decision_id ("q" ^ string_of_int (at - 1)); choice = "A" })
+                steps
+            @ match ending with `Finished -> [ Agent_finished { agent; summary = "Done" } ] | `Working -> []
+          in
+          let row = List.hd (source "agents" bodies) in
+          let rec last_word = function
+            | [] -> `Heard
+            | Quiet waiting :: _ -> `Quiet waiting
+            | (Back | Retried | Ticked | Stepped) :: _ -> `Heard
+            | (Asked | Answered) :: rest -> last_word rest
+          in
+          let waits = List.length (source "decisions" bodies) > 0 in
+          let quiet = field "quiet" row and state = field "state" row in
+          match (ending = `Finished, waits, last_word (List.rev steps)) with
+          | _, true, _ -> state = "needs-you" || Test.fail_reportf "a question waits, yet %s" state
+          | true, false, _ -> (state = "done" && quiet = "") || Test.fail_reportf "finished, yet %s %S" state quiet
+          | false, false, `Quiet waiting ->
+              (state = "unresponsive"
+              && quiet = match waiting with Awaiting_model -> "It asked the model and no reply came." | Awaiting_tool { tool } -> "It called " ^ tool ^ " and no answer came." | Own_work -> "No model call or tool of it is open, and it did nothing.")
+              || Test.fail_reportf "quiet, yet %s %S" state quiet
+          | false, false, `Heard -> (state <> "unresponsive" && quiet = "") || Test.fail_reportf "heard, yet %s %S" state quiet);
       Test.make ~name:"a goal's branch is labelled by its words, each worker's branch by the goal and the worker, nothing more and never by a bare id" ~count ~print scenario
         (fun (stories, bodies) ->
           let listed = List.map (fun row -> (field "branch" row, (field "goal" row, field "title" row, field "agent" row, field "agentTitle" row, field "worktree" row))) (source "branches" bodies) in

@@ -159,7 +159,6 @@ let recorded_of t agent =
           | json -> Result.to_option (Driver.event_of_json json))
         lines
 
-
 let widgets_of events =
   let packed name = List.exists (fun (event : Protocol.event) -> match event.body with Pack_installed { widget = Widget_id packed; _ } -> packed = name | _ -> false) events in
   List.sort_uniq compare

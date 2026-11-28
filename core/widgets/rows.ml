@@ -294,14 +294,14 @@ let sources events =
   let folded = fold events in
   let waits id = List.exists (fun (w : waiting) -> w.agent = id) folded.waiting in
   let state (a : agent) =
-    match a.phase with
+    match (a.phase, a.silence) with
     | _ when waits a.id -> "needs-you"
-    | (Spawned | Working _) when a.silence <> Heard -> "unresponsive"
-    | Spawned -> "queued"
-    | Working _ -> "running"
-    | Finished -> "done"
-    | Broke -> "failed"
-    | Halted -> "stopped"
+    | (Spawned | Working _), Unheard _ -> "unresponsive"
+    | Spawned, Heard -> "queued"
+    | Working _, Heard -> "running"
+    | Finished, _ -> "done"
+    | Broke, _ -> "failed"
+    | Halted, _ -> "stopped"
   in
   let strings items = `List (List.map (fun item -> `String item) items) in
   let agents =
