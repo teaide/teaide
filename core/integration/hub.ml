@@ -520,7 +520,7 @@ let start ~project ~path =
     Option.iter
       (fun text ->
         if not (Sys.file_exists (Filename.dirname file)) then Sys.mkdir (Filename.dirname file) 0o755;
-        Out_channel.with_open_bin file (fun channel -> output_string channel text))
+        Trust.rewrite ~project (fun () -> Out_channel.with_open_bin file (fun channel -> output_string channel text)))
       (List.find_map
          (fun dir ->
            let program = Filename.concat dir "teaide-mcp" in
