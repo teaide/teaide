@@ -1644,7 +1644,7 @@ update msg model =
         FromSocket (Received (Replied (EditorOpen opening))) ->
             case opening.changes of
                 Nothing ->
-                    update (OpenFile opening.path opening.line opening.column) model
+                    revealCode (update (OpenFile opening.path opening.line opening.column) model)
 
                 Just baseline ->
                     let
@@ -1659,7 +1659,7 @@ update msg model =
                                 Protocol.Commit commit ->
                                     Code.openCommit opening.path commit.hash model.code
                     in
-                    ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
+                    revealCode ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
 
         OpenFile path line column ->
             let
@@ -5433,7 +5433,7 @@ packView model name toasting =
                                 }
                                 { editors = editing.area
                                 , opened = List.length (Code.documentKeys model.code)
-                                , tabs = List.length (Code.documentKeys model.code) + List.length (Code.openPaths model.code)
+                                , tabs = Code.tabCount model.code
                                 , notice =
                                     case moveOf model.viewer model.arranged of
                                         MovedFrom previous ->

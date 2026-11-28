@@ -8,16 +8,21 @@ import { languageOf, rebuild, stored } from "./editor.js";
 
 const look = EditorView.theme({
   "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: "color-mix(in srgb, var(--cds-support-error) 18%, transparent)" },
-  "&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine": { backgroundColor: "color-mix(in srgb, var(--cds-support-success) 18%, transparent)" },
+  "&.cm-merge-b .cm-changedLine": { backgroundColor: "color-mix(in srgb, var(--cds-support-success) 18%, transparent)" },
   "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: "color-mix(in srgb, var(--cds-support-error) 45%, transparent)" },
   "&.cm-merge-b .cm-changedText": { background: "color-mix(in srgb, var(--cds-support-success) 45%, transparent)" },
-  ".cm-changedLine:not(.cm-merge-b *)": { backgroundColor: "color-mix(in srgb, var(--cds-support-success) 10%, transparent)" },
   ".cm-changeGutter": { inlineSize: "3px", paddingInlineStart: "0" },
   ".cm-changedLineGutter": { background: "var(--cds-support-success)" },
   "&.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter": { background: "var(--cds-support-error)" },
   "&.cm-merge-b .cm-changedLineGutter": { background: "var(--cds-support-success)" },
   ".cm-collapsedLines": { background: "var(--cds-layer-02)", color: "var(--cds-text-secondary)", fontFamily: "\"IBM Plex Sans\", sans-serif", fontSize: "12px" },
   ".cm-teaide-chunk": { display: "flex", justifyContent: "end", gap: "var(--cds-spacing-02)", padding: "var(--cds-spacing-01) var(--cds-spacing-03)", fontFamily: "\"IBM Plex Sans\", sans-serif" },
+});
+
+// One column: an added line takes the review's 12 % tint and the gutter bar, whatever side the editor was before.
+const inline = EditorView.theme({
+  "&.cm-editor.cm-editor .cm-changedLine, &.cm-editor.cm-editor .cm-inlineChangedLine": { backgroundColor: "color-mix(in srgb, var(--cds-support-success) 12%, transparent)" },
+  "&.cm-editor.cm-editor .cm-changedLineGutter": { background: "var(--cds-support-success)" },
 });
 
 const side = EditorView.theme(
@@ -141,6 +146,7 @@ export const compare = (editor, host, against, layout) => {
       editor.view.dispatch({
         effects: editor.differ.reconfigure([
           unifiedMergeView({ original: shown.text, gutter: true, highlightChanges: !whole, syntaxHighlightDeletions: true, mergeControls: false }),
+          inline,
           extras(),
         ]),
       });

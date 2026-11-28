@@ -432,8 +432,8 @@ check("the widget's diff shows the new line", await settled(() => [...document.q
 await showSourceControl();
 await page.locator(sourceControl).scrollIntoViewIfNeeded();
 await page.locator(sourceControl).getByText("config/site.ts", { exact: true }).first().click();
-await page.locator(`${sourceControl} cds-button`, { hasText: "Open changes" }).first().click();
-check("Open changes in the Source control widget opens the unstaged diff against the index", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "index:config/site.ts", null, 20000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+if (!chrome.packed) await page.locator(`${sourceControl} cds-button`, { hasText: "Open changes" }).first().click();
+check(chrome.packed ? "picking a file in the Source control dock opens its unstaged diff in the main area" : "Open changes in the Source control widget opens the unstaged diff against the index", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "index:config/site.ts", null, 20000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
 await browser.close();

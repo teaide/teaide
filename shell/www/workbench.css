@@ -231,7 +231,7 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-callout > .cds--stack-horizontal { flex-wrap: wrap; }
 
 /* The centre: the editor groups flush with the area, 32 px line tabs, a 24 px breadcrumb, no insets */
-.wb-editors { flex: 1 1 0; min-block-size: 0; display: flex; flex-direction: column; background: var(--cds-layer-01); }
+.wb-editors { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-layer-01); }
 .wb-code-body { gap: 0; }
 .wb-editors .code-groups { gap: 0; }
 .wb-editors .code-group { gap: 0; border-block-start: 0; }

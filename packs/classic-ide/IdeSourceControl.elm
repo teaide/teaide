@@ -108,18 +108,12 @@ type Composer
     | Committed String
 
 
-{-| The file whose diff the person opened last, on one side; the diff itself opens in the main area.
--}
-type Selection
-    = NothingSelected
-    | Selected String Side
-
 
 type Model
     = Model
         { status : Feed Status
         , branches : Feed Branches
-        , selection : Selection
+
         , mode : Mode
         , signoff : Widget.Switch
         , outcome : Outcome
@@ -131,7 +125,7 @@ type Model
 type Msg
     = GotStatus Decode.Value
     | GotBranches Decode.Value
-    | Select String Side
+
     | PickMode String
     | Signoff Widget.Switch
     | Confirm Action
@@ -151,7 +145,7 @@ main =
             ( Model
                 { status = Waiting
                 , branches = Waiting
-                , selection = NothingSelected
+
                 , mode = Plain
                 , signoff = Widget.Off
                 , outcome = Quiet
@@ -291,40 +285,8 @@ update msg (Model model) =
 
                 status =
                     Feed.decode (Decode.map2 (\found entries -> Status { head = found, entries = entries }) head (Decode.field "files" (Decode.list entry))) value
-
-                present path side =
-                    case status of
-                        Ready (Status now) ->
-                            List.any (\(Entry e) -> e.path == path && e.side == side) now.entries
-
-                        _ ->
-                            True
-
-                selection =
-                    case model.selection of
-                        NothingSelected ->
-                            NothingSelected
-
-                        Selected path side ->
-                            if present path side then
-                                model.selection
-
-                            else if present path Staged then
-                                Selected path Staged
-
-                            else if present path Unstaged then
-                                Selected path Unstaged
-
-                            else
-                                NothingSelected
             in
-            ( Model
-                { model
-                    | status = status
-                    , selection = selection
-                }
-            , Cmd.none
-            )
+            ( Model { model | status = status }, Cmd.none )
 
         GotBranches value ->
             ( Model
@@ -340,8 +302,6 @@ update msg (Model model) =
             , Cmd.none
             )
 
-        Select path side ->
-            update (OpenChanges path side) (Model { model | selection = Selected path side })
 
         PickMode label ->
             ( Model
@@ -557,7 +517,7 @@ view (Model model) =
             Confirm (Discard list)
 
         rowActions (Entry e) =
-            Widget.iconButton Widget.CompareIcon "Open changes" (Action.Tell (Select e.path e.side))
+            Widget.iconButton Widget.CompareIcon "Open changes" (Action.Tell (OpenChanges e.path e.side))
                 :: (case e.side of
                         Staged ->
                             [ Widget.iconButton Widget.RemoveIcon "Unstage" (Action.Tell (Run (Unstage [ e.path ]))) ]
@@ -576,15 +536,10 @@ view (Model model) =
 
                 found ->
                     [ Widget.line (Widget.label title :: Widget.tag Widget.Gray (String.fromInt (List.length found)) :: groupActions (List.map (\(Entry e) -> e.path) found))
-                    , Widget.table [ "File", "", "" ]
+                    , Widget.table [ "File", "" ]
                         (List.map
                             (\(Entry e) ->
-                                [ if model.selection == Selected e.path side then
-                                    Widget.text e.path
-
-                                  else
-                                    Widget.link e.path (Select e.path side)
-                                , badge e.change
+                                [ Widget.line [ badge e.change, Widget.link e.path (OpenChanges e.path side) ]
                                 , Widget.line (rowActions (Entry e))
                                 ]
                             )

@@ -157,7 +157,7 @@ const shot = async (page, name) => {
 };
 const geometry = async (page, pane, label, top = 8) => {
   const found = await page.evaluate(probe, { pane, inset: 16, top });
-  const faults = [...found.inset, ...found.edge, ...found.words];
+  const faults = [...found.inset, ...found.edge, ...found.words, ...found.sideways];
   check(`${label}: text keeps its inset, a column shares one left edge, no word breaks (${found.texts} texts)`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
 };
 const wordAt = (page, selector, word) =>
@@ -371,6 +371,29 @@ check(
   await page.evaluate(() => document.querySelector('.wb-view[data-view="scm"]')?.innerText.slice(0, 300) ?? "no scm view"),
 );
 await shot(page, "plain-source-control-1440-g100");
+// D39: the dock lists files and opens their diff in the main area; an added file's diff is one column
+writeFileSync(join(plain, "NEW_DESCRIPTION.md"), Array.from({ length: 24 }, (_, at) => `Line ${at + 1} of a description nobody tracks yet.`).join("\n") + "\n");
+for (const [width, height] of [[1440, 900], [2000, 1090]]) {
+  const sized = await opened(url, { width, height, scale: 2 });
+  await settled(sized, () => !!document.querySelector(".wb-rail-item"), null, 60000);
+  if (!(await sized.locator('.wb-view[data-view="scm"]:not([hidden])').count())) await sized.locator('.wb-rail-item[data-view="scm"]').click();
+  const dock = '.wb-view[data-view="scm"]';
+  await settled(sized, () => /NEW_DESCRIPTION\.md/.test(document.querySelector('.wb-view[data-view="scm"]')?.innerText ?? ""), null, 30000);
+  await sized.locator(dock).getByText("NEW_DESCRIPTION.md", { exact: true }).first().click();
+  check(
+    `D39 at ${width} × ${height}: picking a file in the Source control dock opens its diff in the main area, in one column for an added file`,
+    await settled(sized, () => document.querySelector("#code-tabs")?.getAttribute("value") === "index:NEW_DESCRIPTION.md" && !!document.querySelector("#code .cm-editor .cm-changedLine")?.checkVisibility() && !document.querySelector("#code .cm-mergeView"), null, 20000),
+    await sized.evaluate(() => `${document.querySelector("#code-tabs")?.getAttribute("value")} merge:${!!document.querySelector("#code .cm-mergeView")}`),
+  );
+  check(`D39 at ${width} × ${height}: the dock holds no diff and no full-width button`, await sized.evaluate(() => { const view = document.querySelector('.wb-view[data-view="scm"]'); return !view.querySelector("x-diff, .cm-editor") && ![...view.querySelectorAll("cds-button")].some((button) => /Open changes/.test(button.textContent)); }));
+  await geometry(sized, dock, `D39: the Source control dock at ${width} × ${height}`);
+  await geometry(sized, "#code", `D39: the diff in the main area at ${width} × ${height}`);
+  if (shots) {
+    await sized.locator(dock).screenshot({ path: join(shots, `d39-source-control-${width}@2x.png`) }).catch(() => null);
+    await sized.locator("#code .wb-editors").first().screenshot({ path: join(shots, `d39-added-file-diff-${width}@2x.png`) }).catch(() => null);
+  }
+  await sized.context().close();
+}
 await say("show branches");
 check("plain: “show branches” brings Branches by its name", await settled(page, () => /Your branches/.test(document.querySelector('.wb-view[data-view="branches"]')?.innerText ?? "") && !!document.querySelector('.wb-view[data-view="branches"]')?.checkVisibility(), null, 30000));
 await page.evaluate(() => document.activeElement?.blur());

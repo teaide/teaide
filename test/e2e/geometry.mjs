@@ -81,7 +81,7 @@ layer =
 }
 
 const results = [];
-const findings = { inset: 0, edge: 0, words: 0, rhythm: 0, clipped: 0, gaps: 0, fields: 0 };
+const findings = { inset: 0, edge: 0, words: 0, rhythm: 0, clipped: 0, gaps: 0, fields: 0, sideways: 0 };
 const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   if (!ok || process.env.TEAIDE_LAYOUT_VERBOSE) console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? " — " + detail : ""}`);
@@ -152,6 +152,7 @@ const measure = async (host, widget, selector, { inset = 16, top = 8, absent = "
   check(`${label}: no text cut by its box or covered by a bar`, found.clipped.length === 0, found.clipped.slice(0, 6).join("; "));
   check(`${label}: stacked siblings are a step of the scale apart, 48 px at most`, found.gaps.length === 0, found.gaps.slice(0, 6).join("; "));
   check(`${label}: a field's icons lie inside the field`, found.fields.length === 0, found.fields.slice(0, 6).join("; "));
+  check(`${label}: nothing scrolls sideways or holds more than its pane's width`, found.sideways.length === 0, found.sideways.slice(0, 6).join("; "));
   if (folder) {
     const box = await page.evaluate((selector) => {
       const pane = [...document.querySelectorAll(selector)].find((each) => each.checkVisibility() && each.getBoundingClientRect().width > 40);

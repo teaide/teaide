@@ -25,6 +25,8 @@
 //            or the last one is pinned to the column's foot.
 //   fields   an icon that decorates a field (a search's magnifier) lies inside the field's box, and the field inside
 //            its column.
+//   sideways a pane (a dock above all) is never scrolled sideways and neither it nor a block directly in it holds more
+//            than its width; what scrolls sideways on purpose (an editor, a table, code) does so inside its own box.
 // Each finding names the element and its offsets in CSS pixels from its frame; its box is in marks, for an overlay.
 export const probe = ({ pane: selector, inset, top }) => {
   const scale = [0, 2, 4, 8, 12, 16, 24, 32, 40, 48];
@@ -45,12 +47,20 @@ export const probe = ({ pane: selector, inset, top }) => {
   };
   const words = (text) => text.replace(/\s+/g, " ").trim().slice(0, 40);
   const panes = [...document.querySelectorAll(selector)].filter((pane) => pane.checkVisibility() && pane.getBoundingClientRect().width > 40);
-  const found = { inset: [], edge: [], words: [], rhythm: [], clipped: [], gaps: [], fields: [], marks: [], panes: panes.length, texts: 0 };
+  const found = { inset: [], edge: [], words: [], rhythm: [], clipped: [], gaps: [], fields: [], sideways: [], marks: [], panes: panes.length, texts: 0 };
   const mark = (kind, box) => {
     if (found.marks.length < 60) found.marks.push({ kind, x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) });
   };
   for (const pane of panes) {
     const paneBox = pane.getBoundingClientRect();
+    for (const box of [pane, ...pane.children]) {
+      if (box.nodeType !== 1 || !box.checkVisibility() || box.matches(internals)) continue;
+      const wider = box.scrollWidth - box.clientWidth;
+      if (box.scrollLeft !== 0 || (wider > 1 && box.clientWidth > 0)) {
+        mark("sideways", box.getBoundingClientRect());
+        found.sideways.push(`${describe(box)} ${box.scrollLeft !== 0 ? `is scrolled ${Math.round(box.scrollLeft)} px sideways` : `holds ${Math.round(wider)} px more than its width`}`);
+      }
+    }
     const within = (element, stop) => {
       for (let at = element; at; at = parentOf(at)) {
         if (at === stop) return true;

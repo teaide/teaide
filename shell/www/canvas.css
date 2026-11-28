@@ -18,8 +18,8 @@
 
 /* The canvas fills the centre; its view is a surface of the layer over the slot, so it can move over the code panel
    as the panel comes in. Under it, one quiet line names the keys of what it can summon. */
-.wb-canvas { position: relative; box-sizing: border-box; display: flex; flex-direction: column; block-size: 100%; background: var(--cds-background); }
-.wb-canvas-slot { display: block; flex: 1 1 auto; min-block-size: 0; }
+.wb-canvas { position: relative; box-sizing: border-box; display: flex; flex-direction: column; block-size: 100%; min-inline-size: 0; background: var(--cds-background); }
+.wb-canvas-slot { display: block; flex: 1 1 auto; min-block-size: 0; min-inline-size: 0; }
 .wb-canvas-keys { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: var(--cds-spacing-02) var(--cds-spacing-06); padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-04); color: var(--cds-text-helper); }
 .wb-canvas-key { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); white-space: nowrap; }
 .wb-canvas-key .wb-keys { gap: var(--cds-spacing-01); }

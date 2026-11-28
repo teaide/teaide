@@ -385,6 +385,7 @@ const examine = async (name) => {
       check(`${label}: no word breaks in a heading, header, tab or button`, measured.words.length === 0, measured.words.slice(0, 6).join("; "));
       check(`${label}: a title's gap is on the spacing scale`, measured.rhythm.length === 0, measured.rhythm.slice(0, 6).join("; "));
       check(`${label}: no text cut or covered, no hole in a column, a field's icons inside it`, [...measured.clipped, ...measured.gaps, ...measured.fields].length === 0, [...measured.clipped, ...measured.gaps, ...measured.fields].slice(0, 6).join("; "));
+      check(`${label}: no pane scrolls sideways or holds more than its width`, measured.sideways.length === 0, measured.sideways.slice(0, 6).join("; "));
     }
     if (shots) await page.screenshot({ path: join(shots, `${name}-${viewport.width}x${viewport.height}.png`) });
     const dead = await wheel();

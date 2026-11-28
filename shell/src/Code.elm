@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, Shown(..), activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, closing, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, revealed, select, showProblems, step, tabGroups, Groups, docked, tally, tiled, toggleBlame, toggleLayout, unopenable, update, view, workbench)
+module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, Shown(..), activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, tabCount, answered, closing, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, revealed, select, showProblems, step, tabGroups, Groups, docked, tally, tiled, toggleBlame, toggleLayout, unopenable, update, view, workbench)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -393,6 +393,11 @@ groupList model =
 
         Laid laid ->
             laid.before ++ laid.focused :: laid.after
+
+
+tabCount : Model -> Int
+tabCount model =
+    List.length (List.concatMap (\group -> tabList group.tabs) (groupList model))
 
 
 openPaths : Model -> List String
