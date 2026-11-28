@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import { builtinOnly } from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +32,7 @@ mkdirSync(join(project, "src"));
 writeFileSync(join(project, "README.md"), "# Terminal fixture\n");
 writeFileSync(join(project, "src/main.ml"), 'let () = print_endline "fixture"\n');
 writeFileSync(join(project, "fixture-marker.txt"), "marker\n");
-copyFileSync(join(root, "demo/widgets/72-Terminals.elm"), join(project, "widgets/Terminals.elm"));
+writeFileSync(join(project, "widgets/Terminals.elm"), widgetSource(root, "72-Terminals.elm"));
 copyFileSync(join(root, "demo/widgets/70-DevServer.elm"), join(project, "widgets/DevServer.elm"));
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("uncaughtException", (error) => {

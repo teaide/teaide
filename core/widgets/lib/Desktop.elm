@@ -282,10 +282,11 @@ type Indicator
     | Commands
 
 
-{-| What the header holds after TeaIDE's name: a menu the program fills, a switch between named layouts (the modes, each with its key and the second with the count of changes waiting), a button that summons and dismisses a dock (`"code"`, `"left"`, `"bottom"`, `"right"`), and the shell's own parts: the command centre (it opens the palette), the layout menu, the review queue with its count, the notification panel, and the people here. A desktop with no header items has no header: its status bar is its only bar.
+{-| What the header holds after TeaIDE's name: a menu the program fills (its items in one run, or in sections under headings), a switch between named layouts (the modes, each with its key and the second with the count of what waits for review), a button that summons and dismisses a dock (`"code"`, `"left"`, `"bottom"`, `"right"`), and the shell's own parts: the command centre (it opens the palette), the layout menu, the review queue with its count, the notification panel, and the people here. A desktop with no header items has no header: its status bar is its only bar.
 -}
 type HeaderItem msg
     = Menu { id : String, icon : Icon, text : String, items : List ( String, Action msg ) }
+    | Sections { id : String, icon : Icon, text : String, sections : List { heading : String, items : List ( String, Action msg ) } }
     | Modes (List String)
     | Summon { dock : String, icon : Icon, text : String }
     | CommandCentre

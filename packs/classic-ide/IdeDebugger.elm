@@ -1,4 +1,4 @@
-module Debugger exposing (main)
+module IdeDebugger exposing (main)
 
 import DebugTools
 import Dict exposing (Dict)

@@ -1,4 +1,4 @@
-module Changes exposing (Action(..), Call, Changes, Event(..), File, Hunk, Part, Sides(..), Status(..), Texts(..), Tree(..), answered, count, decode, empty, received, refused, source, staged, update, view)
+module Changes exposing (Action(..), Call, Changes, Event(..), File, Hunk, Part, Sides(..), Status(..), Texts(..), Tree(..), answered, count, empty, received, refused, source, update, view)
 
 {-| The person's own changes in the working tree, the second section of the Diff canvas: git_changes read file by file with each side apart (what is staged for the next commit, what is not yet), staged and unstaged by file or by hunk, discarded after a confirmation (the file goes to .teaide/trash first), and committed with a message. The agents' worktrees never show here: they live under .teaide/worktrees, which git ignores.
 -}
@@ -121,89 +121,90 @@ source =
     "mcp:git/git_changes?{}"
 
 
-decode : Decode.Decoder Tree
-decode =
-    let
-        texts =
-            Decode.field "tag" Decode.string
-                |> Decode.andThen
-                    (\tag ->
-                        case tag of
-                            "shown" ->
-                                Decode.map2 (\before after -> Shown { before = before, after = after }) (Decode.field "before" Decode.string) (Decode.field "after" Decode.string)
-
-                            "binary" ->
-                                Decode.succeed Binary
-
-                            "large" ->
-                                Decode.succeed Large
-
-                            _ ->
-                                Decode.succeed Omitted
-                    )
-
-        counted kind =
-            Decode.map (List.length << List.filter (\each -> each == kind)) (Decode.field "lines" (Decode.list (Decode.field "kind" Decode.string)))
-
-        hunk =
-            Decode.map4 Hunk (Decode.field "index" Decode.int) (Decode.field "header" Decode.string) (counted "added") (counted "removed")
-
-        part =
-            Decode.nullable (Decode.map2 Part (Decode.field "hunks" (Decode.list hunk)) (Decode.field "texts" texts))
-
-        status =
-            Decode.map
-                (\named ->
-                    case named of
-                        "added" ->
-                            Added
-
-                        "deleted" ->
-                            Deleted
-
-                        "renamed" ->
-                            Renamed
-
-                        "untracked" ->
-                            Untracked
-
-                        "conflicted" ->
-                            Conflicted
-
-                        _ ->
-                            Modified
-                )
-                Decode.string
-
-        sides inIndex inTree =
-            case ( inIndex, inTree ) of
-                ( Just index, Just tree ) ->
-                    Both index tree
-
-                ( Just index, Nothing ) ->
-                    StagedOnly index
-
-                ( Nothing, Just tree ) ->
-                    UnstagedOnly tree
-
-                ( Nothing, Nothing ) ->
-                    Unresolved
-
-        file =
-            Decode.map4 (\path named index tree -> { path = path, status = named, sides = sides index tree })
-                (Decode.field "path" Decode.string)
-                (Decode.field "status" status)
-                (Decode.field "staged" part)
-                (Decode.field "unstaged" part)
-    in
-    Decode.oneOf
-        [ Decode.map2 (\branch files -> Read { branch = branch, files = files }) (Decode.field "branch" Decode.string) (Decode.field "files" (Decode.list file))
-        , Decode.map Unreadable (Decode.field "error" (Decode.oneOf [ Decode.string, Decode.field "text" Decode.string, Decode.succeed "git_changes failed" ]))
-        ]
 
 
 received : Decode.Value -> Changes -> Changes
 received value changes =
+    let
+        decode =
+            let
+                texts =
+                    Decode.field "tag" Decode.string
+                        |> Decode.andThen
+                            (\tag ->
+                                case tag of
+                                    "shown" ->
+                                        Decode.map2 (\before after -> Shown { before = before, after = after }) (Decode.field "before" Decode.string) (Decode.field "after" Decode.string)
+
+                                    "binary" ->
+                                        Decode.succeed Binary
+
+                                    "large" ->
+                                        Decode.succeed Large
+
+                                    _ ->
+                                        Decode.succeed Omitted
+                            )
+
+                counted kind =
+                    Decode.map (List.length << List.filter (\each -> each == kind)) (Decode.field "lines" (Decode.list (Decode.field "kind" Decode.string)))
+
+                hunk =
+                    Decode.map4 Hunk (Decode.field "index" Decode.int) (Decode.field "header" Decode.string) (counted "added") (counted "removed")
+
+                part =
+                    Decode.nullable (Decode.map2 Part (Decode.field "hunks" (Decode.list hunk)) (Decode.field "texts" texts))
+
+                status =
+                    Decode.map
+                        (\named ->
+                            case named of
+                                "added" ->
+                                    Added
+
+                                "deleted" ->
+                                    Deleted
+
+                                "renamed" ->
+                                    Renamed
+
+                                "untracked" ->
+                                    Untracked
+
+                                "conflicted" ->
+                                    Conflicted
+
+                                _ ->
+                                    Modified
+                        )
+                        Decode.string
+
+                sides inIndex inTree =
+                    case ( inIndex, inTree ) of
+                        ( Just index, Just tree ) ->
+                            Both index tree
+
+                        ( Just index, Nothing ) ->
+                            StagedOnly index
+
+                        ( Nothing, Just tree ) ->
+                            UnstagedOnly tree
+
+                        ( Nothing, Nothing ) ->
+                            Unresolved
+
+                file =
+                    Decode.map4 (\path named index tree -> { path = path, status = named, sides = sides index tree })
+                        (Decode.field "path" Decode.string)
+                        (Decode.field "status" status)
+                        (Decode.field "staged" part)
+                        (Decode.field "unstaged" part)
+            in
+            Decode.oneOf
+                [ Decode.map2 (\branch files -> Read { branch = branch, files = files }) (Decode.field "branch" Decode.string) (Decode.field "files" (Decode.list file))
+                , Decode.map Unreadable (Decode.field "error" (Decode.oneOf [ Decode.string, Decode.field "text" Decode.string, Decode.succeed "git_changes failed" ]))
+                ]
+    in
     { changes | tree = Result.withDefault (Unreadable "git_changes answered in a shape the shell does not read") (Decode.decodeValue decode value) }
 
 
@@ -220,24 +221,6 @@ count changes =
             0
 
 
-staged : List File -> List ( File, Part )
-staged files =
-    List.filterMap
-        (\file ->
-            case file.sides of
-                StagedOnly part ->
-                    Just ( file, part )
-
-                Both part _ ->
-                    Just ( file, part )
-
-                UnstagedOnly _ ->
-                    Nothing
-
-                Unresolved ->
-                    Nothing
-        )
-        files
 
 
 update : Event -> Changes -> ( Changes, Maybe Call )
@@ -335,6 +318,295 @@ refused text changes =
 
 view : { send : Event -> msg, arrange : Change -> msg, act : Act -> msg, presentation : String } -> Changes -> Html msg
 view handlers changes =
+    let
+        tree read =
+            let
+                staged files =
+                    List.filterMap
+                        (\file ->
+                            case file.sides of
+                                StagedOnly part ->
+                                    Just ( file, part )
+
+                                Both part _ ->
+                                    Just ( file, part )
+
+                                UnstagedOnly _ ->
+                                    Nothing
+
+                                Unresolved ->
+                                    Nothing
+                        )
+                        files
+
+                icon glyph label action =
+                    Html.node "cds-icon-button"
+                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-changes-action", attribute "data-action" label, Html.Events.onClick (handlers.send (Asked action)) ]
+                        [ Widget.icon glyph [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
+
+                opened path =
+                    Html.node "cds-icon-button"
+                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-review-open", Html.Events.onClick (handlers.act (OpenRef (FileRef path))) ]
+                        [ Widget.icon "launch" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Open the file" ] ]
+
+                letter status =
+                    case status of
+                        Modified ->
+                            Review.ModifiedFile
+
+                        Added ->
+                            Review.AddedFile
+
+                        Deleted ->
+                            Review.DeletedFile
+
+                        Renamed ->
+                            Review.RenamedFile
+
+                        Untracked ->
+                            Review.UntrackedFile
+
+                        Conflicted ->
+                            Review.ConflictedFile
+
+                unheld texts =
+                    case texts of
+                        Shown _ ->
+                            []
+
+                        Binary ->
+                            [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "A binary file: its change is not drawn." ] ]
+
+                        Large ->
+                            [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "Too large to draw here; open the file to read it." ] ]
+
+                        Omitted ->
+                            [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "One of many changed files: open it to read its change." ] ]
+
+                hunkRow path h actions =
+                    Html.div [ class "wb-changes-hunk", attribute "data-hunk" (String.fromInt h.index) ]
+                        ([ Html.span [ class "wb-changes-hunk-header cds--type-code-01" ] [ Html.text h.header ]
+                         , Html.span [ class "wb-review-stat cds--type-code-01" ]
+                            [ Html.span [ class "tone-good" ] [ Html.text ("+" ++ String.fromInt h.added) ]
+                            , Html.text " "
+                            , Html.span [ class "tone-danger" ] [ Html.text ("−" ++ String.fromInt h.removed) ]
+                            ]
+                         , Html.span [ class "wb-review-spacer" ] []
+                         ]
+                            ++ actions path h
+                        )
+
+                sheeted side file part =
+                    let
+                        ( fileActions, hunkActions ) =
+                            case side of
+                                InIndex ->
+                                    ( [ icon "subtract" "Unstage" (Unstage file.path) ], \path h -> [ icon "subtract" "Unstage this hunk" (UnstageHunk path h) ] )
+
+                                InTree ->
+                                    ( [ icon "undo" "Discard…" (Discard file.path), icon "add" "Stage" (Stage file.path) ]
+                                    , \path h -> [ icon "undo" "Discard this hunk…" (DiscardHunk path h), icon "add" "Stage this hunk" (StageHunk path h) ]
+                                    )
+
+                        totals =
+                            List.foldl (\h ( added, removed ) -> ( added + h.added, removed + h.removed )) ( 0, 0 ) part.hunks
+                    in
+                    { path = file.path
+                    , letter = letter file.status
+                    , added = Tuple.first totals
+                    , removed = Tuple.second totals
+                    , actions = fileActions ++ [ opened file.path ]
+                    , above =
+                        (if List.length part.hunks > 1 then
+                            [ Html.div [ class "wb-changes-hunks" ] (List.map (\h -> hunkRow file.path h hunkActions) part.hunks) ]
+
+                         else
+                            []
+                        )
+                            ++ unheld part.texts
+                    , diffs =
+                        case part.texts of
+                            Shown shown ->
+                                [ { header = "", before = shown.before, after = shown.after } ]
+
+                            _ ->
+                                []
+                    , below = []
+                    }
+
+                conflicted =
+                    List.filterMap
+                        (\file ->
+                            case file.sides of
+                                Unresolved ->
+                                    Just
+                                        { path = file.path
+                                        , letter = Review.ConflictedFile
+                                        , added = 0
+                                        , removed = 0
+                                        , actions = [ opened file.path ]
+                                        , above = [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "A merge conflict: open the file, settle its markers, then stage it." ] ]
+                                        , diffs = []
+                                        , below = []
+                                        }
+
+                                _ ->
+                                    Nothing
+                        )
+                        read.files
+
+                inIndex =
+                    List.map (\( file, part ) -> sheeted InIndex file part) (staged read.files)
+
+                inTree =
+                    List.filterMap
+                        (\file ->
+                            case file.sides of
+                                UnstagedOnly part ->
+                                    Just (sheeted InTree file part)
+
+                                Both _ part ->
+                                    Just (sheeted InTree file part)
+
+                                StagedOnly _ ->
+                                    Nothing
+
+                                Unresolved ->
+                                    Nothing
+                        )
+                        read.files
+
+                groups =
+                    List.filter (\group -> not (List.isEmpty group.files))
+                        [ { heading = "Conflicts", files = conflicted }
+                        , { heading = "Staged for the next commit", files = inIndex }
+                        , { heading = "Not staged", files = inTree }
+                        ]
+
+                working =
+                    case changes.outcome of
+                        Working _ ->
+                            [ attribute "data-working" "" ]
+
+                        _ ->
+                            []
+
+                commitLabel =
+                    case List.length inIndex of
+                        0 ->
+                            "Commit"
+
+                        1 ->
+                            "Commit 1 file"
+
+                        many ->
+                            "Commit " ++ String.fromInt many ++ " files"
+
+                committing =
+                    Html.div ([ class "wb-changes-commit", id "changes-commit" ] ++ working)
+                        ([ Html.node "cds-text-input"
+                            [ class "wb-changes-message"
+                            , attribute "size" "sm"
+                            , attribute "label" "Commit message"
+                            , attribute "hide-label" ""
+                            , attribute "placeholder"
+                                (if List.isEmpty inIndex then
+                                    "Stage a file or a hunk, then say what the commit does"
+
+                                 else
+                                    "What does this commit do? (⌘↵ commits on " ++ read.branch ++ ")"
+                                )
+                            , property "value" (Encode.string changes.message)
+                            , Html.Events.on "input" (Decode.map (handlers.send << Typed) (Decode.at [ "target", "value" ] Decode.string))
+                            , Html.Events.on "keydown"
+                                (Decode.map3 (\key meta control -> ( key, meta, control )) (Decode.field "key" Decode.string) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool)
+                                    |> Decode.andThen
+                                        (\pressed ->
+                                            case pressed of
+                                                ( "Enter", True, _ ) ->
+                                                    Decode.succeed (handlers.send (Asked (Commit changes.message)))
+
+                                                ( "Enter", _, True ) ->
+                                                    Decode.succeed (handlers.send (Asked (Commit changes.message)))
+
+                                                _ ->
+                                                    Decode.fail "not ⌘↵"
+                                        )
+                                )
+                            ]
+                            []
+                         , Html.node "cds-button"
+                            ([ attribute "kind" "primary", attribute "size" "sm", class "wb-changes-commit-button", id "changes-commit-button", Html.Events.onClick (handlers.send (Asked (Commit changes.message))) ]
+                                ++ (if List.isEmpty inIndex || String.isEmpty (String.trim changes.message) then
+                                        [ attribute "disabled" "" ]
+
+                                    else
+                                        []
+                                   )
+                            )
+                            [ Html.text commitLabel ]
+                         ]
+                            ++ (case changes.outcome of
+                                    Refused text ->
+                                        [ Html.p [ class "wb-changes-said cds--type-body-compact-01 tone-danger", attribute "role" "alert" ] [ Html.text text ] ]
+
+                                    Committed done ->
+                                        [ Html.p [ class "wb-changes-said cds--type-body-compact-01", attribute "data-committed" done.hash ] [ Html.text ("Committed " ++ done.hash ++ " on " ++ read.branch ++ ": " ++ done.subject) ] ]
+
+                                    Working _ ->
+                                        []
+
+                                    Quiet ->
+                                        []
+                               )
+                        )
+
+                confirm =
+                    Maybe.withDefault []
+                        (Maybe.map
+                            (\discarding ->
+                                let
+                                    ( heading, text ) =
+                                        case discarding of
+                                            OneHunk path h ->
+                                                ( "Discard this hunk of " ++ path ++ "?", "The lines of " ++ h.header ++ " go back to how they were. A copy of the file as it is now goes to .teaide/trash." )
+
+                                            WholeFile path ->
+                                                ( "Discard your changes to " ++ path ++ "?", "The file goes back to how it was at its last commit (a new file is removed). A copy of it as it is now goes to .teaide/trash." )
+                                in
+                                [ Html.node "cds-modal"
+                                    [ id "changes-discard", class "modal", attribute "open" "", attribute "size" "sm", attribute "danger" "", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( handlers.send Cancelled, True )) ]
+                                    [ Html.node "cds-modal-header"
+                                        []
+                                        [ Html.node "cds-modal-close-button" [] []
+                                        , Html.node "cds-modal-label" [] [ Html.text "Your changes" ]
+                                        , Html.node "cds-modal-heading" [] [ Html.text heading ]
+                                        ]
+                                    , Html.node "cds-modal-body" [] [ Html.p [ class "cds--type-body-01" ] [ Html.text text ] ]
+                                    , Html.node "cds-modal-footer"
+                                        []
+                                        [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (handlers.send Cancelled) ] [ Html.text "Cancel" ]
+                                        , Html.node "cds-modal-footer-button" [ attribute "kind" "danger", id "changes-discard-confirm", Html.Events.onClick (handlers.send Confirmed) ] [ Html.text "Discard" ]
+                                        ]
+                                    ]
+                                ]
+                            )
+                            changes.confirming
+                        )
+            in
+            Html.div [ class "wb-changes" ]
+                (Review.sheet
+                    { id = "changes"
+                    , arrange = handlers.arrange
+                    , act = handlers.act
+                    , presentation = handlers.presentation
+                    , lead = [ committing ]
+                    , decision = []
+                    , files = Review.Grouped groups
+                    }
+                    :: confirm
+                )
+    in
     case changes.tree of
         Unread ->
             Html.div [ class "wb-canvas-empty", attribute "data-changes-empty" "reading" ]
@@ -355,279 +627,9 @@ view handlers changes =
                     ]
 
             else
-                tree handlers changes read
+                tree read
 
 
-tree : { send : Event -> msg, arrange : Change -> msg, act : Act -> msg, presentation : String } -> Changes -> { branch : String, files : List File } -> Html msg
-tree handlers changes read =
-    let
-        icon glyph label action =
-            Html.node "cds-icon-button"
-                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-changes-action", attribute "data-action" label, Html.Events.onClick (handlers.send (Asked action)) ]
-                [ Widget.icon glyph [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
-
-        opened path =
-            Html.node "cds-icon-button"
-                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-review-open", Html.Events.onClick (handlers.act (OpenRef (FileRef path))) ]
-                [ Widget.icon "launch" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Open the file" ] ]
-
-        letter status =
-            case status of
-                Modified ->
-                    Review.ModifiedFile
-
-                Added ->
-                    Review.AddedFile
-
-                Deleted ->
-                    Review.DeletedFile
-
-                Renamed ->
-                    Review.RenamedFile
-
-                Untracked ->
-                    Review.UntrackedFile
-
-                Conflicted ->
-                    Review.ConflictedFile
-
-        unheld texts =
-            case texts of
-                Shown _ ->
-                    []
-
-                Binary ->
-                    [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "A binary file: its change is not drawn." ] ]
-
-                Large ->
-                    [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "Too large to draw here; open the file to read it." ] ]
-
-                Omitted ->
-                    [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "One of many changed files: open it to read its change." ] ]
-
-        hunkRow path h actions =
-            Html.div [ class "wb-changes-hunk", attribute "data-hunk" (String.fromInt h.index) ]
-                ([ Html.span [ class "wb-changes-hunk-header cds--type-code-01" ] [ Html.text h.header ]
-                 , Html.span [ class "wb-review-stat cds--type-code-01" ]
-                    [ Html.span [ class "tone-good" ] [ Html.text ("+" ++ String.fromInt h.added) ]
-                    , Html.text " "
-                    , Html.span [ class "tone-danger" ] [ Html.text ("−" ++ String.fromInt h.removed) ]
-                    ]
-                 , Html.span [ class "wb-review-spacer" ] []
-                 ]
-                    ++ actions path h
-                )
-
-        sheeted side file part =
-            let
-                ( fileActions, hunkActions ) =
-                    case side of
-                        InIndex ->
-                            ( [ icon "subtract" "Unstage" (Unstage file.path) ], \path h -> [ icon "subtract" "Unstage this hunk" (UnstageHunk path h) ] )
-
-                        InTree ->
-                            ( [ icon "undo" "Discard…" (Discard file.path), icon "add" "Stage" (Stage file.path) ]
-                            , \path h -> [ icon "undo" "Discard this hunk…" (DiscardHunk path h), icon "add" "Stage this hunk" (StageHunk path h) ]
-                            )
-
-                totals =
-                    List.foldl (\h ( added, removed ) -> ( added + h.added, removed + h.removed )) ( 0, 0 ) part.hunks
-            in
-            { path = file.path
-            , letter = letter file.status
-            , added = Tuple.first totals
-            , removed = Tuple.second totals
-            , actions = fileActions ++ [ opened file.path ]
-            , above =
-                (if List.length part.hunks > 1 then
-                    [ Html.div [ class "wb-changes-hunks" ] (List.map (\h -> hunkRow file.path h hunkActions) part.hunks) ]
-
-                 else
-                    []
-                )
-                    ++ unheld part.texts
-            , diffs =
-                case part.texts of
-                    Shown shown ->
-                        [ { header = "", before = shown.before, after = shown.after } ]
-
-                    _ ->
-                        []
-            , below = []
-            }
-
-        conflicted =
-            List.filterMap
-                (\file ->
-                    case file.sides of
-                        Unresolved ->
-                            Just
-                                { path = file.path
-                                , letter = Review.ConflictedFile
-                                , added = 0
-                                , removed = 0
-                                , actions = [ opened file.path ]
-                                , above = [ Html.p [ class "wb-changes-note cds--type-body-compact-01" ] [ Html.text "A merge conflict: open the file, settle its markers, then stage it." ] ]
-                                , diffs = []
-                                , below = []
-                                }
-
-                        _ ->
-                            Nothing
-                )
-                read.files
-
-        inIndex =
-            List.map (\( file, part ) -> sheeted InIndex file part) (staged read.files)
-
-        inTree =
-            List.filterMap
-                (\file ->
-                    case file.sides of
-                        UnstagedOnly part ->
-                            Just (sheeted InTree file part)
-
-                        Both _ part ->
-                            Just (sheeted InTree file part)
-
-                        StagedOnly _ ->
-                            Nothing
-
-                        Unresolved ->
-                            Nothing
-                )
-                read.files
-
-        groups =
-            List.filter (\group -> not (List.isEmpty group.files))
-                [ { heading = "Conflicts", files = conflicted }
-                , { heading = "Staged for the next commit", files = inIndex }
-                , { heading = "Not staged", files = inTree }
-                ]
-
-        working =
-            case changes.outcome of
-                Working _ ->
-                    [ attribute "data-working" "" ]
-
-                _ ->
-                    []
-
-        commitLabel =
-            case List.length inIndex of
-                0 ->
-                    "Commit"
-
-                1 ->
-                    "Commit 1 file"
-
-                many ->
-                    "Commit " ++ String.fromInt many ++ " files"
-
-        committing =
-            Html.div ([ class "wb-changes-commit", id "changes-commit" ] ++ working)
-                ([ Html.node "cds-text-input"
-                    [ class "wb-changes-message"
-                    , attribute "size" "sm"
-                    , attribute "label" "Commit message"
-                    , attribute "hide-label" ""
-                    , attribute "placeholder"
-                        (if List.isEmpty inIndex then
-                            "Stage a file or a hunk, then say what the commit does"
-
-                         else
-                            "What does this commit do? (⌘↵ commits on " ++ read.branch ++ ")"
-                        )
-                    , property "value" (Encode.string changes.message)
-                    , Html.Events.on "input" (Decode.map (handlers.send << Typed) (Decode.at [ "target", "value" ] Decode.string))
-                    , Html.Events.on "keydown"
-                        (Decode.map3 (\key meta control -> ( key, meta, control )) (Decode.field "key" Decode.string) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool)
-                            |> Decode.andThen
-                                (\pressed ->
-                                    case pressed of
-                                        ( "Enter", True, _ ) ->
-                                            Decode.succeed (handlers.send (Asked (Commit changes.message)))
-
-                                        ( "Enter", _, True ) ->
-                                            Decode.succeed (handlers.send (Asked (Commit changes.message)))
-
-                                        _ ->
-                                            Decode.fail "not ⌘↵"
-                                )
-                        )
-                    ]
-                    []
-                 , Html.node "cds-button"
-                    ([ attribute "kind" "primary", attribute "size" "sm", class "wb-changes-commit-button", id "changes-commit-button", Html.Events.onClick (handlers.send (Asked (Commit changes.message))) ]
-                        ++ (if List.isEmpty inIndex || String.isEmpty (String.trim changes.message) then
-                                [ attribute "disabled" "" ]
-
-                            else
-                                []
-                           )
-                    )
-                    [ Html.text commitLabel ]
-                 ]
-                    ++ (case changes.outcome of
-                            Refused text ->
-                                [ Html.p [ class "wb-changes-said cds--type-body-compact-01 tone-danger", attribute "role" "alert" ] [ Html.text text ] ]
-
-                            Committed done ->
-                                [ Html.p [ class "wb-changes-said cds--type-body-compact-01", attribute "data-committed" done.hash ] [ Html.text ("Committed " ++ done.hash ++ " on " ++ read.branch ++ ": " ++ done.subject) ] ]
-
-                            Working _ ->
-                                []
-
-                            Quiet ->
-                                []
-                       )
-                )
-
-        confirm =
-            Maybe.withDefault []
-                (Maybe.map
-                    (\discarding ->
-                        let
-                            ( heading, text ) =
-                                case discarding of
-                                    OneHunk path h ->
-                                        ( "Discard this hunk of " ++ path ++ "?", "The lines of " ++ h.header ++ " go back to how they were. A copy of the file as it is now goes to .teaide/trash." )
-
-                                    WholeFile path ->
-                                        ( "Discard your changes to " ++ path ++ "?", "The file goes back to how it was at its last commit (a new file is removed). A copy of it as it is now goes to .teaide/trash." )
-                        in
-                        [ Html.node "cds-modal"
-                            [ id "changes-discard", class "modal", attribute "open" "", attribute "size" "sm", attribute "danger" "", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( handlers.send Cancelled, True )) ]
-                            [ Html.node "cds-modal-header"
-                                []
-                                [ Html.node "cds-modal-close-button" [] []
-                                , Html.node "cds-modal-label" [] [ Html.text "Your changes" ]
-                                , Html.node "cds-modal-heading" [] [ Html.text heading ]
-                                ]
-                            , Html.node "cds-modal-body" [] [ Html.p [ class "cds--type-body-01" ] [ Html.text text ] ]
-                            , Html.node "cds-modal-footer"
-                                []
-                                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (handlers.send Cancelled) ] [ Html.text "Cancel" ]
-                                , Html.node "cds-modal-footer-button" [ attribute "kind" "danger", id "changes-discard-confirm", Html.Events.onClick (handlers.send Confirmed) ] [ Html.text "Discard" ]
-                                ]
-                            ]
-                        ]
-                    )
-                    changes.confirming
-                )
-    in
-    Html.div [ class "wb-changes" ]
-        (Review.sheet
-            { id = "changes"
-            , arrange = handlers.arrange
-            , act = handlers.act
-            , presentation = handlers.presentation
-            , lead = [ committing ]
-            , decision = []
-            , files = Review.Grouped groups
-            }
-            :: confirm
-        )
 
 
 {-| Which side of a file a sheet draws: the index (staged) or the working tree (not staged).

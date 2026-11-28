@@ -259,3 +259,14 @@
 cds-header-menu:has(> .wb-menu-heading) { --wb-menu-inline: 18rem; }
 cds-header-menu > .wb-menu-heading { display: block; box-sizing: border-box; min-inline-size: var(--wb-menu-inline); max-inline-size: 22rem; padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-02); background: var(--cds-layer-01); color: var(--cds-text-secondary); list-style: none; overflow-wrap: anywhere; }
 cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size: var(--wb-menu-inline); }
+
+/* The workspace preset switcher (Presets.elm), the same small menu button in every preset: beside TeaIDE's name in a
+   header, at the start of a status line, on the Live tiles bar. The key map's search, and a which-key panel that scrolls. */
+.wb-header > .wb-presets { flex: none; align-self: stretch; }
+.wb-header > .wb-presets::part(button) { block-size: 100%; }
+.wb-status .wb-presets { flex: none; margin-inline-end: var(--cds-spacing-03); }
+.st-top .wb-presets { flex: none; }
+.wb-keymap-search { flex: 1 1 auto; min-inline-size: 0; }
+.wb-which-key { max-block-size: calc(100% - 2 * var(--cds-spacing-05)); overflow-y: auto; overscroll-behavior: contain; }
+.wb-presets { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); --cds-icon-primary: var(--cds-icon-secondary); }
+.wb-view > .wb-hints, .wb-tiles-empty { justify-content: safe center; }

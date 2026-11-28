@@ -39,6 +39,7 @@ import Pin
 import Placement
 import Prompt
 import Portal exposing (Edits(..), File(..), Portal)
+import Presets
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
 import Review
@@ -212,7 +213,7 @@ type Overlay
     | Halting Halt
     | Rewinding { goal : String, text : String }
     | Phones Devices.Offer
-    | Mapping
+    | Mapping String
 
 
 {-| How the shell lays itself out: the workbench of a computer, or the Mobile arrangement of a phone or a tablet (a touch screen, or a window narrower than Carbon's md breakpoint).
@@ -520,6 +521,8 @@ type Msg
     | ForkedAt String
     | FromThreads Threads.Event
     | FromChanges Changes.Event
+    | PresetPicked Presets.Preset
+    | KeysSought String
     | BroughtIn String
     | RenameDrafted String
     | Renamed
@@ -2366,6 +2369,51 @@ update msg model =
             , Maybe.withDefault Cmd.none (Maybe.map (\found -> send (ToolCall { call = "changes:" ++ String.fromInt model.calls, integration = "git", tool = found.tool, arguments = found.arguments })) call)
             )
 
+        PresetPicked preset ->
+            let
+                into layout =
+                    case model.workspace of
+                        Packed "classic-ide" ->
+                            acted (Widget.SwitchLayout layout) model
+
+                        _ ->
+                            let
+                                ( picked, picking ) =
+                                    rearranged "" [ Arrange.Picked "layout" layout ] model
+                            in
+                            Tuple.mapSecond (\switching -> Cmd.batch [ picking, switching ]) (perform (Workspaces (Packed "classic-ide")) picked)
+
+                ( moved, commands ) =
+                    case preset of
+                        Presets.AgentFirst ->
+                            into "Agents"
+
+                        Presets.ClassicIde ->
+                            into "Code"
+
+                        Presets.TilingWm ->
+                            perform (Workspaces (Packed "tiled")) model
+
+                        Presets.LiveTiles ->
+                            perform (Workspaces (Packed "tiles")) model
+
+                back =
+                    case preset of
+                        Presets.TilingWm ->
+                            "the switcher at the start of the status line"
+
+                        Presets.LiveTiles ->
+                            "the switcher on the Start bar"
+
+                        _ ->
+                            "the switcher beside TeaIDE's name"
+            in
+            if preset == presetOf model then
+                ( model, Cmd.none )
+
+            else
+                ( notice News ("TeaIDE is " ++ Presets.named preset ++ " now; " ++ back ++ " goes back to " ++ Presets.named (presetOf model) ++ ".") moved, commands )
+
         BroughtIn branch ->
             ( { model | incoming = Incoming.bringing branch model.incoming, calls = model.calls + 1 }
             , send (ToolCall { call = "bring:" ++ String.fromInt model.calls, integration = "git", tool = "git_merge", arguments = Encode.object [ ( "branch", Encode.string branch ) ] })
@@ -2956,11 +3004,19 @@ update msg model =
 
         Pressing ShowKeys ->
             case model.overlay of
-                Mapping ->
+                Mapping _ ->
                     ( { model | overlay = Bare }, Cmd.none )
 
                 _ ->
-                    ( { model | overlay = Mapping }, Cmd.none )
+                    ( { model | overlay = Mapping "", focusing = Just { id = "keymap-search", frames = 6 } }, Cmd.none )
+
+        KeysSought query ->
+            case model.overlay of
+                Mapping _ ->
+                    ( { model | overlay = Mapping query }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
 
         Pressing (Bound bound) ->
             update bound model
@@ -5329,16 +5385,6 @@ packView model name toasting =
                                 , quieted = Quieted
                                 , tiles = FromTiles
                                 , start = FromStart
-                                , workspaces =
-                                    List.filterMap
-                                        (\( title, workspace ) ->
-                                            if workspace == model.workspace then
-                                                Nothing
-
-                                            else
-                                                Just ( title, Pressing (Invoke (Workspaces workspace)) )
-                                        )
-                                        [ ( "Classic IDE", Packed "classic-ide" ), ( "Tiling WM", Packed "tiled" ), ( "Live tiles", Packed "tiles" ), ( "Built-in screens", Builtin ) ]
                                 }
                                 { editors = editing.area
                                 , opened = List.length (Code.documentKeys model.code)
@@ -5391,6 +5437,7 @@ packView model name toasting =
                                         Nothing ->
                                             Html.text ""
                                 , back = Maybe.map (\spot -> { label = "Back to " ++ spot.layout, run = Pressing Back }) (List.head model.trail)
+                                , presets = \place -> Presets.view { current = presetOf model, pick = PresetPicked, place = place }
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
                                     Maybe.map2
@@ -5560,33 +5607,23 @@ searching model =
 
 sources : Model -> List String
 sources model =
-    [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
-        ++ diffSources model
-        ++ List.map Conversation.source (Maybe.withDefault [] (Maybe.map List.singleton (talking model)))
-        ++ (case ( model.panel, model.arrangement, model.mobile.screen ) of
-                ( ThreadsShown, _, _ ) ->
-                    [ Threads.source model.threads ]
-
-                ( _, Pocket, Mobile.Threads ) ->
-                    [ Threads.source model.threads ]
-
-                _ ->
-                    []
-           )
-        ++ (case model.workspace of
-                Builtin ->
-                    []
-
-                Packed _ ->
-                    [ Threads.source model.threads ]
-           )
-
-
-diffSources : Model -> List String
-diffSources model =
     let
         branches =
-            goalBranches model.board
+            List.filter (\branch -> not (String.isEmpty branch))
+                (List.filterMap
+                    (\goal ->
+                        case goal.course of
+                            Board.Launched launched ->
+                                Just launched.branch
+
+                            Board.Ended ended _ ->
+                                Just ended.branch
+
+                            Board.Written ->
+                                Nothing
+                    )
+                    model.board.goals
+                )
 
         incoming =
             case branches of
@@ -5611,31 +5648,52 @@ diffSources model =
 
                 Nothing ->
                     []
+
+        diffing =
+            case model.workspace of
+                Packed _ ->
+                    incoming ++ shown
+
+                Builtin ->
+                    []
     in
+    [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
+        ++ diffing
+        ++ List.map Conversation.source (Maybe.withDefault [] (Maybe.map List.singleton (talking model)))
+        ++ (case ( model.panel, model.arrangement, model.mobile.screen ) of
+                ( ThreadsShown, _, _ ) ->
+                    [ Threads.source model.threads ]
+
+                ( _, Pocket, Mobile.Threads ) ->
+                    [ Threads.source model.threads ]
+
+                _ ->
+                    []
+           )
+        ++ (case model.workspace of
+                Builtin ->
+                    []
+
+                Packed _ ->
+                    [ Threads.source model.threads ]
+           )
+
+
+presetOf : Model -> Presets.Preset
+presetOf model =
     case model.workspace of
-        Packed _ ->
-            incoming ++ shown
+        Packed "tiled" ->
+            Presets.TilingWm
 
-        Builtin ->
-            []
+        Packed "tiles" ->
+            Presets.LiveTiles
 
+        _ ->
+            if List.member (layoutName model) [ "Agents", "Diff" ] then
+                Presets.AgentFirst
 
-goalBranches : Board -> List String
-goalBranches board =
-    List.filterMap
-        (\goal ->
-            case goal.course of
-                Board.Launched launched ->
-                    Just launched.branch
-
-                Board.Ended ended _ ->
-                    Just ended.branch
-
-                Board.Written ->
-                    Nothing
-        )
-        board.goals
-        |> List.filter (\branch -> not (String.isEmpty branch))
+            else
+                Presets.ClassicIde
 
 
 diffShown : Model -> Maybe String
@@ -7132,10 +7190,10 @@ hotkey overlay bound =
                     ( Bare, "/", ( Command, _ ) ) ->
                         unhandled ShowKeys
 
-                    ( Mapping, "/", ( Command, _ ) ) ->
+                    ( Mapping _, "/", ( Command, _ ) ) ->
                         Decode.succeed ShowKeys
 
-                    ( Mapping, "escape", ( Plain, _ ) ) ->
+                    ( Mapping _, "escape", ( Plain, _ ) ) ->
                         Decode.succeed Leave
 
                     ( Bare, "[", ( Command, Unshifted ) ) ->
@@ -7815,7 +7873,7 @@ workbench model =
                     Phones offer ->
                         [ Devices.view { close = Pressing Leave, pair = Pair, revoke = Revoke, test = TestPush, back = OpenPhones } offer model.devices ]
 
-                    Mapping ->
+                    Mapping query ->
                         [ let
                             keyMap =
                                 let
@@ -7833,13 +7891,20 @@ workbench model =
                                     row ( title, keys ) =
                                         Html.div [ class "wb-keymap-row" ] [ Html.span [ class "cds--type-body-compact-01 wb-keymap-title" ] [ Html.text title ], chip keys ]
 
-                                    group name rows =
-                                        if List.isEmpty rows then
-                                            Html.text ""
+                                    sought =
+                                        String.words (String.toLower query)
 
-                                        else
-                                            Html.section [ class "wb-keymap-group", attribute "data-keymap-group" name ]
-                                                (Html.h3 [ class "cds--type-label-01 wb-keymap-label" ] [ Html.text name ] :: List.map row rows)
+                                    matching name ( title, keys ) =
+                                        List.all (\word -> String.contains word (String.toLower (name ++ " " ++ title ++ " " ++ keys))) sought
+
+                                    group name all =
+                                        case List.filter (matching name) all of
+                                            [] ->
+                                                Html.text ""
+
+                                            rows ->
+                                                Html.section [ class "wb-keymap-group", attribute "data-keymap-group" name ]
+                                                    (Html.h3 [ class "cds--type-label-01 wb-keymap-label" ] [ Html.text name ] :: List.map row rows)
                                 in
                                 Html.div [ class "wb-keymap-scrim", Html.Events.onClick (Pressing Leave) ]
                                     [ Html.div
@@ -7851,7 +7916,17 @@ workbench model =
                                         ]
                                         [ Html.div [ class "wb-keymap-head" ]
                                             [ Html.h2 [ class "cds--type-heading-compact-01" ] [ Html.text "Keyboard" ]
-                                            , Html.span [ class "cds--type-label-01 wb-keymap-hint" ] [ Html.text "Every key the layout offers, then the shell's own" ]
+                                            , Html.node "cds-text-input"
+                                                [ id "keymap-search"
+                                                , class "wb-keymap-search"
+                                                , attribute "size" "sm"
+                                                , attribute "label" "Find a key"
+                                                , attribute "hide-label" ""
+                                                , attribute "placeholder" "Find a key or what it does"
+                                                , property "value" (Encode.string query)
+                                                , Html.Events.on "input" (Decode.map KeysSought (Decode.at [ "target", "value" ] Decode.string))
+                                                ]
+                                                []
                                             , Html.node "cds-icon-button" [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-keymap-close", Html.Events.onClick (Pressing Leave) ]
                                                 [ Widget.icon "close" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Close (Esc)" ] ]
                                             ]

@@ -10,7 +10,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start } from "./harness.mjs";
+import { start, widgetSource } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -48,7 +48,7 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 mkdirSync(join(project, "widgets"));
 const widgets =
   process.env.PACK_WIDGETS === "all" ? readdirSync(join(root, "demo/widgets")).filter((file) => file.endsWith(".elm")) : ["24-Search.elm", "26-SourceControl.elm", "29-Problems.elm"];
-for (const file of widgets) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of widgets) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 const logged = (kind) => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter((line) => line.includes(`"kind":"${kind}"`));

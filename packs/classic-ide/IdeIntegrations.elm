@@ -1,4 +1,4 @@
-module Integrations exposing (main)
+module IdeIntegrations exposing (main)
 
 import Integration
 import Json.Decode as Decode

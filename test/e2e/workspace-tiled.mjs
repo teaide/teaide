@@ -11,7 +11,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start } from "./harness.mjs";
+import { start, widgetSource } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync, rmdirSync, symlinkSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -49,7 +49,7 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 mkdirSync(join(project, "widgets"));
 const widgets =
   process.env.PACK_WIDGETS === "all" ? readdirSync(join(root, "demo/widgets")).filter((file) => file.endsWith(".elm")) : ["24-Search.elm", "26-SourceControl.elm", "29-Problems.elm"];
-for (const file of widgets) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of widgets) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 const logPath = join(project, ".teaide/log/events.jsonl");
@@ -479,9 +479,9 @@ await page.locator('[data-status="tiling"] cds-menu-item[label="Reset Tiles"]').
 check("after Reset the saved code's tiling shows: the same tiles of workspace 1", await settled((expected) => [...document.querySelectorAll(".wb-tiles .wb-tile")].map((tile) => tile.dataset.tile).filter((key) => key.startsWith("view:")).join(",") === expected, savedBefore.filter((key) => key.startsWith("view:")).join(","), 30000), `${savedBefore.join(",")} → ${(await state()).tiles.join(",")}`);
 
 // switching workspaces: the layout menu offers the Classic IDE pack and back
-await page.locator('[data-status="tiling"]').click();
-await page.locator('[data-status="tiling"] cds-menu-item[label="Workspace: Classic IDE"]').click();
-check("the layout menu switches to the Classic IDE pack, on its first layout (Agents) since none of its layouts was picked", await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector("#canvas") && !document.querySelector(".wb-tiles"), null, 30000));
+await page.locator("#presets").click();
+await page.locator('#presets [data-preset-item="Agents"]').click();
+check("the workspace switcher at the start of the status line switches to the Classic IDE pack, on Agents", await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector("#canvas") && !document.querySelector(".wb-tiles"), null, 30000));
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill(">Switch workspace: Tiling WM");

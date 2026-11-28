@@ -144,6 +144,13 @@ let of_wire json =
             Result.map
               (fun actions -> { item; actions })
               (listed "a menu's items" (function `List [ _; run ] -> action run | other -> misshaped "a menu item" other) (member "items" menu)))
+    | `List [ `String "Sections"; menu ] ->
+        Result.bind (text "a menu's id" (member "id" menu)) (fun item ->
+            Result.map
+              (fun sections -> { item; actions = List.concat sections })
+              (listed "a menu's sections"
+                 (fun section -> listed "a section's items" (function `List [ _; run ] -> action run | other -> misshaped "a menu item" other) (member "items" section))
+                 (member "sections" menu)))
     | `List [ `String "Modes"; layouts ] ->
         Result.map (fun layouts -> { item = "Modes"; actions = List.map (fun layout -> Switch layout) layouts }) (listed "the modes" (text "a mode's layout") layouts)
     | `List [ `String "Summon"; summoned ] ->

@@ -441,7 +441,16 @@ settle body board =
                     , resolution = Open
                     }
             in
-            { board | conflicts = Dict.insert (diffIdToString conflicted.diff) conflict board.conflicts, order = board.order ++ [ Clash conflict ] }
+            { board
+                | conflicts = Dict.insert (diffIdToString conflicted.diff) conflict board.conflicts
+                , order =
+                    case Dict.get (diffIdToString conflicted.diff) board.conflicts of
+                        Just _ ->
+                            board.order
+
+                        Nothing ->
+                            board.order ++ [ Clash conflict ]
+            }
 
         LayerProposed proposed ->
             let

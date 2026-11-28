@@ -1,6 +1,7 @@
 module Bus exposing
     ( Agent
     , Answer
+    , Branch
     , Budget
     , Built(..)
     , Shape(..)
@@ -19,6 +20,7 @@ module Bus exposing
     , Verdict(..)
     , Waiting(..)
     , agents
+    , branches
     , budget
     , decisions
     , goals
@@ -412,6 +414,28 @@ widgets =
                     (Decode.field "built" Decode.string)
                 )
                 (Decode.map (\root -> if root == "screen" then Screen else Card) (Decode.field "shape" Decode.string))
+            )
+        )
+        []
+
+
+{-| What one of the agents' branches is: the goal it belongs to and the goal's words, and for an agent's own branch the agent, its title and its worktree (the goal's branch has "" for the agent).
+-}
+type alias Branch =
+    { branch : String, goal : String, title : String, agent : String, agentTitle : String, worktree : String }
+
+
+branches : Source (List Branch)
+branches =
+    Source "branches"
+        (Decode.list
+            (Decode.map6 Branch
+                (Decode.field "branch" Decode.string)
+                (Decode.field "goal" Decode.string)
+                (Decode.field "title" Decode.string)
+                (Decode.field "agent" Decode.string)
+                (Decode.field "agentTitle" Decode.string)
+                (Decode.field "worktree" Decode.string)
             )
         )
         []

@@ -195,6 +195,19 @@ const toSection = async (page, value) => {
   await page.locator(`#diff-section-${value}`).click();
   return settled(page, (value) => document.querySelector("#canvas .wb-diffing")?.dataset.section === value, value);
 };
+const measured = async (url, value, label) => {
+  for (const [width, height] of [[1440, 900], [2000, 1090]]) {
+    const sized = await opened(url, { width, height });
+    await settled(sized, () => document.querySelector(".wb")?.dataset.layout !== undefined, null, 60000);
+    await toDiff(sized);
+    await toSection(sized, value);
+    await settled(sized, () => !!document.querySelector("#canvas .wb-review-file x-diff .cm-content"), null, 30000);
+    await sized.waitForTimeout(300);
+    await geometry(sized, "#canvas", `${label} at ${width} × ${height}`);
+    await shot(sized, `${label.replace(/[^a-z]+/gi, "-").toLowerCase()}-${width}-g100`);
+    await sized.context().close();
+  }
+};
 const badgeMatches = async (page, label) => {
   const counted = await badge(page);
   const shown = await section(page);
@@ -253,6 +266,7 @@ await page.locator('#canvas .wb-changes [data-review="files"]').focus();
 await page.keyboard.press("F7");
 check("plain: F7 steps to the next change of Your changes", await settled(page, () => /Change 2 of/.test(document.querySelector('#canvas .wb-changes [data-review="position"]')?.textContent ?? "")), await page.evaluate(() => document.querySelector('#canvas .wb-changes [data-review="position"]')?.textContent));
 await shot(page, "plain-your-changes-1440-g100");
+await measured(url, "changes", "plain: Your changes");
 
 // Staging one hunk puts the file under both headings; unstaging it takes it back
 await page.locator('#canvas .wb-review-file[data-file="lib/prelude.ml"] .wb-changes-hunk').first().locator('[data-action="Stage this hunk"]').click();
@@ -292,6 +306,7 @@ await toSection(page, "review");
 await badgeMatches(page, "plain, one change staged");
 check("plain: Waiting for your review shows the agent's change with Accept and Ask for changes", await settled(page, () => !!document.querySelector('#canvas x-review x-diff') && !!document.querySelector('#canvas [data-ruling^="Accept"]') && !!document.querySelector('#canvas [data-ruling="Ask for changes"]'), null, 30000));
 await shot(page, "plain-waiting-change-1440-g100");
+await measured(url, "review", "plain: Waiting for your review");
 await page.locator('#canvas [data-ruling^="Accept"]').click();
 check(
   "plain: once accepted and merged into the goal's branch, the goal waits to come into ir2, still counted once",
@@ -373,13 +388,143 @@ await page.locator('.wb-pane[data-pane="bottom"] cds-tab[data-view="terminal"]')
 const terminalShown = await settled(page, () => !!document.querySelector('.wb-view[data-view="terminal"] .xterm-screen'), null, 30000);
 await shot(page, "plain-bottom-1440-g100");
 check("plain: the Terminal tab runs a shell", terminalShown, await page.evaluate(() => document.querySelector('.wb-pane[data-pane="bottom"]')?.innerHTML.slice(0, 400) ?? "no bottom pane"));
+if ((await page.evaluate(() => document.querySelector(".wb")?.dataset.code)) === "shown") await page.locator('[data-summon="code"]').click();
+await settled(page, () => document.querySelector(".wb")?.dataset.code === "hidden");
 await page.locator('.wb-view[data-view="terminal"] .xterm-screen').first().click();
-await page.keyboard.type("echo plain-repo-marker");
+await page.waitForTimeout(300);
+await page.keyboard.type("echo plain-repo-marker", { delay: 20 });
 await page.keyboard.press("Enter");
 check("plain: a command typed in it answers", await settled(page, () => [...document.querySelectorAll('.wb-view[data-view="terminal"] .xterm-rows > div')].some((row) => row.textContent.trim() === "plain-repo-marker"), null, 20000));
 await shot(page, "plain-terminal-1440-g100");
+await page.evaluate(() => document.activeElement?.blur());
+await page.keyboard.press(`${mod}+j`);
+await settled(page, () => document.querySelector(".wb")?.dataset.bottom === "hidden");
 
+// D33: the same small workspace switcher in every preset; switching is the person's pick in it, and says the way back
+const preset = (page) => page.evaluate(() => ({ name: document.querySelector("#presets")?.dataset.preset ?? "", place: document.querySelector("#presets")?.dataset.place ?? "", shown: !!document.querySelector("#presets")?.checkVisibility() }));
+const pickPreset = async (page, name) => {
+  await page.locator("#presets").click();
+  await page.locator(`#presets [data-preset-item="${name}"]`).click();
+};
+await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents");
+let seen = await preset(page);
+check("D33: Agents shows the workspace switcher beside TeaIDE's name, naming Agents", seen.shown && seen.name === "Agents" && seen.place === "header", JSON.stringify(seen));
+check("D33: the Layouts menu holds layouts only, no workspace preset to land on by mistake", await page.evaluate(() => ![...document.querySelectorAll("#layout-menu cds-header-menu-item")].some((item) => /Workspace/.test(item.textContent))));
+await page.locator('#modes cds-content-switcher-item[data-mode="Diff"]').click();
+await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff");
+seen = await preset(page);
+check("D33: Diff shows the same switcher", seen.shown && seen.name === "Agents" && seen.place === "header", JSON.stringify(seen));
+await pickPreset(page, "Classic IDE");
+check("D33: picking Classic IDE goes to its Code layout, the switcher naming it", await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Code" && document.querySelector("#presets")?.dataset.preset === "Classic IDE", null, 30000), JSON.stringify(await preset(page)));
+check("D33: the switch says itself and the way back", await settled(page, () => /TeaIDE is Classic IDE now; the switcher beside TeaIDE's name goes back to Agents/.test(document.body.innerText), null, 10000));
+await shot(page, "plain-preset-classic-1440-g100");
+await pickPreset(page, "Tiling WM");
+check(
+  "D33: Tiling WM shows the same switcher at the start of its status line",
+  await settled(page, () => !!document.querySelector(".wb-tiles") && document.querySelector("#presets")?.dataset.preset === "Tiling WM" && document.querySelector("#presets")?.dataset.place === "status" && document.querySelector("#presets")?.checkVisibility(), null, 60000),
+  JSON.stringify(await preset(page)),
+);
+await shot(page, "plain-preset-tiled-1440-g100");
+await pickPreset(page, "Live tiles");
+check(
+  "D33: Live tiles shows the same switcher on its Start bar",
+  await settled(page, () => !!document.querySelector(".st-startbar #presets") && document.querySelector("#presets")?.dataset.preset === "Live tiles" && document.querySelector("#presets")?.checkVisibility(), null, 60000),
+  JSON.stringify(await preset(page)),
+);
+await shot(page, "plain-preset-tiles-1440-g100");
+await pickPreset(page, "Agents");
+check("D33: and back to Agents from Live tiles in one pick", await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector("#canvas") && document.querySelector("#presets")?.dataset.preset === "Agents", null, 60000), JSON.stringify(await preset(page)));
+
+// D33: the key map scrolls, finds and closes on Esc
+await page.setViewportSize({ width: 1440, height: 520 });
+await page.evaluate(() => document.activeElement?.blur());
+await page.keyboard.press(`${mod}+/`);
+check("D33: ⌘/ opens the key map with its search focused", await settled(page, () => !!document.querySelector("#keymap") && document.activeElement?.closest?.("#keymap-search") !== null && !!document.querySelector("#keymap-search"), null, 10000));
+const scrolled = await page.evaluate(() => {
+  const sheet = document.querySelector("#keymap");
+  const before = sheet.scrollTop;
+  sheet.scrollTop = sheet.scrollHeight;
+  return { tall: sheet.scrollHeight > sheet.clientHeight, moved: sheet.scrollTop > before, fits: sheet.getBoundingClientRect().bottom <= window.innerHeight };
+});
+check("D33: on a short window the key map stays in the window and scrolls", scrolled.tall && scrolled.moved && scrolled.fits, JSON.stringify(scrolled));
+await page.keyboard.type("diff");
+check(
+  "D33: typing in its search keeps only the keys whose words match",
+  await settled(page, () => {
+    const rows = [...document.querySelectorAll("#keymap .wb-keymap-row")];
+    return rows.length > 0 && rows.every((row) => /diff/i.test(`${row.closest("[data-keymap-group]")?.dataset.keymapGroup ?? ""} ${row.textContent}`));
+  }, null, 5000),
+  await page.evaluate(() => [...document.querySelectorAll("#keymap .wb-keymap-row")].map((row) => row.textContent).join(" | ")),
+);
+await shot(page, "plain-keymap-search-1440x520-g100");
+await page.keyboard.press("Escape");
+check("D33: Esc closes it, even from its search", await settled(page, () => !document.querySelector("#keymap"), null, 5000));
+await page.setViewportSize({ width: 1440, height: 900 });
 child.kill("SIGTERM");
+
+// Taxonomy (TypeScript): the person's edit in Your changes through typescript-language-server, Source control from the
+// pack with no widgets/, and the badge against the list while the recorded goal stages its change
+const source = join(root, "demo/projects/taxonomy");
+if (existsSync(join(source, "package.json"))) {
+  const modules = join(tmpdir(), "teaide-taxonomy-modules");
+  if (!existsSync(join(modules, "node_modules/typescript/package.json"))) {
+    mkdirSync(modules, { recursive: true });
+    execFileSync("cp", [join(source, "package.json"), join(modules, "package.json")]);
+    execFileSync("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", "--legacy-peer-deps"], { cwd: modules, stdio: "ignore" });
+  }
+  const taxonomy = mkdtempSync(join(tmpdir(), "teaide-plain-taxonomy-"));
+  rmdirSync(taxonomy);
+  execFileSync("git", ["clone", "-q", source, taxonomy]);
+  symlinkSync(join(modules, "node_modules"), join(taxonomy, "node_modules"));
+  writeFileSync(join(taxonomy, ".git/info/exclude"), "node_modules\n", { flag: "a" });
+  mkdirSync(join(taxonomy, ".teaide"));
+  writeFileSync(join(taxonomy, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
+  const tax = core(taxonomy, { TEAIDE_DEMO_WORLD: "taxonomy" });
+  const taxUrl = await address(tax);
+  const tpage = await opened(taxUrl);
+  check("taxonomy: it opens on Agents with no widgets/ folder", (await settled(tpage, () => document.querySelector(".wb")?.dataset.layout === "Agents", null, 120000)) && !existsSync(join(taxonomy, "widgets")));
+  const route = join(taxonomy, "app/api/posts/route.ts");
+  writeFileSync(route, readFileSync(route, "utf8").replace("return new Response(JSON.stringify(posts))", "const listed = JSON.stringify(posts)\n    return new Response(listed)"));
+  await toDiff(tpage);
+  await toSection(tpage, "changes");
+  const mine = () => tpage.evaluate(() => [...document.querySelectorAll("#canvas .wb-changes .wb-review-file")].map((file) => file.dataset.file));
+  check("taxonomy: the person's edit is in Your changes", await settled(tpage, () => [...document.querySelectorAll("#canvas .wb-changes .wb-review-file")].some((file) => file.dataset.file === "app/api/posts/route.ts"), null, 60000), JSON.stringify(await mine()));
+  let typed = null;
+  for (let tries = 0; tries < 12 && !typed; tries++) {
+    const at = await wordAt(tpage, '#canvas .wb-review-file[data-file="app/api/posts/route.ts"] x-diff .cm-content', "stringify");
+    if (at === null) break;
+    await tpage.mouse.move(at.x, at.y);
+    typed = await settled(tpage, () => [...document.querySelectorAll(".cm-tooltip-hover")].some((tip) => /stringify\(/.test(tip.innerText)), null, 10000).then((ok) => (ok ? true : null));
+    if (!typed) await tpage.mouse.move(5, 300);
+  }
+  check("taxonomy: hovering stringify in Your changes shows its type from the TypeScript server", !!typed);
+  await shot(tpage, "taxonomy-your-changes-1440-g100");
+  await tpage.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+  await settled(tpage, () => document.querySelector(".wb")?.dataset.layout === "Agents");
+  await tpage.locator("#canvas .sp-field").click();
+  await tpage.keyboard.type("Fix the posts API crash after the Prisma migration");
+  await tpage.keyboard.press("Enter");
+  check("taxonomy: the recorded goal's change is counted on the Diff switch", await settled(tpage, () => Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0") > 0, null, 180000));
+  await toDiff(tpage);
+  await toSection(tpage, "review");
+  await badgeMatches(tpage, "taxonomy, the goal's change staged");
+  await toSection(tpage, "changes");
+  await settled(tpage, () => !!document.querySelector("#canvas .wb-changes .wb-review-file"), null, 30000);
+  const listedThen = await mine();
+  check("taxonomy: with the agents at work Your changes still holds the person's edit and nothing of their worktrees", listedThen.includes("app/api/posts/route.ts") && !listedThen.some((path) => path.startsWith(".teaide/")), JSON.stringify(listedThen));
+  await tpage.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+  await settled(tpage, () => document.querySelector(".wb")?.dataset.layout === "Agents");
+  const field = (await tpage.locator("#canvas .wb-composer-field").count()) > 0 ? "#canvas .wb-composer-field" : "#canvas .sp-field";
+  await tpage.locator(field).click();
+  await tpage.keyboard.type("show source control");
+  await tpage.keyboard.press("Enter");
+  if (await settled(tpage, () => !!document.querySelector("#offer-new"), null, 3000)) await tpage.locator("#offer-new").click();
+  check("taxonomy: Source control comes from the pack", await settled(tpage, () => /route\.ts/.test(document.querySelector('.wb-view[data-view="scm"]')?.innerText ?? ""), null, 60000), await tpage.evaluate(() => document.querySelector('.wb-view[data-view="scm"]')?.innerText.slice(0, 200) ?? "no scm view"));
+  await shot(tpage, "taxonomy-source-control-1440-g100");
+  tax.kill("SIGTERM");
+} else check("taxonomy: demo/projects/taxonomy is checked out", false, "run git submodule update --init demo/projects/taxonomy");
+
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();
 const failed = results.filter((result) => !result.ok).length;

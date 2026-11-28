@@ -9,7 +9,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, cpSync, existsSync, readFileSync, writeFileSync, rmSync, rmdirSync, symlinkSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -36,7 +36,7 @@ rmdirSync(project);
 execFileSync("git", ["clone", "-q", source, project]);
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modules\n", { flag: "a" });
 mkdirSync(join(project, "widgets"));
-for (const file of ["24-Search.elm", "26-SourceControl.elm", "29-Problems.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of ["24-Search.elm", "26-SourceControl.elm", "29-Problems.elm"]) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 mkdirSync(join(project, ".teaide/workspace"), { recursive: true });
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 const packs = mkdtempSync(join(tmpdir(), "teaide-os-packs-"));

@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +45,7 @@ const original = readFileSync(join(project, docs), "utf8");
 const edited = original.replace('      title: "Documentation",\n      href: "/docs",', '      title: "Docs",\n      href: "/docs",').replace('          title: "Introduction",\n          href: "/docs",', '          title: "Introduction",\n          href: "/docs/introduction",');
 writeFileSync(join(project, docs), edited);
 mkdirSync(join(project, "widgets"));
-for (const file of ["22-Changes.elm", "26-SourceControl.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of ["22-Changes.elm", "26-SourceControl.elm"]) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],

@@ -8,6 +8,7 @@ The desktop is the workspace program's: the starter and every layer over it alre
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
 import Mosaic
 import Placement
+import Presets
 import Start
 import Rules
 import Protocol exposing (FramePane(..))
@@ -187,7 +188,6 @@ type alias Handlers msg =
     , quieted : Int -> msg
     , tiles : Tiles.Event -> msg
     , start : Start.Event -> msg
-    , workspaces : List ( String, msg )
     }
 
 
@@ -227,6 +227,7 @@ type alias Parts msg =
     , notice : Html msg
     , diff : Html msg
     , back : Maybe { label : String, run : msg }
+    , presets : Presets.Place -> Html msg
     }
 
 
@@ -1691,7 +1692,7 @@ view handlers parts arrangement current desktop =
             in
             Html.div [ class "wb-hints", attribute "data-hints" "" ]
                 [ Html.div [ class "wb-watermark-list" ]
-                    (List.map row [ ( "Find a file", "⌘P" ), ( "Run a command", "⇧⌘P" ), ( "Give the agents a goal", "⌘I" ) ]
+                    (List.map row [ ( "Find a file", "⌘P" ), ( "Run a command", "⇧⌘P" ), ( "Give the agents a goal", "⌘I" ), ( "Every key, to search", "⌘/" ) ]
                         ++ (if String.isEmpty led then
                                 []
 
@@ -2401,6 +2402,7 @@ view handlers parts arrangement current desktop =
             Html.node "cds-header"
                 [ attribute "aria-label" "TeaIDE", class "wb-header" ]
                 (Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ]
+                    :: parts.presets Presets.Header
                     :: List.map
                         (\head ->
                             case head of
@@ -2528,9 +2530,6 @@ view handlers parts arrangement current desktop =
                                                 ++ [ Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "reset", Html.Events.preventDefaultOn "click" (Decode.succeed ( arrange [ Reset ], True )) ] [ Html.text ("Reset " ++ layout.name) ]
                                                    , Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "save", Html.Events.preventDefaultOn "click" (Decode.succeed ( handlers.save, True )) ] [ Html.text ("Save " ++ layout.name ++ " as code") ]
                                                    ]
-                                                ++ List.map
-                                                    (\( title, message ) -> Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-workspace" title, Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ] [ Html.text ("Workspace: " ++ title) ])
-                                                    handlers.workspaces
                                             )
                                         ]
 
@@ -2751,9 +2750,7 @@ view handlers parts arrangement current desktop =
                                                  , Html.node "cds-menu-item-divider" [] []
                                                  , entry ("Reset " ++ layout.name) (arrange [ Reset ])
                                                  , entry ("Save " ++ layout.name ++ " as code") handlers.save
-                                                 , Html.node "cds-menu-item-divider" [] []
                                                  ]
-                                                    ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message) handlers.workspaces
                                                 )
                                             ]
                                     )
@@ -3069,9 +3066,7 @@ view handlers parts arrangement current desktop =
                                             []
                                             ([ entry ("Reset " ++ layout.name) (arrange [ Reset ]) [ attribute "data-layout-action" "reset" ]
                                              , entry ("Save " ++ layout.name ++ " as code") handlers.save [ attribute "data-layout-action" "save" ]
-                                             , Html.node "cds-menu-item-divider" [] []
                                              ]
-                                                ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message [ attribute "data-workspace" title ]) handlers.workspaces
                                             )
                                         ]
                                     )
@@ -3086,10 +3081,11 @@ view handlers parts arrangement current desktop =
                                 Nothing
 
                 top =
-                    List.filterMap topOf desktop.header
+                    parts.presets Presets.StartBar :: List.filterMap topOf desktop.header
 
                 appTop =
-                    List.filterMap topOf
+                    parts.presets Presets.StartBar
+                        :: List.filterMap topOf
                         (List.filter
                             (\head ->
                                 case head of
@@ -3373,7 +3369,16 @@ view handlers parts arrangement current desktop =
 
                     Nothing ->
                         Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
-                            [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
+                            [ Html.div [ class "wb-status-side" ]
+                                ((case desktop.header of
+                                    [] ->
+                                        [ parts.presets Presets.StatusLine ]
+
+                                    _ ->
+                                        []
+                                 )
+                                    ++ List.map statusItem (side Leading)
+                                )
                             , Html.div [ class "wb-status-side wb-status-trailing" ] (List.map statusItem (side Trailing))
                             ]
                 , parts.toasts

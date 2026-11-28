@@ -231,7 +231,11 @@ let fold events =
     | Consent_answered { consent = Consent_id key; _ } -> settled key
     | Merge_conflicted { diff = Diff_id key; files; _ } ->
         let agent = Option.value ~default:"" (List.assoc_opt key folded.authors) in
-        { folded with waiting = folded.waiting @ [ { key; agent; title = String.concat ", " files; kind = `Conflict } ]; staged = judged key Conflicted }
+        {
+          folded with
+          waiting = List.filter (fun (w : waiting) -> w.key <> key) folded.waiting @ [ { key; agent; title = String.concat ", " files; kind = `Conflict } ];
+          staged = judged key Conflicted;
+        }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
     | Budget_tick { agent = id; input_tokens; output_tokens } ->
         agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; turns = a.turns + 1; since = event.ts })

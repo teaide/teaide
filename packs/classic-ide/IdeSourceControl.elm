@@ -1,4 +1,4 @@
-module SourceControl exposing (main)
+module IdeSourceControl exposing (main)
 
 import Action
 import Agent
@@ -757,9 +757,12 @@ view (Model model) =
         branchPicker =
             case model.branches of
                 Ready (Branches b) ->
-                    Widget.line
-                        [ Widget.dropdown "Branch" b.local b.current (Run << Checkout)
-                        , Widget.field "New branch" (Run << Branch)
+                    Widget.column
+                        [ Widget.line
+                            [ Widget.dropdown "Branch" (List.filter (\name -> name == b.current || not (String.startsWith "teaide/" name)) b.local) b.current (Run << Checkout)
+                            , Widget.field "New branch" (Run << Branch)
+                            ]
+                        , Widget.act (Action.Show "branches") "The agents' branches"
                         ]
 
                 other ->

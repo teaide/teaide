@@ -10,7 +10,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start } from "./harness.mjs";
+import { start, widgetSource } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync, rmdirSync, symlinkSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -50,7 +50,7 @@ const widgets =
   process.env.PACK_WIDGETS === "all"
     ? readdirSync(join(root, "demo/widgets")).filter((file) => file.endsWith(".elm"))
     : ["24-Search.elm", "26-SourceControl.elm", "29-Problems.elm", "40-TestExplorer.elm", "131-SentryIssues.elm", "82-ActionsRuns.elm", "85-PullRequestTriage.elm"];
-for (const file of widgets) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of widgets) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 const logPath = join(project, ".teaide/log/events.jsonl");
@@ -538,8 +538,8 @@ await home();
 await page.setViewportSize({ width: 1440, height: 900 });
 
 // switching to the other packs and back
-await page.locator("#layout-menu").click();
-check("the layout menu switches to the Tiling WM and the Classic IDE packs", await settled(() => !!document.querySelector('#layout-menu cds-menu-item[data-workspace="Tiling WM"]') && !!document.querySelector('#layout-menu cds-menu-item[data-workspace="Classic IDE"]'), null, 5000));
+await page.locator("#presets").click();
+check("the workspace switcher on the Start bar offers the Tiling WM and the Classic IDE", await settled(() => !!document.querySelector('#presets [data-preset-item="Tiling WM"]') && !!document.querySelector('#presets [data-preset-item="Classic IDE"]'), null, 5000));
 await page.keyboard.press("Escape");
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
