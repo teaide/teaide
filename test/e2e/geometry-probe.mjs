@@ -1,7 +1,8 @@
 // The geometry of one pane, measured in the page (geometry.mjs passes it to page.evaluate): the invariants of
 // docs/design/DESIGN.md §4 "Insets" on the text, icons and boxes a person sees.
 //   inset    no text closer than the pane's inset to its frame's left or right edge (a frame is the pane, a card in
-//            it, a pane of its grid or split, a column of a built-in screen's grid), and the first line at least 8 px
+//            it, a pane of its grid or split, a column of a built-in screen's grid, whose right side is a gutter
+//            unless it ends at the pane's), and the first line at least 8 px
 //            under the frame's top (a column flows on from what is above it, and a scrolled list has no top); a band
 //            (a row's background, an accordion's hairline) that reaches one side edge reaches the other.
 //   edge     the blocks of one column of a page share one left edge within 1 px: the title, its text, rows,
@@ -11,13 +12,14 @@
 //            left, an agent's thread under its row) is a column of its own; a list keeps its bullets (drawn before
 //            its items) on the edge and is left out.
 //   words    no word broken across lines in a heading, a table header, a tab label or a button (an identifier set
-//            as code may break), and no cut label without its whole text as a title.
+//            as code may break, and so may a word in a token wider than the label), and no cut label without its
+//            whole text as a title.
 //   rhythm   the gap between a title and what follows it is a step of the spacing scale.
 //   clipped  no line of text cut by an ancestor that hides its overflow (an ellipsis is not a cut, nor a line a clamp
 //            or a capped wrapping row hides whole, a line out of sight to the side, a glyph box past a tight line
 //            height; a line peeking out under a clamp is), or lying under a sticky or fixed bar it does not belong to
 //            (a bar: sticky, or fixed, half the window wide and at most a quarter of it tall; a toast, a side panel, a
-//            dialog, a palette or a popup over the page is not one).
+//            dialog, a palette, a popup over the page or an editor's own gutter is not one).
 //   gaps     siblings stacked in one column are a step of the spacing scale apart, and what they show at most its
 //            largest step (48 px, and 4 px for the half-leading of line boxes) apart, unless a spacer stands between them
 //            or the last one is pinned to the column's foot.
@@ -146,16 +148,17 @@ export const probe = ({ pane: selector, inset, top }) => {
         const style = at.nodeType === 1 ? getComputedStyle(at) : null;
         sideways = !!style && /auto|scroll/.test(style.overflowX) && at.scrollWidth > at.clientWidth + 1;
       }
+      const flowing = frame.matches(".place .w-grid > .cds--css-grid-column");
+      const inner = flowing && edges.right < paneBox.right - inset;
       for (const rect of sideways ? [] : text.rects) {
         if (rect.left < clip.left - 1 || rect.right > clip.right + 1) continue;
         const left = rect.left - edges.left;
         const right = edges.right - rect.right;
-        if (left < inset - 0.5 || right < inset - 0.5) {
+        if (left < inset - 0.5 || (right < inset - 0.5 && !inner)) {
           mark("inset", rect);
           found.inset.push(`"${words(text.node.textContent)}" in ${describe(text.owner)} is ${px(left)} px from the ${frame === pane ? "pane" : describe(frame)}'s left edge and ${px(right)} px from its right (the inset is ${inset} px)`);
         }
         const first = firstLines.get(frame);
-        const flowing = frame.matches(".place .w-grid > .cds--css-grid-column");
         let scrolled = false;
         for (let at = text.drawn; at && !scrolled; at = at === frame ? null : parentOf(at)) scrolled = at.nodeType === 1 && at.scrollTop > 0;
         if (!flowing && !scrolled && (!first || rect.top < first.rect.top)) firstLines.set(frame, { rect, text });
@@ -182,7 +185,8 @@ export const probe = ({ pane: selector, inset, top }) => {
       if (own.width < edges.width * 0.6 || own.height > 200 || inside(element, "cds-table, table, .cds--structured-list, .w-table")) continue;
       let right = edges.right;
       for (let at = parentOf(element); at && at !== frame.parentElement; at = parentOf(at))
-        if (at.nodeType === 1 && at.offsetWidth - at.clientWidth > 2) right = Math.min(right, at.getBoundingClientRect().left + at.clientLeft + at.clientWidth);
+        if (at.nodeType === 1 && at.clientWidth > 0 && /auto|scroll/.test(getComputedStyle(at).overflowY) && at.offsetWidth - at.clientWidth - at.clientLeft * 2 > 2)
+          right = Math.min(right, at.getBoundingClientRect().left + at.clientLeft + at.clientWidth);
       const atLeft = own.left <= edges.left + 1;
       const atRight = own.right >= right - 1;
       if (atLeft !== atRight && own.width < edges.width - 1) {
@@ -305,7 +309,17 @@ export const probe = ({ pane: selector, inset, top }) => {
       const label = inside(text.owner, labelled) ?? (text.owner.matches(labelled) ? text.owner : null);
       if (!label || text.owner.closest("code, kbd, samp, pre, .w-break")) continue;
       const content = text.node.textContent;
+      const room = label.getBoundingClientRect().width;
+      const tokenWidth = (at) => {
+        const start = content.lastIndexOf(" ", at) + 1;
+        const end = content.indexOf(" ", at) === -1 ? content.length : content.indexOf(" ", at);
+        const span = document.createRange();
+        span.setStart(text.node, start);
+        span.setEnd(text.node, end);
+        return [...span.getClientRects()].reduce((sum, rect) => sum + rect.width, 0);
+      };
       for (const match of content.matchAll(/[\p{L}\p{N}]+/gu)) {
+        if (tokenWidth(match.index) > room + 1) continue;
         const range = document.createRange();
         range.setStart(text.node, match.index);
         range.setEnd(text.node, match.index + match[0].length);
@@ -416,7 +430,7 @@ export const probe = ({ pane: selector, inset, top }) => {
       if (!over || within(text.owner, over) || within(over, text.owner)) continue;
       const bar = pinned(over);
       const scrolledUnder = !!bar && !!scroller && getComputedStyle(bar).position === "sticky" && within(bar, scroller);
-      const popup = !!over.closest?.("[role=listbox], [role=menu], [role=dialog], [role=tooltip], [popover], .cds--popover-content");
+      const popup = !!over.closest?.("[role=listbox], [role=menu], [role=dialog], [role=tooltip], [role=alert], [role=status], [aria-live], [popover], .cds--popover-content, cds-toast-notification, cds-actionable-notification, .cm-editor");
       if (bar && barShaped(bar) && !popup && !scrolledUnder && !within(text.owner, bar) && bar !== pinned(text.owner)) {
         mark("clipped", rect);
         found.clipped.push(`"${words(text.node.textContent)}" in ${describe(text.owner)} lies under ${describe(bar)}, a ${getComputedStyle(bar).position} bar`);

@@ -87,7 +87,7 @@ Every widget is drawn in a pane, and a pane has one inset whatever hosts it. `te
 | Classic IDE: a widget or a screen opened as an editor tab | the document (`.wb-document-page`) | 16 px | 8 px under the tab strip, or under its 40 px page bar |
 | Tiling WM: a tile; Live tiles: an app opened full screen | the tile's or the app's surface | 16 px | 8 px under the tile's bar or the app bar |
 | A card (the gallery, the Widgets screen, a screen's grid), a pane of a document's grid, a pane of a `Widget.split`, a panel of `Widget.tabs` | the card or the pane | 16 px | 8 px (a card's own padding) |
-| Built-in screens and the Mobile arrangement | Carbon's narrow grid; a card inside it is a pane as above; a grid of columns that are not all cards runs to the edges, each column padded by the inset with Carbon's 16 px gutter after it | 16 px | Carbon's page header |
+| Built-in screens and the Mobile arrangement | Carbon's narrow grid; a card inside it is a pane as above; a grid of columns that are not all cards runs to the edges, each column padded by the inset, 16 px apart | 16 px | Carbon's page header |
 | A live tile's face | the face | 12 px (`spacing-04`) | 12 px |
 
 1. **Text keeps the inset.** No line of text is closer than the inset to its pane's left or right edge, and the first line sits at least 8 px under the pane's top: nothing touches the tab strip. A band (a row's background, an accordion's or a list's hairline, a table) that reaches one side edge reaches the other.

@@ -189,7 +189,17 @@
     let label = null;
     for (let at = line.owner; at && !label; at = parentOf(at)) if (at.nodeType === 1 && at.matches(labels)) label = at;
     if (!label || breaks.length >= 200 || line.owner.closest("code, kbd, samp, pre, .w-break")) continue;
-    for (const match of line.node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const content = line.node.textContent;
+    const room = label.getBoundingClientRect().width;
+    const tokenWidth = (at) => {
+      const end = content.indexOf(" ", at);
+      const span = document.createRange();
+      span.setStart(line.node, content.lastIndexOf(" ", at) + 1);
+      span.setEnd(line.node, end === -1 ? content.length : end);
+      return [...span.getClientRects()].reduce((sum, rect) => sum + rect.width, 0);
+    };
+    for (const match of content.matchAll(/[\p{L}\p{N}]+/gu)) {
+      if (tokenWidth(match.index) > room + 1) continue;
       const range = document.createRange();
       range.setStart(line.node, match.index);
       range.setEnd(line.node, match.index + match[0].length);
@@ -248,7 +258,7 @@
     if (!over || contains(line.owner, over) || contains(over, line.owner)) continue;
     const bar = pinned(over);
     const scrolledUnder = !!bar && !!scroller && getComputedStyle(bar).position === "sticky" && contains(scroller, bar);
-    const popup = !!over.closest?.("[role=listbox], [role=menu], [role=dialog], [role=tooltip], [popover], .cds--popover-content");
+    const popup = !!over.closest?.("[role=listbox], [role=menu], [role=dialog], [role=tooltip], [role=alert], [role=status], [aria-live], [popover], .cds--popover-content, cds-toast-notification, cds-actionable-notification, .cm-editor");
     const shaped = !!bar && (getComputedStyle(bar).position === "sticky" || (bar.getBoundingClientRect().width >= innerWidth / 2 && bar.getBoundingClientRect().height <= innerHeight / 4));
     if (bar && shaped && !popup && !scrolledUnder && !contains(bar, line.owner)) clipped.push({ where: where(line.owner), text: line.node.textContent.trim().slice(0, 60), by: where(bar), kind: "covered" });
   }

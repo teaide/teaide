@@ -134,6 +134,10 @@
 .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) { gap: 0; margin-block-start: var(--cds-spacing-06); border-block-start: 1px solid var(--cds-border-subtle-00); }
 .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) > * { border-block-end: 1px solid var(--cds-border-subtle-00); }
 .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) > :is(.w-row, .cds--stack-vertical > .w-row) { min-block-size: var(--cds-spacing-09); }
+/* An agent's thread is a column behind its guide: its steps keep to the guide (they do not hang), and its prose sits
+   on its text edge, where the steps' icons and the actions' labels sit */
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { --wb-gutter: 0px; }
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical > .w-markdown { padding-inline: var(--cds-spacing-05); }
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { margin: 0 0 0 calc(var(--cds-spacing-05) + var(--cds-spacing-03) - 1px); padding: var(--cds-spacing-02) 0 var(--cds-spacing-05); border-inline-start: 1px solid var(--cds-border-subtle-01); }
 
 /* The offer to go back after the move to Agents: once, inline at the top of the canvas, over nothing. */

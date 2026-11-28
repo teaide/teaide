@@ -95,16 +95,12 @@
 /* The root column of a dock's view, a split's pane and a document starts 8 px under the pane's top and ends 16 px
    above its foot; a widget's tab panel starts 8 px under its strip */
 .wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .cds--stack-vertical,
-.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical,
-.wb .wb-view > .w-tree { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
 .w-cds-tabs > .w-panel { padding-block-start: var(--cds-spacing-03); }
 .cds--stack-vertical { --wb-flow: var(--wb-gutter, 0px); }
 .cds--stack-vertical > :not(.cds--stack-vertical, .w-embed) { --wb-gutter: 0px; }
 /* A transcript's turn passes the flow on, so its rows hang like the column's; a picked row's thread keeps to its guide */
 .cds--stack-vertical > .w-turn { --wb-gutter: var(--wb-flow); }
-.w-row-picked + .cds--stack-vertical { --wb-gutter: 0px; }
-/* Prose in a thread sits on the thread's text edge, where its steps' icons and its actions' labels sit */
-.w-row-picked + .cds--stack-vertical > .w-markdown { padding-inline: var(--cds-spacing-05); }
 /* A card is a pane too, in every host (the built-in screens and the phone as well): its body spans the card, so its
    tables, lists, accordions and tabs run to the card's edges and their text lines up with the card's title */
 .cds--tile > .cds--stack-vertical, .cds--tile > .cds--layer-two > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
@@ -115,7 +111,7 @@
 .wb :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy, .w-grid > .cds--css-grid-column) > :is(.w-row, .w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, .cds--tile, cds-tile, .w-grid-frame, .w-split, cds-structured-list, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* A widget's tabs or switcher that runs to the edges: its panels are panes, its switcher keeps the inset */
 :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel { --wb-gutter: var(--wb-flow); }
-:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty, clabs-empty-state),
+:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty, clabs-empty-state, .w-grid-frame),
 :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
 :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-cds-content-switcher > cds-content-switcher { margin-inline: var(--wb-flow); }
 /* The built-in screens and the phone: the page's column is a flow too. Carbon's narrow grid keeps its 16 px margin at
@@ -123,11 +119,12 @@
    the place and a table, a list or a widget's tabs run to its edges like in a pane */
 .place .w-page-body > .cds--css-grid-column { margin-inline-end: 0; }
 .place .w-page-body > .cds--css-grid-column > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
-/* A grid of columns that are not all cards runs to the edges like a table; each column takes the flow as its padding
-   and keeps Carbon's 16 px gutter after it, so its title, text, lists and tables share the place's edge. The grid, not
-   its frame, runs out, so the frame's width still picks the grid's breakpoint */
-.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) { margin-inline: calc(-1 * var(--wb-flow)) calc(-1 * var(--wb-flow) - var(--cds-grid-mode-end)); }
-.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column { --wb-gutter: var(--wb-flow); padding-inline: var(--wb-flow); }
+/* A grid of columns that are not all cards runs to the edges like a table; each column takes the flow as its padding,
+   with a 16 px gap between columns instead of Carbon's gutter margins, so its title, text, lists and tables share the
+   place's edge and lists in neighbouring columns stay apart. The grid, not its frame, runs out, so the frame's width
+   still picks the grid's breakpoint */
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) { margin-inline: calc(-1 * var(--wb-flow)); column-gap: var(--cds-spacing-05); }
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column { --wb-gutter: var(--wb-flow); margin-inline: 0; padding-inline: var(--wb-flow); }
 .place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* In a narrow dock, labels shrink before a content switcher runs out of the pane: each cuts with an ellipsis, its whole
    text a title */
@@ -244,6 +241,8 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb-editors .code-side { border-inline-start: 1px solid var(--wb-line); padding: var(--cds-spacing-03); }
 /* The editor's outline and the open files' problems as dock views: flush xs rows, a problem on one line, text insets */
 .code-docked { block-size: 100%; overflow: hidden auto; overscroll-behavior: contain; }
+/* A docked tree (the outline) starts 8 px under the pane header, as a view's column does */
+.code-docked > cds-tree-view { display: block; padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
 .code-docked .code-side-empty { padding: var(--cds-spacing-03) var(--cds-spacing-05); margin: 0; }
 .code-docked .code-problems .code-problem { display: flex; align-items: baseline; gap: var(--cds-spacing-03); min-inline-size: 0; }
 .code-docked .code-problem-message { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
