@@ -1647,7 +1647,11 @@ view widget =
             icon (iconName shape) (iconTone shape)
 
         ExternalLink link ->
-            Html.node "cds-link" [ attribute "href" link.url, attribute "target" "_blank", attribute "rel" "noopener noreferrer" ] [ Html.text link.label ]
+            if List.any (\scheme -> String.startsWith scheme (String.toLower (String.trim link.url))) [ "https://", "http://", "mailto:" ] then
+                Html.node "cds-link" [ attribute "href" (String.trim link.url), attribute "target" "_blank", attribute "rel" "noopener noreferrer" ] [ Html.text link.label ]
+
+            else
+                Html.span [ class "w-md-link" ] [ Html.text link.label ]
 
         Editable editable ->
             Html.node "cds-tile"

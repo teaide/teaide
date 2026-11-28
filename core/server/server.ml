@@ -406,7 +406,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
         match (List.find_opt (fun part -> part = ".." || part = ".") parts, kind) with
         | None, Some kind -> (
             match (Unix.stat file).st_kind with
-            | Unix.S_REG -> respond output "200 OK" [ ("Content-Type", kind); ("Cache-Control", "no-store") ] (In_channel.with_open_bin file In_channel.input_all)
+            | Unix.S_REG -> respond output "200 OK" [ ("Content-Type", kind); ("Cache-Control", "no-store"); ("Referrer-Policy", "no-referrer"); ("X-Content-Type-Options", "nosniff") ] (In_channel.with_open_bin file In_channel.input_all)
             | _ -> respond output "404 Not Found" [] ""
             | exception (Sys_error _ | Unix.Unix_error _) -> respond output "404 Not Found" [] "")
         | Some _, _ | None, None -> respond output "404 Not Found" [] ""
