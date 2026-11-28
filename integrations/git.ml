@@ -19,6 +19,7 @@ type error =
   | Nothing_to_amend  (** No commit exists yet. *)
   | Detached_head
   | No_remote
+  | Unknown_remote of string  (** Not one of the repository's remotes. *)
   | No_upstream of string  (** The branch tracks no remote branch. *)
   | Rejected_push of string  (** The remote refused: it has commits this branch lacks. *)
   | Auth_required of string  (** The remote wants credentials git could not supply without a prompt. *)
@@ -246,6 +247,7 @@ let tools root =
           | Nothing_to_amend -> ("nothing_to_amend", `Null, "There is no commit to amend")
           | Detached_head -> ("detached_head", `Null, "HEAD is detached: switch to a branch first")
           | No_remote -> ("no_remote", `Null, "The repository has no remote")
+          | Unknown_remote name -> ("unknown_remote", `String name, "Not a remote of this repository: " ^ name)
           | No_upstream branch -> ("no_upstream", `String branch, "The branch " ^ branch ^ " tracks no remote branch")
           | Rejected_push report -> ("rejected_push", `String report, "The remote rejected the push: pull first")
           | Auth_required report -> ("auth_required", `String report, "The remote needs credentials")
@@ -1143,7 +1145,7 @@ let tools root =
       fields =
         [
           Tool.required "number" `Integer "The pull request number";
-          Tool.required "branch" `String "The local branch to create or reset, usually the pull request's head branch";
+          Tool.required "branch" `String "The pull request's head branch; the local branch is pr/<number>/<branch>, so it never resets one of yours";
           Tool.optional "remote" `String "The remote to fetch from; origin, else the only remote";
         ];
       run =
@@ -1154,11 +1156,13 @@ let tools root =
                      Result.bind (remotes ()) (fun (first, names) ->
                          let remote = Option.value ~default:(if List.mem "origin" names then "origin" else first) (Tool.text arguments "remote") in
                          let tracking = Printf.sprintf "refs/remotes/%s/pull/%d" remote number in
-                         Result.bind (networked [ "fetch"; remote; Printf.sprintf "+refs/pull/%d/head:%s" number tracking ]) (fun _ ->
+                         let name = Printf.sprintf "pr/%d/%s" number name in
+                         Result.bind (if List.mem remote names then Ok () else Error (`Git (Unknown_remote remote))) (fun () ->
+                         Result.bind (networked [ "fetch"; "--"; remote; Printf.sprintf "+refs/pull/%d/head:%s" number tracking ]) (fun _ ->
                              Result.bind (overwriting (run root [ "switch"; "-C"; name; tracking ])) (fun _ ->
                                  Result.map
                                    (fun commit -> `Assoc [ ("branch", `String name); ("number", `Int number); ("remote", `String remote); ("head", commit) ])
-                                   (head ()))))))));
+                                   (head ())))))))));
     };
     {
       name = "git_tags";
