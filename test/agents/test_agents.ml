@@ -124,6 +124,10 @@ let () =
         | `Answered -> Error "answered"));
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   write (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) {|{ "provider": "command", "command": "/bin/sh", "args": ["-c", "exit 3"] }|};
+  Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-agents-config" "");
+  check "an untrusted folder's command model is refused"
+    (match Model.read ~project with Error (`Model Protocol.Setup_untrusted) -> Ok () | Ok _ | Error _ -> Error "read");
+  Result.iter_error (fun _ -> prerr_endline "the folder's trust is not saved") (Trust.grant ~project);
   (match Model.read ~project with
   | Error _ -> check "the command provider reads its setup" (Error "not read")
   | Ok model ->
