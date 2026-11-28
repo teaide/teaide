@@ -80,6 +80,7 @@ let host host log ~session hub =
                       ] );
                   ("required", `List [ `String "scope"; `String "source" ]);
                 ];
+            answer = None;
           };
         serve = propose;
       };

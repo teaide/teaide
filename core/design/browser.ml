@@ -3,7 +3,8 @@ open Lwt.Syntax
 type error = No_browser | Exited of string | Timed_out of string | Refused of string
 type source = Address of string | Served of { path : string; read : string -> string option Lwt.t }
 type look = Picture | Measured
-type capture = { viewport : Shot.Viewport.t; png : string; measured : Yojson.Safe.t option; blocked : string list }
+type capture = { viewport : Shot.Viewport.t; png : string; measured : Yojson.Safe.t option; styles : Yojson.Safe.t; blocked : string list }
+type clip = { x : float; y : float; width : float; height : float; scale : float }
 
 (** Whom a DevTools command is for: the browser, or one attached tab. *)
 type recipient = Browser_itself | Tab of string
@@ -18,22 +19,62 @@ type connection = {
   served : source;
 }
 
-let capture source viewports look =
-  let origin = "http://files.teaide.invalid/" in
-  let send connection recipient name params =
-    let id = !(connection.next) in
-    incr connection.next;
-    let answer, answered = Lwt.wait () in
-    Hashtbl.replace connection.pending id answered;
-    let message =
-      `Assoc
-        ([ ("id", `Int id); ("method", `String name); ("params", params) ]
-        @ match recipient with Browser_itself -> [] | Tab session -> [ ("sessionId", `String session) ])
-    in
-    let* () = Lwt_io.write connection.output (Yojson.Safe.to_string message ^ "\000") in
-    let* () = Lwt_io.flush connection.output in
-    Lwt.map (Result.map_error (function `Closed -> `Browser (Exited name) | `Said report -> `Browser (Refused (name ^ ": " ^ report)))) answer
+(** A loaded tab of the running browser, and the connection it is reached through. *)
+type tab = { connection : connection; recipient : recipient }
+
+let send connection recipient name params =
+  let id = !(connection.next) in
+  incr connection.next;
+  let answer, answered = Lwt.wait () in
+  Hashtbl.replace connection.pending id answered;
+  let message =
+    `Assoc
+      ([ ("id", `Int id); ("method", `String name); ("params", params) ]
+      @ match recipient with Browser_itself -> [] | Tab session -> [ ("sessionId", `String session) ])
   in
+  let* () = Lwt_io.write connection.output (Yojson.Safe.to_string message ^ "\000") in
+  let* () = Lwt_io.flush connection.output in
+  Lwt.map (Result.map_error (function `Closed -> `Browser (Exited name) | `Said report -> `Browser (Refused (name ^ ": " ^ report)))) answer
+
+let evaluate tab expression =
+  Lwt.map
+    (fun answer ->
+      Result.bind answer (fun evaluated ->
+          let open Yojson.Safe.Util in
+          match member "exceptionDetails" evaluated with
+          | `Null -> Ok (member "value" (member "result" evaluated))
+          | thrown ->
+              Error
+                (`Browser
+                  (Refused
+                     ("Runtime.evaluate: "
+                     ^ Option.value ~default:(Yojson.Safe.to_string thrown) (to_string_option (member "description" (member "exception" thrown))))))))
+    (send tab.connection tab.recipient "Runtime.evaluate"
+       (`Assoc [ ("expression", `String expression); ("awaitPromise", `Bool true); ("returnByValue", `Bool true) ]))
+
+let screenshot tab clip =
+  Lwt.map
+    (fun answer ->
+      Result.bind answer (fun shot ->
+          Result.map_error
+            (fun (`Msg report) -> `Browser (Refused ("Page.captureScreenshot: " ^ report)))
+            (Base64.decode (Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "data" shot))))))
+    (send tab.connection tab.recipient "Page.captureScreenshot"
+       (`Assoc
+         (("format", `String "png")
+         :: Option.fold ~none:[]
+              ~some:(fun clip ->
+                [
+                  ( "clip",
+                    `Assoc [ ("x", `Float clip.x); ("y", `Float clip.y); ("width", `Float clip.width); ("height", `Float clip.height); ("scale", `Float clip.scale) ] );
+                  ("captureBeyondViewport", `Bool true);
+                ])
+              clip)))
+
+let blocked tab = List.rev !(tab.connection.blocked)
+
+let visit source pages work =
+  let origin = "http://files.teaide.invalid/" in
   let chrome =
     match Sys.getenv_opt "TEAIDE_CHROME" with
     | Some path when path <> "" -> Some path
@@ -201,69 +242,55 @@ let capture source viewports look =
         "new Promise((settled) => { let timer = setTimeout(done, 600); const deadline = setTimeout(done, 8000); const watcher = new \
          MutationObserver(() => { clearTimeout(timer); timer = setTimeout(done, 600); }); watcher.observe(document, { subtree: true, childList: \
          true, attributes: true, characterData: true }); function done() { watcher.disconnect(); clearTimeout(timer); clearTimeout(deadline); \
-         settled(true); } })"
+         settled(true); } }).then(() => document.fonts ? Promise.race([document.fonts.ready, new Promise((later) => setTimeout(later, 2000))]) : true).then(() => true)"
       in
-      let shoot viewport =
+      let opened (viewport, scale) =
         let open Lwt_result.Syntax in
         let* created = send connection Browser_itself "Target.createTarget" (`Assoc [ ("url", `String "about:blank") ]) in
         let target = Yojson.Safe.Util.member "targetId" created in
-        let* attached = send connection Browser_itself "Target.attachToTarget" (`Assoc [ ("targetId", target); ("flatten", `Bool true) ]) in
-        let tab = Tab (Option.value ~default:"" (Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member "sessionId" attached))) in
-        let* _ = send connection tab "Page.enable" (`Assoc []) in
-        let* _ = send connection tab "Fetch.enable" (`Assoc [ ("patterns", `List [ `Assoc [ ("urlPattern", `String "*") ] ]) ]) in
-        let* _ =
-          send connection tab "Emulation.setDeviceMetricsOverride"
-            (`Assoc
-              [
-                ("width", `Int viewport.Shot.Viewport.width);
-                ("height", `Int viewport.height);
-                ("deviceScaleFactor", `Int 1);
-                ("mobile", `Bool false);
-              ])
-        in
-        let loaded = Lwt_condition.wait connection.loaded in
-        let* navigated = send connection tab "Page.navigate" (`Assoc [ ("url", `String address) ]) in
-        let* () =
-          match Yojson.Safe.Util.(to_string_option (member "errorText" navigated)) with
-          | Some failure -> Lwt.return_error (`Browser (Refused ("Page.navigate: " ^ failure ^ " (" ^ address ^ ")")))
-          | None -> Lwt.pick [ Lwt.map Result.ok loaded; Lwt.map (fun () -> Error (`Browser (Timed_out "the page's load event"))) (Lwt_unix.sleep 20.) ]
-        in
-        let* evaluated =
-          send connection tab "Runtime.evaluate"
-            (`Assoc
-              [
-                ("expression", `String (match look with Measured -> Audit_js.source | Picture -> quiet));
-                ("awaitPromise", `Bool true);
-                ("returnByValue", `Bool true);
-              ])
-        in
-        let* shot = send connection tab "Page.captureScreenshot" (`Assoc [ ("format", `String "png") ]) in
-        let* _ = send connection Browser_itself "Target.closeTarget" (`Assoc [ ("targetId", target) ]) in
-        Lwt.return
-          (match Base64.decode (Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "data" shot))) with
-          | Error (`Msg report) -> Error (`Browser (Refused ("Page.captureScreenshot: " ^ report)))
-          | Ok png ->
-              Ok
-                {
-                  viewport;
-                  png;
-                  measured = (match look with Measured -> Some Yojson.Safe.Util.(member "value" (member "result" evaluated)) | Picture -> None);
-                  blocked = List.rev !(connection.blocked);
-                })
+        let closed () = Lwt.map ignore (send connection Browser_itself "Target.closeTarget" (`Assoc [ ("targetId", target) ])) in
+        Lwt.finalize
+          (fun () ->
+            let* attached = send connection Browser_itself "Target.attachToTarget" (`Assoc [ ("targetId", target); ("flatten", `Bool true) ]) in
+            let tab =
+              { connection; recipient = Tab (Option.value ~default:"" (Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member "sessionId" attached))) }
+            in
+            let* _ = send connection tab.recipient "Page.enable" (`Assoc []) in
+            let* _ = send connection tab.recipient "Fetch.enable" (`Assoc [ ("patterns", `List [ `Assoc [ ("urlPattern", `String "*") ] ]) ]) in
+            let* _ =
+              send connection tab.recipient "Emulation.setDeviceMetricsOverride"
+                (`Assoc
+                  [
+                    ("width", `Int viewport.Shot.Viewport.width);
+                    ("height", `Int viewport.height);
+                    ("deviceScaleFactor", `Int scale);
+                    ("mobile", `Bool false);
+                  ])
+            in
+            let loaded = Lwt_condition.wait connection.loaded in
+            let* navigated = send connection tab.recipient "Page.navigate" (`Assoc [ ("url", `String address) ]) in
+            let* () =
+              match Yojson.Safe.Util.(to_string_option (member "errorText" navigated)) with
+              | Some failure -> Lwt.return_error (`Browser (Refused ("Page.navigate: " ^ failure ^ " (" ^ address ^ ")")))
+              | None -> Lwt.pick [ Lwt.map Result.ok loaded; Lwt.map (fun () -> Error (`Browser (Timed_out "the page's load event"))) (Lwt_unix.sleep 20.) ]
+            in
+            let* _ = evaluate tab quiet in
+            work viewport tab)
+          closed
       in
       let work =
         Lwt_list.fold_left_s
-          (fun taken viewport ->
+          (fun taken page ->
             match taken with
             | Error _ -> Lwt.return taken
-            | Ok shots ->
+            | Ok done_ ->
                 connection.blocked := [];
-                Lwt.map (Result.map (fun shot -> shots @ [ shot ])) (shoot viewport))
-          (Ok []) viewports
+                Lwt.map (Result.map (fun one -> done_ @ [ one ])) (opened page))
+          (Ok []) pages
       in
       Lwt.finalize
         (fun () ->
-          let* result = Lwt.pick [ work; Lwt.map (fun () -> Error (`Browser (Timed_out "the capture"))) (Lwt_unix.sleep 90.) ] in
+          let* result = Lwt.pick [ work; Lwt.map (fun () -> Error (`Browser (Timed_out "the capture"))) (Lwt_unix.sleep 180.) ] in
           let* _ = Lwt.pick [ send connection Browser_itself "Browser.close" (`Assoc []); Lwt.map (fun () -> Ok `Null) (Lwt_unix.sleep 3.) ] in
           Lwt.return result)
         (fun () ->
@@ -272,3 +299,32 @@ let capture source viewports look =
           Lwt.cancel reading;
           removed profile;
           Lwt.return_unit)
+
+let capture source viewports look =
+  let open Lwt_result.Syntax in
+  let kept answer = Lwt.map (function Ok value -> value | Error (`Browser error) -> `Assoc [ ("error", `String (match error with No_browser -> "no browser" | Exited asked -> "exited while " ^ asked | Timed_out waiting -> "timed out waiting for " ^ waiting | Refused report -> report)) ]) answer in
+  visit source
+    (List.map (fun viewport -> (viewport, 1)) viewports)
+    (fun viewport tab ->
+      let* measured =
+        match look with
+        | Picture -> Lwt.return_ok None
+        | Measured ->
+            let* audited = evaluate tab Scripts.audit in
+            let ran source run = Lwt.bind (evaluate tab source) (function Error _ as failed -> Lwt.return failed | Ok _ -> evaluate tab run) in
+            let+ axe =
+              Lwt.map Result.ok
+                (kept
+                   (ran Scripts.axe
+                      "(async () => { const result = await axe.run(document, { resultTypes: ['violations'], runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }); return result.violations.map((violation) => ({ rule: violation.id, impact: violation.impact || 'moderate', help: violation.help, places: violation.nodes.slice(0, 5).map((node) => node.target.join(' ')) })); })()"))
+            and+ ibm =
+              Lwt.map Result.ok
+                (kept
+                   (ran Scripts.ace
+                      "(async () => { const report = await new ace.Checker().check(document, ['IBM_Accessibility']); const rules = {}; for (const result of report.results) { if (result.value[0] !== 'VIOLATION' || result.value[1] !== 'FAIL') continue; const rule = rules[result.ruleId] || (rules[result.ruleId] = { rule: result.ruleId, help: result.message, places: [] }); if (result.path && result.path.dom && rule.places.length < 5) rule.places.push(result.path.dom); } return Object.values(rules); })()"))
+            in
+            Some (match audited with `Assoc fields -> `Assoc (fields @ [ ("axe", axe); ("ibm", ibm) ]) | other -> other)
+      in
+      let* styles = evaluate tab Scripts.styles in
+      let* png = screenshot tab None in
+      Lwt.return_ok { viewport; png; measured; styles; blocked = blocked tab })

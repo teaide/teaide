@@ -258,6 +258,7 @@ let host (t : t) =
                         ("standing", `Assoc [ ("type", `String "string"); ("description", `String "waiting, approved, changes_requested, merged, closed or all.") ]);
                       ] );
                 ];
+            answer = None;
           };
         serve = pulls;
       };
@@ -268,6 +269,7 @@ let host (t : t) =
             about = "Reads the open pull requests of the project's GitHub repository now and lands new ones in the review queue: {repository, landed, ended}.";
             access = Integration.Client.Reads;
             schema = empty;
+            answer = None;
           };
         serve = refreshing;
       };

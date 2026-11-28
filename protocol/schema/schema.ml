@@ -783,6 +783,7 @@ let protocol =
               named "clipped_text" "design_clipped_text" [];
               named "gaps" "design_gaps" [];
               named "field_icons" "design_field_icons" [];
+              named "accessibility" "design_accessibility" [];
             ];
         };
         {

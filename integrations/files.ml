@@ -600,3 +600,49 @@ let tools root =
                           ]))));
     };
   ]
+
+let answers =
+  let versioned = Answer.(Fields [ required "path" Text; required "version" Text ]) in
+  let page matches =
+    Answer.(
+      Fields
+        [
+          required "files" (Many (Fields ([ required "path" Text; required "count" Whole; required "matches" (Many (Fields matches)) ])));
+          required "count" Whole;
+          required "searched" Whole;
+          required "total" Whole;
+          required "next" (Maybe Whole);
+        ])
+  in
+  let hit = Answer.[ required "index" Whole; required "line" Whole; required "column" Whole; required "before" Text; required "text" Text; required "after" Text ] in
+  Answer.
+    [
+      ( "directory_tree",
+        Fields
+          [
+            required "root" Text;
+            required "entries"
+              (Many (Fields [ required "path" Text; required "name" Text; required "kind" (Choice [ "file"; "directory" ]); required "depth" Whole ]));
+          ] );
+      ("read_file", Fields [ required "path" Text; required "language" Text; required "text" Text ]);
+      ("search_files", Fields [ required "paths" (Many Text) ]);
+      ("grep", page hit);
+      ("write_file", versioned);
+      ("edit_file", Fields [ required "path" Text; required "version" Text; required "edits" Whole ]);
+      ("create_file", versioned);
+      ("create_directory", Fields [ required "path" Text ]);
+      ("rename_path", Fields [ required "from" Text; required "to" Text ]);
+      ("delete_path", Fields [ required "path" Text; required "trash" Text ]);
+      ( "apply_replace",
+        Fields [ required "files" (Many (Fields [ required "path" Text; required "count" Whole; required "version" Text ])); required "count" Whole ] );
+      ( "file_info",
+        Fields
+          [
+            required "path" Text;
+            required "size" Whole;
+            required "lines" Whole;
+            required "language" Text;
+            required "modified" Text;
+            required "version" Text;
+          ] );
+    ]

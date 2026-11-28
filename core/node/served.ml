@@ -145,7 +145,7 @@ let host hub ~project ~room =
         ("required", `List (List.map (fun key -> `String key) required));
       ]
   in
-  let tool name about access properties required serve : Integration.Hub.served = { tool = { name; about; access; schema = schema properties required }; serve } in
+  let tool name about access properties required serve : Integration.Hub.served = { tool = { name; about; access; schema = schema properties required; answer = None }; serve } in
   let host_argument = ("host", "A connected host's id or name; this machine when left out.") in
   let needed key arguments found = Option.fold ~none:(Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String key) ])) ~some:found (text key arguments) in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)

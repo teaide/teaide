@@ -45,9 +45,9 @@ let () =
       Test.make ~name:"the shipped skills all parse, and the design ones are there" ~count:1 Gen.unit (fun () ->
           let catalog = Skills.Catalog.discover (Skills.Catalog.roots ~built_in:"../../../skills" ~config:"/nonexistent" ~project:"/nonexistent") in
           Skills.Catalog.rejected catalog = []
-          && List.map Skills.Skill.name (Skills.Catalog.skills catalog) = [ "carbon-design"; "design-workflow"; "impeccable"; "ui-ux-pro-max" ]
+          && List.map Skills.Skill.name (Skills.Catalog.skills catalog) = [ "carbon-design"; "design-workflow"; "impeccable"; "project-widgets"; "ui-ux-pro-max" ]
           && List.for_all (fun skill -> List.for_all (fun path -> Result.is_ok (Skills.Skill.file skill path)) (Skills.Skill.files skill)) (Skills.Catalog.skills catalog)
-          && List.map Skills.Skill.name (Skills.Catalog.applying ~touching:[ "widgets/Deploys.elm" ] catalog) = [ "carbon-design" ]);
+          && List.map Skills.Skill.name (Skills.Catalog.applying ~touching:[ "widgets/Deploys.elm" ] catalog) = [ "carbon-design"; "project-widgets" ]);
       Test.make ~name:"a SKILL.md's front matter round-trips through render and parse, body untouched" ~count:(Pbt.count 500)
         ~print:Print.(pair (option (fun (m : Skills.Skill.Manifest.t) -> m.description)) string)
         Gen.(pair manifest Pbt.utf8)

@@ -77,7 +77,22 @@ const script = {
         {
           reply: [
             "One agent can do this alone: it is one page with its design record.",
-            "- Design and build the deploy status page in status/index.html with its DESIGN.md, following the design workflow",
+            "",
+            "```json",
+            ...JSON.stringify(
+              {
+                target: "project",
+                tasks: [
+                  {
+                    title: "Deploy status page",
+                    brief: "Design and build the deploy status page in status/index.html with its DESIGN.md, following the design workflow",
+                  },
+                ],
+              },
+              null,
+              2,
+            ).split("\n"),
+            "```",
           ],
           input: 5200,
           output: 120,
@@ -141,5 +156,31 @@ const final = {
   output: 160,
 };
 script.goals[0].parts[0].turns.push(final);
+
+// A critic apart from the author, asked through design.review of the first cut at 1280 px: it calls the bold text and
+// the inset intended, sees a heading that breaks a word (no measurement names it, so it stays to verify), repeats the
+// measured contrast and points at nothing; then it prefers the fixed page in both orders.
+const answered = (json) => ({ reply: ["```json", ...JSON.stringify(json, null, 2).split("\n"), "```"], input: 6400, output: 220 });
+script.critiques = [
+  { subject: "the first cut (A, B)", turns: [answered({ better: "second", why: "The fixed page reads in one pass: one heading level, statuses with icons." })] },
+  { subject: "the first cut (B, A)", turns: [answered({ better: "first", why: "The fixed page, shown first here, reads in one pass." })] },
+  {
+    subject: "the first cut",
+    turns: [
+      answered({
+        items: Array.from({ length: 14 }, (_, at) => ({
+          id: at + 1,
+          verdict: at + 1 === 2 || at + 1 === 9 ? "no_defect" : "defect",
+          why: at + 1 === 2 ? "Bold status words are the point of this page." : at + 1 === 9 ? "The table runs to the pane's edges on purpose." : "It hurts reading.",
+        })),
+        claims: [
+          { summary: "The page title breaks across two lines at narrow widths", x: 60, y: 35, check: "word_breaks" },
+          { summary: "The subtitle is too dim", x: 60, y: 61, check: "contrast" },
+          { summary: "Something is off far below", x: 5000, y: 5000, check: "gaps" },
+        ],
+      }),
+    ],
+  },
+];
 
 writeFileSync(join(here, "..", "design.json"), JSON.stringify(script, null, 2) + "\n");

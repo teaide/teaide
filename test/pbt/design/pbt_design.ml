@@ -77,9 +77,154 @@ let hosts =
     "user@example.com"; "localhost@example.com"; "example.com@localhost"; "127.0.0.256"; "[::2]"; "10.0.0.1"; "0.0.0.0"; "localhost:99999"; "localhost:";
     "localhost:x" ]
 
+let tallies =
+  Gen.(
+    map
+      (fun rounds -> List.mapi (fun round (must_fix, should_fix, consider) -> (round, { Design.Rounds.must_fix; should_fix; consider })) rounds)
+      (list_size (int_range 1 6) (triple (int_range 0 2) (int_range 0 3) (int_range 0 3))))
+
+let preference = Gen.oneof_list Design.Rounds.[ First; Second; Neither ]
+let wheres = [ "header > h1"; "header > div > p"; "tbody > tr > td.x"; "main > section"; "body > main"; "div.strip > div.fact" ]
+let check = Gen.oneof_list Design.Critique.checks
+let severity = Gen.oneof_list Design.Critique.[ Must_fix; Should_fix; Consider; Verify ]
+
+let finding =
+  Gen.map3
+    (fun check severity places -> { Design.Critique.check; severity; summary = "measured"; places })
+    check severity
+    (Gen.list_size (Gen.int_range 0 3) (Gen.oneof_list wheres))
+
+let chain = Gen.map (fun picked -> List.filteri (fun at _ -> List.mem at picked) wheres) (Gen.list_size (Gen.int_range 1 3) (Gen.int_range 0 5))
+
+let claim =
+  Gen.map3
+    (fun check (x, y) probed -> ({ Design.Critic.summary = "seen"; x; y; check }, Option.map (fun chain -> { Design.Critic.where = List.hd chain; chain }) probed))
+    check
+    (Gen.pair (Gen.float_range 0. 2000.) (Gen.float_range 0. 2000.))
+    (Gen.option (Gen.map (function [] -> [ List.hd wheres ] | chain -> chain) chain))
+
+let element =
+  Gen.map3
+    (fun key (x, y, width, height) styles -> { Design.Styles.key; where = key; text = ""; box = { x; y; width; height }; styles })
+    (Gen.oneof_list [ "html:1/body:1"; "html:1/body:1/div:1"; "html:1/body:1/div:1/p:1"; "html:1/body:1/div:2"; "html:1/body:1/div:2/span:1"; "html:1/body:1/main:1" ])
+    (Gen.quad (Gen.float_range 0. 400.) (Gen.float_range 0. 400.) (Gen.float_range 1. 400.) (Gen.float_range 1. 400.))
+    (Gen.list_size (Gen.int_range 0 3) (Gen.pair (Gen.oneof_list [ "color"; "gap"; "font-size" ]) (Gen.oneof_list [ "1px"; "2px"; "red" ])))
+
+let snapshot = Gen.map Design.Styles.make (Gen.list_size (Gen.int_range 0 8) element)
+
 let () =
+  let order (tally : Design.Rounds.tally) = (tally.must_fix, tally.should_fix, tally.consider) in
+  let rounds_print = Print.(list (pair int (fun (tally : Design.Rounds.tally) -> Printf.sprintf "%d/%d/%d" tally.must_fix tally.should_fix tally.consider))) in
   Pbt.run
     [
+      Test.make ~name:"a claim stays, to verify at the element at its point, only when something is there and no measurement of its check names it"
+        ~count:(Pbt.count 500) ~print:(fun _ -> "claims")
+        Gen.(pair (list_size (int_range 0 6) finding) (list_size (int_range 0 6) claim))
+        (fun (measured, claims) ->
+          let seen = Design.Critic.verified ~measured claims in
+          let covered ((claim : Design.Critic.claim), (probed : Design.Critic.probed)) =
+            List.exists (fun (finding : Design.Critique.finding) -> finding.check = claim.check && List.exists (fun place -> List.mem place probed.chain) finding.places) measured
+          in
+          let kept = List.filter_map (fun (claim, probed) -> Option.bind probed (fun probed -> if covered (claim, probed) then None else Some (claim, probed))) claims in
+          List.length seen = List.length kept
+          && List.for_all2
+               (fun (finding : Design.Critique.finding) ((claim : Design.Critic.claim), (probed : Design.Critic.probed)) ->
+                 finding.severity = Verify && finding.check = claim.check && finding.places = [ probed.where ])
+               seen kept);
+      Test.make ~name:"the critic keeps every must-fix finding, drops only what it calls no defect, and its answer reads back as written"
+        ~count:(Pbt.count 300) ~print:(fun _ -> "answer")
+        Gen.(pair (list_size (int_range 0 8) finding) (pair (list_size (int_range 0 8) (pair (int_range 1 9) bool)) (list_size (int_range 0 4) claim)))
+        (fun (findings, (verdicts, claims)) ->
+          let items = Design.Critic.checklist findings in
+          let verdicts = List.fold_left (fun kept (id, defect) -> if List.mem_assoc id kept then kept else kept @ [ (id, if defect then Design.Critic.Defect else No_defect) ]) [] verdicts in
+          let written =
+            `Assoc
+              [
+                ("items", `List (List.map (fun (id, verdict) -> `Assoc [ ("id", `Int id); ("verdict", `String (match verdict with Design.Critic.Defect -> "defect" | No_defect -> "no_defect")) ]) verdicts));
+                ( "claims",
+                  `List
+                    (List.map
+                       (fun ((claim : Design.Critic.claim), _) ->
+                         `Assoc [ ("summary", `String claim.summary); ("x", `Float claim.x); ("y", `Float claim.y); ("check", `String (Design.Critique.check_name claim.check)) ])
+                       claims) );
+              ]
+          in
+          match Design.Critic.read ("Here:\n```json\n" ^ Yojson.Safe.to_string written ^ "\n```") with
+          | Error (`Critic report) -> Test.fail_reportf "unread: %s" report
+          | Ok answer ->
+              answer.verdicts = verdicts
+              && answer.claims = List.map fst claims
+              &&
+              let kept = Design.Critic.confirmed items answer in
+              List.for_all
+                (fun (item : Design.Critic.item) ->
+                  List.memq item.finding kept
+                  = (item.finding.severity = Must_fix || List.assoc_opt item.number verdicts <> Some Design.Critic.No_defect))
+                items
+              && List.for_all (fun (item : Design.Critic.item) -> item.finding.severity <> Verify) items);
+      Test.make ~name:"a snapshot against itself changes nothing, and swapping the two swaps what was added and removed and reverses every change"
+        ~count:(Pbt.count 300) ~print:(fun _ -> "snapshots") (Gen.pair snapshot snapshot)
+        (fun (a, b) ->
+          let same = Design.Styles.diff ~before:a ~after:a and forth = Design.Styles.diff ~before:a ~after:b and back = Design.Styles.diff ~before:b ~after:a in
+          let keys elements = List.sort compare (List.map (fun (element : Design.Styles.element) -> element.key) elements) in
+          same.changed = [] && same.added = [] && same.removed = []
+          && keys forth.added = keys back.removed
+          && keys forth.removed = keys back.added
+          && List.sort compare (List.map (fun (change : Design.Styles.changed) -> change.element.key) forth.changed)
+             = List.sort compare (List.map (fun (change : Design.Styles.changed) -> change.element.key) back.changed)
+          && List.for_all
+               (fun (change : Design.Styles.changed) ->
+                 match List.find_opt (fun (other : Design.Styles.changed) -> other.element.key = change.element.key) back.changed with
+                 | None -> false
+                 | Some other ->
+                     List.sort compare (List.map (fun (name, (old, fresh)) -> (name, (fresh, old))) change.restyled) = List.sort compare other.restyled
+                     && Option.map (fun (moved : Design.Styles.box) -> (-.moved.x, -.moved.y, -.moved.width, -.moved.height)) change.moved
+                        = Option.map (fun (moved : Design.Styles.box) -> (moved.x, moved.y, moved.width, moved.height)) other.moved)
+               forth.changed);
+      Test.make ~name:"a point falls on the deepest element whose box holds it, with its ancestors, or on nothing" ~count:(Pbt.count 300)
+        ~print:(fun _ -> "point") (Gen.pair snapshot (Gen.pair (Gen.float_range 0. 800.) (Gen.float_range 0. 800.)))
+        (fun (snapshot, (x, y)) ->
+          let holding = List.filter (fun (element : Design.Styles.element) -> x >= element.box.x && x <= element.box.x +. element.box.width && y >= element.box.y && y <= element.box.y +. element.box.height) (Design.Styles.elements snapshot) in
+          let depth (element : Design.Styles.element) = List.length (String.split_on_char '/' element.key) in
+          match (Design.Styles.at snapshot ~x ~y, holding) with
+          | None, [] -> true
+          | None, _ :: _ | Some _, [] -> false
+          | Some probed, _ :: _ ->
+              List.exists (fun (element : Design.Styles.element) -> element.where = probed.where && List.for_all (fun other -> depth other <= depth element) holding) holding
+              && List.hd probed.chain = probed.where);
+      Test.make ~name:"the best round is one of the rounds and none has a smaller tally, whatever the critic prefers" ~count:(Pbt.count 500)
+        ~print:Print.(pair rounds_print (list (pair (pair int int) (fun _ -> "pref"))))
+        Gen.(pair tallies (list_size (pure 36) (pair (pair (int_range 0 5) (int_range 0 5)) preference)))
+        (fun (rounds, table) ->
+          let prefer a b = Option.value ~default:Design.Rounds.Neither (List.assoc_opt (a, b) table) in
+          let best, tally = Design.Rounds.best ~prefer (List.hd rounds, List.tl rounds) in
+          List.mem (best, tally) rounds && List.for_all (fun (_, other) -> compare (order other) (order tally) >= 0) rounds);
+      Test.make ~name:"with no preference the earliest of the fewest findings wins, not the last" ~count:(Pbt.count 500) ~print:rounds_print tallies
+        (fun rounds ->
+          let best, tally = Design.Rounds.best ~prefer:(fun _ _ -> Design.Rounds.Neither) (List.hd rounds, List.tl rounds) in
+          let least = List.fold_left (fun least (_, other) -> min least (order other)) (order tally) rounds in
+          order tally = least && best = fst (List.find (fun (_, other) -> order other = least) rounds));
+      Test.make ~name:"a round strictly better than every other wins against any preference" ~count:(Pbt.count 300)
+        ~print:Print.(pair rounds_print int)
+        Gen.(pair tallies (int_range 0 5))
+        (fun (rounds, picked) ->
+          let picked = picked mod List.length rounds in
+          let rounds = List.map (fun (round, tally) -> if round = picked then (round, { Design.Rounds.must_fix = 0; should_fix = 0; consider = 0 }) else (round, { tally with Design.Rounds.consider = tally.Design.Rounds.consider + 1 })) rounds in
+          fst (Design.Rounds.best ~prefer:(fun _ _ -> Design.Rounds.Second) (List.hd rounds, List.tl rounds)) = picked
+          && fst (Design.Rounds.best ~prefer:(fun _ _ -> Design.Rounds.First) (List.hd rounds, List.tl rounds)) = picked);
+      Test.make ~name:"between equal tallies the critic's preference decides when both orders agree" ~count:(Pbt.count 200)
+        ~print:Print.(pair (fun _ -> "shown") (fun _ -> "swapped"))
+        Gen.(pair preference preference)
+        (fun (shown, swapped) ->
+          let tally = { Design.Rounds.must_fix = 1; should_fix = 0; consider = 0 } in
+          let agreed = Design.Rounds.agreed ~shown ~swapped in
+          let best = fst (Design.Rounds.best ~prefer:(fun _ _ -> agreed) ((0, tally), [ (1, tally) ])) in
+          (match (shown, swapped) with
+          | First, Second -> agreed = First && best = 0
+          | Second, First -> agreed = Second && best = 1
+          | _ -> agreed = Neither && best = 0)
+          && Design.Rounds.agreed ~shown:swapped ~swapped:shown
+             = (match agreed with First -> Second | Second -> First | Neither -> Neither));
       Test.make ~name:"contrast is symmetric, between 1 and 21, 1 for a colour with itself and 21 for black on white" ~count:(Pbt.count 500)
         ~print:Print.(pair string string)
         Gen.(map (fun (a, b) -> (css a, css b)) (pair opaque opaque))

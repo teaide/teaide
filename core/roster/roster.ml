@@ -135,7 +135,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
       ]
   in
   let tool name about access properties required serve : Integration.Hub.served =
-    { tool = { name; about; access; schema = object_of properties required }; serve }
+    { tool = { name; about; access; schema = object_of properties required; answer = None }; serve }
   in
   let goal_id = ("goal", Text, "A goal id, such as g12.") in
   let viewer_id = ("viewer", Text, "The viewer's id, which the shell keeps per browser.") in

@@ -172,6 +172,7 @@ let host t ~owner hub =
                 ("properties", `Assoc (List.map (fun (key, (kind, about)) -> (key, `Assoc [ ("type", `String kind); ("description", `String about) ])) properties));
                 ("required", `List (List.map (fun key -> `String key) required));
               ];
+          answer = None;
         };
       serve;
     }

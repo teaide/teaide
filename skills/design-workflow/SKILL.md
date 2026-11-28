@@ -73,8 +73,8 @@ never raw values in components. Design every state you listed, with its copy.
    (text kept 16 px, or the `inset:` of DESIGN.md's tokens, off the side edges of its pane), alignment (blocks on their
    heading's left edge), word breaks (no heading, table header, tab or button broken inside a word), clipped text (cut by
    a box or under a sticky bar), gaps (no hole over 48 px between stacked siblings) and field icons (a search's icon
-   inside its field, the field inside its column), and returns
-   findings with where they are; each critique also keeps its shot.
+   inside its field, the field inside its column), and the WCAG 2 violations axe-core and IBM Equal Access find
+   (`accessibility`), and returns findings with where they are; each critique also keeps its shot.
 
    ```elm
    let
@@ -90,10 +90,18 @@ never raw values in components. Design every state you listed, with its copy.
 
    Each integration module has its own `ApiErr`: map every call's error to a `String` before chaining calls of
    different modules (`Agents`, `Design`, `read`/`write`).
-3. Look at the shots yourself against the skills (`carbon-design` reference/review.md, Impeccable's critique) for what
-   no measurement sees: is the hierarchy right, does it look like the direction you chose, is anything generic.
-4. Fix what the findings and your eye found, then shoot and critique again. Do at least one iteration; stop when the
-   critique has no must-fix or should-fix findings and the shots match DESIGN.md, or say plainly what is left and why.
+3. Look closer before you judge by eye: `Design.zoom` one element (`element = Just ".w-table"`) or region at twice the
+   pixels, with each finding drawn as a numbered box; ask one question of one crop, and never call something aligned
+   or spaced right without the numbers the critique gave.
+4. Ask a critic apart from you: `Design.review` a shot the critique took. It answers each finding defect or no defect
+   and points at what else it sees; what it sees without a measurement comes back as `verify`, checked at its point.
+   Then look at the shots yourself against the skills (`carbon-design` reference/review.md, Impeccable's critique) for
+   what no measurement sees: is the hierarchy right, does it look like the direction you chose, is anything generic.
+5. Fix what stands, then shoot and critique again, and `Design.diff` the two shots: it says which pixels and which
+   elements' boxes and styles changed, so you see what moved instead of guessing. `Design.review` the new shot with
+   `against` the old one: the critic picks the better one in both orders. Two or three rounds at most; keep the best
+   version, not the last, and stop when the critique has no must-fix or should-fix findings and the shots match
+   DESIGN.md, or say plainly what is left and why.
 
 The shots and the critique are attached to your work in the review queue, before and after, so the person sees what
 you saw.

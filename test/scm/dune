@@ -1,4 +1,4 @@
-(copy_files# ../../integrations/{tool,files,files_search,git,lsp_text,lsp_json,lsp_document,codeowners}.ml)
+(copy_files# ../../integrations/{tool,answer,files,files_search,git,lsp_text,lsp_json,lsp_document,codeowners}.ml)
 
 (copy_files# ../../integrations/{lsp_document,codeowners}.mli)
 

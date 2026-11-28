@@ -9,8 +9,13 @@ type fault =
 (** How a server runs tool calls: one after another, or each on its own thread so a slow call holds up no other. *)
 type calls = Sequential | Concurrent
 
-let serve ~name ~calls tools =
+let serve ~name ~calls ~answers tools =
   Traced.start ~server:name;
+  (match List.find_opt (fun (tool, _) -> not (List.exists (fun (known : Tool.t) -> known.name = tool) tools)) answers with
+  | Some (tool, _) ->
+      prerr_endline ("teaide-mcp " ^ name ^ ": an answer schema names no tool: " ^ tool);
+      exit 2
+  | None -> ());
   let output = Mutex.create () in
   let respond id result =
     Mutex.protect output (fun () ->
@@ -33,7 +38,8 @@ let serve ~name ~calls tools =
   let content text = `List [ `Assoc [ ("type", `String "text"); ("text", `String text) ] ] in
   let listed (tool : Tool.t) =
     `Assoc
-      [
+      (Option.fold ~none:[] ~some:(fun answer -> [ ("outputSchema", Answer.json answer) ]) (List.assoc_opt tool.name answers)
+      @ [
         ("name", `String tool.name);
         ("description", `String tool.about);
         ("annotations", `Assoc [ ("readOnlyHint", `Bool (tool.access = Reads)) ]);
@@ -63,7 +69,7 @@ let serve ~name ~calls tools =
                      (fun (field : Tool.field) -> if field.need = `Required then Some (`String field.key) else None)
                      tool.fields) );
             ] );
-      ]
+      ])
   in
   let called id params =
     let open Yojson.Safe.Util in
