@@ -11,5 +11,6 @@ type cue =
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
 val name : t -> string
+val named : t -> string -> t
 val turn : t -> cue:cue -> system:string -> Llm.message list -> (Llm.reply, [> `Model of Protocol.model_fault ]) result Lwt.t
 val content : project:string -> Llm.message -> Yojson.Safe.t

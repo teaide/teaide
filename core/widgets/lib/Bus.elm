@@ -8,6 +8,8 @@ module Bus exposing
     , Goal
     , Hosted
     , Pull
+    , Session
+    , Turn
     , Source
     , Staged
     , StagedFile
@@ -21,6 +23,7 @@ module Bus exposing
     , goals
     , on
     , pulls
+    , sessions
     , staged
     , trails
     , widgets
@@ -43,10 +46,22 @@ type State
     | Stopped
 
 
-{-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last.
+{-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it or that it goes on from ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last, `turn` the turn of its goal's session it works in (0 for the goal itself, then each follow-up).
 -}
 type alias Agent =
-    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, since : Float, turns : Int, reading : List String }
+    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, since : Float, turns : Int, reading : List String, turn : Int }
+
+
+{-| One turn of a goal's session: 0 is the goal's own words, then each follow-up the person sent.
+-}
+type alias Turn =
+    { number : Int, text : String }
+
+
+{-| A session to go on with, a goal or an Ask thread: `kind` is "goal" or "thread", `standing` running, needs-you, done, failed or stopped, `turns` a goal's turns.
+-}
+type alias Session =
+    { kind : String, id : String, title : String, standing : String, turns : Int, pinned : Bool, since : Float }
 
 
 type Waiting
@@ -62,10 +77,10 @@ type alias Decision =
     { id : String, agent : String, title : String, waiting : Waiting, options : List String }
 
 
-{-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs (else done, stopped, over-budget, no-work or failed), `target` is "workspace" for the person's TeaIDE, "project" for its code, "" until known.
+{-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs (else done, stopped, over-budget, no-work or failed), `target` is "workspace" for the person's TeaIDE, "project" for its code, "" until known; `turns` its session's turns, oldest first; `made` the widget its maker made last, or "".
 -}
 type alias Goal =
-    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String }
+    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String, turns : List Turn, made : String }
 
 
 {-| What one agent did: its steps in order, its summary when it finished, the rules it was given, the files it changed, and the person's answers to its questions.
@@ -154,7 +169,7 @@ agents : Source (List Agent)
 agents =
     Source "agents"
         (Decode.list
-            (Decode.map8 (\id ( title, task ) goal parent state step doing ( tokens, since, ( turns, reading ) ) -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens, since = since, turns = turns, reading = reading })
+            (Decode.map8 (\id ( title, task ) goal parent state step doing ( tokens, since, ( turns, reading, turn ) ) -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens, since = since, turns = turns, reading = reading, turn = turn })
                 (Decode.field "id" Decode.string)
                 (Decode.field "task" Decode.string
                     |> Decode.andThen (\task -> Decode.map (\title -> ( title, task )) (Decode.oneOf [ Decode.field "title" Decode.string, Decode.succeed task ]))
@@ -167,9 +182,10 @@ agents =
                 (Decode.map3 (\tokens since turned -> ( tokens, since, turned ))
                     (Decode.field "tokens" Decode.int)
                     (Decode.oneOf [ Decode.field "since" Decode.float, Decode.succeed 0 ])
-                    (Decode.map2 Tuple.pair
+                    (Decode.map3 (\turns reading turn -> ( turns, reading, turn ))
                         (Decode.oneOf [ Decode.field "turns" Decode.int, Decode.succeed 0 ])
                         (Decode.oneOf [ Decode.field "reading" (Decode.list Decode.string), Decode.succeed [] ])
+                        (Decode.oneOf [ Decode.field "turn" Decode.int, Decode.succeed 0 ])
                     )
                 )
             )
@@ -217,7 +233,7 @@ goals : Source (List Goal)
 goals =
     Source "goals"
         (Decode.list
-            (Decode.map8 (\id text count done failed tokens budget ( branch, ended, target ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended, target = target })
+            (Decode.map8 (\id text count done failed tokens budget ( ( branch, ended, target ), ( turns, made ) ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended, target = target, turns = turns, made = made })
                 (Decode.field "id" Decode.string)
                 (Decode.field "text" Decode.string)
                 (Decode.field "agents" Decode.int)
@@ -225,11 +241,34 @@ goals =
                 (Decode.field "failed" Decode.int)
                 (Decode.field "tokens" Decode.int)
                 (Decode.oneOf [ Decode.field "budget" Decode.int, Decode.succeed 0 ])
-                (Decode.map3 (\branch ended target -> ( branch, ended, target ))
-                    (Decode.oneOf [ Decode.field "branch" Decode.string, Decode.succeed "" ])
-                    (Decode.oneOf [ Decode.field "ended" Decode.string, Decode.succeed "" ])
-                    (Decode.oneOf [ Decode.field "target" Decode.string, Decode.succeed "" ])
+                (Decode.map2 Tuple.pair
+                    (Decode.map3 (\branch ended target -> ( branch, ended, target ))
+                        (Decode.oneOf [ Decode.field "branch" Decode.string, Decode.succeed "" ])
+                        (Decode.oneOf [ Decode.field "ended" Decode.string, Decode.succeed "" ])
+                        (Decode.oneOf [ Decode.field "target" Decode.string, Decode.succeed "" ])
+                    )
+                    (Decode.map2 Tuple.pair
+                        (Decode.oneOf [ Decode.field "turns" (Decode.list (Decode.map2 Turn (Decode.field "number" Decode.int) (Decode.field "text" Decode.string))), Decode.succeed [] ])
+                        (Decode.oneOf [ Decode.field "made" Decode.string, Decode.succeed "" ])
+                    )
                 )
+            )
+        )
+        []
+
+
+sessions : Source (List Session)
+sessions =
+    Source "sessions"
+        (Decode.list
+            (Decode.map7 Session
+                (Decode.field "kind" Decode.string)
+                (Decode.field "id" Decode.string)
+                (Decode.field "title" Decode.string)
+                (Decode.field "standing" Decode.string)
+                (Decode.oneOf [ Decode.field "turns" Decode.int, Decode.succeed 0 ])
+                (Decode.oneOf [ Decode.field "pinned" Decode.bool, Decode.succeed False ])
+                (Decode.oneOf [ Decode.field "since" Decode.float, Decode.succeed 0 ])
             )
         )
         []

@@ -120,6 +120,7 @@ module Widget exposing
     , preview
     , progress
     , radio
+    , rail
     , replaceInFiles
     , replacedExcerpt
     , row
@@ -320,6 +321,9 @@ type Icon
     | LeftPanelIcon
     | BottomPanelIcon
     | KeyboardIcon
+    | PinIcon
+    | PinnedIcon
+    | UndoIcon
 
 
 {-| What an empty state says is missing.
@@ -517,6 +521,11 @@ type Ruling
     | Continue String
     | StopGoal String
     | StopAgent String
+    | Rewind String
+    | HandOff String
+    | Tune String
+    | Pin String
+    | NewGoal
 
 
 type Widget msg
@@ -629,6 +638,8 @@ type Widget msg
     | Projects
       -- The shell's setup: before a project's first goal its repository, model and first goal; with no project open, the ways to start and the machines.
     | Setup
+      -- A quiet list beside a canvas's column, at the canvas's left edge when both fit; on a narrow canvas it waits behind its label.
+    | Rail { label : String, body : Widget msg }
       -- A ghost icon-only button with a tooltip.
     | IconButton { icon : Icon, label : String, run : Action msg }
       -- A ghost text button that runs an action.
@@ -1599,6 +1610,11 @@ iconButton glyph name run =
 act : Action msg -> String -> Widget msg
 act run name =
     Act { label = name, run = run }
+
+
+rail : String -> Widget msg -> Widget msg
+rail label body =
+    Rail { label = label, body = body }
 
 
 paneBar : List (Widget msg) -> Widget msg

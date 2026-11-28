@@ -180,6 +180,9 @@ face context key size =
                 Widget.NewestReviewRef ->
                     Nothing
 
+                Widget.ThreadRef _ ->
+                    Nothing
+
         retitled title found =
             { found | title = title }
 

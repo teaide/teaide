@@ -73,5 +73,22 @@ end
 
 val continue_goal : t -> by:string -> Protocol.goal_id -> budget:int -> (unit, Protocol.problem) result
 
+(** What a message to a session did: a follow-up turn began, a setting changed, or a setting that widens what runs
+    without asking waits for the person's yes. *)
+type sent =
+  | Followed of { goal : Protocol.goal_id; turn : int }
+  | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
+  | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
+
+(** Whom a message goes to: a goal's session, or one of its agents. *)
+type addressee = Goal of Protocol.goal_id | Agent of Protocol.agent_id
+
+val send : t -> by:string -> context:Assist.Context.resolved list -> to_:addressee -> string -> (sent, Protocol.problem) result
+val hand_off : t -> context:Assist.Context.resolved list -> Protocol.agent_id -> model:string option -> string -> (sent, Protocol.problem) result
+val rewind : t -> Protocol.goal_id -> (int, Protocol.problem) result Lwt.t
+val set : t -> by:string -> Protocol.goal_id -> Protocol.session_setting -> (sent, Protocol.problem) result
+val undo_setting : t -> by:string -> Protocol.goal_id -> (Protocol.session_setting, Protocol.problem) result
+val session : t -> Protocol.goal_id -> (Yojson.Safe.t, Protocol.problem) result
+val mark : t -> Protocol.session_ref -> Protocol.session_pin -> unit
 val stop_goal : t -> Protocol.goal_id -> (unit, Protocol.problem) result
 val stop_agent : t -> Protocol.agent_id -> (unit, Protocol.problem) result

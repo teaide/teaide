@@ -37,6 +37,8 @@ let route text =
   | Workspace { place = Shared; surface = Widget } -> "shared widget"
   | Workspace { place = Personal; surface = Layer } -> "workspace layer"
   | Workspace { place = Shared; surface = Layer } -> "shared layer"
+  | Workspace { place = Personal; surface = Arrangement } -> "workspace arrangement"
+  | Workspace { place = Shared; surface = Arrangement } -> "shared arrangement"
   | Project -> "project"
   | Unclear -> "unclear"
 

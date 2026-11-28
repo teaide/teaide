@@ -25,4 +25,5 @@ val branch : t -> string
 val committed : t -> message:string -> (unit, [> `Worktree of error ]) result Lwt.t
 val merged : into:t -> t -> (merged, [> `Worktree of error ]) result Lwt.t
 val resolved : into:t -> t -> Protocol.side -> (string, [> `Worktree of error ]) result Lwt.t
+val rewound : t -> before:string -> (unit, [> `Worktree of error ]) result Lwt.t
 val report : error -> string

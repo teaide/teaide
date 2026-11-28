@@ -131,6 +131,9 @@ documentKey ref =
 
             Widget.NewestReviewRef ->
                 Nothing
+
+            Widget.ThreadRef _ ->
+                Nothing
         )
 
 

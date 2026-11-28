@@ -144,6 +144,9 @@ type Icon
     | LeftPanelIcon
     | BottomPanelIcon
     | KeyboardIcon
+    | PinIcon
+    | PinnedIcon
+    | UndoIcon
 
 
 type Empty
@@ -313,6 +316,7 @@ type Ref
     | BoardRef
     | GalleryRef
     | ProjectsRef
+    | ThreadRef String
 
 
 {-| A decision only the person makes; the shell draws its words from the decision itself.
@@ -330,6 +334,11 @@ type Ruling
     | Continue String
     | StopGoal String
     | StopAgent String
+    | Rewind String
+    | HandOff String
+    | Tune String
+    | Pin String
+    | NewGoal
 
 
 {-| Which way a split lays its panes.
@@ -438,6 +447,7 @@ type Widget msg
     | Split { key : String, axis : Axis, panes : List { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }, kept : Encode.Value, resized : Maybe (String -> msg) }
     | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe msg }
     | Callout { kind : Support, label : String, body : List (Widget msg) }
+    | Rail { label : String, body : Widget msg }
     | Native (Html msg)
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
@@ -1937,6 +1947,9 @@ view widget =
             Html.div [ class ("w-callout w-callout-" ++ supportName callout.kind) ]
                 (Html.p [ class "cds--type-label-01 w-callout-label" ] [ Html.text callout.label ] :: List.map view callout.body)
 
+        Rail rail ->
+            Html.node "aside" [ class "w-rail", attribute "aria-label" rail.label ] [ view rail.body ]
+
         Native html ->
             html
 
@@ -3127,7 +3140,7 @@ decoded depth wiring path =
 
                     "Ruling" ->
                         at 1
-                            (at 0 Decode.string
+                            (Decode.oneOf [ Decode.string, at 0 Decode.string ]
                                 |> Decode.andThen
                                     (\kind ->
                                         case kind of
@@ -3164,6 +3177,21 @@ decoded depth wiring path =
                                             "StopAgent" ->
                                                 Decode.map StopAgent (at 1 Decode.string)
 
+                                            "Rewind" ->
+                                                Decode.map Rewind (at 1 Decode.string)
+
+                                            "HandOff" ->
+                                                Decode.map HandOff (at 1 Decode.string)
+
+                                            "Tune" ->
+                                                Decode.map Tune (at 1 Decode.string)
+
+                                            "Pin" ->
+                                                Decode.map Pin (at 1 Decode.string)
+
+                                            "NewGoal" ->
+                                                Decode.succeed NewGoal
+
                                             _ ->
                                                 Decode.map Deny (at 1 Decode.string)
                                     )
@@ -3199,6 +3227,13 @@ decoded depth wiring path =
 
                     "PaneBar" ->
                         Decode.map PaneBar (at 1 (children [ int 1 ]))
+
+                    "Rail" ->
+                        at 1
+                            (Decode.map2 (\label body -> Rail { label = label, body = body })
+                                (text "label")
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                            )
 
                     _ ->
                         Decode.fail ("unknown widget " ++ tag)
@@ -3269,6 +3304,9 @@ iconOf =
             , ( "LeftPanelIcon", LeftPanelIcon )
             , ( "BottomPanelIcon", BottomPanelIcon )
             , ( "KeyboardIcon", KeyboardIcon )
+            , ( "PinIcon", PinIcon )
+            , ( "PinnedIcon", PinnedIcon )
+            , ( "UndoIcon", UndoIcon )
             ]
     in
     Decode.string
@@ -3549,6 +3587,9 @@ refOf =
                         "Hosted" ->
                             Decode.map HostedRef (Decode.index 1 Decode.string)
 
+                        "Thread" ->
+                            Decode.map ThreadRef (Decode.index 1 Decode.string)
+
                         _ ->
                             Decode.fail ("unknown reference " ++ kind)
                 )
@@ -3765,6 +3806,15 @@ iconName shape =
 
         KeyboardIcon ->
             "keyboard"
+
+        PinIcon ->
+            "pin"
+
+        PinnedIcon ->
+            "pin--filled"
+
+        UndoIcon ->
+            "undo"
 
 
 iconTone : Icon -> List (Html.Attribute msg)

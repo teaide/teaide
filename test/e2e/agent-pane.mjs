@@ -159,7 +159,13 @@ check(
 );
 // a widget for the IDE goes to the widget maker in the person's own TeaIDE, never into the project
 const goalsBefore = logged("goal.created").length;
+// The composer follows up the goal shown; New goal (⌘N) starts another one
+const fresh = async () => {
+  const button = page.locator('.wb-view[data-view="agent"] .wb-ruling[data-ruling="New goal"]').first();
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+};
 const ask = async (text) => {
+  await fresh();
   await page.locator(".wb-composer-field").click();
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");
@@ -201,6 +207,7 @@ check("nothing was written to the project", touched() === "", touched());
 
 // stopping: a bare stop word while a goal runs offers to stop it instead of starting a goal; the header's Stop asks first
 const typed = async (text) => {
+  await fresh();
   await page.locator(".wb-composer-field").click();
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");

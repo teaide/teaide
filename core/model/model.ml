@@ -104,6 +104,14 @@ let name = function
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
 
+let named t chosen =
+  match t with
+  | Anthropic anthropic -> Anthropic { anthropic with model = chosen }
+  | Command { command; args } ->
+      let rec swapped = function "--model" :: _ :: rest -> "--model" :: chosen :: rest | arg :: rest -> arg :: swapped rest | [] -> [] in
+      Command { command; args = swapped args }
+  | Replay _ -> t
+
 let content ~project (message : Llm.message) =
   let pieces = Design.Shot.pieces message.text in
   match (message.role, List.exists (function Design.Shot.Shown _ -> true | Words _ -> false) pieces) with

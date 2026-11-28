@@ -1,6 +1,6 @@
 module IdeAgents exposing (main)
 
-{-| The Classic IDE's agent pane: the goal with its branch, agents and budget; its agents as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); and the composer. Which agent is picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
+{-| The Classic IDE's agent pane: a goal as a session to go on with, its turns (the goal's own words, then each follow-up the person sent) with the agents of each as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); beside it, where the canvas has room, the sessions to go on with, goals and Ask threads, with search and pins; and the composer, which follows up the goal shown. Which goal and agent are picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -15,6 +15,8 @@ type alias Model =
     , decisions : List Bus.Decision
     , trails : List Bus.Trail
     , staged : List Bus.Staged
+    , sessions : List Bus.Session
+    , query : String
     }
 
 
@@ -24,12 +26,14 @@ type Msg
     | GotDecisions (List Bus.Decision)
     | GotTrails (List Bus.Trail)
     | GotStaged (List Bus.Staged)
+    | GotSessions (List Bus.Session)
+    | Searched String
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [] }, Cmd.none )
+        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [], sessions = [], query = "" }, Cmd.none )
         , update = update
         , view = view
         , subscriptions =
@@ -40,6 +44,7 @@ main =
                     , Bus.on Bus.decisions GotDecisions
                     , Bus.on Bus.trails GotTrails
                     , Bus.on Bus.staged GotStaged
+                    , Bus.on Bus.sessions GotSessions
                     ]
         }
 
@@ -61,6 +66,12 @@ update msg model =
 
         GotStaged staged ->
             ( { model | staged = staged }, Cmd.none )
+
+        GotSessions sessions ->
+            ( { model | sessions = sessions }, Cmd.none )
+
+        Searched query ->
+            ( { model | query = query }, Cmd.none )
 
 
 view : Model -> Widget.Widget Msg
@@ -320,8 +331,56 @@ view model =
                                     _ ->
                                         []
                                )
-                            ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id) ] ]
+                            ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id), Widget.ruling (Widget.HandOff agent.id) ] ]
                         )
+
+                turns =
+                    if List.isEmpty goal.turns then
+                        [ { number = 0, text = goal.text } ]
+
+                    else
+                        goal.turns
+
+                latestTurn =
+                    List.foldl (\turn _ -> turn.number) 0 turns
+
+                inTurn number =
+                    List.filter (\agent -> agent.turn == number) mine
+
+                spentNow =
+                    List.foldl (\agent sum -> sum + agent.tokens) 0 (inTurn latestTurn)
+
+                agentRows agents =
+                    Widget.column
+                        (List.map
+                            (\agent ->
+                                Widget.choice "IdeAgents/agent"
+                                    (Maybe.withDefault "" (Maybe.map .id chosen))
+                                    (List.map
+                                        (\other ->
+                                            ( other.id
+                                            , if other.id == agent.id then
+                                                Widget.column [ row Widget.Picked agent, thread agent ]
+
+                                              else
+                                                row Widget.Unpicked agent
+                                            )
+                                        )
+                                        mine
+                                    )
+                            )
+                            agents
+                        )
+
+                turnView turn =
+                    if turn.number == 0 then
+                        agentRows (inTurn 0)
+
+                    else
+                        Widget.column
+                            [ Widget.column [ Widget.muted "You followed up", Widget.markdown turn.text ]
+                            , agentRows (inTurn turn.number)
+                            ]
             in
             Widget.column
                 [ Widget.column
@@ -345,12 +404,26 @@ view model =
                                     Bus.Stopped
                             )
                             ""
+                        , Widget.ruling (Widget.Tune goal.id)
+                        , Widget.ruling (Widget.Pin goal.id)
+                        , Widget.ruling (Widget.Rewind goal.id)
                         , Widget.ruling (Widget.StopGoal goal.id)
                         ]
                     , Widget.muted
                         (String.join " · "
                             (List.filter (not << String.isEmpty)
                                 [ goal.branch
+                                , if List.length turns > 1 then
+                                    String.fromInt (List.length turns - 1)
+                                        ++ (if List.length turns == 2 then
+                                                " follow-up"
+
+                                            else
+                                                " follow-ups"
+                                           )
+
+                                  else
+                                    ""
                                 , String.fromInt goal.agents
                                     ++ (if goal.agents == 1 then
                                             " agent"
@@ -362,33 +435,117 @@ view model =
                             )
                         )
                     , if goal.budget > 0 then
-                        Widget.progress (compact goal.tokens ++ " of " ++ compact goal.budget ++ " tokens") goal.tokens goal.budget
+                        Widget.progress (compact spentNow ++ " of " ++ compact goal.budget ++ " tokens") spentNow goal.budget
 
                       else
-                        Widget.muted (compact goal.tokens ++ " tokens")
+                        Widget.muted (compact spentNow ++ " tokens")
                     ]
                 , standing
-                , Widget.column
-                    (List.map
-                        (\agent ->
-                            Widget.choice "IdeAgents/agent"
-                                (Maybe.withDefault "" (Maybe.map .id chosen))
-                                (List.map
-                                    (\other ->
-                                        ( other.id
-                                        , if other.id == agent.id then
-                                            Widget.column [ row Widget.Picked agent, thread agent ]
-
-                                          else
-                                            row Widget.Unpicked agent
-                                        )
-                                    )
-                                    mine
-                                )
-                        )
-                        mine
-                    )
+                , Widget.column (List.map turnView turns)
                 ]
+
+        rail current =
+            let
+                words =
+                    String.words (String.toLower model.query)
+
+                matching =
+                    List.filter (\session -> List.all (\word -> String.contains word (String.toLower session.title)) words) model.sessions
+
+                standingIcon standing =
+                    case standing of
+                        "running" ->
+                            Widget.RunningIcon
+
+                        "needs-you" ->
+                            Widget.AttentionIcon
+
+                        "done" ->
+                            Widget.SuccessIcon
+
+                        "failed" ->
+                            Widget.FailureIcon
+
+                        _ ->
+                            Widget.SkippedIcon
+
+                standingWord standing =
+                    case standing of
+                        "running" ->
+                            "Running"
+
+                        "needs-you" ->
+                            "Needs you"
+
+                        "done" ->
+                            "Done"
+
+                        "failed" ->
+                            "Failed"
+
+                        _ ->
+                            "Stopped"
+
+                sessionRow session =
+                    Widget.row
+                        { icon = Just (standingIcon session.standing)
+                        , title = session.title
+                        , detail =
+                            String.join " · "
+                                (if session.kind == "goal" then
+                                    [ "Goal"
+                                    , standingWord session.standing
+                                    ]
+                                        ++ (if session.turns > 2 then
+                                                [ String.fromInt (session.turns - 1) ++ " follow-ups" ]
+
+                                            else if session.turns == 2 then
+                                                [ "1 follow-up" ]
+
+                                            else
+                                                []
+                                           )
+
+                                 else
+                                    [ "Ask", standingWord session.standing ]
+                                )
+                        , meta = ""
+                        , pick =
+                            if session.kind == "goal" && session.id == current then
+                                Widget.Picked
+
+                            else
+                                Widget.Unpicked
+                        , run =
+                            Just
+                                (if session.kind == "goal" then
+                                    Choose "IdeAgents/goal" session.id
+
+                                 else
+                                    Open (Thread session.id)
+                                )
+                        }
+
+                group label sessions =
+                    if List.isEmpty sessions then
+                        []
+
+                    else
+                        Widget.label label :: List.map sessionRow sessions
+            in
+            Widget.rail "Sessions"
+                (Widget.column
+                    ([ Widget.label "Sessions"
+                     , Widget.search "Find a session" Searched
+                     ]
+                        ++ (if List.isEmpty matching then
+                                [ Widget.muted "No session has these words." ]
+
+                            else
+                                group "Pinned" (List.filter .pinned matching) ++ group "Recent" (List.filter (not << .pinned) matching)
+                           )
+                    )
+                )
 
         running =
             List.filter (\agent -> agent.state == Bus.Running) model.agents
@@ -445,8 +602,8 @@ view model =
                         , Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads")
                         , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
                         ]
-                    , Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, goalView goal )) model.goals)
-                    , Widget.composer "What should change next? Type @ to point at code…"
+                    , Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, Widget.column [ rail goal.id, goalView goal ] )) model.goals)
+                    , Widget.composer "Follow up on this goal, or start with @name for one agent; ⌘N starts a new goal"
                     ]
             )
         )

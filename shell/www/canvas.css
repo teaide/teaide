@@ -138,3 +138,32 @@
 .wb-canvas-notice { flex: none; display: grid; justify-items: center; padding-block-start: var(--cds-spacing-05); }
 .wb-canvas-notice > cds-actionable-notification { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); max-inline-size: none; }
 .wb[data-canvas="start"] .wb-canvas-notice > cds-actionable-notification { inline-size: min(100% - 2 * var(--cds-spacing-05), 44rem); }
+
+/* The sessions to go on with, goals and Ask threads: a quiet rail in the band left of the column, from the canvas's
+   left edge, only where it fits (the column keeps its place); its list stays in view while the conversation scrolls.
+   Rows are two lines, the current session picked; a hairline parts the rail from the canvas. */
+.wb .w-rail { display: none; }
+@container canvas (min-width: 75rem) {
+  .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .w-rail) { position: relative; flex: 1 1 auto; }
+  .wb-canvas-surface[data-view="agent"] .w-rail { display: block; position: absolute; inset-block: calc(-1 * var(--cds-spacing-07)) 0; inset-inline-end: 100%; inline-size: calc((100cqi - 100%) / 2); }
+  .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { position: sticky; inset-block-start: 0; box-sizing: border-box; inline-size: min(18rem, 100%); block-size: calc(100vh - var(--cds-spacing-09)); overflow-y: auto; padding-block: var(--cds-spacing-05); border-inline-end: 1px solid var(--cds-border-subtle-00); }
+}
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { gap: 0; }
+.wb-canvas-surface[data-view="agent"] .w-rail cds-search { display: block; margin: 0 var(--cds-spacing-05) var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .cds--type-heading-compact-01:first-child { margin: 0 0 var(--cds-spacing-04); padding-inline: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .cds--type-heading-compact-01:not(:first-child) { margin: var(--cds-spacing-05) 0 var(--cds-spacing-02); padding-inline: var(--cds-spacing-05); color: var(--cds-text-secondary); font-size: var(--cds-label-01-font-size, 0.75rem); font-weight: 400; line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); }
+.wb-canvas-surface[data-view="agent"] .w-rail .w-row { min-block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .tone-muted { padding-inline: var(--cds-spacing-05); }
+
+/* New goal: a quiet text action with its key; pressed while the composer starts a new goal instead of following up. */
+.wb-new-goal-key { margin-inline-start: var(--cds-spacing-03); color: var(--cds-text-helper); }
+.wb-new-goal[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--cds-border-interactive); }
+
+/* A session's settings: a small popover under its button, floating with Carbon's shadow, on the column's right edge. */
+.wb-tune { position: relative; flex: none; }
+.wb-tune-panel { position: absolute; inset-block-start: calc(100% + var(--cds-spacing-02)); inset-inline-end: calc(-1 * var(--cds-spacing-03)); z-index: 5; box-sizing: border-box; inline-size: 20rem; display: grid; gap: var(--cds-spacing-05); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-palette-in 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+.wb-tune-head { display: flex; align-items: center; justify-content: space-between; margin-inline-end: calc(-1 * var(--cds-spacing-03)); }
+.wb-tune-head > p { margin: 0; }
+.wb-tune-hint { margin: calc(-1 * var(--cds-spacing-03)) 0 0; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+.wb-tune-undo { justify-self: start; margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+@media (prefers-reduced-motion: reduce) { .wb-tune-panel { animation-name: wb-palette-fade; } }

@@ -147,6 +147,22 @@ let host log ~session ~project ~skills agents converse ~owner hub =
        commit, hash}, {kind: diff, path}, {kind: problem, path, line, message}, {kind: url, url}, {kind: result, integration, \
        tool, arguments} or {kind: goal, goal}." )
   in
+  let by = match (owner : Chat.Author.t) with Person { name; _ } -> name | Assistant { model } -> model in
+  let told : Agents.sent -> Yojson.Safe.t = function
+    | Followed { goal = Goal_id goal; turn } -> `Assoc [ ("followed", `Assoc [ ("goal", `String goal); ("turn", `Int turn) ]) ]
+    | Changed { goal = Goal_id goal; setting } -> `Assoc [ ("changed", `Assoc [ ("goal", `String goal); ("setting", Protocol.session_setting_to_json setting) ]) ]
+    | Asked { goal = Goal_id goal; decision = Decision_id decision } -> `Assoc [ ("asked", `Assoc [ ("goal", `String goal); ("decision", `String decision) ]) ]
+  in
+  let marked arguments pin =
+    match (text "goal" arguments, text "thread" arguments) with
+    | Some goal, _ ->
+        Agents.mark agents (Goal_session { goal = Goal_id goal }) pin;
+        Lwt.return_ok (`Assoc [ ("goal", `String goal) ])
+    | None, Some thread ->
+        Agents.mark agents (Thread_session { conversation = Conversation_id thread }) pin;
+        Lwt.return_ok (`Assoc [ ("thread", `String thread) ])
+    | None, None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ])
+  in
   let resolved arguments found =
     Lwt.bind
       (match Assist.Context.parse (Yojson.Safe.Util.member "context" arguments) with
@@ -660,6 +676,109 @@ let host log ~session ~project ~skills agents converse ~owner hub =
                   | "goal" -> appended (Viewer_set { viewer; setting = Set_mode { mode = Goal_mode } }) (`Assoc [ ("mode", `String written) ])
                   | "ask" -> appended (Viewer_set { viewer; setting = Set_mode { mode = Ask_mode } }) (`Assoc [ ("mode", `String written) ])
                   | other -> Lwt.return_error (failed "unknown_mode" [ ("mode", `String other) ]))));
+      tool "sessions" "Every goal and Ask thread as a session to go on with, pinned first, then the newest: its title, kind, where it stands (running, needs-you, done, failed, stopped), its turns and whether it is pinned."
+        Integration.Client.Reads
+        [ ("query", Text, "Words every listed session's title contains.") ]
+        []
+        (fun arguments ->
+          let all = match rows "sessions" with `List sessions -> sessions | _ -> [] in
+          let words = List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.lowercase_ascii (Option.value ~default:"" (text "query" arguments)))) in
+          let within title word =
+            let n = String.length word in
+            let rec at i = i + n <= String.length title && (String.sub title i n = word || at (i + 1)) in
+            at 0
+          in
+          Lwt.return_ok
+            (`Assoc
+              [
+                ( "sessions",
+                  `List
+                    (List.filter
+                       (fun session ->
+                         let title = String.lowercase_ascii (Yojson.Safe.Util.(to_string (member "title" session))) in
+                         List.for_all (within title) words)
+                       all) );
+              ]));
+      tool "session" "One goal's session: where it stands, its turns, the settings it runs with (model, budget, what runs without asking, where its work lands) and the change an undo takes back."
+        Integration.Client.Reads [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal -> Lwt.return (Result.map_error problem (Agents.session agents (Goal_id goal)))));
+      tool "send" "Sends the person's words to a session: a follow-up to a goal (or, @title first, to one of its agents) that goes on with its target, place, branch and worktree after any ending; or a change of its settings in plain words, such as use a cheaper model, raise the budget to 2M, let it run tests without asking."
+        Integration.Client.Changes
+        [ goal_id; ("agent", Text, "An agent id, such as a3, to send it to that agent."); ("text", Text, "The person's words."); context_argument ]
+        [ "text" ]
+        (fun arguments ->
+          needed "text" arguments (fun words ->
+              resolved arguments (fun context ->
+                  let to_ =
+                    match (text "agent" arguments, text "goal" arguments) with
+                    | Some agent, _ -> Some (Agents.Agent (Agent_id agent))
+                    | None, Some goal -> Some (Agents.Goal (Goal_id goal))
+                    | None, None -> None
+                  in
+                  Lwt.return
+                    (Option.fold
+                       ~none:(Error (failed "missing_argument" [ ("argument", `String "goal or agent") ]))
+                       ~some:(fun to_ -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.send agents ~by ~context ~to_ words))
+                       to_))));
+      tool "hand_off" "Hands an agent's work to a new agent of the same goal, with what the first one was given and did, and the model named if any."
+        Integration.Client.Changes
+        [ ("agent", Text, "The agent whose work goes on, such as a3."); ("text", Text, "What the new agent should do next."); ("model", Text, "The model the new agent runs on.") ]
+        [ "agent" ]
+        (fun arguments ->
+          needed "agent" arguments (fun agent ->
+              Lwt.return
+                (Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused))
+                   (Agents.hand_off agents ~context:[] (Agent_id agent) ~model:(text "model" arguments)
+                      (Option.value ~default:"Go on with this task from where it stands." (text "text" arguments))))));
+      tool "rewind" "Takes back a session's latest follow-up once it ended: the changes it merged leave the goal's branch, a widget it changed goes back to how it was, and its conversation leaves the session."
+        Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              Lwt.map
+                (Result.fold ~ok:(fun turn -> Ok (`Assoc [ ("goal", `String goal); ("turn", `Int turn) ])) ~error:(fun refused -> Error (problem refused)))
+                (Agents.rewind agents (Goal_id goal))));
+      tool "set" "Changes one setting of a session, journaled and undoable: model (\"\" for the project's), budget, allow (the terminal commands that run without asking), tools (integration.tool or integration.* that run without asking), or place. Letting more run without asking waits for the person's yes."
+        Integration.Client.Changes
+        [
+          goal_id;
+          ("model", Text, "A model's name, or \"\" for the project's own.");
+          ("budget", Whole, "The token budget of each turn.");
+          ("allow", Items, "Every terminal command, by prefix, that runs without asking.");
+          ("tools", Items, "Every integration tool, as integration.tool or integration.*, that runs without asking.");
+          ("place", One_of [ "personal"; "shared" ], "Where a workspace goal's work lands.");
+        ]
+        [ "goal" ]
+        (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              let goal = Protocol.Goal_id goal in
+              let listed key json = Option.map (List.filter_map Yojson.Safe.Util.to_string_option) Yojson.Safe.Util.(to_option to_list (member key json)) in
+              let current = Yojson.Safe.Util.member "settings" (Result.fold ~ok:Fun.id ~error:(fun _ -> `Null) (Agents.session agents goal)) in
+              let kept key = Option.value ~default:(Option.value ~default:[] (listed key current)) (listed key arguments) in
+              let setting : Protocol.session_setting option =
+                match (text "model" arguments, number "budget" arguments, (listed "allow" arguments, listed "tools" arguments), text "place" arguments) with
+                | Some "", _, _, _ -> Some (Uses_model { model = None })
+                | Some model, _, _, _ -> Some (Uses_model { model = Some model })
+                | None, Some budget, _, _ -> Some (Spends_up_to { budget })
+                | None, None, (Some _, _ | _, Some _), _ -> Some (Runs_freely { commands = kept "allow"; tools = kept "tools" })
+                | None, None, (None, None), Some "shared" -> Some (Lands_in { place = Shared })
+                | None, None, (None, None), Some _ -> Some (Lands_in { place = Personal })
+                | None, None, (None, None), None -> None
+              in
+              Lwt.return
+                (Option.fold
+                   ~none:(Error (failed "missing_argument" [ ("argument", `String "model, budget, allow, tools or place") ]))
+                   ~some:(fun setting -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.set agents ~by goal setting))
+                   setting)));
+      tool "undo_setting" "Takes back the newest change of a session's settings." Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              Lwt.return
+                (Result.fold
+                   ~ok:(fun setting -> Ok (`Assoc [ ("goal", `String goal); ("undone", Protocol.session_setting_to_json setting) ]))
+                   ~error:(fun refused -> Error (problem refused))
+                   (Agents.undo_setting agents ~by (Goal_id goal)))));
+      tool "pin_session" "Pins a session, a goal or an Ask thread, to the top of the sessions list."
+        Integration.Client.Changes [ goal_id; thread_id ] []
+        (fun arguments -> marked arguments Pinned_session);
+      tool "unpin_session" "Unpins a session." Integration.Client.Changes [ goal_id; thread_id ] [] (fun arguments -> marked arguments Unpinned_session);
       tool "stop_goal" "Stops a running goal and all of its agents." Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
           needed "goal" arguments (fun goal ->
               Lwt.return

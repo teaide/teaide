@@ -358,6 +358,40 @@ With the code panel open the column stays centred in what the canvas has left, 4
 at least; with a document open the canvas is about the column's width, so the column fills it. The canvas never shows a
 dead band beside a pane.
 
+### Sessions
+
+Every goal is a session to go on with (`core/sessions`, the events `goal.followed`, `goal.rewound`, `session.set`,
+`session.undone`, `session.marked`, `widget.made`):
+
+- **The composer follows up the goal shown** (the picked one in the rail, else the newest), after any ending: done,
+  stopped, no work, over budget, failed. The follow-up keeps the goal's target, place, branch and worktree: a widget's
+  maker changes the same file in place; a project goal gets one new agent that goes on from the planner on the goal's
+  branch; a goal that never planned plans again with both texts. `@title` (or `@a7`) first sends it to one agent.
+  Words that ask another kind of work (an arrangement of the IDE while a project goal is shown, a widget while a project
+  goal is shown, code while a widget is shown) start a goal of their own instead.
+- **New goal** is a quiet ghost button in the composer's bar with its key, `⌘N`; pressed, the placeholder says "A new
+  goal for the agents" and the next send starts one.
+- **The turns** read top to bottom under the goal: the goal's own agents, then each follow-up as "You followed up" with
+  the person's words in `body-01` and the agents of that turn under it. The meter counts the latest turn's tokens
+  against the budget of a turn.
+- **The goal's header** carries, after its status tag, ghost icon buttons for the session's settings, its pin and Rewind
+  (only once it ended and has a follow-up), then Stop. Rewind asks in a small danger modal naming the words it takes
+  back, then drops that turn's merges from the branch (a reset to the merge's first parent), puts a changed widget back
+  as it was, and takes the turn out of the conversation. An ended agent offers "Hand off to a new agent".
+- **The settings popover** (20 rem, Carbon's floating shadow, under its button on the column's right edge): Model (the
+  project's own or one of `.teaide/agents.json` `models`), the budget of each turn, Tests and Builds that run without
+  asking with the full list under them, where a workspace goal's work lands, and "Undo the change to …". Defaults come
+  from `.teaide/agents.json` with the person's own `agents.json` over it. Plain words in the composer change the same
+  settings ("raise the budget to 2M", "use a cheaper model", "let it run tests without asking"); every change is
+  journaled and undoable, and one that lets more run without asking first asks one plain question in the conversation
+  ("Let g12 run `pytest` and the tests integration without asking you each time?").
+- **The sessions rail**: goals and Ask threads in one list in the band left of the column, from the canvas's left edge
+  to 18 rem at most, only where the canvas is 75 rem wide or more (at 1440 the column keeps 360–1080); its list stays in
+  view while the conversation scrolls. "Sessions", a search field, then Pinned and Recent; two-line rows (title; Goal or
+  Ask, the state as a word, the follow-ups), the shown goal picked with the accent edge. A click on a goal shows and
+  continues it; on a thread opens it.
+- **CLI**: `teaide send g3 "…"` (and `a7`), `teaide sessions [--query Q]`, `teaide rewind g3`.
+
 ### Keyboard map
 
 The map is discoverable three ways: the header's switch and buttons name their keys, one quiet line under the canvas

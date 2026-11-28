@@ -1284,6 +1284,9 @@ saved current arrangement center =
                 Widget.NewestReviewRef ->
                     Encode.string "NewestReview"
 
+                Widget.ThreadRef thread ->
+                    Encode.list identity [ Encode.string "Thread", Encode.string thread ]
+
         pin key =
             let
                 tagged tag rest =

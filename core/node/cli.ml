@@ -1,7 +1,7 @@
 type output = Text | Json
 type scope = { host : string option; project : string option }
 type item = Goal of string | Agent of string
-type recipient = To_question of string | To_agent of string
+type recipient = To_question of string | To_agent of string | To_goal of string
 type cores = End_cores | Keep_cores
 type daemon = Start | Stop of cores | Status | Run | Attach
 type person = Give_up | Keep_waiting
@@ -32,6 +32,8 @@ type t =
   | Threads of { worktree : string option; branch : string option; scope : scope; output : output }
   | Thread of { thread : string; scope : scope; output : output }
   | Usage of { scope : scope; output : output }
+  | Sessions of { query : string option; scope : scope; output : output }
+  | Rewind of { goal : string; scope : scope }
   | Remote of { remote : remote; output : output }
   | Hosts of output
   | Disconnect of { host : string }
@@ -61,7 +63,9 @@ let usage =
       "  teaide ls [--host H] [--project P]            projects, worktrees, goals, agents";
       "  teaide run GOAL [--project P] [--host H] [--timeout S] [--wait-person]   headless: the goal's timeline as JSON";
       "  teaide attach|logs g3|a7 [--project P] [--host H]";
-      "  teaide send q12|a7 TEXT [--project P] [--host H]";
+      "  teaide send q12|a7|g3 TEXT [--project P] [--host H]   answer a question, or follow up an agent or a goal";
+      "  teaide sessions [--query Q] [--project P] [--host H]  goals and Ask threads to go on with";
+      "  teaide rewind g3 [--project P] [--host H]             take back a goal's latest follow-up";
       "  teaide wait g3 [--timeout S] [--project P] [--host H]";
       "  teaide stop g3|a7 [--project P] [--host H]";
       "  teaide permit c42 once|always|deny [--project P] [--host H]";
@@ -74,7 +78,7 @@ let usage =
 
 let parse arguments =
   let verbs =
-    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "help" ] in
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "help" ] in
   let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
@@ -184,9 +188,11 @@ let parse arguments =
           Ok (if verb = "attach" then Attach { item; scope; output } else Logs { item; scope; output }))
   | "send" ->
       let* () = allowed [ "host"; "project" ] in
-      exactly [ "question or agent"; "text" ] (fun positional ->
+      exactly [ "question, agent or goal"; "text" ] (fun positional ->
           let* recipient =
-            id "a question (q12) or an agent (a7)" [ ('q', fun given -> To_question given); ('a', fun given -> To_agent given) ] (List.hd positional)
+            id "a question (q12), an agent (a7) or a goal (g3)"
+              [ ('q', fun given -> To_question given); ('a', fun given -> To_agent given); ('g', fun given -> To_goal given) ]
+              (List.hd positional)
           in
           Ok (Send { recipient; text = List.nth positional 1; scope }))
   | "wait" ->
@@ -215,6 +221,14 @@ let parse arguments =
   | "thread" ->
       let* () = allowed scoped in
       exactly [ "thread" ] (fun positional -> Ok (Thread { thread = List.hd positional; scope; output }))
+  | "sessions" ->
+      let* () = allowed ("query" :: scoped) in
+      exactly [] (fun _ -> Ok (Sessions { query = value "query"; scope; output }))
+  | "rewind" ->
+      let* () = allowed [ "host"; "project" ] in
+      exactly [ "goal" ] (fun positional ->
+          let* goal = id "a goal (g3)" [ ('g', fun given -> given) ] (List.hd positional) in
+          Ok (Rewind { goal; scope }))
   | "usage" ->
       let* () = allowed scoped in
       exactly [] (fun _ -> Ok (Usage { scope; output }))
@@ -310,7 +324,7 @@ let arguments t =
   | Attach { item = which; scope = where; output } -> line "attach" (scope where @ json output) [ item which ]
   | Logs { item = which; scope = where; output } -> line "logs" (scope where @ json output) [ item which ]
   | Send { recipient; text; scope = where } ->
-      line "send" (scope where) [ (match recipient with To_question id | To_agent id -> id); text ]
+      line "send" (scope where) [ (match recipient with To_question id | To_agent id | To_goal id -> id); text ]
   | Wait { goal; scope = where; timeout; output } ->
       line "wait" (scope where @ given "timeout" (Option.map string_of_int timeout) @ json output) [ goal ]
   | Stop { item = which; scope = where } -> line "stop" (scope where) [ item which ]
@@ -320,6 +334,8 @@ let arguments t =
       line "threads" (given "worktree" worktree @ given "branch" branch @ scope where @ json output) []
   | Thread { thread; scope = where; output } -> line "thread" (scope where @ json output) [ thread ]
   | Usage { scope = where; output } -> line "usage" (scope where @ json output) []
+  | Sessions { query; scope = where; output } -> line "sessions" (given "query" query @ scope where @ json output) []
+  | Rewind { goal; scope = where } -> line "rewind" (scope where) [ goal ]
   | Remote { remote; output } ->
       line "remote"
         (given "ssh-config" remote.config
