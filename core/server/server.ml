@@ -185,6 +185,8 @@ end = struct
           | short -> Lwt.return short
         in
         Lwt.bind length (fun length ->
+            if length < 0 || length > 32 * 1024 * 1024 then Lwt.fail_with "oversized frame"
+            else
             Lwt.bind (bytes 4) (fun mask ->
                 Lwt.map
                   (fun payload ->
@@ -401,15 +403,13 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
               (".webmanifest", "application/manifest+json");
             ]
         in
-        match
-          ( List.exists (fun part -> part = ".." || part = ".") parts,
-            kind,
-            In_channel.with_open_bin file In_channel.input_all )
-        with
-        | false, Some kind, body ->
-            respond output "200 OK" [ ("Content-Type", kind); ("Cache-Control", "no-store") ] body
-        | _ -> respond output "404 Not Found" [] ""
-        | exception Sys_error _ -> respond output "404 Not Found" [] ""
+        match (List.find_opt (fun part -> part = ".." || part = ".") parts, kind) with
+        | None, Some kind -> (
+            match (Unix.stat file).st_kind with
+            | Unix.S_REG -> respond output "200 OK" [ ("Content-Type", kind); ("Cache-Control", "no-store") ] (In_channel.with_open_bin file In_channel.input_all)
+            | _ -> respond output "404 Not Found" [] ""
+            | exception (Sys_error _ | Unix.Unix_error _) -> respond output "404 Not Found" [] "")
+        | Some _, _ | None, None -> respond output "404 Not Found" [] ""
       in
       let devices side output (request : Request.t) =
         Option.fold
@@ -661,6 +661,21 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                     Display.detach compositor;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in
+      let hosts =
+        let named address =
+          match String.split_on_char '/' address with
+          | _ :: "" :: authority :: _ -> List.hd (String.split_on_char ':' authority)
+          | _ -> address
+        in
+        [ "127.0.0.1"; "localhost"; "[::1]" ]
+        @ Option.to_list (Option.map named lan_origin)
+        @ Option.to_list (Option.map (fun relay -> named (Collab.Origin.to_string relay)) (Option.bind collab Collab.Relay.remote))
+      in
+      let addressed (request : Request.t) =
+        Option.bind (List.assoc_opt "host" request.headers) (fun host ->
+            let name = if String.starts_with ~prefix:"[" host then List.hd (String.split_on_char ']' host) ^ "]" else List.hd (String.split_on_char ':' host) in
+            List.find_opt (fun known -> String.lowercase_ascii name = known) hosts)
+      in
       let connection side fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
         let local = match side with Loopback -> origin | Network -> Option.value lan_origin ~default:origin in
@@ -670,6 +685,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
               (fun () ->
                 Lwt.bind (Request.read input) (function
                   | None -> Lwt.return_unit
+                  | Some request when Option.is_none (addressed request) ->
+                      Lwt.bind (respond output "421 Misdirected Request" [] "") (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Post body; path = "/v1/traces"; _ } as request) when side = Loopback ->
                       let status =
                         match

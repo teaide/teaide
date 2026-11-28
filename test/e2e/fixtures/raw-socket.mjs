@@ -127,7 +127,7 @@ export const http = ({ port, method = "GET", path, headers = {}, body = "" }) =>
     const socket = connect(port, "127.0.0.1");
     let answer = Buffer.alloc(0);
     socket.on("connect", () => {
-      const lines = [`${method} ${path} HTTP/1.1`, `Host: 127.0.0.1:${port}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)];
+      const lines = [`${method} ${path} HTTP/1.1`, ...("Host" in headers ? [] : [`Host: 127.0.0.1:${port}`]), ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)];
       if (method === "POST" || method === "PATCH") lines.push(`Content-Length: ${Buffer.byteLength(body)}`);
       socket.write(lines.join("\r\n") + "\r\n\r\n" + body);
     });

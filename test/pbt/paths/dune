@@ -1,0 +1,3 @@
+(test
+ (name pbt_paths)
+ (libraries pbt workspace unix qcheck-core))

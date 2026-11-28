@@ -793,7 +793,8 @@ let answer t ~name argument =
                     relinked t entry (Authorizing { login; server });
                     Ok ()
                 | Unix.WEXITED code | Unix.WSIGNALED code | Unix.WSTOPPED code -> Error (`Hub (Not_opened code)))
-              (Lwt_process.exec ("open", [| "open"; Oauth.url login |]))
+              (if String.starts_with ~prefix:"https://" (Oauth.url login) then Lwt_process.exec ("open", [| "open"; Oauth.url login |])
+               else Lwt.return (Unix.WEXITED 64))
         | Some _ -> Lwt.return_error (`Hub (Not_waiting integration)))
   | "integration.connect", _ -> done_ (Lwt.return_error (`Hub (Bad_argument name)))
   | "integration.secret", _ ->

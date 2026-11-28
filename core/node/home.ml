@@ -7,9 +7,9 @@ let private_folder path =
       try Unix.mkdir path 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
   in
   make path;
-  match Unix.stat path with
+  match Unix.lstat path with
   | { Unix.st_kind = S_DIR; st_uid; _ } when st_uid = Unix.getuid () -> Unix.chmod path 0o700
-  | _ -> failwith (path ^ " is not a folder of this user")
+  | _ -> failwith (path ^ " is not a folder of this user (a link or another user's)")
 
 let at root =
   let root = if Filename.is_relative root then Filename.concat (Sys.getcwd ()) root else root in
