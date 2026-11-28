@@ -6,7 +6,7 @@ type t =
   | Comment  (** Comment on code, widgets and the canvas. *)
   | Ask  (** Ask the mentor and follow up in Ask threads. *)
   | Start_goal  (** Start goals, make widgets and save files through the queue. *)
-  | Steer  (** Answer an agent's question, stop goals and agents, call tools, resolve merges. *)
+  | Steer  (** Answer an agent's question, stop goals and agents, call tools, resolve merges, open terminals and watch this machine's integrations ([node], [terminal]). *)
   | Rule  (** Accept or ask for changes: diffs, layer proposals, access requests, pull requests. *)
   | Answer_consent  (** Allow or deny a consent card. *)
   | Invite  (** Mint and revoke invite links. *)

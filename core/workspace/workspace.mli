@@ -8,7 +8,7 @@ module Path : sig
   type t
 
   type refusal =
-    | Outside  (** Absolute, with [..], or resolving outside the project. *)
+    | Outside  (** Absolute, with [..], resolving outside the project, or into its private state ([.git], [.teaide/] but its settings). *)
     | Missing  (** No regular file there. *)
 
   val parse : project -> string -> (t, [> `Path of refusal ]) result

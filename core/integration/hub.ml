@@ -166,38 +166,35 @@ let called client ~integration ~tool ~cause arguments =
     (fun span ->
       Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Safe.to_string (json_of_error error))) (Client.call client tool arguments))
 
-let fetch t name source =
+let fetch t name (source : source) =
+  let kept value =
+    if Hashtbl.find_opt t.cache name <> Some value then begin
+      Hashtbl.replace t.cache name value;
+      Lwt_condition.broadcast t.signal ()
+    end
+  in
+  let access tools = List.find_map (fun (known : Client.tool) -> if known.name = source.tool then Some known.access else None) tools in
   match List.find_opt (fun entry -> entry.config.name = source.integration) t.entries with
+  | Some { link = Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ }; _ } when access tools <> Some Client.Reads ->
+      Lwt.return (kept (`Assoc [ ("error", `String "not_readable") ]))
   | Some { link = Ready { service = Mcp { client; _ }; _ }; _ } ->
       Lwt.map
         (fun result ->
-          let value =
-            Result.fold ~ok:Fun.id
-              ~error:(fun error ->
-                `Assoc
-                  [
-                    ( "error",
-                      match error with
-                      | `Client (Client.Tool_failed { error = `Null; text }) -> `String text
-                      | `Client (Client.Tool_failed { error; _ }) -> error
-                      | other -> json_of_error other );
-                  ])
-              result
-          in
-          if Hashtbl.find_opt t.cache name <> Some value then begin
-            Hashtbl.replace t.cache name value;
-            Lwt_condition.broadcast t.signal ()
-          end)
+          kept
+            (Result.fold ~ok:Fun.id
+               ~error:(fun error ->
+                 `Assoc
+                   [
+                     ( "error",
+                       match error with
+                       | `Client (Client.Tool_failed { error = `Null; text }) -> `String text
+                       | `Client (Client.Tool_failed { error; _ }) -> error
+                       | other -> json_of_error other );
+                   ])
+               result))
         (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
   | Some { link = Ready { service = Core { serve; _ }; _ }; _ } ->
-      Lwt.map
-        (fun result ->
-          let value = Result.fold ~ok:Fun.id ~error:(fun error -> `Assoc [ ("error", error) ]) result in
-          if Hashtbl.find_opt t.cache name <> Some value then begin
-            Hashtbl.replace t.cache name value;
-            Lwt_condition.broadcast t.signal ()
-          end)
-        (serve source.tool source.arguments)
+      Lwt.map (fun result -> kept (Result.fold ~ok:Fun.id ~error:(fun error -> `Assoc [ ("error", error) ]) result)) (serve source.tool source.arguments)
   | Some _ | None -> Lwt.return_unit
 
 let configured t =

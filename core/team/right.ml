@@ -21,7 +21,11 @@ let least : t -> Role.t = function
 let held role = List.filter (fun right -> Role.rank (least right) <= Role.rank role) all
 
 let needed : Protocol.command -> t = function
-  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _
+  | Source_watch { sources } ->
+      Option.fold ~none:View
+        ~some:(fun _ -> Steer)
+        (List.find_opt (fun source -> List.exists (fun prefix -> String.starts_with ~prefix source) [ "mcp:node/"; "mcp:terminal/" ]) sources)
+  | Log_since _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _
   | Auto_view _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Widget_event _ | Device_pair _ | Device_revoke _ | Push_subscribe _
   | Push_unsubscribe _ | Push_test _ | Github_connect _ ->
       View

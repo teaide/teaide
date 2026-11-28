@@ -7,12 +7,22 @@ module Path = struct
 
   let parse (project : project) text =
     let parts = String.split_on_char '/' text |> List.filter (fun part -> part <> "" && part <> ".") in
-    if text = "" || not (Filename.is_relative text) || List.mem ".." parts then Error (`Path Outside)
+    let standing relative =
+      match String.split_on_char '/' (String.lowercase_ascii relative) with
+      | ".git" :: _ -> `Private
+      | ".teaide" :: ("agents.json" | "integrations.json" | "toolchain.json" | "model.json" | "brief.md") :: [] -> `Shared
+      | ".teaide" :: ("rules" | "threads" | "workspace") :: _ :: _ -> `Shared
+      | ".teaide" :: _ -> `Private
+      | _ -> `Shared
+    in
+    if text = "" || not (Filename.is_relative text) || List.mem ".." parts || String.contains text '\000' then Error (`Path Outside)
     else
       let absolute = List.fold_left Filename.concat project.root parts in
       match Unix.realpath absolute with
       | exception Unix.Unix_error _ -> Error (`Path Missing)
       | real when not (String.starts_with ~prefix:(project.root ^ "/") real) -> Error (`Path Outside)
+      | real when standing (String.sub real (String.length project.root + 1) (String.length real - String.length project.root - 1)) = `Private ->
+          Error (`Path Outside)
       | real -> (
           match (Unix.stat real).st_kind with
           | Unix.S_REG -> Ok { relative = String.concat "/" parts; absolute = real }

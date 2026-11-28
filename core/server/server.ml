@@ -589,10 +589,11 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                           Lwt.cancel !feeding;
                           feeding := feed seq;
                           Lwt.return_unit
-                      | Ok (Protocol.Source_watch { sources }) ->
-                          Lwt.cancel !watching;
-                          watching := commands.watch ~sources ~reply:say;
-                          Lwt.return_unit
+                      | Ok (Protocol.Source_watch { sources } as command) ->
+                          Result.fold (may member command) ~error:problem ~ok:(fun _ ->
+                              Lwt.cancel !watching;
+                              watching := commands.watch ~sources ~reply:say;
+                              Lwt.return_unit)
                       | Ok (Protocol.Display_attach { surfaces }) -> Lwt.return (Display.held compositor surfaces)
                       | Ok (Protocol.Display_acks { acks }) -> Lwt.return (Display.acked compositor acks)
                       | Ok (Protocol.Surface_visibility { surface; visibility }) -> Lwt.return (Display.seen compositor surface visibility)
@@ -683,8 +684,10 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier commands =
                           | Loopback, Some Launch ->
                               Collab.Relay.serve relay ~local ~door:(door Launch local) { path = request.path; query = request.query; headers = request.headers } input output
                           | Loopback, None -> Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
-                      | None, Some terminal, Ok upgrade ->
-                          guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
+                      | None, Some terminal, Ok upgrade -> (
+                          match permit (who upgrade.principal) Team.Right.Steer with
+                          | Ok _ -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
+                          | Error _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
                       | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
