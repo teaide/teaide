@@ -48,3 +48,8 @@
 
 (rule
  (copy pbt_coverage.ml pbt_coverage_tiles.ml))
+
+(test
+ (name pbt_proposal)
+ (modules pbt_proposal)
+ (libraries pbt layers log protocol str unix qcheck-core))

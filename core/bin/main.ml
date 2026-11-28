@@ -197,7 +197,7 @@ let () =
             (fun (`Hub problem) -> prerr_endline ("teaide: the queue integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Inbox.Pulls.host pulls);
           let settle proposal verdict =
-            let settled = match verdict with `Accept -> Layers.Proposal.accept log ~session proposal | `Decline -> Layers.Proposal.decline log ~session proposal in
+            let settled = match verdict with `Accept -> Layers.Proposal.accept log ~session ~within:[ config; List.fold_left Filename.concat root_dir [ ".teaide"; "workspace" ] ] proposal | `Decline -> Layers.Proposal.decline log ~session proposal in
             match settled with
             | Ok _ ->
                 Widgets.Host.poke host;

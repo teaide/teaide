@@ -26,8 +26,15 @@ let settled log ~session proposal settle =
   | Some Done -> Error (`Proposal (Settled proposal))
   | Some (Open pending) -> Result.map (fun body -> ignore (Log.append log ~session body); pending) (settle pending)
 
-let accept log ~session proposal =
+let accept log ~session ~within proposal =
   settled log ~session proposal (fun pending ->
+      let placed =
+        Filename.extension pending.path = ".elm"
+        && (not (List.mem ".." (String.split_on_char '/' pending.path)))
+        && List.exists (fun folder -> String.starts_with ~prefix:(folder ^ "/") pending.path) within
+      in
+      if not placed then Error (`Proposal (Unwritten { path = pending.path; report = "not a program in a layer folder" }))
+      else
       let rec made dir =
         if not (Sys.file_exists dir) then (
           made (Filename.dirname dir);

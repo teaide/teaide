@@ -14,5 +14,7 @@ val next : Log.t -> Protocol.proposal_id
 
 val waiting : Log.t -> path:string -> source:string -> Protocol.proposal_id option
 
-val accept : Log.t -> session:Protocol.session_id -> Protocol.proposal_id -> (pending, [> `Proposal of error ]) result
+(** Writes the proposal's program, only as an [.elm] file inside one of [within] (the layer folders); a logged
+    path anywhere else (a log that came with the folder) is [Unwritten]. *)
+val accept : Log.t -> session:Protocol.session_id -> within:string list -> Protocol.proposal_id -> (pending, [> `Proposal of error ]) result
 val decline : Log.t -> session:Protocol.session_id -> Protocol.proposal_id -> (pending, [> `Proposal of error ]) result
