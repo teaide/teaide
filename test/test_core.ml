@@ -19,8 +19,8 @@ let goal = Protocol.Goal_id "g1"
 let bodies =
   [
     Protocol.Goal_created { goal; text = "Make an «accept» button — with unicode" };
-    Agent_spawned { agent; goal; parent = None; task = "plan" };
-    Agent_spawned { agent = Agent_id "a2"; goal; parent = Some agent; task = "code" };
+    Agent_spawned { agent; goal; parent = None; task = "plan"; title = None };
+    Agent_spawned { agent = Agent_id "a2"; goal; parent = Some agent; task = "code"; title = None };
     Agent_step { agent; step = 3; description = "reads main.ml" };
     Agent_finished { agent; summary = "done" };
     Agent_failed { agent = Agent_id "a2"; reason = "tests failed" };
@@ -177,6 +177,7 @@ let () =
           widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);
           auto_view = (fun ~call:_ ~value:_ -> unrouted);
           goal_stop = (fun ~goal:_ -> unrouted);
+          goal_continue = (fun ~goal:_ ~budget:_ -> unrouted);
           agent_stop = (fun ~agent:_ -> unrouted);
           editor_focused = (fun ~path:_ -> Lwt.return_unit);
         }

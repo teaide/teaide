@@ -1,4 +1,4 @@
 (library
  (name outbox)
  (public_name teaide.outbox)
- (libraries protocol log assist push yojson lwt lwt.unix unix))
+ (libraries protocol log assist push integration yojson lwt lwt.unix unix))

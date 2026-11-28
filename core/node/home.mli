@@ -10,3 +10,5 @@ val cores : t -> string
 val hosts : t -> string
 val logs : t -> string
 val bundles : t -> string
+
+val launcher : t -> string

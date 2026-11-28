@@ -9,8 +9,8 @@ type failure =
   | Unsubscribed  (** The device has no push subscription. *)
   | Undelivered of string  (** The push service did not take the message; carries why. *)
 
-val create : log:Log.t -> session:Protocol.session_id -> dir:string -> keys:Push.Vapid.t -> subject:string -> also:string option -> t
-val key : t -> string
+val create : log:Log.t -> session:Protocol.session_id -> dir:string -> keys:Push.Keys.t -> subject:string -> also:string option -> t
+val key : t -> (string * Push.Keys.kept, [ `Keys of Push.Keys.error | `Keychain of Integration.Keychain.error ]) result Lwt.t
 val subscribe : t -> device:Protocol.device_id -> Yojson.Safe.t -> (unit, [> `Subscription of Push.Subscription.refusal ]) result
 val unsubscribe : t -> device:Protocol.device_id -> endpoint:string -> unit
 val test : t -> device:Protocol.device_id -> (unit, [> `Outbox of failure ]) result Lwt.t

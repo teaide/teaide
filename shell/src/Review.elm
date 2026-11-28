@@ -396,7 +396,14 @@ page handlers layout arrangement reviewId changed threads rulings =
             )
     in
     Html.node "x-review"
-        [ class "wb-review", attribute "data-review-id" reviewId ]
+        [ class "wb-review"
+        , attribute "data-review-id" reviewId
+        , Html.Events.on "editor-open"
+            (Decode.map2 (\path line -> handlers.act (OpenRef (LineRef path line)))
+                (Decode.at [ "detail", "path" ] Decode.string)
+                (Decode.at [ "detail", "line" ] Decode.int)
+            )
+        ]
         [ Html.div [ class "wb-review-bar" ]
             ([ Html.span [ class "cds--type-body-compact-01 wb-review-count" ]
                 [ Html.text

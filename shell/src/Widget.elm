@@ -126,6 +126,7 @@ type Icon
     | FilterIcon
     | SyncIcon
     | MeterIcon
+    | ModelIcon
     | ConnectIcon
     | BellIcon
     | ListIcon
@@ -140,6 +141,9 @@ type Icon
     | DataIcon
     | TableIcon
     | RemoveIcon
+    | LeftPanelIcon
+    | BottomPanelIcon
+    | KeyboardIcon
 
 
 type Empty
@@ -267,6 +271,9 @@ type alias Compositor msg =
     , act : Act -> msg
     , ruled : Ruling -> Html msg
     , composer : String -> Html msg
+    , prompt : String -> Html msg
+    , projects : Html msg
+    , setup : Html msg
     }
 
 
@@ -320,6 +327,9 @@ type Ruling
     | TakeChange String
     | AcceptPull String
     | ReturnPull String
+    | Continue String
+    | StopGoal String
+    | StopAgent String
 
 
 {-| Which way a split lays its panes.
@@ -421,6 +431,7 @@ type Widget msg
     | FindInFiles { placeholder : String, onInput : String -> msg }
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
     | Copy { label : String, text : String }
+    | Since { text : String, since : Float }
     | Markdown { source : String, embeds : List ( String, Widget msg ) }
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
@@ -599,6 +610,9 @@ view widget =
                     Fits
 
                 Copy _ ->
+                    Fits
+
+                Since _ ->
                     Fits
 
                 ExternalLink _ ->
@@ -896,7 +910,34 @@ view widget =
             stack direction children
 
         Text tone text ->
-            Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+            let
+                lines =
+                    String.lines text
+            in
+            if String.length text <= 480 && List.length lines <= 6 then
+                Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+
+            else
+                Html.div [ class "w-bounded" ]
+                    [ Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ]
+                        [ Html.text
+                            (let
+                                first =
+                                    Maybe.withDefault "" (List.head (List.filter (not << String.isEmpty << String.trim) lines))
+                             in
+                             if String.length first > 160 then
+                                String.left 157 first ++ "…"
+
+                             else
+                                first
+                            )
+                        ]
+                    , Html.node "details"
+                        [ class "w-bounded-details" ]
+                        [ Html.node "summary" [ class "cds--type-label-01" ] [ Html.text ("Show details (" ++ String.fromInt (List.length lines) ++ " lines)") ]
+                        , Html.pre [ class "w-bounded-text cds--type-code-01" ] [ Html.text (String.left 20000 text) ]
+                        ]
+                    ]
 
         Label text ->
             Html.span [ class "cds--type-heading-compact-01" ] [ Html.text text ]
@@ -1808,6 +1849,12 @@ view widget =
         Copy copy ->
             Html.node "cds-copy-button" [ attribute "data-copy" copy.text, attribute "size" "sm", attribute "feedback" "Copied" ] [ Html.text copy.label ]
 
+        Since since ->
+            Html.p [ class "w-since cds--type-helper-text-01" ]
+                [ Html.span [ class "w-since-text" ] [ Html.text since.text ]
+                , Html.span [ class "w-since-time" ] [ Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat since.since) ] [] ]
+                ]
+
         Markdown markdown ->
             Markdown.view
                 (\name ->
@@ -2514,7 +2561,7 @@ decoded depth wiring path =
                     )
                 )
     in
-    at 0 Decode.string
+    Decode.oneOf [ at 0 Decode.string, Decode.string ]
         |> Decode.andThen
             (\tag ->
                 case tag of
@@ -2934,6 +2981,9 @@ decoded depth wiring path =
                     "Copy" ->
                         at 1 (Decode.map2 (\label body -> Copy { label = label, text = body }) (text "label") (text "text"))
 
+                    "Since" ->
+                        at 1 (Decode.map2 (\label moment -> Since { text = label, since = moment }) (text "text") (Decode.field "since" Decode.float))
+
                     "Markdown" ->
                         Decode.map (\source -> Markdown { source = source, embeds = List.map (\name -> ( name, hooks.embedded wiring scoped name )) (Markdown.widgets source) }) (at 1 Decode.string)
 
@@ -3114,6 +3164,15 @@ decoded depth wiring path =
                                             "ReturnPull" ->
                                                 Decode.map ReturnPull (at 1 Decode.string)
 
+                                            "Continue" ->
+                                                Decode.map Continue (at 1 Decode.string)
+
+                                            "StopGoal" ->
+                                                Decode.map StopGoal (at 1 Decode.string)
+
+                                            "StopAgent" ->
+                                                Decode.map StopAgent (at 1 Decode.string)
+
                                             _ ->
                                                 Decode.map Deny (at 1 Decode.string)
                                     )
@@ -3122,6 +3181,15 @@ decoded depth wiring path =
 
                     "Composer" ->
                         Decode.map (\placeholder -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.composer placeholder) wiring.compositor))) (at 1 Decode.string)
+
+                    "Prompt" ->
+                        Decode.map (\placeholder -> Native (Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.prompt placeholder) wiring.compositor))) (at 1 Decode.string)
+
+                    "Projects" ->
+                        Decode.succeed (Native (Maybe.withDefault (Html.text "") (Maybe.map .projects wiring.compositor)))
+
+                    "Setup" ->
+                        Decode.succeed (Native (Maybe.withDefault (Html.text "") (Maybe.map .setup wiring.compositor)))
 
                     "IconButton" ->
                         at 1
@@ -3192,6 +3260,7 @@ iconOf =
             , ( "FilterIcon", FilterIcon )
             , ( "SyncIcon", SyncIcon )
             , ( "MeterIcon", MeterIcon )
+            , ( "ModelIcon", ModelIcon )
             , ( "ConnectIcon", ConnectIcon )
             , ( "BellIcon", BellIcon )
             , ( "ListIcon", ListIcon )
@@ -3206,6 +3275,9 @@ iconOf =
             , ( "DataIcon", DataIcon )
             , ( "TableIcon", TableIcon )
             , ( "RemoveIcon", RemoveIcon )
+            , ( "LeftPanelIcon", LeftPanelIcon )
+            , ( "BottomPanelIcon", BottomPanelIcon )
+            , ( "KeyboardIcon", KeyboardIcon )
             ]
     in
     Decode.string
@@ -3649,6 +3721,9 @@ iconName shape =
         MeterIcon ->
             "meter"
 
+        ModelIcon ->
+            "machine-learning-model"
+
         ConnectIcon ->
             "connect"
 
@@ -3690,6 +3765,15 @@ iconName shape =
 
         RemoveIcon ->
             "subtract"
+
+        LeftPanelIcon ->
+            "open-panel--left"
+
+        BottomPanelIcon ->
+            "open-panel--bottom"
+
+        KeyboardIcon ->
+            "keyboard"
 
 
 iconTone : Icon -> List (Html.Attribute msg)

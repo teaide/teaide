@@ -187,7 +187,12 @@ desktop context model =
                             List.map (\paths -> Widget.column (Widget.label "Changed" :: List.map (\path -> Widget.muted (named path)) paths)) (List.filter (not << List.isEmpty) (List.map (\at -> List.take 3 (List.drop (3 * at) on.changed)) [ 0, 1, 2 ]))
 
                         summary =
-                            Widget.column [ Widget.tonedStat Widget.Normal "changed" (String.fromInt (List.length on.changed)), Widget.text on.name, Widget.muted travel ]
+                            case on.changed of
+                                [] ->
+                                    Widget.column [ Widget.label on.name, Widget.muted (String.join " · " (List.filter (not << String.isEmpty) [ "No changes", travel ])) ]
+
+                                _ ->
+                                    Widget.column [ Widget.tonedStat Widget.Normal "changed" (String.fromInt (List.length on.changed)), Widget.text on.name, Widget.muted travel ]
                     in
                     Drawn
                         (Widget.liveTile
@@ -221,7 +226,7 @@ desktop context model =
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
             , { id = "agents"
               , title = "Review queue"
-              , icon = Widget.AttentionIcon
+              , icon = Widget.CompareIcon
               , mark =
                     if waiting > 0 then
                         Counted waiting

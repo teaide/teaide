@@ -30,6 +30,7 @@ const light = matchMedia("(prefers-color-scheme: light)");
 const arrangement = () => {
   const asked = params.get("arrangement");
   if (asked === "mobile" || asked === "workbench") return asked;
+  if (params.get("launcher") === "1") return "workbench";
   return coarse.matches || narrow.matches ? "mobile" : "workbench";
 };
 const form = () => {
@@ -62,9 +63,10 @@ const channel = TeaideDisplay.create({
   deliver: (frames) => tell({ tag: "frames", frames }),
 });
 TeaideDisplay.channel = channel;
+const launcher = params.get("launcher") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, form: form(), workspace, safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { viewer, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
@@ -90,7 +92,7 @@ const deviceName = () => {
   if (/Macintosh/.test(agent)) return "Mac";
   return "Browser";
 };
-let pushKey = null;
+let pushSource = null;
 const bytes = (text) => {
   const plain = atob(text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "="));
   return Uint8Array.from(plain, (c) => c.charCodeAt(0));
@@ -101,7 +103,7 @@ const pushBlocker = () => {
     return /iPhone|iPad/.test(navigator.userAgent)
       ? "On iPhone and iPad, add TeaIDE to the Home Screen first (Share, then Add to Home Screen; iOS 16.4 or later) and open it from there."
       : "This browser has no push notifications.";
-  if (pushKey === null) return "Push notifications are off in the core on your computer.";
+  if (pushSource === null) return "Push notifications are off in the core on your computer.";
   return null;
 };
 const subscription = async () => {
@@ -113,7 +115,15 @@ const pushState = async () => {
   const blocker = pushBlocker();
   if (blocker !== null) return { push: "unsupported", reason: blocker };
   if (Notification.permission === "denied") return { push: "blocked" };
-  return { push: (await subscription()) ? "on" : "off" };
+  if ((await subscription()) === null) return { push: "off" };
+  const key = await pushKey();
+  return { push: "on", ...(key.note ? { note: key.note } : {}) };
+};
+const pushKey = async () => {
+  const answer = await fetch(pushSource, { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+  if (answer === null) return { reason: "The core on your computer did not answer; try again." };
+  const body = await answer.json().catch(() => ({}));
+  return answer.ok && typeof body.key === "string" ? body : { reason: body.reason ?? "The core on your computer has no push key." };
 };
 const standing = async () => {
   const answer = await fetch("/device", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
@@ -125,7 +135,7 @@ const check = async () => {
   const found = await standing();
   paired = found.state === "paired";
   if (found.state === "paired") {
-    pushKey = found.push ?? null;
+    pushSource = found.push ?? null;
     if (window.isSecureContext && "serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
     tell({ tag: "device", state: "paired", device: found.device, name: found.name, ...(await pushState()) });
     window.dispatchEvent(new CustomEvent("teaide-device-paired", { detail: { device: found.device } }));
@@ -135,6 +145,13 @@ const check = async () => {
     tell({ tag: "device", state: "unpaired", code: pairing, name: deviceName(), ...refused });
   } else setTimeout(check, 2000);
 };
+
+// A code span in an agent's words or a plan: a path (with its line) opens the code panel there, a name opens the
+// palette on it among the language server's symbols.
+document.addEventListener("click", (event) => {
+  const span = event.target.closest?.(".wb-view code.w-md-code");
+  if (span) tell({ tag: "code-span", text: span.textContent });
+});
 
 navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.type === "open" && event.data.target) tell({ tag: "notified", target: event.data.target });
@@ -158,6 +175,23 @@ app.ports.browser.subscribe(async (order) => {
     tell({ tag: "permission", state });
   } else if (order.action === "open" && /^https?:\/\//.test(order.url)) {
     window.open(order.url, "_blank", "noopener");
+  } else if (order.action === "field") {
+    // A field the start surface draws once its widget is built: with `wait`, focus it when it appears, unless the
+    // person has put the focus somewhere else by then.
+    const apply = (tries) => {
+      const field = document.getElementById(order.id);
+      if (field === null) {
+        if (order.wait && tries < 900) requestAnimationFrame(() => apply(tries + 1));
+        return;
+      }
+      if (typeof order.value === "string") field.value = order.value;
+      if (order.wait && tries > 0 && document.activeElement !== null && document.activeElement !== document.body) return;
+      if (order.wait && coarse.matches) return;
+      (field.shadowRoot?.querySelector("input") ?? field).focus();
+    };
+    apply(0);
+  } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
+    location.assign(order.url);
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {
@@ -195,10 +229,12 @@ app.ports.browser.subscribe(async (order) => {
     tell({ tag: "push", state: "asking" });
     const granted = await Notification.requestPermission();
     if (granted !== "granted") return tell({ tag: "push", state: granted === "denied" ? "blocked" : "off" });
+    const key = await pushKey();
+    if (typeof key.key !== "string") return tell({ tag: "push", state: "unsupported", reason: key.reason });
     const registration = await navigator.serviceWorker.ready;
-    const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pushKey) }).catch(() => null);
+    const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key.key) }).catch(() => null);
     if (made === null) tell({ tag: "push", state: "unsupported", reason: "The browser's push service did not answer; try again later." });
-    else tell({ tag: "push", state: "on", subscription: made.toJSON() });
+    else tell({ tag: "push", state: "on", subscription: made.toJSON(), ...(key.note ? { note: key.note } : {}) });
   } else if (order.action === "push-off") {
     const known = await subscription();
     if (known !== null) {
@@ -250,8 +286,14 @@ app.ports.outbound.subscribe((command) => {
 });
 app.ports.reconnect.subscribe(() => setTimeout(session === "device" ? check : open, 500));
 document.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "p") event.preventDefault();
+  const key = event.key.toLowerCase();
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "p" || (launcher && (key === "o" || key === "k")))) event.preventDefault();
 });
+// The start prompt's pointed completion stays in view while the arrows walk a long list.
+new MutationObserver((records) => {
+  for (const record of records)
+    if (record.target.id === "start-prompt") document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
+}).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-activedescendant"] });
 const wide = matchMedia("(min-width: 66rem)");
 const fold = () => {
   for (const nav of document.querySelectorAll("cds-side-nav")) if (!wide.matches) nav.expanded = false;

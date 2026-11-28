@@ -481,7 +481,7 @@ check("after Reset the saved code's tiling shows: the same tiles of workspace 1"
 // switching workspaces: the layout menu offers the Classic IDE pack and back
 await page.locator('[data-status="tiling"]').click();
 await page.locator('[data-status="tiling"] cds-menu-item[label="Workspace: Classic IDE"]').click();
-check("the layout menu switches to the Classic IDE pack", await settled(() => !!document.querySelector(".wb-rail") && !document.querySelector(".wb-tiles"), null, 30000));
+check("the layout menu switches to the Classic IDE pack, on its first layout (Agents) since none of its layouts was picked", await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector("#canvas") && !document.querySelector(".wb-tiles"), null, 30000));
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill(">Switch workspace: Tiling WM");

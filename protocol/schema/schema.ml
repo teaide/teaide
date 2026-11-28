@@ -332,8 +332,21 @@ let protocol =
               case "plan_failed" [];
               case "plan_empty" [];
               case "isolation_failed" [ field "report" String ];
+              case "no_work" [ field "reason" String ];
+              case "plan_unreadable" [ field "report" String ];
             ];
         };
+        { name = "workspace_place"; cases = [ case "personal" []; case "shared" [] ] };
+        { name = "workspace_surface"; cases = [ case "widget" []; case "layer" [] ] };
+        {
+          name = "goal_target";
+          cases =
+            [
+              case "workspace" [ field "place" (Variant "workspace_place"); field "surface" (Variant "workspace_surface") ];
+              case "project" [];
+            ];
+        };
+        { name = "routing"; cases = [ case "hints" []; case "planner" []; case "person" [] ] };
         {
           name = "problem";
           cases =
@@ -402,6 +415,10 @@ let protocol =
               case "conflict_not_found" [ field "diff" (Id "diff") ];
               case "conflict_settled" [ field "diff" (Id "diff") ];
               case "goal_not_running" [ field "goal" (Id "goal") ];
+              case "goal_not_found" [ field "goal" (Id "goal") ];
+              case "goal_still_running" [ field "goal" (Id "goal") ];
+              case "goal_not_spent" [ field "goal" (Id "goal") ];
+              case "budget_below_spent" [ field "goal" (Id "goal"); field "spent" Int; field "budget" Int ];
               case "agent_not_running" [ field "agent" (Id "agent") ];
               case "conversation_not_found" [ field "conversation" (Id "conversation") ];
               case "conversation_gone" [ field "conversation" (Id "conversation") ];
@@ -733,6 +750,7 @@ let protocol =
               field "goal" (Id "goal");
               field "parent" (Option (Id "agent"));
               field "task" String;
+              field "title" (Option String);
             ];
         };
         {
@@ -815,6 +833,15 @@ let protocol =
           fields = [ field "agent" (Id "agent"); field "read" (List String); field "changed" (List String) ];
         };
         { kind = "agent.stopped"; fields = [ field "agent" (Id "agent"); field "cause" (Variant "stop_cause") ] };
+        {
+          kind = "goal.budget_raised";
+          fields = [ field "goal" (Id "goal"); field "previous" Int; field "budget" Int; field "by" String ];
+        };
+        { kind = "agent.resumed"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };
+        {
+          kind = "goal.routed";
+          fields = [ field "goal" (Id "goal"); field "target" (Variant "goal_target"); field "by" (Variant "routing") ];
+        };
         { kind = "agent.faulted"; fields = [ field "agent" (Id "agent"); field "fault" (Variant "agent_fault") ] };
         {
           kind = "consent.asked";
@@ -1018,6 +1045,7 @@ let protocol =
         { kind = "source.watch"; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
         { kind = "goal.stop"; fields = [ field "goal" (Id "goal") ] };
+        { kind = "goal.continue"; fields = [ field "goal" (Id "goal"); field "budget" Int ] };
         { kind = "agent.stop"; fields = [ field "agent" (Id "agent") ] };
         { kind = "consent.answer"; fields = [ field "consent" (Id "consent"); field "grant" String ] };
         { kind = "merge.resolve"; fields = [ field "diff" (Id "diff"); field "side" String ] };

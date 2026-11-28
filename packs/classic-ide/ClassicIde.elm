@@ -1,6 +1,6 @@
 module ClassicIde exposing (Model, Msg, main, starter)
 
-{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), three named layouts that place them (Code, Review, Screens), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
+{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), named layouts that place them (in a project the two agent-first modes first: Agents, the default, a canvas of the agents' conversation that is the start prompt alone until the first goal, and Diff, a canvas of the change waiting for review; the code panel and the bottom panel come in by key or button; then the three start surfaces, Chat only, Projects and Setup, and Code, Review, Screens; with no project open only the start surfaces), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -11,6 +11,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Layer
 import Live
+import Node
 import Widget
 
 
@@ -21,9 +22,55 @@ type alias Model =
     , staged : List Bus.Staged
     , pulls : List Bus.Pull
     , branch : Branch
-    , project : String
+    , project : Named
     , core : Layer.Core
+    , here : Here
+    , window : Window
+    , begun : Begun
     }
+
+
+{-| Whether the project has had a goal yet: until then the Agents canvas is the start prompt alone.
+-}
+type Begun
+    = NoGoalYet
+    | GoalsGiven
+
+
+{-| Whether this window has a project open: until node.here says, it is taken to have one.
+-}
+type Window
+    = WithProject
+    | WithoutProject
+
+
+{-| The project's name: its first remote's repository, else its folder, until either is read.
+-}
+type Named
+    = Unnamed
+    | FromFolder String
+    | FromRemote String
+
+
+{-| What the project's checkout is, and the model its agents use, as node.here reads them.
+-}
+type Here
+    = HereUnread
+    | HereRead { repository : Repository, model : Chosen }
+
+
+type Repository
+    = NoRepository
+    | NoCommit String
+    | Committed
+
+
+{-| The model in a word for the status bar, and whether agents can start with it.
+-}
+type Chosen
+    = NoModel
+    | ModelReady String
+    | KeyMissing String
 
 
 {-| The branch the project's checkout is on, and how far it is from its upstream.
@@ -42,6 +89,8 @@ type Msg
     | GotStatus Decode.Value
     | GotRemotes Decode.Value
     | GotCore Layer.Core
+    | GotHere Decode.Value
+    | GotGoals (List Bus.Goal)
 
 
 main : Live.Program Model Msg (Desktop.Desktop Msg)
@@ -51,7 +100,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = "Project", core = Layer.unknown }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread, window = WithProject, begun = NoGoalYet }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -77,6 +126,8 @@ starter =
                 , Git.gitStatusFeed (Encode.object []) GotStatus
                 , Git.gitRemotesFeed (Encode.object []) GotRemotes
                 , Layer.listen GotCore
+                , Node.hereFeed (Encode.object []) GotHere
+                , Bus.on Bus.goals GotGoals
                 ]
     }
 
@@ -102,6 +153,80 @@ update msg model =
         GotCore core ->
             ( { model | core = core }, Cmd.none )
 
+        GotGoals goals ->
+            ( { model
+                | begun =
+                    case goals of
+                        [] ->
+                            NoGoalYet
+
+                        _ ->
+                            GoalsGiven
+              }
+            , Cmd.none
+            )
+
+        GotHere value ->
+            let
+                repository =
+                    Decode.oneOf
+                        [ Decode.field "repository" (Decode.field "unborn" (Decode.map NoCommit Decode.string))
+                        , Decode.field "repository" (Decode.field "on" (Decode.succeed Committed))
+                        , Decode.field "repository" (Decode.field "detached" (Decode.succeed Committed))
+                        , Decode.succeed NoRepository
+                        ]
+
+                named =
+                    Decode.oneOf
+                        [ Decode.field "model" (Decode.field "model" Decode.string)
+                        , Decode.field "model" (Decode.field "command" Decode.string)
+                        , Decode.field "model" (Decode.field "provider" (Decode.map (\_ -> "Replay") Decode.string))
+                        ]
+
+                setup =
+                    Decode.field "model" (Decode.field "state" Decode.string)
+                        |> Decode.andThen
+                            (\state ->
+                                case state of
+                                    "set" ->
+                                        Decode.map2
+                                            (\name key ->
+                                                if key == "missing" then
+                                                    KeyMissing name
+
+                                                else
+                                                    ModelReady name
+                                            )
+                                            named
+                                            (Decode.oneOf [ Decode.at [ "model", "key" ] Decode.string, Decode.succeed "" ])
+
+                                    _ ->
+                                        Decode.succeed NoModel
+                            )
+            in
+            ( { model
+                | here = Result.withDefault model.here (Decode.decodeValue (Decode.map2 (\found chosen -> HereRead { repository = found, model = chosen }) repository setup) value)
+                , window =
+                    case Decode.decodeValue (Decode.field "kind" Decode.string) value of
+                        Ok "launcher" ->
+                            WithoutProject
+
+                        _ ->
+                            WithProject
+                , project =
+                    case ( model.project, Decode.decodeValue (Decode.field "name" Decode.string) value ) of
+                        ( FromRemote name, _ ) ->
+                            FromRemote name
+
+                        ( _, Ok name ) ->
+                            FromFolder name
+
+                        ( kept, Err _ ) ->
+                            kept
+              }
+            , Cmd.none
+            )
+
         GotStatus value ->
             let
                 upstream field =
@@ -123,7 +248,7 @@ update msg model =
                 first =
                     Decode.field "remotes" (Decode.index 0 (Decode.field "url" Decode.string))
             in
-            ( { model | project = Result.withDefault model.project (Result.map named (Decode.decodeValue first value)) }, Cmd.none )
+            ( { model | project = Result.withDefault model.project (Result.map (\url -> FromRemote (named url)) (Decode.decodeValue first value)) }, Cmd.none )
 
 
 desktop : Layer.Context -> Model -> Desktop.Desktop Msg
@@ -289,8 +414,8 @@ desktop context model =
 
         views =
             [ view "explorer" "Explorer" Widget.FolderIcon (WidgetNamed "IdeExplorer")
-            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] (hinted "Find in files" "Add demo/widgets/24-Search.elm to the project's widgets/ for find and replace in files."))
-            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] (hinted "Source control" "Add a source control widget, such as demo/widgets/26-SourceControl.elm."))
+            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] (hinted "Find in files" "Find and replace in files comes from a widget this project does not have yet: copy demo/widgets/24-Search.elm into widgets/, or ask the agents to write one."))
+            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] (hinted "Source control" "Staging and commits come from a widget this project does not have yet: copy demo/widgets/26-SourceControl.elm into widgets/, or ask the agents to write one."))
             , { id = "agents"
               , title = "Agents"
               , icon = Widget.BotIcon
@@ -302,8 +427,8 @@ desktop context model =
                         Unmarked
               , shows = WidgetNamed "IdeReview"
               }
-            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] (hinted "Run and debug" "Add demo/widgets/29-Debugger.elm to debug over DAP."))
-            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] (hinted "Tests" "Add a test widget, such as TestExplorer or TestRunner."))
+            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] (hinted "Run and debug" "Debugging comes from a widget this project does not have yet: copy demo/widgets/29-Debugger.elm into widgets/."))
+            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] (hinted "Tests" "Running tests comes from a widget this project does not have yet: copy demo/widgets/40-TestExplorer.elm into widgets/, or ask the agents to write one."))
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
             , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] (hinted "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off."))
             , view "settings" "Settings" Widget.SettingsIcon (Drawn settings)
@@ -311,7 +436,7 @@ desktop context model =
             , view "project-problems" "Project problems" Widget.FailureIcon (widgetOr [ "Problems", "Build" ] (hinted "Project problems" "Add demo/widgets/29-Problems.elm to check every source file, or the Build widget on an OCaml project."))
             , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
-            , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "Tests" "Add a test widget, such as TestExplorer or TestRunner."))
+            , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "No tests run yet" "The latest run shows here once the project has a test widget, such as demo/widgets/40-TestExplorer.elm in widgets/."))
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] (hinted "No output" "The dev server's or the build's output shows here."))
             , view "timeline" "Timeline" Widget.HistoryIcon (widgetOr [ "Timeline" ] (hinted "Timeline" "Add demo/widgets/23-Timeline.elm for the active file's commits."))
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
@@ -319,6 +444,23 @@ desktop context model =
             , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
             , view "threads" "Threads" Widget.HistoryIcon (System Threads)
             , view "workspace" "Workspace" Widget.SettingsIcon (Drawn layersView)
+            , view "start" "Start" Widget.CommentIcon (WidgetNamed "IdeStart")
+            , view "projects" "Projects" Widget.FolderIcon (WidgetNamed "IdeProjects")
+            , view "setup" "Setup" Widget.CheckIcon (WidgetNamed "IdeSetup")
+            , view "diff" "Diff" Widget.CompareIcon (System Diff)
+            ]
+
+        starting =
+            [ "start", "projects", "setup" ]
+
+        startLayouts docks =
+            List.map (\( name, welcome ) -> { name = name, frame = { rail = [], foot = [], left = docks.left, right = docks.right, bottom = docks.bottom, center = Welcome welcome } })
+                [ ( "Chat only", "start" ), ( "Projects", "projects" ), ( "Setup", "setup" ) ]
+
+        startCommands =
+            [ ( "start-chat", "Start: Chat only", Switch "Chat only" )
+            , ( "start-projects", "Start: Projects", Switch "Projects" )
+            , ( "start-setup", "Start: Setup", Switch "Setup" )
             ]
 
         rail =
@@ -363,157 +505,261 @@ desktop context model =
         fact id side rank icon text tip run =
             { id = id, side = side, rank = rank, shows = Fact { icon = icon, text = text, tip = tip, run = run } }
     in
-    { views = views
-    , layouts =
-        [ { name = "Code"
-          , frame = { rail = rail, foot = foot, left = outlined "explorer", right = Desktop.dock 400 [ "agent", "evidence" ], bottom = bottom, center = Documents [] }
-          }
-        , { name = "Review"
-          , frame =
-                { rail = rail
-                , foot = foot
-                , left = left "agents"
-                , right = Desktop.dock 400 [ "evidence", "agent" ]
-                , bottom = Desktop.hidden bottom
-                , center =
-                    Documents
-                        (List.take 1
-                            (List.map (\change -> Review change.id) (List.reverse pending)
-                                ++ List.map (\pull -> Review pull.pull) (List.filter (\pull -> pull.standing == "waiting") model.pulls)
+    case model.window of
+        WithoutProject ->
+            { views = List.filter (\each -> List.member each.id starting) views
+            , layouts = startLayouts { left = { grid = Nothing, size = 272, shown = Hidden }, right = { grid = Nothing, size = 400, shown = Hidden }, bottom = { grid = Nothing, size = 216, shown = Hidden } }
+            , status = []
+            , commands = List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always }) startCommands
+            , keys = []
+            , rules = []
+            , header = [ LayoutMenu, NoticePanel ]
+            }
+
+        WithProject ->
+            { views = views
+            , layouts =
+                [ { name = "Agents"
+                  , frame =
+                        { rail = []
+                        , foot = []
+                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "outline" ]), size = 240, shown = Shown }
+                        , right = Desktop.hidden (Desktop.dock 320 [ "evidence", "threads" ])
+                        , bottom = Desktop.hidden bottom
+                        , center =
+                            Canvas
+                                (case model.begun of
+                                    NoGoalYet ->
+                                        "start"
+
+                                    GoalsGiven ->
+                                        "agent"
+                                )
+                        }
+                  }
+                , { name = "Diff"
+                  , frame =
+                        { rail = []
+                        , foot = []
+                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "outline" ]), size = 240, shown = Shown }
+                        , right = Desktop.dock 288 [ "evidence", "agent" ]
+                        , bottom = Desktop.hidden bottom
+                        , center = Canvas "diff"
+                        }
+                  }
+                ]
+                    ++ startLayouts { left = Desktop.hidden (outlined "explorer"), right = Desktop.hidden (Desktop.dock 400 [ "agent", "evidence" ]), bottom = Desktop.hidden bottom }
+                    ++ [ { name = "Code"
+                  , frame = { rail = rail, foot = foot, left = outlined "explorer", right = Desktop.dock 400 [ "agent", "evidence" ], bottom = bottom, center = Documents [] }
+                  }
+                , { name = "Review"
+                  , frame =
+                        { rail = rail
+                        , foot = foot
+                        , left = left "agents"
+                        , right = Desktop.dock 400 [ "evidence", "agent" ]
+                        , bottom = Desktop.hidden bottom
+                        , center =
+                            Documents
+                                (List.take 1
+                                    (List.map (\change -> Review change.id) (List.reverse pending)
+                                        ++ List.map (\pull -> Review pull.pull) (List.filter (\pull -> pull.standing == "waiting") model.pulls)
+                                    )
+                                )
+                        }
+                  }
+                , { name = "Screens"
+                  , frame =
+                        { rail = rail
+                        , foot = foot
+                        , left = left "widgets"
+                        , right = Desktop.hidden (Desktop.dock 400 [ "agent", "evidence" ])
+                        , bottom = Desktop.hidden bottom
+                        , center = Documents (List.map (\hosted -> Hosted hosted.name) (List.take 1 (List.filter (\hosted -> hosted.name == "Overview") screens ++ screens)))
+                        }
+                  }
+                ]
+            , status =
+                List.concat
+                    [ [ case model.here of
+                            HereRead { repository } ->
+                                case repository of
+                                    NoRepository ->
+                                        fact "branch" Leading 0 (Just Widget.BranchIcon) "No repository" "This folder is not a git repository yet; the agent pane makes it one" (Just (Show "agent"))
+
+                                    NoCommit name ->
+                                        fact "branch" Leading 0 (Just Widget.BranchIcon) (name ++ ", no commit") "The repository has no commit yet; the agent pane makes the first" (Just (Show "agent"))
+
+                                    Committed ->
+                                        fact "branch" Leading 0 (Just Widget.BranchIcon) branchName "The branch of the project's checkout" (Just (Show "scm"))
+
+                            HereUnread ->
+                                fact "branch" Leading 0 (Just Widget.BranchIcon) branchName "The branch of the project's checkout" (Just (Show "scm"))
+                      ]
+                    , case model.branch of
+                        OnBranch on ->
+                            if on.ahead + on.behind > 0 then
+                                [ fact "sync" Leading 1 (Just Widget.SyncIcon) ("↓" ++ String.fromInt on.behind ++ " ↑" ++ String.fromInt on.ahead) "Commits behind and ahead of the upstream" (Just (Show "scm")) ]
+
+                            else
+                                []
+
+                        Unread ->
+                            []
+                    , [ { id = "problems", side = Leading, rank = 2, shows = Indicator OpenProblems }
+                      , if model.budget.running > 0 then
+                            fact "running" Leading 3 (Just Widget.RunningIcon) (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
+
+                        else
+                            fact "running" Leading 3 (Just Widget.BotIcon) "Agents" "The agent pane: give the agents a goal" (Just (Show "agent"))
+                      ]
+                    , if waiting > 0 then
+                        [ fact "waiting"
+                            Leading
+                            4
+                            (Just Widget.AttentionIcon)
+                            (String.fromInt waiting
+                                ++ (if waiting == 1 then
+                                        " needs you"
+
+                                    else
+                                        " need you"
+                                   )
                             )
-                        )
-                }
-          }
-        , { name = "Screens"
-          , frame =
-                { rail = rail
-                , foot = foot
-                , left = left "widgets"
-                , right = Desktop.hidden (Desktop.dock 400 [ "agent", "evidence" ])
-                , bottom = Desktop.hidden bottom
-                , center = Documents (List.map (\hosted -> Hosted hosted.name) (List.take 1 (List.filter (\hosted -> hosted.name == "Overview") screens ++ screens)))
-                }
-          }
-        ]
-    , status =
-        [ fact "branch" Leading 0 (Just Widget.BranchIcon) branchName "The branch of the project's checkout" (Just (Show "scm"))
-        , fact "sync"
-            Leading
-            1
-            (Just Widget.SyncIcon)
-            (case model.branch of
-                OnBranch on ->
-                    "↓" ++ String.fromInt on.behind ++ " ↑" ++ String.fromInt on.ahead
+                            "Questions, changes and calls waiting for you"
+                            (Just (Show "agents"))
+                        ]
 
-                Unread ->
-                    ""
-            )
-            "Commits behind and ahead of the upstream"
-            (Just (Show "scm"))
-        , { id = "problems", side = Leading, rank = 2, shows = Indicator OpenProblems }
-        , fact "running"
-            Leading
-            3
-            (Just
-                (if model.budget.running > 0 then
-                    Widget.RunningIcon
+                      else
+                        []
+                    , [ { id = "cursor", side = Trailing, rank = 0, shows = Indicator CursorPosition }
+                      , { id = "encoding", side = Trailing, rank = 1, shows = Indicator FileEncoding }
+                      , { id = "language", side = Trailing, rank = 2, shows = Indicator FileLanguage }
+                      ]
+                    , if built > 0 then
+                        [ fact "widgets" Trailing 3 (Just Widget.DashboardIcon) (String.fromInt built ++ " widgets live") "Widgets that build and draw" (Just (Show "widgets")) ]
 
-                 else
-                    Widget.NotRunIcon
-                )
-            )
-            (String.fromInt model.budget.running ++ " running") "Agents at work" (Just (Show "agent"))
-        , fact "waiting"
-            Leading
-            4
-            (Just
-                (if waiting > 0 then
-                    Widget.AttentionIcon
+                      else
+                        []
+                    , case model.here of
+                        HereRead here ->
+                            case here.model of
+                                NoModel ->
+                                    [ fact "model" Trailing 4 (Just Widget.ModelIcon) "No model" "Agents need a model before they start: Set up a model" (Just (Palette ">Set up a model")) ]
 
-                 else
-                    Widget.CheckIcon
-                )
-            )
-            (String.fromInt waiting
-                ++ (if waiting == 1 then
-                        " needs you"
+                                KeyMissing name ->
+                                    [ fact "model" Trailing 4 (Just Widget.ModelIcon) (name ++ " · no key") "The model's key variable is not set: Set up a model" (Just (Palette ">Set up a model")) ]
 
-                    else
-                        " need you"
-                   )
-            )
-            "Questions, changes and calls waiting for you"
-            (Just (Show "agents"))
-        , { id = "cursor", side = Trailing, rank = 0, shows = Indicator CursorPosition }
-        , { id = "encoding", side = Trailing, rank = 1, shows = Indicator FileEncoding }
-        , { id = "language", side = Trailing, rank = 2, shows = Indicator FileLanguage }
-        , fact "widgets" Trailing 3 (Just Widget.DashboardIcon) (String.fromInt built ++ " widgets live") "Widgets that build and draw" (Just (Show "widgets"))
-        , fact "tokens" Trailing 4 (Just Widget.MeterIcon) (compact model.budget.tokens ++ " tokens") (String.fromInt model.budget.tokens ++ " tokens the agents spent") Nothing
-        , { id = "core", side = Trailing, rank = 5, shows = Indicator CoreConnection }
-        , { id = "bell", side = Trailing, rank = 6, shows = Indicator NoticeBell }
-        ]
-            ++ Maybe.withDefault [] (Maybe.map (\text -> [ fact "layers" Leading 5 (Just Widget.AttentionIcon) text "The workspace program's layers: which are off, and why" (Just (Show "workspace")) ]) layersFact)
-    , commands =
-        List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always })
-            [ ( "layout-code", "Switch to the Code layout", Switch "Code" )
-            , ( "layout-review", "Switch to the Review layout", Switch "Review" )
-            , ( "layout-screens", "Switch to the Screens layout", Switch "Screens" )
-            , ( "show-explorer", "Show the Explorer", Show "explorer" )
-            , ( "show-search", "Show Search", Show "search" )
-            , ( "show-scm", "Show Source control", Show "scm" )
-            , ( "show-agents", "Show the agents' review", Show "agents" )
-            , ( "show-debug", "Show Run and debug", Show "debug" )
-            , ( "show-tests", "Show Tests", Show "tests" )
-            , ( "show-widget-list", "Show the widget list", Show "widgets" )
-            , ( "show-integrations", "Show Integrations", Show "integrations" )
-            , ( "show-settings", "Show Settings", Show "settings" )
-            , ( "show-problems", "Show Problems", Show "problems" )
-            , ( "show-output", "Show Output", Show "output" )
-            , ( "show-agent-pane", "Show the agent pane", Show "agent" )
-            , ( "show-evidence", "Show the agent's evidence", Show "evidence" )
-            , ( "show-workspace", "Show the workspace layers", Show "workspace" )
-            , ( "toggle-side-bar", "Toggle the side bar", Toggle "left" )
-            , ( "toggle-panel", "Toggle the bottom panel", Toggle "bottom" )
-            , ( "toggle-agent-pane", "Toggle the agent pane", Toggle "right" )
-            , ( "toggle-terminal", "Toggle the terminal", Toggle "terminal" )
-            , ( "open-board", "Open the agents board", Open AgentsBoard )
-            , ( "open-gallery", "Open the widget gallery", Open Gallery )
-            , ( "find-command", "Run a command", Palette ">" )
-            ]
-    , keys =
-        List.map (\( modifiers, key, run ) -> { chord = { key = key, modifiers = modifiers }, run = run, when = Always })
-            [ ( [ Mod ], "b", Toggle "left" )
-            , ( [ Mod ], "j", Toggle "bottom" )
-            , ( [ Mod, Alt ], "b", Toggle "right" )
-            , ( [ Mod ], "`", Toggle "terminal" )
-            , ( [ Mod, Shift ], "e", Show "explorer" )
-            , ( [ Mod, Shift ], "g", Show "scm" )
-            , ( [ Mod, Shift ], "d", Show "debug" )
-            , ( [ Mod, Shift ], "m", Show "problems" )
-            ]
-    , rules = []
-    , header =
-        [ Menu
-            { id = "project"
-            , icon = Widget.FolderIcon
-            , text = model.project
-            , items = [ ( "Show the Explorer", Show "explorer" ), ( "Find a file", Palette "" ), ( "Find in files", Show "search" ), ( "Projects and hosts", Open Projects ) ]
+                                ModelReady name ->
+                                    [ fact "model" Trailing 4 (Just Widget.ModelIcon) name "The model the project's agents use, from .teaide/model.json" Nothing ]
+
+                        HereUnread ->
+                            []
+                    , if model.budget.tokens > 0 then
+                        [ fact "tokens" Trailing 5 (Just Widget.MeterIcon) (compact model.budget.tokens ++ " tokens") (String.fromInt model.budget.tokens ++ " tokens the agents spent") Nothing ]
+
+                      else
+                        []
+                    , [ { id = "core", side = Trailing, rank = 6, shows = Indicator CoreConnection }
+                      , { id = "bell", side = Trailing, rank = 7, shows = Indicator NoticeBell }
+                      ]
+                    , Maybe.withDefault [] (Maybe.map (\text -> [ fact "layers" Leading 5 (Just Widget.AttentionIcon) text "The workspace program's layers: which are off, and why" (Just (Show "workspace")) ]) layersFact)
+                    ]
+            , commands =
+                List.map (\( id, title, run ) -> { id = id, title = title, run = run, when = Always })
+                    (startCommands
+                        ++ [ ( "mode-agents", "Switch to Agents", Switch "Agents" )
+                           , ( "mode-diff", "Switch to Diff", Switch "Diff" )
+                           , ( "toggle-code", "Show or hide the code panel", Toggle "code" )
+                           , ( "layout-code", "Switch to the Code layout", Switch "Code" )
+                    , ( "layout-review", "Switch to the Review layout", Switch "Review" )
+                    , ( "layout-screens", "Switch to the Screens layout", Switch "Screens" )
+                    , ( "show-explorer", "Show the Explorer", Show "explorer" )
+                    , ( "show-search", "Show Search", Show "search" )
+                    , ( "show-scm", "Show Source control", Show "scm" )
+                    , ( "show-agents", "Show the agents' review", Show "agents" )
+                    , ( "show-debug", "Show Run and debug", Show "debug" )
+                    , ( "show-tests", "Show Tests", Show "tests" )
+                    , ( "show-widget-list", "Show the widget list", Show "widgets" )
+                    , ( "show-integrations", "Show Integrations", Show "integrations" )
+                    , ( "show-settings", "Show Settings", Show "settings" )
+                    , ( "show-problems", "Show Problems", Show "problems" )
+                    , ( "show-output", "Show Output", Show "output" )
+                    , ( "show-agent-pane", "Show the agent pane", Show "agent" )
+                    , ( "show-evidence", "Show the agent's evidence", Show "evidence" )
+                    , ( "show-workspace", "Show the workspace layers", Show "workspace" )
+                    , ( "toggle-side-bar", "Toggle the side bar", Toggle "left" )
+                    , ( "toggle-panel", "Toggle the bottom panel", Toggle "bottom" )
+                    , ( "toggle-agent-pane", "Toggle the agent pane", Toggle "right" )
+                    , ( "toggle-terminal", "Toggle the terminal", Toggle "terminal" )
+                    , ( "open-board", "Open the agents board", Open AgentsBoard )
+                    , ( "open-gallery", "Open the widget gallery", Open Gallery )
+                    , ( "find-command", "Run a command", Palette ">" )
+                    ]
+                    )
+            , keys =
+                List.map (\( modifiers, key, run ) -> { chord = { key = key, modifiers = modifiers }, run = run, when = AnyOf [ InLayout "Agents", InLayout "Diff" ] })
+                    [ ( [ Mod ], "1", Switch "Agents" )
+                    , ( [ Mod ], "2", Switch "Diff" )
+                    ]
+                    ++ List.map (\( modifiers, key, run ) -> { chord = { key = key, modifiers = modifiers }, run = run, when = Always })
+                    [ ( [ Mod ], "e", Toggle "code" )
+                    , ( [ Mod ], "b", Toggle "left" )
+                    , ( [ Mod ], "j", Toggle "bottom" )
+                    , ( [ Mod, Alt ], "b", Toggle "right" )
+                    , ( [ Mod ], "`", Toggle "terminal" )
+                    , ( [ Mod, Shift ], "e", Show "explorer" )
+                    , ( [ Mod, Shift ], "g", Show "scm" )
+                    , ( [ Mod, Shift ], "d", Show "debug" )
+                    , ( [ Mod, Shift ], "m", Show "problems" )
+                    ]
+            , rules = []
+            , header =
+                [ Menu
+                    { id = "project"
+                    , icon = Widget.FolderIcon
+                    , text =
+                        case model.project of
+                            FromRemote name ->
+                                name
+
+                            FromFolder name ->
+                                name
+
+                            Unnamed ->
+                                "Project"
+                    , items = [ ( "Show the Explorer", Show "explorer" ), ( "Find a file", Palette "" ), ( "Find in files", Show "search" ), ( "Projects and hosts", Open Projects ) ]
+                    }
+                , Menu
+                    { id = "branch"
+                    , icon = Widget.BranchIcon
+                    , text =
+                        case ( model.here, String.isEmpty branchName ) of
+                            ( HereRead { repository }, _ ) ->
+                                case repository of
+                                    NoRepository ->
+                                        "No repository"
+
+                                    NoCommit name ->
+                                        name
+
+                                    Committed ->
+                                        branchName
+
+                            ( HereUnread, True ) ->
+                                "No branch"
+
+                            ( HereUnread, False ) ->
+                                branchName
+                    , items = [ ( "Source control", Show "scm" ), ( "Run a command", Palette ">" ) ]
+                    }
+                , Modes [ "Agents", "Diff" ]
+                , CommandCentre
+                , Summon { dock = "code", icon = Widget.CodeIcon, text = "Code" }
+                , Summon { dock = "bottom", icon = Widget.BottomPanelIcon, text = "Panel" }
+                , LayoutMenu
+                , ReviewQueue
+                , NoticePanel
+                , People
+                ]
             }
-        , Menu
-            { id = "branch"
-            , icon = Widget.BranchIcon
-            , text =
-                if String.isEmpty branchName then
-                    "No branch"
-
-                else
-                    branchName
-            , items = [ ( "Source control", Show "scm" ), ( "Run a command", Palette ">" ) ]
-            }
-        , CommandCentre
-        , LayoutMenu
-        , ReviewQueue
-        , NoticePanel
-        , People
-        ]
-    }

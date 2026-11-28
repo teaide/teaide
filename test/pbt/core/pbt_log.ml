@@ -60,7 +60,7 @@ let lifecycle =
               Some (Protocol.Goal_ended { goal; ending = Isolation_failed { report = "" } })
           | 3, Some `Launched, None ->
               Hashtbl.replace agents agent (goal, `Open);
-              Some (Protocol.Agent_spawned { agent; goal; parent = None; task = "" })
+              Some (Protocol.Agent_spawned { agent; goal; parent = None; task = ""; title = None })
           | (4 | 5 | 6 | 7), _, Some (owner, `Open) ->
               Hashtbl.replace agents agent (owner, `Ended);
               Some
@@ -74,9 +74,18 @@ let lifecycle =
               Some (Protocol.Goal_ended { goal; ending = Completed { merged = 0 } })
           | 9, _, Some (owner, `Open) ->
               Some (Protocol.Agent_step { agent; step = 1; description = Protocol.(let (Goal_id goal) = owner in goal) })
+          | 10, Some `Spent, _ ->
+              Hashtbl.replace state goal `Launched;
+              Some (Protocol.Goal_budget_raised { goal; previous = 1; budget = 2; by = "" })
+          | 11, Some `Launched, Some (owner, `Ended) when owner = goal ->
+              Hashtbl.replace agents agent (goal, `Open);
+              Some (Protocol.Agent_resumed { agent; replayed = 0 })
+          | 12, Some `Launched, _ when open_agents goal = [] ->
+              Hashtbl.replace state goal `Spent;
+              Some (Protocol.Goal_ended { goal; ending = Over_budget { spent = 2; budget = 1 } })
           | _ -> None)
         actions)
-    (list_size (int_range 0 40) (pair (int_range 0 9) nat))
+    (list_size (int_range 0 40) (pair (int_range 0 12) nat))
 
 let () =
   let count = Pbt.count 200 in
@@ -118,7 +127,7 @@ let () =
         (fun (goals, past, asker, call) ->
           let _, log = opened () in
           List.iteri
-            (fun index goal -> ignore (Log.append log ~session (Agent_spawned { agent = Agent_id (Printf.sprintf "a%d" (index + 1)); goal; parent = None; task = "" })))
+            (fun index goal -> ignore (Log.append log ~session (Agent_spawned { agent = Agent_id (Printf.sprintf "a%d" (index + 1)); goal; parent = None; task = ""; title = None })))
             goals;
           let scope = function
             | Protocol.For_agent (Agent_id agent) -> `Goal (List.nth goals (int_of_string (String.sub agent 1 1) - 1))
@@ -148,31 +157,43 @@ let () =
           let hub = Integration.Hub.start ~project:dir ~path:[] in
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
           let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
-          ignore (Agents.create log ~session ~project:dir ~hub ~skills ~studio);
+          ignore (Agents.create log ~session ~project:dir ~hub ~skills ~studio ~person:dir);
           let after = Log.since log 0 in
+          let begun key =
+            List.fold_left
+              (fun last (event : Protocol.event) ->
+                match event.body with
+                | (Goal_launched { goal = Goal_id goal; _ } | Goal_budget_raised { goal = Goal_id goal; _ }) when `Goal goal = key -> event.seq
+                | (Agent_spawned { agent = Agent_id agent; _ } | Agent_resumed { agent = Agent_id agent; _ }) when `Agent agent = key -> event.seq
+                | _ -> last)
+              0 after
+          in
           let ends_of key =
             List.filter_map
               (fun (event : Protocol.event) ->
                 match event.body with
-                | Goal_ended { goal = Goal_id goal; _ } when `Goal goal = key -> Some event.seq
+                | Goal_ended { goal = Goal_id goal; _ } when `Goal goal = key && event.seq > begun key -> Some event.seq
                 | (Agent_finished { agent = Agent_id agent; _ } | Agent_failed { agent = Agent_id agent; _ }
                   | Agent_faulted { agent = Agent_id agent; _ } | Agent_stopped { agent = Agent_id agent; _ })
-                  when `Agent agent = key ->
+                  when `Agent agent = key && event.seq > begun key ->
                     Some event.seq
                 | _ -> None)
               after
           in
           let launched =
-            List.filter_map (fun (event : Protocol.event) -> match event.body with Goal_launched { goal = Goal_id goal; _ } -> Some goal | _ -> None) after
+            List.sort_uniq compare
+              (List.filter_map (fun (event : Protocol.event) -> match event.body with Goal_launched { goal = Goal_id goal; _ } -> Some goal | _ -> None) after)
           in
           let spawned =
             List.filter_map
               (fun (event : Protocol.event) ->
-                match event.body with Agent_spawned { agent = Agent_id agent; goal = Goal_id goal; _ } when List.mem goal launched -> Some (agent, goal) | _ -> None)
+                match event.body with
+                | Agent_spawned { agent = Agent_id agent; goal = Goal_id goal; _ } when List.mem goal launched -> Some (agent, goal)
+                | _ -> None)
               after
           in
           let reopened = Result.get_ok (Log.open_ ~dir) in
-          ignore (Agents.create reopened ~session ~project:dir ~hub ~skills ~studio);
+          ignore (Agents.create reopened ~session ~project:dir ~hub ~skills ~studio ~person:dir);
           List.for_all (fun goal -> List.length (ends_of (`Goal goal)) = 1) launched
           && List.for_all
                (fun (agent, goal) ->

@@ -58,7 +58,7 @@ type t = {
   log : Log.t;
   hub : Integration.Hub.t;
   project : string;
-  folder : string;
+  folders : string list;  (** Where widgets are read from, the person's own first: an earlier folder's widget wins. *)
   packs : string list;  (** Folders of workspace packs, one folder per pack; an earlier folder's pack wins over a later one's. *)
   packed : (string, string) Hashtbl.t;  (** The widgets of packs already announced, with their pack. *)
   teaide : Device.t list;
@@ -129,7 +129,12 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
     log;
     hub;
     project;
-    folder = Filename.concat project "widgets";
+    folders =
+      [
+        Filename.concat workspace.config "widgets";
+        List.fold_left Filename.concat project [ ".teaide"; "workspace"; "widgets" ];
+        Filename.concat project "widgets";
+      ];
     packs = Filename.concat project "packs" :: packs;
     packed = Hashtbl.create 4;
     teaide =
@@ -315,7 +320,7 @@ let ran bus program task =
                           (to_string_option (member "tool" json)))))
            else
              match Integration.Hub.bound bus.host.hub ~name argument with
-             | Some { access = Changes; side = `Live; integration; tool; arguments; run } ->
+             | Some { access = Changes; side = `Live; integration; tool; arguments; run; _ } ->
                  Lwt.bind
                    (Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget)
                       (Integration_call { integration; tool; arguments }))
@@ -670,7 +675,7 @@ let run (t : t) =
     let found =
       List.fold_left
         (fun found (name, path, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, path, origin) ])
-        (files t.folder Project)
+        (List.concat_map (fun folder -> files folder Project) t.folders)
         (List.filter
            (fun (name, _, origin) ->
              match origin with
@@ -862,7 +867,6 @@ let run (t : t) =
                Lwt.return_unit))
           watched)
   in
-  if not (Sys.file_exists t.folder) then Sys.mkdir t.folder 0o755;
   Lwt.bind (Integration.Hub.connected t.hub) (fun () ->
       Lwt.async watched;
       loop (Log.last t.log) (-1))

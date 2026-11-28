@@ -18,6 +18,8 @@ val excluded : project:string -> unit Lwt.t
 
 val opened : project:string -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
 val branched : t -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
+
+val reopened : project:string -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
 val directory : t -> string
 val branch : t -> string
 val committed : t -> message:string -> (unit, [> `Worktree of error ]) result Lwt.t

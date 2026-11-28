@@ -60,10 +60,10 @@ const events = (folder = project) =>
 const logged = (kind, folder = project) => events(folder).filter((event) => event.kind === kind);
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const errors = [];
-const opened = async (url) => {
+const opened = async (url, layout) => {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   page.on("pageerror", (error) => errors.push(String(error)));
-  await page.goto(chrome.address(url));
+  await page.goto(chrome.address(url, { layout }));
   await chrome.drawn(page);
   await page.evaluate(() => {
     const token = new URL(location.href).searchParams.get("token");
@@ -112,7 +112,7 @@ const surface = (name) => `x-surface[surface="${name}"]`;
 // The tree a widget drew: the element that holds its surface marker.
 const drawnBy = (page, name) => page.evaluate((name) => document.querySelector(`x-surface[surface="${name}"]`)?.parentElement?.innerText ?? "", name);
 
-const sam = await opened(newcomer);
+const sam = await opened(newcomer, "");
 
 // Joining: the profile names the role, the organization's layers apply, the Welcome workspace comes up.
 const joined = logged("member.joined");

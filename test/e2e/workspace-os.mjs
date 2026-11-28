@@ -101,7 +101,7 @@ const timed = async (write, id, text) => {
   return seen === null ? null : seen - began;
 };
 
-await page.goto(`${url}&workspace=classic-ide`);
+await page.goto(`${url}&workspace=classic-ide&layout=Code`);
 check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status"), null, 120000));
 check("the desktop is the workspace program's, the starter with its layers", await settled(() => !!document.querySelector('x-surface[surface="ClassicIdeWorkspace"]'), null, 30000));
 check("the core logs the stack it built", logged("workspace.built").length >= 1 && logged("workspace.built")[0].payload.stack[0].scope.tag === "starter");
@@ -230,7 +230,7 @@ check("the log records the acceptance", logged("layer.accepted").length === 1);
 await shoot("deploys");
 
 // safe mode in this window: the starter alone, the layers off and said so
-await page.goto(`${url}&workspace=classic-ide&safe=1`);
+await page.goto(`${url}&workspace=classic-ide&layout=Code&safe=1`);
 check("?safe=1 draws the starter alone", await settled(() => !!document.querySelector('x-surface[surface="ClassicIde"]') && !document.querySelector('x-surface[surface="ClassicIdeWorkspace"]') && !!document.querySelector(".wb-status-item"), null, 30000));
 check("in safe mode the layers' items are gone", await settled(() => !document.querySelector('[data-status="deploys"]') && !document.querySelector('[data-status="proj"]'), null, 10000));
 check("the status bar says the layers are off", await settled(() => /layers? off/.test(document.querySelector('[data-status="layers"]')?.textContent ?? ""), null, 10000), await statusText("layers"));
@@ -243,7 +243,7 @@ await new Promise((r) => child.once("exit", r));
 url = await boot(["--safe"]);
 const safe = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 safe.on("pageerror", (e) => errors.push(`${e}\n${e.stack ?? ""}`));
-await safe.goto(`${url}&workspace=classic-ide`);
+await safe.goto(`${url}&workspace=classic-ide&layout=Code`);
 check("--safe: the workbench draws", await safe.waitForFunction(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status-item"), null, { timeout: 120000 }).then(() => true, () => false));
 check("--safe: the core builds the starter alone", await safe.waitForFunction(() => /Safe mode/.test(document.querySelector('[data-status="layers"]')?.textContent ?? ""), null, { timeout: 30000 }).then(() => true, () => false));
 check("--safe: no layer's item shows", !(await safe.$('[data-status="deploys"]')) && !(await safe.$('[data-status="proj"]')));

@@ -324,15 +324,15 @@ let () =
           let first, second =
             Lwt_main.run
               (let open Lwt.Syntax in
-               let* first = Push.Keys.load (File path) in
-               let+ second = Push.Keys.load (File path) in
+               let* first = Push.Keys.get (Push.Keys.lazily (File path)) in
+               let+ second = Push.Keys.get (Push.Keys.lazily (File path)) in
                (first, second))
           in
           let mode = (Unix.stat path).st_perm and stored = In_channel.with_open_bin path In_channel.input_all in
           Sys.remove path;
           Unix.rmdir directory;
           match (first, second) with
-          | Ok first, Ok second ->
+          | Ok (first, Push.Keys.In_file _), Ok (second, Push.Keys.In_file _) ->
               mode = 0o600
               && Push.Vapid.to_octets first = Push.Vapid.to_octets second
               && Push.Vapid.public_key first = Push.Vapid.public_key second
@@ -351,15 +351,78 @@ let () =
         (fun garbage ->
           let path = Filename.temp_file "push" "garbage" in
           Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel garbage);
-          let result = Lwt_main.run (Push.Keys.load (File path)) in
+          let result = Lwt_main.run (Push.Keys.get (Push.Keys.lazily (File path))) in
           Sys.remove path;
           match result with Error (`Keys (Push.Keys.Unreadable _)) -> true | Ok _ | Error (`Keys (Unwritable _) | `Keychain _) -> false);
-      Test.make ~name:"a key file in a missing directory is Unwritable" ~count:1 Gen.unit (fun () ->
+      Test.make ~name:"a key file whose grandparent directory is missing is Unwritable" ~count:1 Gen.unit (fun () ->
           let directory = Filename.temp_dir "push" "gone" in
           Unix.rmdir directory;
-          match Lwt_main.run (Push.Keys.load (File (Filename.concat directory "vapid"))) with
+          match Lwt_main.run (Push.Keys.get (Push.Keys.lazily (File (List.fold_left Filename.concat directory [ "teaide"; "push"; "vapid" ])))) with
           | Error (`Keys (Push.Keys.Unwritable _)) -> true
           | Ok _ | Error (`Keys (Unreadable _) | `Keychain _) -> false);
+      Test.make ~name:"a lazy key touches nothing until the first get, and every later get is that key" ~count:(Pbt.count 5) Gen.unit (fun () ->
+          let directory = Filename.temp_dir "push" "lazy" in
+          let path = List.fold_left Filename.concat directory [ "teaide"; "push"; "vapid" ] in
+          let keys = Push.Keys.lazily (File path) in
+          let untouched = not (Sys.file_exists (Filename.concat directory "teaide")) in
+          let first = Lwt_main.run (Push.Keys.get keys) in
+          let made = Sys.file_exists path in
+          Sys.remove path;
+          let second = Lwt_main.run (Push.Keys.get keys) in
+          Unix.rmdir (Filename.dirname path);
+          Unix.rmdir (Filename.dirname (Filename.dirname path));
+          Unix.rmdir directory;
+          match (first, second) with
+          | Ok (first, _), Ok (second, _) -> untouched && made && Push.Vapid.public_key first = Push.Vapid.public_key second
+          | (Ok _ | Error (`Keys _ | `Keychain _)), _ -> false);
+      Test.make ~name:"with no login keychain, or TEAIDE_KEYCHAIN=off, the Keychain store keeps the key in its file and never runs security"
+        ~count:(Pbt.count 4) ~print:Print.bool Gen.bool (fun turned_off ->
+          let directory = Filename.temp_dir "push" "nokeychain" in
+          let stubs = Filename.concat directory "bin" and calls = Filename.concat directory "calls" in
+          Unix.mkdir stubs 0o700;
+          Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_binary ] 0o700 (Filename.concat stubs "security") (fun channel ->
+              Out_channel.output_string channel (Printf.sprintf "#!/bin/sh\necho \"$@\" >> %s\nexit 44\n" (Filename.quote calls)));
+          let saved = List.map (fun name -> (name, Option.value ~default:"" (Sys.getenv_opt name))) [ "HOME"; "PATH"; "TEAIDE_KEYCHAIN" ] in
+          Unix.putenv "HOME" (Filename.concat directory "home");
+          Unix.putenv "PATH" (stubs ^ ":/usr/bin:/bin");
+          Unix.putenv "TEAIDE_KEYCHAIN" (match turned_off with true -> "off" | false -> "");
+          let file = Filename.concat directory "vapid" in
+          let result = Lwt_main.run (Push.Keys.get (Push.Keys.lazily (Keychain { otherwise = file }))) in
+          List.iter (fun (name, value) -> Unix.putenv name value) saved;
+          let called = Sys.file_exists calls and kept = Sys.file_exists file in
+          List.iter (fun path -> if Sys.file_exists path then Sys.remove path) [ calls; file; Filename.concat stubs "security" ];
+          Unix.rmdir stubs;
+          Unix.rmdir directory;
+          match result with
+          | Ok (_, Push.Keys.Instead_of_keychain { path; _ }) -> path = file && kept && not called
+          | Ok (_, (In_keychain | In_file _)) | Error (`Keys _ | `Keychain _) -> false);
+      Test.make ~name:"with a login keychain, security names it explicitly in every call" ~count:(Pbt.count 3) Gen.unit (fun () ->
+          let directory = Filename.temp_dir "push" "keychain" in
+          let stubs = Filename.concat directory "bin" and calls = Filename.concat directory "calls" in
+          let keychains = List.fold_left Filename.concat directory [ "home"; "Library"; "Keychains" ] in
+          List.iter (fun folder -> Unix.mkdir folder 0o700)
+            [ stubs; Filename.concat directory "home"; Filename.dirname keychains; keychains ];
+          let login = Filename.concat keychains "login.keychain-db" in
+          Out_channel.with_open_bin login ignore;
+          Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_binary ] 0o700 (Filename.concat stubs "security") (fun channel ->
+              Out_channel.output_string channel
+                (Printf.sprintf "#!/bin/sh\necho \"$@\" >> %s\ncat >> %s\ncase \"$1\" in find-generic-password) exit 44;; esac\nexit 0\n"
+                   (Filename.quote calls) (Filename.quote calls)));
+          let saved = List.map (fun name -> (name, Option.value ~default:"" (Sys.getenv_opt name))) [ "HOME"; "PATH"; "TEAIDE_KEYCHAIN" ] in
+          Unix.putenv "HOME" (Filename.concat directory "home");
+          Unix.putenv "PATH" (stubs ^ ":/usr/bin:/bin");
+          Unix.putenv "TEAIDE_KEYCHAIN" "";
+          let result = Lwt_main.run (Push.Keys.get (Push.Keys.lazily (Keychain { otherwise = Filename.concat directory "vapid" }))) in
+          List.iter (fun (name, value) -> Unix.putenv name value) saved;
+          let said = In_channel.with_open_bin calls In_channel.input_all in
+          List.iter Sys.remove [ calls; login; Filename.concat stubs "security" ];
+          List.iter Unix.rmdir [ stubs; keychains; Filename.dirname keychains; Filename.concat directory "home"; directory ];
+          let lines = List.filter (fun line -> line <> "") (String.split_on_char '\n' said) in
+          match result with
+          | Ok (_, Push.Keys.In_keychain) ->
+              List.length lines = 3
+              && List.for_all (fun line -> String.ends_with ~suffix:login line || String.ends_with ~suffix:(Printf.sprintf "\"%s\"" login) line || line = "-i") lines
+          | Ok (_, (In_file _ | Instead_of_keychain _)) | Error (`Keys _ | `Keychain _) -> false);
       Test.make ~name:"a push service's answer maps to Ok, Gone or Refused, and the request carries the Web Push headers"
         ~count:(Pbt.count 12)
         ~print:(fun (status, _, ttl, text, _, _) -> Printf.sprintf "status %d, ttl %d, %S" status ttl text)

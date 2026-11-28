@@ -4,7 +4,10 @@
 //            it, a pane of its grid or split), and the first line at least 8 px under the frame's top; a band (a
 //            row's background, an accordion's hairline) that reaches one side edge reaches the other.
 //   edge     the blocks of one column of a page share one left edge within 1 px: the title, its text, rows,
-//            accordions, tables, notifications, fields and buttons; and a table's header and the cells under it.
+//            accordions, tables, notifications, fields and buttons; and a table's header and the cells under it. A
+//            band that hangs one inset past the column, its glyph and text on the edge (a row, a ghost button), is
+//            measured by what it holds; a column behind a guide (a rule on its left, an agent's thread under its row)
+//            is a column of its own.
 //   words    no word broken across lines in a heading, a table header, a tab label or a button, and no cut label
 //            without its whole text as a title.
 //   rhythm   the gap between a title and what follows it is a step of the spacing scale.
@@ -167,12 +170,19 @@ export const probe = ({ pane: selector, inset, top }) => {
       const style = getComputedStyle(stack);
       return style.display === "grid" || (style.display === "flex" && style.flexDirection === "column");
     };
+    const guided = (stack) => {
+      const style = getComputedStyle(stack);
+      return parseFloat(style.borderLeftWidth) > 0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(style.borderLeftColor);
+    };
     const roots = [...pane.querySelectorAll(flows)].filter((stack) => {
       if (!shown(stack) || inside(stack, internals) || !column(stack)) return false;
       const parent = parentOf(stack);
-      return !(parent?.matches?.(flows)) && stack.getBoundingClientRect().width >= frameOf(stack).getBoundingClientRect().width * 0.6;
+      return (!(parent?.matches?.(flows)) || guided(stack)) && stack.getBoundingClientRect().width >= frameOf(stack).getBoundingClientRect().width * 0.6;
     });
-    const blocksOf = (stack) => [...stack.children].filter((child) => shown(child) && child.getBoundingClientRect().height > 0).flatMap((child) => (child.matches(flows) && column(child) ? blocksOf(child) : [child]));
+    const blocksOf = (stack) =>
+      [...stack.children]
+        .filter((child) => shown(child) && child.getBoundingClientRect().height > 0)
+        .flatMap((child) => (child.matches(flows) && column(child) ? (guided(child) ? [] : blocksOf(child)) : [child]));
     const leftOf = (block, frame) => {
       const edges = frame.getBoundingClientRect();
       let least = Infinity;
@@ -192,6 +202,11 @@ export const probe = ({ pane: selector, inset, top }) => {
         if (own.left <= home.left + 1 && own.right >= home.right - 1) continue;
         if (block.matches("cds-table-header-cell, cds-table-cell, .cds--structured-list-th, .cds--structured-list-td, th, td") && own.width >= block.getBoundingClientRect().width - 1) continue;
         if (own.width < 2 || own.height < 2) continue;
+        const inner = Math.min(
+          ...texts.filter((text) => within(text.owner, element)).flatMap((text) => text.rects.map((rect) => rect.left)),
+          ...icons.filter((icon) => within(icon, element)).map((icon) => icon.getBoundingClientRect().left),
+        );
+        if ((painted || field) && Math.abs(inner - own.left - inset) <= 1) continue;
         seen(element, own);
       }
       return least === Infinity ? null : least - edges.left;

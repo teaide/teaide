@@ -183,3 +183,266 @@ Every interactive thing has hover, focus (2 px `$focus` inset), active, disabled
 ## 11. Checking
 
 `test/e2e/layout.mjs` (all four workspaces and the Mobile arrangement) checks spacing on the scale, no sideways overflow, one scroller per axis per region, clipped text and missing icons, and the insets of §4 on every pane in front at 1440 px. `test/e2e/geometry.mjs` measures the insets of §4 on every widget in every host (`TEAIDE_WORKSPACE=classic-ide|builtin|tiled|tiles`, `TEAIDE_LAYOUT_MOBILE=1`, `GEOMETRY_THEME=g10`) and, given a folder, shoots each pane's top-left corner at 2x: look at those crops, not at downscaled full screens, to judge an edge. `workspace-pack.mjs`, `workspace-tiles.mjs`, `workspace-tiled.mjs`, `mobile.mjs`, `team.mjs` and `onboarding.mjs` take a screenshot directory; look at the shots at 1440 and 1024 in g100 and g10 and at 390 on the phone before calling a visual change done, and keep the budgets of `docs/os.md` §4.6 (measure on mains power).
+
+## 12. First run and empty states
+
+What the person meets before anything has happened: TeaIDE with no project, a project just opened, and the empty
+states before agents have done anything. Mode: Operate. The job: in a few seconds, give the agents a first goal (or
+open the project to give it in), knowing what is missing (a repository, a model) and where the result will come back
+(the review). Everything is IBM Carbon v11 (g100 and g10) and IBM Plex; nothing here is a new component.
+
+### The start surface is a layout
+
+The start is the prompt alone. In a project it is the canvas of **Agents** (§13) until the first goal; with no
+project, and as a variant in a project, it is the Classic IDE's **Chat only**
+layout, whose centre is `Welcome "start"` (`core/widgets/lib/Desktop.elm`: the documents area, showing a view of the
+desktop while no document is open), and that view is an ordinary pack widget, `packs/classic-ide/IdeStart.elm`:
+
+```elm
+view = \_ -> Widget.prompt "One change, in a sentence"
+```
+
+`Widget.prompt` places the shell's start prompt, as `Widget.composer` places the agent pane's composer;
+`Widget.projects` places this machine's recent projects and `Widget.setup` what stands before the first goal. The
+two variants are two more layouts of two more widgets:
+
+| Layout (palette) | Widget | What is under the prompt |
+| --- | --- | --- |
+| Chat only (Start: Chat only); Agents' canvas before the first goal | `IdeStart` | nothing: one quiet line |
+| Projects (Start: Projects) | `IdeProjects`: `Widget.column [ Widget.prompt …, Widget.projects ]` | the recent projects, 48 px rows |
+| Setup (Start: Setup) | `IdeSetup`: `Widget.column [ Widget.prompt …, Widget.setup ]` | in a project: Repository, Model, First goal and the repository's goals; with no project: the ways to start, the model, the machines |
+
+So everything the workspace does to a layout works here: the Layout menu and the palette switch them, the choice and
+any dock shown on them are kept per person and device (the layout store), Save the layout as code writes them out,
+and editing the widgets' Elm (or a layer's) changes them; Agents and Diff (§13), then Code, Review and Screens, are the
+layouts for work. A project opened with no layout picked opens on Agents; the window with no project opens on Chat
+only; with no project open the pack offers
+only the three starts (`ClassicIde.elm`, `Window`), no status items (so no status bar) and a header of the Layout
+menu and notifications. A phone's first inbox is the same prompt. A suite that drives the IDE asks for `layout=Code`
+in the address, which counts until the person picks a layout.
+
+Code: the prompt `shell/src/Prompt.elm`; with no project its answers `shell/src/Home.elm` (what was typed is read by
+`shell/src/Asked.elm`, property-tested in `test/pbt/layout/pbt_asked.ml`); in a project `shell/src/FirstRun.elm`;
+styles `shell/www/first-run.css`; data from the core's `node` integration (`here`, `recent`, `folders`, `clone`,
+`init_repository`, `suggestions`).
+
+### Principles
+
+1. **The prompt is the hero; nothing competes with it.** No table, no checklist, no cards by default. At most one
+   quiet line under the field. The variants add one block under the prompt, never beside it.
+2. **One accent.** The field's focus outline is the only colour on the start; the send button turns primary only when
+   there is something to send, and is disabled before.
+3. **Never invent.** A completion in a project quotes the repository: a failing test of the latest run, then a
+   FIXME, TODO, HACK or XXX comment in a tracked file (code before tests before docs, one per file, at most three),
+   with its place (`TODO · src/sort.js:1`). None when the repository has none. Projects, branches, times and models
+   are read from disk and the daemon.
+4. **A missing piece is a line, not an error.** The quiet line's left is what is in the way of the next step, with its
+   fix (Not a git repository yet · Make it a repository; No model yet · Set up a model), or else what will happen: "Agents
+   make it on a branch; you review the diff" in a project, "Agents work on a branch; you review the diff" with none
+   (the model is set per project, so nothing is in the way of opening one). A goal sent too early stays in the field,
+   says why, and turns into Ready to send when nothing is in the way.
+5. **No zeros as content.** The status bar at rest keeps the branch, No problems, Agents, the model and the core; with
+   no project there is no status bar. Live tiles say No goal yet, Nothing to review yet, No problems, No changes.
+
+### The prompt
+
+| Part | Carbon | Measure |
+| --- | --- | --- |
+| Question | `heading-03` (20/28, 400), `$text-primary`: "What should change in *name*?" in a project, "Open a project" with none | 24 px (`spacing-06`) above the field |
+| Field | a `body-02` (16/24) textarea on `$layer-01`, a 1 px `$border-subtle-01` edge with Carbon's `$border-strong-01` bottom edge (both inset, so text and rows share one edge); focus: a 2 px `$focus` edge inside, caret `$focus`; the placeholder in `$text-helper` (Carbon's `$text-placeholder` is 3.4:1 in g100 and 2.5:1 in g10, and here the placeholder is the invitation); grows with its text up to 40 vh | 16 px padding, two lines tall at rest; 44 rem wide at most |
+| Tools, inside the field | ghost `sm` icon buttons with tooltips naming their keys: @ (a file, a symbol, a problem) in a project; Open a folder (⌘O), Clone a repository (⇧⌘G), Connect over SSH (⇧⌘S) with none | 8 px from the field's edges |
+| Send | primary `sm` icon button, disabled while the field is empty (with no project: Open, enabled while a row is pointed) | bottom right; 48 px on a coarse pointer, as the tools and the line's link |
+| Quiet line | `label-01`: the state in `$text-secondary` with its one link (`$text-primary`, underline in `$border-strong-01`), the keys in `$text-helper` | 12 px under the field, on its left edge; it never moves |
+| Completions | rows on the surface itself under the line, no card: the source's 16 px glyph (a comment `code`, a failing test `error--outline`, an issue `chat`, a project `folder`), a `body-compact-01` title, then one trailing cell: a place in `code-01` or words in `label-01`, `$text-helper` (`$text-secondary` on the hovered and the pointed row), and a key; hover `$background-hover`; the pointed one `$background-selected` with the 3 px `$border-interactive` inner edge; a `label-01` group label | 40 px rows hanging 16 px past the column; they never scroll by themselves (one scroll owner per region): at most 3 goals, 5 recent projects or 8 folders, with "8 of N folders; type a name to narrow them" |
+
+The column is 44 rem (704 px) at most, centred, its top `clamp(32px, 20vh, 256px)` below the header, on
+`$background`; on a phone it is the page's width with the 16 px gutter. The field never moves when completions come
+and go; measured at 1440 × 900 the block's centre sits at 43.5 % of the surface with a project's 3 goals, 42.3 % with
+5 recent projects, 55.6 % with 8 folders and the hint, 32.9 % with no list. Measured (left edges, CSS px): question,
+everything outside the field shares one edge: the question, the field's edge, the line, the list's label and the rows'
+glyphs (368 at 1440, 160 at 1024, 16 at 390, where the column is 358 wide; measured 0 px apart). Rows hang: their
+highlight reaches 16 px past the column on both sides, so their glyph and text stay on the edge and their places end
+on the field's right edge. Inside the field (and inside a panel such as the model's explanation) text sits 16 px in.
+A row's title is 28 px in (16 px glyph + 12). No word breaks across lines in any state.
+
+With no project open, the focused empty prompt lists the five most recent projects as completions (not in Start:
+Projects, whose list is right under it), and it reads what is typed (`Asked.read`): `@` and a name narrows the recent
+projects; a path
+(`/`, `~`, `./`, `../`) lists the folders there (Tab completes one, Enter opens it; the home folder and `/` are never
+offered themselves; no row is pointed until a name follows the last / or @ or the arrows move, so Enter on `~/` opens
+nothing nobody chose); a git URL (`https://`, `http://`,
+`ssh://`, `git://`, `git@`, `file://`, anything ending in `.git`) offers "Clone owner/name" into the folder beside the
+latest project (the name gets -2, -3… when taken); `user@host` offers to connect over SSH; other words match the recent projects. ⌘O,
+⇧⌘G and ⇧⌘S put it in folder, clone and SSH mode; ⌘K opens the palette; ↑↓ choose, Enter opens here, ⌘Enter in a new
+tab, Esc clears. In a project, while the field is focused and empty, the repository's goals are its completions (↓
+points, Enter fills the field and adds the place as context); Enter sends; ⌘I gives the field the keyboard from
+anywhere; ⌘P files, ⇧⌘P commands.
+
+### Before the first goal, elsewhere
+
+| Where | What |
+| --- | --- |
+| Start: Setup | Before *name*'s first goal (`heading-compact-01`, `$text-secondary`), three steps between hairlines (Repository, Model, First goal), each with its state in an icon and words and its one action in a fixed 11 rem track (the first step in the way is the primary button), then From this repository |
+| The agent pane (Code) | Give the agents a goal, one sentence, the composer ("What should change?"); the repository step above the field, the model beside Send, the suggestions under it while nothing has been asked |
+| Tiling WM | the first workspace's keys tile: Find a file, Run a command, Give the agents a goal, then the leader once and the keys after it |
+| Live tiles | faces in words for an empty project |
+| Phone | the inbox is the prompt until something waits (no page title, the page's 16 px gutter, no autofocus so the keyboard stays down); the compose screen says why a goal would wait |
+
+The review panel before anything waits says what will: each change as a diff, file by file, with what was checked,
+accepted or returned with a note.
+
+### Motion
+
+| Moment | Duration | Easing | Reduced motion |
+| --- | --- | --- | --- |
+| The prompt appears | 150 ms (`moderate-01`), opacity and a 4 px rise | entrance `cubic-bezier(0, 0, 0.38, 0.9)` | opacity only |
+| The field takes the focus | 70 ms (`fast-01`), its edge to 2 px `$focus` | standard | none |
+| Completions, the projects, the setup appear | 110–150 ms, opacity | entrance | opacity only |
+| Set up a model unfolds | 150 ms, opacity and a 4 px rise | entrance | opacity only |
+| Field edge, row and link hover | 70 ms (`fast-01`) | standard `cubic-bezier(0.2, 0, 0.38, 0.9)` | none |
+
+Nothing loops; loading is inline (Opening…, Cloning…, Making it a repository…) or Carbon's skeleton rows.
+
+### Copy
+
+- The question names the project; the placeholder invites one action: "One change, in a sentence"; with no project
+  "A project's name, a folder path or a git URL" ("Paste a folder path or a git URL" before any). Placeholders carry
+  no instructions; the keys are in the quiet line and the tooltips.
+- When nothing is in the way, the line says what happens next: "Agents make it on a branch; you review the diff".
+- Name the action, sentence case: Open a folder, Clone a repository, Connect over SSH, Make it a repository, Make the
+  first commit, Set up a model, Write a goal. No slogans, no "AI", no exclamation marks.
+- A wait is a reason, not an error: "Not sent yet · It stays here until a model is set up; then send it.", then
+  "Ready to send · Nothing is in the way any more: press Enter to send it."
+- Set up a model unfolds under what opened it (focus moves into it, the control carries `aria-expanded`, Escape folds
+  it and gives the focus back): the two `.teaide/model.json` lines as Carbon single-line code snippets, and whether
+  `ANTHROPIC_API_KEY` is set where TeaIDE runs, with what to do when it is not.
+- Numbers only when they are not zero; counts carry their noun ("1 question · 2 changes to review").
+
+### The model hook
+
+`ModelSetup.decoder` reads the model as `node.here` and `node.recent` give it (`state`, `provider`, `model`, `command`,
+`script`, `key`: `not_needed`, `present` with its `variable`, `missing`), the shape `model.status` is expected to
+answer. `setUpModel` in `shell/src/Main.elm` is the one function the key entry hangs on: today it unfolds how to name
+a model in `.teaide/model.json` under the control that asked (the prompt's line, the setup's Model step, the agent
+pane's composer, or the palette's Set up a model, which the status bar's No model opens); wired to `model.configure`
+it opens the provider, model and key form there instead.
+
+## 13. Agent-first shell
+
+The default arrangement of the Classic IDE pack in a project (research in `docs/research/agent-first-ui.md`, the
+directions and their critique in the gallery of the change that brought it). Mode: Operate. The job is a loop: give a
+goal, watch the agents, review their diff, ask for changes or accept, and read the code underneath whenever a name
+needs it. Everything here is a layout of ordinary pack views (`packs/classic-ide/ClassicIde.elm`), so the Layout menu
+still offers Chat only, Projects, Setup, Code, Review and Screens, the Workspace items offer the Tiling WM and Live
+tiles, and every dock and size is the person's.
+
+### The canvas
+
+`Desktop.Canvas view` is a centre that one view always fills (`core/widgets/lib/Desktop.elm`); the documents (files,
+the board, screens) open in the **code panel** to its left instead, the dock `"code"`, hidden until the person summons
+it or goes to a definition. Two layouts use it, and they are the two modes:
+
+| Mode (header, key) | Canvas | Beside it |
+| --- | --- | --- |
+| Agents (`⌘1`), the default | `IdeStart` (the start prompt alone) until the project's first goal, then `IdeAgents`: the goal, its agents, the picked agent's thread under its row, the composer pinned to the canvas's foot | nothing; the evidence and the threads wait in the right dock, hidden |
+| Diff (`⌘2`) | `System Diff`: the review the person picked, else the newest change waiting, with Ask for changes and Accept; "Nothing to review yet" when none waits | the agent's evidence (claims, checks, steps) in a 20 rem right dock |
+
+Opening a review from anywhere in a canvas layout goes to Diff and picks it; opening a file opens the code panel. The
+code panel's state is shared by both modes, so switching modes never moves it. A canvas layout has no rail and no
+status bar: the header carries the modes, Code and Panel, and the routine message stays a toast.
+
+### The conversation
+
+One column, read top to bottom, every block on one left text edge and one right edge:
+
+- **The goal**: its words as `heading-03` (balanced when it wraps), its status as a Carbon tag (Running, Needs you,
+  Done, Failed, Stopped) and a quiet stop at the right edge; under it the branch and the count of agents in
+  `$text-secondary`, then the budget as a 4 px meter with its count (`42.2k of 400k tokens`, `code-01` figures) at the
+  right.
+- **The agents**: one list between hairlines (`$border-subtle-00`), 48 px rows: the state's glyph, the agent's title,
+  the status word and the live line (`Needs you · Reading lib/db.ts · turn 2`) under it, its tokens or its diff
+  (`+2 −1`) at the right edge.
+- **The thread**: under the picked row only, indented to the titles behind a 1 px guide that drops from the row's
+  glyph: the steps, the agent's words, the question or the consent waiting as a callout, and the agent's stop at the
+  end. Picking another row moves the thread; the title is never repeated as a label.
+- **Stops are quiet**: Stop goal and Stop agent are 32 px ghost icon buttons (`stop--outline`, a tooltip naming them);
+  the danger colour waits in the confirmation that follows.
+- **The composer**: one box, the field (`body-02`, two lines at rest; the placeholder asks for the next change and
+  teaches `@`: "What should change next? Type @ to point at code…") above a bar with the @ mention, then Goal/Ask and
+  Send together at the right; focus is the 2 px `$focus` edge of the whole box; Send turns primary as soon as there is
+  something to send.
+- **What a maker cannot do yet** is a callout, not a paragraph: a widget that needs an integration says which, that
+  nothing was written, and offers **Open Integrations**; a widget that was made offers **Open <name>**.
+
+With the code panel open the column stays centred in what the canvas has left, 45 rem at most and 16 px off its edges
+at least; with a document open the canvas is about the column's width, so the column fills it. The canvas never shows a
+dead band beside a pane.
+
+### Keyboard map
+
+The map is discoverable three ways: the header's switch and buttons name their keys, one quiet line under the canvas
+names the panels' (`⌘E Code · ⌘J Panel · ⌘/ All keys`), and `⌘/` opens the whole map (the layout's bound commands,
+then the shell's).
+
+| Keys | What | Where |
+| --- | --- | --- |
+| `⌘1`, `⌘2` | Agents, Diff | the canvas layouts (elsewhere they focus editor groups 1–2, as before) |
+| `⌘E` | the code panel: explorer and editor | everywhere; a no-op in a layout with no canvas |
+| `⌘B` | the explorer; in a canvas layout it brings the code panel with it | everywhere |
+| `⌘J` | the bottom panel (terminal, problems, output, tests, timeline, threads) | everywhere |
+| `⌘K` | the palette (files, symbols, commands); `⌘P` files, `⇧⌘P` commands | everywhere, also from a field |
+| `⌘I` | the composer | everywhere |
+| `⌘/` | the keyboard map | outside the code editor, where `⌘/` comments a line |
+| `Esc` | back: to where the last jump came from, else the bottom panel away, else the code panel away | outside text fields; in the code editor when nothing of its own took it (a completion, a peek) |
+| `⌘[` | back | outside the code editor, where `⌘[` outdents |
+| hover / `⌥`-click / `⌘`-click | a name's type / its definition peeked in place / its definition in the code panel | in a diff, through the language server |
+| `⇧⌥`-click | the references, in the same peek | in a diff |
+| click on a code span | a path (`lib/db.ts:12`) opens the code panel there; a name opens the palette on it among the language server's symbols | in an agent's words or a plan |
+| `F7`, `⇧F7` | the next and the previous change | in a diff |
+
+Checked against the shell's own keys (`⌘P`, `⇧⌘P`, `Space`, `Esc` are the system's and a layer may not bind them) and
+the browser's: Chrome reserves only `⌘N`, `⌘T`, `⌘W`, `⇧⌘N`, `⇧⌘T`, `⇧⌘W`, `⌘Q` and tab cycling; `⌘1`–`⌘9`, `⌘E`,
+`⌘J` and `⌘K` reach the page, which takes them. In the packaged app nothing is reserved.
+
+### Panels and motion
+
+| Moment | What moves | Duration and curve | Reduced motion |
+| --- | --- | --- | --- |
+| Agents ⇄ Diff | nothing: the canvas changes in place | instant; it happens a hundred times a day | the same |
+| The code panel comes | the canvas glides right from where it stood and uncovers the panel under it, which never moves (`shell/www/layer.js`, one transform on the canvas surface, opaque to its left while it moves) | 240 ms (`moderate-02`), standard productive `cubic-bezier(0.2, 0, 0.38, 0.9)` | the canvas fades from 60 % in 110 ms in place |
+| The code panel goes | the canvas glides left over where the panel stood | 150 ms (`moderate-01`), the same curve | the same fade |
+| The bottom panel, the right dock | they appear in place; the canvas gives them its height | instant | the same |
+| The keyboard map, the palette | fade and a 4 px drop | 150 ms, entrance productive | fade only |
+
+The core hears of a panel once per gesture (the arrangement's commit), never per frame. Nothing moves while the person
+reads: the diff keeps its scroll when the code panel comes and goes.
+
+### Measured geometry
+
+Measured with `test/e2e/geometry-probe.mjs` in `agent-first.mjs` (every text 16 px or more from its pane's edges, the
+blocks of a column on one left edge within 1 px, no word broken across lines) and by hand at 1440 × 900 (CSS px):
+
+| What | Where it stands |
+| --- | --- |
+| The conversation's column | 45 rem (720 px) at most, centred in the canvas: 360–1080 at 1440, 152–872 at 1024, the page's width less the 16 px gutter on a phone |
+| Its text edge | 16 px inside the column (376 at 1440, 168 at 1024): the goal, its meta line, the agents' glyphs, the thread's steps, the callout's edge, the Goal/Ask switch and the composer's box |
+| What hangs | rows' highlights reach 16 px past the text edge on both sides; the stop buttons' 8 px padding hangs past the right edge, so their glyph ends on it |
+| The right edge | 16 px inside the column (1064 at 1440): the status tag's stop, the meter's count, the rows' tokens, the callouts and the composer's box all end on it |
+| The composer | one `$layer-01` box (field and bar inside one `$border-subtle-01` edge, Carbon's strong bottom edge), 688 px wide at 1440, pinned to the canvas's foot with a 16 px fade above it |
+| The key line | `label-01`, `$text-helper`, on the conversation's text edges under the composer (in Diff and on the start prompt, centred under the canvas), 12 px above the window's bottom edge; gone on a phone |
+| The offer after the move | on the same text edges, 688 px at 1440, 16 px under the header |
+| The start prompt | the start surface's 44 rem column (§12), text edge 368 at 1440 |
+| The header's switch | centred in the space between the branch menu and the command centre (16 rem, 10 rem at least), never touching either |
+| The code panel | the explorer 240 px (the person's after a drag), then the editor area and the canvas sharing the rest 5 : 4 (630 and 568 px at 1440), 320 px at least each; with no document open only the explorer comes, so an empty editor area never shows; the divider is a 1 px hairline that turns `$border-strong-01` under a resting pointer and `$border-interactive` only while dragged or focused |
+| The editor in the code panel | the gutter 8 px off the panel's edge, the path above the code 32 px tall, no focus outline around the text (the caret is the focus) |
+| Diff's evidence | a 288 px right dock |
+
+### Moving people to it
+
+A person whose Classic IDE arrangement remembers another layout is moved to Agents once, at the first load in a
+project after the upgrade, and told so once in one low-contrast inline notification at the top of the canvas, never
+over the composer ("TeaIDE now starts on Agents", the old layout named as still in the Layout menu) with **Back to
+<layout>** and **Keep Agents**, on the conversation's text edges; it goes by itself after 10 s or with the first goal
+sent. The choice is the arrangement's
+`agent-first` pick (`moved:`, `kept:`, `seen:`), journaled as `arrangement.committed` like every pick; a fresh
+arrangement is marked `seen:` at its first load, so a layout picked later is never moved.

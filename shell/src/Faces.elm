@@ -127,12 +127,24 @@ face context key size =
 
                 Chrome.ProblemsView ->
                     { title = each.title
-                    , icon = icon
+                    , icon =
+                        case ( context.problems.errors, context.problems.warnings ) of
+                            ( 0, 0 ) ->
+                                "checkmark"
+
+                            _ ->
+                                icon
                     , tone = Start.Blue
                     , inner =
                         inner icon
                             (positive (context.problems.errors + context.problems.warnings))
-                            [ [ figure (String.fromInt context.problems.errors) "errors", note (plural context.problems.warnings "warning" "warnings") ] ]
+                            (case ( context.problems.errors, context.problems.warnings ) of
+                                ( 0, 0 ) ->
+                                    [ [ heading "No problems" ] ]
+
+                                ( errors, warnings ) ->
+                                    [ [ figure (String.fromInt errors) "errors", note (plural warnings "warning" "warnings") ] ]
+                            )
                     , live = []
                     }
 
@@ -199,7 +211,7 @@ face context key size =
                     }
 
                 Nothing ->
-                    { title = title, icon = icon, tone = tone, inner = inner icon counted [ [ note ("No widget named " ++ name) ] ], live = [] }
+                    { title = title, icon = icon, tone = tone, inner = inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ], live = [] }
 
         goals =
             List.reverse context.board.goals
@@ -229,8 +241,13 @@ face context key size =
             , inner =
                 inner icon
                     (positive (List.length waiting))
-                    ([ figure (String.fromInt (List.length working)) "at work", note (plural (List.length waiting) "needs you" "need you") ]
-                        :: List.map (\goal -> [ heading goal.text, note (goalState goal) ]) (List.take 3 goals)
+                    (case goals of
+                        [] ->
+                            [ [ heading "No agents yet", note "Give a goal" ] ]
+
+                        _ ->
+                            [ figure (String.fromInt (List.length working)) "at work", note (plural (List.length waiting) "needs you" "need you") ]
+                                :: List.map (\goal -> [ heading goal.text, note (goalState goal) ]) (List.take 3 goals)
                     )
             , live = []
             }
@@ -303,8 +320,13 @@ face context key size =
             , inner =
                 inner icon
                     (positive (List.foldl (\row sum -> sum + unread context.seen row) 0 context.threads))
-                    ([ figure (String.fromInt (List.length context.threads)) "threads", note (String.fromInt (List.length fresh) ++ " with news") ]
-                        :: List.map (\row -> [ heading row.title, note (plural row.turns "turn" "turns") ]) (List.take 3 (fresh ++ List.filter (\row -> unread context.seen row == 0) context.threads))
+                    (case context.threads of
+                        [] ->
+                            [ [ heading "No threads yet", note "Ask the agents" ] ]
+
+                        _ ->
+                            [ figure (String.fromInt (List.length context.threads)) "threads", note (String.fromInt (List.length fresh) ++ " with news") ]
+                                :: List.map (\row -> [ heading row.title, note (plural row.turns "turn" "turns") ]) (List.take 3 (fresh ++ List.filter (\row -> unread context.seen row == 0) context.threads))
                     )
             , live = []
             }

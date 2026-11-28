@@ -54,9 +54,13 @@ module Widget exposing
     , columns
     , comboBox
     , composer
+    , prompt
+    , projects
+    , setup
     , changed
     , controlledToggle
     , copy
+    , since
     , dashboard
     , date
     , details
@@ -298,6 +302,7 @@ type Icon
     | FilterIcon
     | SyncIcon
     | MeterIcon
+    | ModelIcon
     | ConnectIcon
     | BellIcon
     | ListIcon
@@ -312,6 +317,9 @@ type Icon
     | DataIcon
     | TableIcon
     | RemoveIcon
+    | LeftPanelIcon
+    | BottomPanelIcon
+    | KeyboardIcon
 
 
 {-| What an empty state says is missing.
@@ -494,7 +502,7 @@ type Pick
     | Unpicked
 
 
-{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes.
+{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes, raise the budget of a goal its budget stopped and let it go on (the shell asks how much), stop a running goal or one of its agents (the shell asks to confirm).
 -}
 type Ruling
     = Accept String
@@ -506,6 +514,9 @@ type Ruling
     | TakeChange String
     | AcceptPull String
     | ReturnPull String
+    | Continue String
+    | StopGoal String
+    | StopAgent String
 
 
 type Widget msg
@@ -592,6 +603,8 @@ type Widget msg
     | ReplaceInFiles { placeholder : String, onInput : String -> msg }
       -- Carbon's copy button: puts the text on the clipboard.
     | Copy { label : String, text : String }
+      -- What something is doing now and since when (seconds of the core's clock); the shell keeps the time current.
+    | Since { text : String, since : Float }
       -- Markdown as GitHub writes it; raw HTML stays text and images show their alt text.
     | Markdown String
       -- A unified diff with review threads under their lines; a line number reports "LEFT:n" or "RIGHT:n".
@@ -610,6 +623,12 @@ type Widget msg
     | Ruling Ruling
       -- The shell's goal composer: context, mentions, Goal or Ask, send.
     | Composer String
+      -- The shell's start prompt: one wide field to begin with (a goal in a project; a project, a folder, a git URL or user@host with none open), and under it one quiet line.
+    | Prompt String
+      -- The shell's recent projects on this machine, by last activity, each with its branch and what waits there.
+    | Projects
+      -- The shell's setup: before a project's first goal its repository, model and first goal; with no project open, the ways to start and the machines.
+    | Setup
       -- A ghost icon-only button with a tooltip.
     | IconButton { icon : Icon, label : String, run : Action msg }
       -- A ghost text button that runs an action.
@@ -972,6 +991,13 @@ replaceInFiles placeholder toMsg =
 copy : String -> String -> Widget msg
 copy name value =
     Copy { label = name, text = value }
+
+
+{-| A calm live line: what something is doing and how long it has been at it, such as "Reading doc/sql/ddl.md · turn 2 · 14 s". The time is the core's clock in seconds, as the Bus gives it; the shell counts on from it.
+-}
+since : String -> Float -> Widget msg
+since text moment =
+    Since { text = text, since = moment }
 
 
 pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg
@@ -1548,6 +1574,21 @@ ruling decision =
 composer : String -> Widget msg
 composer placeholder =
     Composer placeholder
+
+
+prompt : String -> Widget msg
+prompt placeholder =
+    Prompt placeholder
+
+
+projects : Widget msg
+projects =
+    Projects
+
+
+setup : Widget msg
+setup =
+    Setup
 
 
 iconButton : Icon -> String -> Action msg -> Widget msg

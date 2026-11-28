@@ -21,6 +21,7 @@ type Event
     | Accepted DiffId
     | Consented ConsentId Grant
     | StoppedGoal GoalId
+    | RaisedGoal GoalId
     | StoppedAgent AgentId
     | ShowedThreads
 
@@ -326,6 +327,14 @@ canvas goals agents diffs decisions consents conflicts order =
                                         [ budget launched.budget
                                         , branch launched.branch
                                         , Widget.statusTag (endingState ending) (endingText ending)
+                                        , case ending of
+                                            Protocol.OverBudget _ ->
+                                                Html.node "cds-button"
+                                                    [ attribute "kind" "primary", attribute "size" "sm", class "goal-raise", Html.Events.onClick (RaisedGoal goal.id) ]
+                                                    [ Html.text "Raise budget and continue" ]
+
+                                            _ ->
+                                                Html.text ""
                                         ]
                                )
                         )
@@ -441,6 +450,12 @@ endingText ending =
 
         Protocol.PlanEmpty ->
             "The plan had no parts"
+
+        Protocol.NoWork none ->
+            "No work: " ++ none.reason
+
+        Protocol.PlanUnreadable unread ->
+            "The plan could not be read: " ++ unread.report
 
         Protocol.IsolationFailed failed ->
             "No worktree for the goal: " ++ failed.report

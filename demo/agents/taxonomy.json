@@ -31,9 +31,27 @@
         {
           "reply": [
             "TAXONOMY-4F: production still runs the 1.3.2 Prisma client, which queries posts.authorId after the migration renamed the column, so GET /api/posts crashes at app/api/posts/route.ts:23.",
-            "- Read the Sentry issue TAXONOMY-4F and confirm with the person which routes the fix covers",
-            "- Make GET /api/posts in app/api/posts/route.ts log the Prisma error and answer 503 instead of a bare 500",
-            "- Tell #taxonomy-dev in Slack what broke and what the fix is"
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Sentry issue\",",
+            "      \"brief\": \"Read the Sentry issue TAXONOMY-4F and confirm with the person which routes the fix covers\"",
+            "    },",
+            "    {",
+            "      \"title\": \"Posts route 503\",",
+            "      \"brief\": \"Make GET /api/posts in app/api/posts/route.ts log the Prisma error and answer 503 instead of a bare 500\"",
+            "    },",
+            "    {",
+            "      \"title\": \"Slack summary\",",
+            "      \"brief\": \"Tell #taxonomy-dev in Slack what broke and what the fix is\"",
+            "    }",
+            "  ],",
+            "  \"split\": \"Sentry, the route and Slack are separate systems; each part stands alone and none waits for another.\"",
+            "}",
+            "```"
           ],
           "input": 7400,
           "output": 210
@@ -235,7 +253,18 @@
         {
           "reply": [
             "The crash needs its own goal with its own agents; one part starts it and reports back.",
-            "- Start a goal for the posts API crash through the agents integration and say which goal took it"
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Hand off the crash\",",
+            "      \"brief\": \"Start a goal for the posts API crash through the agents integration and say which goal took it\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
           ],
           "input": 3100,
           "output": 90
@@ -300,7 +329,19 @@
         {
           "reply": [
             "The status bar is the person's workspace, so the change is a layer proposed for their review, not a diff.",
-            "- Propose the deploys status item as a layer of the person's workspace"
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"workspace\",",
+            "  \"surface\": \"layer\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Deploys status item\",",
+            "      \"brief\": \"Propose the deploys status item as a layer of the person's workspace\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
           ],
           "input": 2300,
           "output": 70
@@ -337,6 +378,103 @@
               ],
               "input": 3900,
               "output": 40
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "goal": "Profile the posts API",
+      "planner": [
+        {
+          "reply": [
+            "Finding where the posts are read first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    grep { pattern = \"db.post\", glob = \"app/api/**\" }",
+            "        |> map (\\found -> String.join \"\\n\" (List.unique (List.map .path found)))",
+            "```"
+          ],
+          "input": 9000,
+          "output": 200
+        },
+        {
+          "reply": [
+            "GET /api/posts in app/api/posts/route.ts reads every post on each request; one agent can measure it and propose a cache.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Posts query timing\",",
+            "      \"brief\": \"Measure the posts query: time GET /api/posts in app/api/posts/route.ts and say what a cache would save\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 11000,
+          "output": 120
+        }
+      ],
+      "parts": [
+        {
+          "part": "Measure the posts query",
+          "turns": [
+            {
+              "reply": [
+                "Reading the posts route first.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    read \"app/api/posts/route.ts\"",
+                "        |> mapErr (\\_ -> \"the route file is missing\")",
+                "```"
+              ],
+              "input": 385000,
+              "output": 300
+            },
+            {
+              "reply": [
+                "Asking where the cache should live.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "import Person",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    Person.ask \"GET /api/posts reads every post on each request. Where should the cache live?\"",
+                "        [ \"In memory\", \"In Redis\" ]",
+                "        |> mapErr (\\_ -> \"nobody answered\")",
+                "```"
+              ],
+              "input": 250000,
+              "output": 200
+            },
+            {
+              "reply": [
+                "GET /api/posts in app/api/posts/route.ts runs db.post.findMany on every request. A cache where the person chose (the value my last program returned) would answer repeat reads without the query."
+              ],
+              "input": 6000,
+              "output": 100
             }
           ]
         }
@@ -965,5 +1103,148 @@
         ]
       }
     ]
-  }
+  },
+  "widgets": [
+    {
+      "widget": "2048",
+      "turns": [
+        {
+          "reply": [
+            "```elm",
+            "module Game2048 exposing (main)",
+            "",
+            "import Live",
+            "import Widget",
+            "",
+            "",
+            "type Direction",
+            "    = Left",
+            "    | Right",
+            "    | Up",
+            "    | Down",
+            "",
+            "",
+            "type Msg",
+            "    = Slid Direction",
+            "    | Restarted",
+            "",
+            "",
+            "start : List (List Int)",
+            "start =",
+            "    [ [ 2, 0, 0, 2 ], [ 0, 4, 0, 0 ], [ 0, 0, 2, 0 ], [ 0, 0, 0, 0 ] ]",
+            "",
+            "",
+            "merged : List Int -> List Int",
+            "merged row =",
+            "    let",
+            "        packed =",
+            "            List.filter (\\n -> n /= 0) row",
+            "",
+            "        joined cells =",
+            "            case cells of",
+            "                a :: b :: rest ->",
+            "                    if a == b then",
+            "                        (a + b) :: joined rest",
+            "",
+            "                    else",
+            "                        a :: joined (b :: rest)",
+            "",
+            "                _ ->",
+            "                    cells",
+            "",
+            "        out =",
+            "            joined packed",
+            "    in",
+            "    out ++ List.repeat (4 - List.length out) 0",
+            "",
+            "",
+            "turned : List (List Int) -> List (List Int)",
+            "turned rows =",
+            "    List.map (\\i -> List.filterMap (\\row -> List.head (List.drop i row)) rows) (List.range 0 3)",
+            "",
+            "",
+            "slid : Direction -> List (List Int) -> List (List Int)",
+            "slid direction rows =",
+            "    case direction of",
+            "        Left ->",
+            "            List.map merged rows",
+            "",
+            "        Right ->",
+            "            List.map (\\row -> List.reverse (merged (List.reverse row))) rows",
+            "",
+            "        Up ->",
+            "            turned (List.map merged (turned rows))",
+            "",
+            "        Down ->",
+            "            turned (List.map (\\row -> List.reverse (merged (List.reverse row))) (turned rows))",
+            "",
+            "",
+            "seeded : List (List Int) -> List (List Int)",
+            "seeded rows =",
+            "    let",
+            "        cells =",
+            "            List.concat rows",
+            "",
+            "        free =",
+            "            List.head (List.filter (\\( _, n ) -> n == 0) (List.indexedMap Tuple.pair cells))",
+            "    in",
+            "    case free of",
+            "        Just ( at, _ ) ->",
+            "            List.map (\\r -> List.map (\\c -> if r * 4 + c == at then 2 else Maybe.withDefault 0 (List.head (List.drop (r * 4 + c) cells))) (List.range 0 3)) (List.range 0 3)",
+            "",
+            "        Nothing ->",
+            "            rows",
+            "",
+            "",
+            "main : Live.Program (List (List Int)) Msg (Widget.Widget Msg)",
+            "main =",
+            "    Live.program",
+            "        { init = ( start, Cmd.none )",
+            "        , update =",
+            "            \\msg rows ->",
+            "                case msg of",
+            "                    Slid direction ->",
+            "                        let",
+            "                            next =",
+            "                                slid direction rows",
+            "                        in",
+            "                        ( if next == rows then rows else seeded next, Cmd.none )",
+            "",
+            "                    Restarted ->",
+            "                        ( start, Cmd.none )",
+            "        , view =",
+            "            \\rows ->",
+            "                Widget.panel \"2048\"",
+            "                    [ Widget.table [ \"\", \"\", \"\", \"\" ] (List.map (List.map (\\n -> if n == 0 then Widget.muted \"·\" else Widget.label (String.fromInt n))) rows)",
+            "                    , Widget.line",
+            "                        [ Widget.button \"Left\" (Slid Left)",
+            "                        , Widget.button \"Up\" (Slid Up)",
+            "                        , Widget.button \"Down\" (Slid Down)",
+            "                        , Widget.button \"Right\" (Slid Right)",
+            "                        , Widget.button \"New game\" Restarted",
+            "                        ]",
+            "                    ]",
+            "        , subscriptions = \\_ -> Sub.none",
+            "        }",
+            "```"
+          ],
+          "input": 14000,
+          "output": 900,
+          "wait": 3
+        }
+      ]
+    },
+    {
+      "widget": "локальной бд",
+      "turns": [
+        {
+          "reply": [
+            "Needs: a SQLite or Postgres integration that lists the tables of a local database"
+          ],
+          "input": 12000,
+          "output": 30
+        }
+      ]
+    }
+  ]
 }

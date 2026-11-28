@@ -21,6 +21,7 @@ module Board exposing
     , Shot
     , agentsOf
     , apply
+    , titleOf
     , displayed
     , empty
     , pendingFor
@@ -44,7 +45,7 @@ type Phase
 
 
 type alias Agent =
-    { id : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String }
+    { id : AgentId, goal : GoalId, parent : Maybe AgentId, title : String, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String }
 
 
 {-| How far a goal got: only written down, run by agents on a branch with a token budget, or ended.
@@ -52,11 +53,11 @@ type alias Agent =
 type Course
     = Written
     | Launched { budget : Int, branch : String, model : String }
-    | Ended { budget : Int, branch : String } GoalEnding
+    | Ended { budget : Int, branch : String, model : String } GoalEnding
 
 
 type alias Goal =
-    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem }
+    { id : GoalId, text : String, agents : List AgentId, course : Course, merged : Int, context : List ContextItem, target : Maybe Protocol.GoalTarget }
 
 
 type Resolution
@@ -211,7 +212,10 @@ settle body board =
     in
     case body of
         GoalCreated goal ->
-            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [] } ] }
+            { board | goals = board.goals ++ [ { id = goal.goal, text = goal.text, agents = [], course = Written, merged = 0, context = [], target = Nothing } ] }
+
+        GoalRouted routed ->
+            goalOf routed.goal (\g -> { g | target = Just routed.target })
 
         GoalContexted contexted ->
             goalOf contexted.goal (\g -> { g | context = contexted.items })
@@ -229,10 +233,41 @@ settle body board =
                         | course =
                             case g.course of
                                 Launched launched ->
-                                    Ended { budget = launched.budget, branch = launched.branch } ended.ending
+                                    Ended { budget = launched.budget, branch = launched.branch, model = launched.model } ended.ending
 
                                 _ ->
-                                    Ended { budget = 0, branch = "" } ended.ending
+                                    Ended { budget = 0, branch = "", model = "" } ended.ending
+                    }
+                )
+
+        GoalBudgetRaised raised ->
+            goalOf raised.goal
+                (\g ->
+                    { g
+                        | course =
+                            case g.course of
+                                Ended ended _ ->
+                                    Launched { budget = raised.budget, branch = ended.branch, model = ended.model }
+
+                                Launched launched ->
+                                    Launched { launched | budget = raised.budget }
+
+                                Written ->
+                                    Written
+                    }
+                )
+
+        AgentResumed resumed ->
+            agent resumed.agent
+                (\a ->
+                    { a
+                        | phase =
+                            case List.reverse a.steps of
+                                last :: _ ->
+                                    Working { step = List.length a.steps, doing = last }
+
+                                [] ->
+                                    Spawned
                     }
                 )
 
@@ -506,6 +541,7 @@ settle body board =
                         { id = spawned.agent
                         , goal = spawned.goal
                         , parent = spawned.parent
+                        , title = Maybe.withDefault (titleOf spawned.task) spawned.title
                         , task = spawned.task
                         , phase = Spawned
                         , tokens = 0
@@ -916,3 +952,95 @@ pendingFor id board =
                     False
         )
         (queue board)
+
+
+{-| The short title of a task given only its brief (an agent spawned before tasks had titles): the label before its first colon when that is short, else its first clause cut on a word boundary.
+-}
+titleOf : String -> String
+titleOf brief =
+    let
+        line =
+            List.foldl
+                (\prefix text ->
+                    if String.startsWith prefix text then
+                        String.trim (String.dropLeft (String.length prefix) text)
+
+                    else
+                        text
+                )
+                (Maybe.withDefault "" (List.head (List.filter (not << String.isEmpty) (List.map String.trim (String.lines brief)))))
+                [ "- ", "* ", "### ", "## ", "# " ]
+
+        ticks text =
+            List.length (String.indexes "`" text)
+
+        balanced text =
+            if modBy 2 (ticks text) == 0 then
+                text
+
+            else
+                String.trim (String.left (Maybe.withDefault (String.length text) (List.head (List.reverse (String.indexes "`" text)))) text)
+
+        label =
+            case String.indexes ":" line of
+                at :: _ ->
+                    let
+                        before =
+                            String.trim (String.left at line)
+                    in
+                    if not (String.isEmpty before) && String.length before <= 40 && List.length (String.words before) <= 6 && modBy 2 (ticks before) == 0 then
+                        Just before
+
+                    else
+                        Nothing
+
+                [] ->
+                    Nothing
+
+        clause =
+            List.foldl
+                (\separator text ->
+                    case List.filter (\at -> at >= 2 && modBy 2 (ticks (String.left at text)) == 0) (String.indexes separator text) of
+                        at :: _ ->
+                            String.left at text
+
+                        [] ->
+                            text
+                )
+                line
+                [ ". ", "; ", " — ", " – ", " (" ]
+
+        fitted =
+            if String.length clause <= 40 then
+                clause
+
+            else
+                let
+                    kept =
+                        List.foldl
+                            (\word ( words, size, open ) ->
+                                if open && (List.isEmpty words || size + 1 + String.length word <= 40) then
+                                    ( words ++ [ word ], size + 1 + String.length word, True )
+
+                                else
+                                    ( words, size, False )
+                            )
+                            ( [], -1, True )
+                            (String.words clause)
+                            |> (\( words, _, _ ) -> String.join " " words)
+
+                    trimmed =
+                        List.foldl
+                            (\suffix text ->
+                                if String.endsWith suffix text then
+                                    String.dropRight (String.length suffix) text
+
+                                else
+                                    text
+                            )
+                            (balanced kept)
+                            [ ",", ":", ";", "." ]
+                in
+                trimmed ++ "…"
+    in
+    Maybe.withDefault (balanced fitted) label

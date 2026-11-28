@@ -1,9 +1,17 @@
 (** How one written file fared in the host. *)
 type outcome = Runs | Breaks of Protocol.widget_failure | Silent
 
-let ask log ~project ~skills ~reply wish =
-  let problem problem = reply (Protocol.Problem { problem }) in
-  let info info = reply (Protocol.Info { info }) in
+open Lwt.Syntax
+
+type made = Made of Protocol.widget_id | Needs of string
+
+type progress =
+  | Asked of { attempt : int }
+  | Answered of { attempt : int; input : int; output : int }
+  | Wrote of { attempt : int; widget : Protocol.widget_id }
+  | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
+
+let made log ~project ~skills ~folder ~on model wish =
   let patience = 30 in
   let system =
     String.concat "\n"
@@ -12,6 +20,7 @@ let ask log ~project ~skills ~reply wish =
         "Answer with exactly one ```elm block holding the whole module, and nothing else.";
         "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules).";
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules below; invent nothing.";
+        "When none of the integrations below gives the data the person asks for, write no module: answer with one line `Needs: <the integration and what it must read>`, such as `Needs: a SQLite integration that lists the tables of a database file`.";
         "Start from the Auto module: first a widget that runs, such as `main = Auto.tool \"Title\" [ ... ] Jira.searchJiraIssuesUsingJqlFeed`, then customise only what the person asked for, reusing `Auto.view` for the parts you do not draw yourself.";
         "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design skill below (density, the colour budget, every state with its copy, readable in a 17 rem dock).";
         "";
@@ -58,6 +67,15 @@ let ask log ~project ~skills ~reply wish =
         | _ -> None)
       (String.split_on_char '\n' source)
   in
+  let needed answer =
+    List.find_map
+      (fun line ->
+        let line = String.trim line in
+        match String.starts_with ~prefix:"Needs:" line with
+        | true -> Some (String.trim (String.sub line 6 (String.length line - 6)))
+        | false -> None)
+      (String.split_on_char '\n' answer)
+  in
   let settled name seen =
     let rec watch seen =
       Lwt.bind (Log.after log seen) (fun events ->
@@ -74,40 +92,57 @@ let ask log ~project ~skills ~reply wish =
     in
     Lwt.pick [ watch seen; Lwt.map (fun () -> Silent) (Lwt_unix.sleep (Float.of_int patience)) ]
   in
-  let rec attempt model number prompt =
+  let rec attempt number history =
     Telemetry.Span.lwt Entry "maker.attempt" [ ("teaide.attempt", `Int number) ] @@ fun _ ->
-    Lwt.bind (Model.answer model ~system prompt) (function
-      | Error (`Model fault) -> problem (Model_failed { fault })
-      | Ok answer -> (
-          let source = code answer in
-          match named source with
-          | None when number < 3 ->
-              attempt model (number + 1)
-                (prompt ^ "\n\nYour answer:\n" ^ answer ^ "\n\nIt has no line `module Name exposing (main)`. Send the whole module.")
-          | None -> problem (Model_sent_no_module { attempts = number })
-          | Some name ->
-              let widget = Protocol.Widget_id name and seen = Log.last log in
-              Out_channel.with_open_bin (List.fold_left Filename.concat project [ "widgets"; name ^ ".elm" ]) (fun channel ->
-                  output_string channel source);
-              Lwt.bind (settled name seen) (function
-                | Runs -> info (Widget_ready { widget; attempt = number })
-                | Silent -> problem (Widget_unanswered { widget; seconds = patience })
-                | Breaks failure when number < 3 ->
-                    Lwt.bind (info (Widget_retrying { widget; attempt = number + 1 })) (fun () ->
-                        attempt model (number + 1)
-                          (String.concat "\n\n"
-                             [
-                               prompt;
-                               "Your code:\n```elm\n" ^ source ^ "\n```";
-                               "The core answered:\n" ^ explained failure;
-                               "Fix it and send the whole module.";
-                             ]))
-                | Breaks failure -> problem (Widget_build_failed { widget; attempts = number; failure }))))
+    Lwt.bind (on (Asked { attempt = number })) (fun () ->
+        Lwt.bind (Model.turn model ~cue:(Widget { wish }) ~system history) (function
+          | Error (`Model fault) -> Lwt.return_error (Protocol.Model_failed { fault })
+          | Ok (reply : Llm.reply) -> (
+              let answer = reply.text in
+              let* () = on (Answered { attempt = number; input = reply.usage.input + reply.usage.cached + reply.usage.written; output = reply.usage.output }) in
+              let source = code answer in
+              let again note = history @ [ { Llm.role = Assistant; text = answer }; { Llm.role = User; text = note } ] in
+              match (named source, needed answer) with
+              | None, Some integration -> Lwt.return_ok (Needs integration)
+              | None, None when number < 3 -> attempt (number + 1) (again "It has no line `module Name exposing (main)`. Send the whole module.")
+              | None, None -> Lwt.return_error (Protocol.Model_sent_no_module { attempts = number })
+              | Some name, _ ->
+                  let widget = Protocol.Widget_id name and seen = Log.last log in
+                  (match Sys.file_exists folder with
+                  | true -> ()
+                  | false -> ( try Sys.mkdir folder 0o755 with Sys_error _ -> ()));
+                  Out_channel.with_open_bin (Filename.concat folder (name ^ ".elm")) (fun channel -> output_string channel source);
+                  Lwt.bind (on (Wrote { attempt = number; widget })) (fun () ->
+                      Lwt.bind (settled name seen) (function
+                        | Runs -> Lwt.return_ok (Made widget)
+                        | Silent -> Lwt.return_error (Protocol.Widget_unanswered { widget; seconds = patience })
+                        | Breaks failure when number < 3 ->
+                            Lwt.bind (on (Broke { attempt = number; widget; failure })) (fun () ->
+                                attempt (number + 1) (again ("The core answered:\n" ^ explained failure ^ "\n\nFix it and send the whole module.")))
+                        | Breaks failure -> Lwt.return_error (Protocol.Widget_build_failed { widget; attempts = number; failure }))))))
   in
+  attempt 1 [ { Llm.role = User; text = "The person asks: " ^ wish } ]
+
+let ask log ~project ~skills ~reply wish =
+  let info info = reply (Protocol.Info { info }) in
   match Model.read ~project with
-  | Error (`Model setup) -> problem (Model_not_configured { setup })
+  | Error (`Model setup) -> reply (Protocol.Problem { problem = Model_not_configured { setup } })
   | Ok model ->
-      Lwt.bind (info (Widget_requested { model = Model.name model })) (fun () -> attempt model 1 ("The person asks: " ^ wish))
+      let attempts = ref 1 in
+      Lwt.bind (info (Widget_requested { model = Model.name model })) (fun () ->
+          Lwt.bind
+            (made log ~project ~skills ~folder:(Filename.concat project "widgets")
+               ~on:(function
+                 | Broke { attempt; widget; _ } -> info (Widget_retrying { widget; attempt = attempt + 1 })
+                 | Asked { attempt } ->
+                     attempts := attempt;
+                     Lwt.return_unit
+                 | Answered _ | Wrote _ -> Lwt.return_unit)
+               model wish)
+            (function
+              | Ok (Made widget) -> info (Widget_ready { widget; attempt = !attempts })
+              | Ok (Needs _) -> reply (Protocol.Problem { problem = Model_sent_no_module { attempts = 1 } })
+              | Error problem -> reply (Protocol.Problem { problem })))
 
 let wish text =
   List.find_map

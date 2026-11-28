@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 const isolated = process.env.TEAIDE_CONFIG === undefined ? mkdtempSync(join(tmpdir(), "teaide-e2e-config-")) : undefined;
 if (isolated !== undefined) process.env.TEAIDE_CONFIG = isolated;
+// Secrets a test core makes stay in its own files, never in the person's Keychain
+for (const [name, value] of [["TEAIDE_VAPID_STORE", "file"], ["TEAIDE_TEAM_STORE", "file"], ["TEAIDE_KEYCHAIN", "off"]]) if (process.env[name] === undefined) process.env[name] = value;
 
 const started = new Set();
 

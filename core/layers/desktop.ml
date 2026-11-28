@@ -144,6 +144,10 @@ let of_wire json =
             Result.map
               (fun actions -> { item; actions })
               (listed "a menu's items" (function `List [ _; run ] -> action run | other -> misshaped "a menu item" other) (member "items" menu)))
+    | `List [ `String "Modes"; layouts ] ->
+        Result.map (fun layouts -> { item = "Modes"; actions = List.map (fun layout -> Switch layout) layouts }) (listed "the modes" (text "a mode's layout") layouts)
+    | `List [ `String "Summon"; summoned ] ->
+        Result.map (fun dock -> { item = "Summon " ^ dock; actions = [ Toggle dock ] }) (text "a summoned dock" (member "dock" summoned))
     | `String item -> Ok { item; actions = [] }
     | other -> misshaped "a header item" other
   in
@@ -235,7 +239,7 @@ let dangling t =
   List.filter
     (function
       | Show id | Hide id | Arrange (Spawn id) -> not (view id)
-      | Toggle id -> not (view id || List.mem id [ "left"; "right"; "bottom" ])
+      | Toggle id -> not (view id || List.mem id [ "left"; "right"; "bottom"; "code" ])
       | Switch layout -> not (List.mem_assoc layout t.layouts)
       | Open _ | Palette _ | Choose _ | Lead | Arrange _ | Tell -> false)
     (actions t)

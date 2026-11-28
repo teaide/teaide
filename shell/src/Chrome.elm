@@ -1,4 +1,4 @@
-module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), StartParts, TiledParts, View, chordText, decoder, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, saved, scene, showing, tiling, toggling, view, visible, zooming)
+module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), StartParts, TiledParts, View, chordText, decoder, dockVisibility, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, reviewMode, saved, scene, showing, tiling, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -33,6 +33,7 @@ type alias Desktop msg =
     , rules : List ( Rules.Trigger, msg )
     , leader : Maybe Chord
     , launchers : List ( Chord, Launcher )
+    , chords : List ( String, Chord )
     }
 
 
@@ -98,6 +99,7 @@ type Shows msg
     | OutlineView
     | ProblemsView
     | HintsView
+    | DiffView
     | Opening Widget.Ref
 
 
@@ -109,10 +111,12 @@ type alias Frame =
     { rail : List String, foot : List String, left : Dock, right : Dock, bottom : Dock, center : Center }
 
 
-{-| The centre: the documents it opens first, or a tiling of views and documents over workspaces.
+{-| The centre: the documents it opens first, the documents with a view filling the centre while none is open (a start surface), a view that always fills it with the documents in the code panel to its left, or a tiling of views and documents over workspaces.
 -}
 type Center
     = Opened (List Widget.Ref)
+    | Welcoming String
+    | Canvassed String
     | Tiled (List Tiles.Space)
     | Started (List Mosaic.Group)
 
@@ -162,6 +166,8 @@ type Link
 
 type Head msg
     = Menu { id : String, icon : Icon, text : String, items : List ( String, Maybe msg ) }
+    | ModeSwitch (List String)
+    | Summoner { dock : String, icon : Icon, text : String }
     | CommandCentre
     | LayoutMenu
     | ReviewQueue
@@ -215,6 +221,11 @@ type alias Parts msg =
     , language : Maybe String
     , tiled : Maybe (TiledParts msg)
     , start : Maybe (StartParts msg)
+    , opened : Int
+    , tabs : Int
+    , notice : Html msg
+    , diff : Html msg
+    , back : Maybe { label : String, run : msg }
     }
 
 
@@ -324,6 +335,9 @@ decoder wiring =
 
                                                 "Hints" ->
                                                     HintsView
+
+                                                "Diff" ->
+                                                    DiffView
 
                                                 _ ->
                                                     Evidence
@@ -516,6 +530,12 @@ decoder wiring =
                                     "Start" ->
                                         Decode.map Started (Decode.index 1 (Decode.list groupOf))
 
+                                    "Welcome" ->
+                                        Decode.map Welcoming (Decode.index 1 Decode.string)
+
+                                    "Canvas" ->
+                                        Decode.map Canvassed (Decode.index 1 Decode.string)
+
                                     _ ->
                                         Decode.map Opened (Decode.index 1 (Decode.list Widget.refOf))
                             )
@@ -605,6 +625,17 @@ decoder wiring =
                                                 )
                                             )
                                         )
+                                    )
+
+                            "Modes" ->
+                                Decode.map ModeSwitch (Decode.index 1 (Decode.list Decode.string))
+
+                            "Summon" ->
+                                Decode.index 1
+                                    (Decode.map3 (\dock icon text -> Summoner { dock = dock, icon = icon, text = text })
+                                        (Decode.field "dock" Decode.string)
+                                        (Decode.field "icon" Widget.iconOf)
+                                        (Decode.field "text" Decode.string)
                                     )
 
                             "CommandCentre" ->
@@ -755,10 +786,10 @@ decoder wiring =
                 )
                 (Decode.field "run" (Widget.actionOf wiring [ key "rules", int index, key "run" ]))
     in
-    Decode.map2 (\made launchers -> made launchers)
+    Decode.map3 (\made launchers chords -> made launchers chords)
         (Decode.map8
-            (\views layouts status header commands keys rules leader launchers ->
-                { views = views, layouts = layouts, status = status, header = header, commands = commands, keys = keys, rules = rules, leader = leader, launchers = launchers }
+            (\views layouts status header commands keys rules leader launchers chords ->
+                { views = views, layouts = layouts, status = status, header = header, commands = commands, keys = keys, rules = rules, leader = leader, launchers = launchers, chords = chords }
             )
         (Decode.field "views" (indexed viewOf))
         (Decode.field "layouts" (Decode.list (Decode.map2 Layout (Decode.field "name" Decode.string) (Decode.field "frame" frameOf))))
@@ -810,6 +841,7 @@ decoder wiring =
                 )
             )
         )
+        bound
 
 
 chordText : Maybe Chord -> Chord -> String
@@ -999,14 +1031,53 @@ opening viewId desktop =
         )
 
 
+reviewMode : Desktop msg -> Maybe String
+reviewMode desktop =
+    List.head
+        (List.filterMap
+            (\layout ->
+                case layout.frame.center of
+                    Canvassed viewId ->
+                        case Maybe.map .shows (List.head (List.filter (\found -> found.id == viewId) desktop.views)) of
+                            Just DiffView ->
+                                Just layout.name
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+            )
+            desktop.layouts
+        )
+
+
 showing : String -> Scene -> List Change
 showing viewId current =
-    Maybe.withDefault [] (Maybe.map (\place -> [ Picked place.stack viewId, Toggled place.dock Shown ]) (placeOf viewId current))
+    Maybe.withDefault []
+        (Maybe.map
+            (\place ->
+                Picked place.stack viewId
+                    :: Toggled place.dock Shown
+                    :: (case ( place.dock, current.layout.frame.center ) of
+                            ( "left", Canvassed _ ) ->
+                                [ Toggled "code" Shown ]
+
+                            _ ->
+                                []
+                       )
+            )
+            (placeOf viewId current)
+        )
 
 
 hiding : String -> Scene -> List Change
 hiding viewId current =
-    Maybe.withDefault [] (Maybe.map (\place -> [ Toggled place.dock Hidden ]) (placeOf viewId current))
+    if List.member viewId [ "left", "right", "bottom", "code" ] then
+        [ Toggled viewId Hidden ]
+
+    else
+        Maybe.withDefault [] (Maybe.map (\place -> [ Toggled place.dock Hidden ]) (placeOf viewId current))
 
 
 dockVisibility : Scene -> Arrangement -> String -> Visibility
@@ -1023,10 +1094,22 @@ dockVisibility current arrangement dockName =
             "right" ->
                 layout.frame.right.shown
 
+            "code" ->
+                Hidden
+
             _ ->
                 layout.frame.bottom.shown
         )
-        (Arrange.visibility layout.name dockName arrangement)
+        (Arrange.visibility
+            (if dockName == "code" then
+                ""
+
+             else
+                layout.name
+            )
+            dockName
+            arrangement
+        )
 
 
 tiling : Scene -> Arrangement -> List String -> Maybe Tiling.Tiling
@@ -1075,18 +1158,33 @@ visible viewId current arrangement =
             Hidden
 
         Opened _ ->
-            Maybe.withDefault Hidden
-                (Maybe.map
-                    (\place ->
-                        case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
-                            ( Shown, True ) ->
-                                Shown
+            docked viewId current arrangement
 
-                            _ ->
-                                Hidden
-                    )
-                    (placeOf viewId current)
-                )
+        Welcoming _ ->
+            docked viewId current arrangement
+
+        Canvassed canvas ->
+            if canvas == viewId then
+                Shown
+
+            else
+                docked viewId current arrangement
+
+
+docked : String -> Scene -> Arrangement -> Visibility
+docked viewId current arrangement =
+    Maybe.withDefault Hidden
+        (Maybe.map
+            (\place ->
+                case ( dockVisibility current arrangement place.dock, Maybe.withDefault place.default (Arrange.picked current.layout.name place.stack arrangement) == viewId ) of
+                    ( Shown, True ) ->
+                        Shown
+
+                    _ ->
+                        Hidden
+            )
+            (placeOf viewId current)
+        )
 
 
 toggling : String -> Scene -> Arrangement -> List Change
@@ -1103,8 +1201,13 @@ toggling key current arrangement =
                 Hidden ->
                     [ Toggled dockName Shown ]
     in
-    if List.member key [ "left", "right", "bottom" ] then
-        flipped key
+    if List.member key [ "left", "right", "bottom", "code" ] then
+        case ( key, layout.frame.center, dockVisibility current arrangement "code" ) of
+            ( "left", Canvassed _, Hidden ) ->
+                [ Toggled "code" Shown, Toggled "left" Shown ]
+
+            _ ->
+                flipped key
 
     else
         Maybe.withDefault []
@@ -1288,6 +1391,12 @@ saved current arrangement center =
           , case frame.center of
                 Opened _ ->
                     Encode.list identity [ Encode.string "Documents", Encode.list reference center ]
+
+                Welcoming welcome ->
+                    Encode.list identity [ Encode.string "Welcome", Encode.string welcome ]
+
+                Canvassed canvas ->
+                    Encode.list identity [ Encode.string "Canvas", Encode.string canvas ]
 
                 Started declared ->
                     Encode.list identity
@@ -1493,7 +1602,7 @@ view handlers parts arrangement current desktop =
                     lifted widget
 
                 Named name ->
-                    Maybe.withDefault ( [], Widget.Notification { kind = Widget.Info, title = "No widget named " ++ name, subtitle = "Put widgets/" ++ name ++ ".elm in the project, or change the pack." } )
+                    Maybe.withDefault ( [], Widget.Skeleton 4 )
                         (Maybe.map lifted (parts.widget name))
 
                 Evidence ->
@@ -1513,6 +1622,9 @@ view handlers parts arrangement current desktop =
 
                 HintsView ->
                     ( [], Widget.Native (hints ()) )
+
+                DiffView ->
+                    ( [], Widget.Native parts.diff )
 
                 Opening _ ->
                     ( [], Widget.Native (Html.text "") )
@@ -1541,14 +1653,34 @@ view handlers parts arrangement current desktop =
                 )
 
         hints () =
+            let
+                led =
+                    Maybe.withDefault "" (Maybe.map (\leader -> chordText Nothing leader ++ " ") desktop.leader)
+
+                row ( name, keys ) =
+                    Html.div [ class "wb-watermark-row" ] [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ], chips keys ]
+            in
             Html.div [ class "wb-hints", attribute "data-hints" "" ]
                 [ Html.div [ class "wb-watermark-list" ]
-                    (List.map
+                    (List.map row [ ( "Find a file", "⌘P" ), ( "Run a command", "⇧⌘P" ), ( "Give the agents a goal", "⌘I" ) ]
+                        ++ (if String.isEmpty led then
+                                []
+
+                            else
+                                [ Html.p [ class "wb-hints-leader cds--type-label-01" ] [ Html.text "After the leader", chips (String.trim led) ] ]
+                           )
+                        ++ List.map
                         (\( name, keys ) ->
-                            Html.div [ class "wb-watermark-row" ] [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text name ], chips keys ])
-                        (( "Find a file", "Space ⌘P" )
-                            :: ( "Show all commands", "⇧⌘P" )
-                            :: List.foldl
+                            row
+                                ( name
+                                , if not (String.isEmpty led) && String.startsWith led keys then
+                                    String.dropLeft (String.length led) keys
+
+                                  else
+                                    keys
+                                )
+                        )
+                        (List.foldl
                                 (\command found ->
                                     let
                                         words =
@@ -1677,7 +1809,82 @@ view handlers parts arrangement current desktop =
                     tiledNow
                 )
 
+        welcome viewId =
+            Html.div [ class "wb-welcome", attribute "data-welcome" viewId ]
+                (Maybe.withDefault []
+                    (Maybe.andThen
+                        (\each ->
+                            case each.shows of
+                                Named name ->
+                                    Just (Widget.surface name :: Maybe.withDefault [] (Maybe.map (\widget -> [ Widget.view widget ]) (parts.widget name)))
+
+                                _ ->
+                                    Just [ Widget.view (Tuple.second (content each)) ]
+                        )
+                        (viewOf viewId)
+                    )
+                )
+
         centre =
+            case ( frame.center, parts.opened ) of
+                ( Welcoming viewId, 0 ) ->
+                    welcome viewId
+
+                ( Canvassed _, _ ) ->
+                    Html.div [ class "wb-canvas", attribute "data-canvas" "" ]
+                        [ parts.notice
+                        , Html.node "x-slot" [ attribute "surface" "canvas", class "wb-slot wb-canvas-slot" ] []
+                        , keyLine
+                        ]
+
+                _ ->
+                    documentsOrTiles
+
+        keyLine =
+            let
+                hint raw label =
+                    Maybe.map (\keys -> Html.span [ class "wb-canvas-key", attribute "data-key" raw ] [ chips keys, Html.span [] [ Html.text label ] ]) (chordFor raw)
+            in
+            Html.div [ class "wb-canvas-keys cds--type-label-01", attribute "aria-hidden" "true" ]
+                (List.filterMap identity
+                    [ hint "Toggle code" "Code"
+                    , hint "Toggle bottom" "Panel"
+                    , Just (Html.span [ class "wb-canvas-key", attribute "data-key" "keymap" ] [ chips "⌘/", Html.span [] [ Html.text "All keys" ] ])
+                    ]
+                )
+
+        modeNames =
+            List.concatMap
+                (\head_ ->
+                    case head_ of
+                        ModeSwitch modes ->
+                            modes
+
+                        _ ->
+                            []
+                )
+                desktop.header
+
+        chordFor raw =
+            List.head (List.filterMap (\( action, chord ) -> if action == raw then Just (chordText desktop.leader chord) else Nothing) desktop.chords)
+
+        canvasView =
+            case frame.center of
+                Canvassed viewId ->
+                    viewOf viewId
+
+                _ ->
+                    Nothing
+
+        canvasShown =
+            case frame.center of
+                Canvassed _ ->
+                    dockVisibility current arrangement "code"
+
+                _ ->
+                    Shown
+
+        documentsOrTiles =
             Maybe.withDefault parts.editors
                 (Maybe.map
                     (\( found, spaces ) ->
@@ -2024,6 +2231,17 @@ view handlers parts arrangement current desktop =
                 )
                 (List.concatMap (\( _, tree ) -> Maybe.withDefault [] (Maybe.map chosenViews tree)) (docksOf current.placed) ++ List.map Tuple.first current.placed.floating)
                 ++ tileSurfaces
+                ++ Maybe.withDefault []
+                    (Maybe.map
+                        (\each ->
+                            [ ( "canvas"
+                              , Html.div [ class "wb-view wb-surface wb-canvas-surface", id "canvas", attribute "tabindex" "-1", attribute "data-view" each.id, attribute "data-surface" "canvas", attribute "data-flip" "" ]
+                                    (body each)
+                              )
+                            ]
+                        )
+                        canvasView
+                    )
 
         floats =
             Html.Keyed.node "div"
@@ -2159,11 +2377,77 @@ view handlers parts arrangement current desktop =
                                             )
                                         ]
 
+                                ModeSwitch modes ->
+                                    Html.node "cds-content-switcher"
+                                        [ attribute "size" "sm"
+                                        , attribute "low-contrast" ""
+                                        , class "wb-modes"
+                                        , id "modes"
+                                        , attribute "value" layout.name
+                                        , Html.Events.on "cds-content-switcher-selected"
+                                            (Decode.at [ "detail", "item", "value" ] Decode.string
+                                                |> Decode.andThen
+                                                    (\name ->
+                                                        if name == layout.name then
+                                                            Decode.fail "the current mode"
+
+                                                        else
+                                                            Decode.succeed (handlers.act (SwitchLayout name))
+                                                    )
+                                            )
+                                        ]
+                                        (List.map
+                                            (\name ->
+                                                Html.node "cds-content-switcher-item"
+                                                    ([ attribute "value" name, attribute "data-mode" name ]
+                                                        ++ (if name == layout.name then
+                                                                [ attribute "selected" "" ]
+
+                                                            else
+                                                                []
+                                                           )
+                                                    )
+                                                    (Html.span [ class "wb-mode-name" ] [ Html.text name ]
+                                                        :: (if reviewMode desktop == Just name && parts.waiting > 0 then
+                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "aria-label" (String.fromInt parts.waiting ++ " waiting") ] [ Html.text (String.fromInt parts.waiting) ] ]
+
+                                                            else
+                                                                []
+                                                           )
+                                                        ++ Maybe.withDefault [] (Maybe.map (\keys -> [ chips keys ]) (chordFor ("Switch " ++ name)))
+                                                    )
+                                            )
+                                            modes
+                                        )
+
+                                Summoner summoned ->
+                                    let
+                                        keys =
+                                            Maybe.withDefault "" (Maybe.map (\found -> " (" ++ found ++ ")") (chordFor ("Toggle " ++ summoned.dock)))
+                                    in
+                                    Html.node "cds-header-global-action"
+                                        [ attribute "aria-label" (summoned.text ++ keys)
+                                        , attribute "tooltip-text" (summoned.text ++ keys)
+                                        , attribute "tooltip-alignment" "right"
+                                        , class "wb-header-action wb-summon"
+                                        , attribute "data-summon" summoned.dock
+                                        , attribute "aria-pressed"
+                                            (case dockVisibility current arrangement summoned.dock of
+                                                Shown ->
+                                                    "true"
+
+                                                Hidden ->
+                                                    "false"
+                                            )
+                                        , Html.Events.onClick (handlers.act (ToggleView summoned.dock))
+                                        ]
+                                        [ Widget.glyph (Widget.iconName summoned.icon ++ "/20") ]
+
                                 CommandCentre ->
                                     Html.div [ class "wb-command-centre" ]
                                         [ Html.button [ class "wb-command-centre-field", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
                                             [ Widget.icon "search" [ class "wb-command-centre-icon" ]
-                                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
+                                            , Html.span [ class "cds--type-body-compact-01", attribute "title" "Search files, symbols and commands" ] [ Html.text "Search files, symbols and commands" ]
                                             , Html.span [ class "wb-keys" ] [ Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text "⌘" ], Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text "P" ] ]
                                             ]
                                         ]
@@ -2172,7 +2456,16 @@ view handlers parts arrangement current desktop =
                                     Html.node "cds-header-nav"
                                         [ attribute "menu-bar-label" "Layouts", class "wb-header-menu" ]
                                         [ Html.node "cds-header-menu"
-                                            [ attribute "menu-label" ("Layout: " ++ layout.name), attribute "trigger-content" ("Layout: " ++ layout.name), id "layout-menu" ]
+                                            [ attribute "menu-label" ("Layout: " ++ layout.name)
+                                            , attribute "trigger-content"
+                                                (if List.member layout.name modeNames then
+                                                    "Layouts"
+
+                                                 else
+                                                    "Layout: " ++ layout.name
+                                                )
+                                            , id "layout-menu"
+                                            ]
                                             (List.map
                                                 (\each ->
                                                     Html.node "cds-header-menu-item"
@@ -2281,11 +2574,17 @@ view handlers parts arrangement current desktop =
                                 , attribute "data-status" item.id
                                 , Html.Events.onClick (handlers.act (ShowView "problems"))
                                 ]
-                                [ Widget.icon "error--filled" [ class ("wb-status-icon" ++ toned parts.problems.errors " tone-danger") ]
-                                , Html.span [] [ Html.text (String.fromInt parts.problems.errors) ]
-                                , Widget.icon "warning--alt--filled" [ class ("wb-status-icon" ++ toned parts.problems.warnings " tone-caution") ]
-                                , Html.span [] [ Html.text (String.fromInt parts.problems.warnings) ]
-                                ]
+                                (case ( parts.problems.errors, parts.problems.warnings ) of
+                                    ( 0, 0 ) ->
+                                        [ Widget.icon "checkmark" [ class "wb-status-icon" ], Html.span [] [ Html.text "No problems" ] ]
+
+                                    ( errors, warnings ) ->
+                                        [ Widget.icon "error--filled" [ class ("wb-status-icon" ++ toned errors " tone-danger") ]
+                                        , Html.span [] [ Html.text (String.fromInt errors) ]
+                                        , Widget.icon "warning--alt--filled" [ class ("wb-status-icon" ++ toned warnings " tone-caution") ]
+                                        , Html.span [] [ Html.text (String.fromInt warnings) ]
+                                        ]
+                                )
 
                         CoreConnection ->
                             case parts.connected of
@@ -2671,7 +2970,7 @@ view handlers parts arrangement current desktop =
                                     (Html.div [ class "st-search-host" ]
                                         [ Html.button [ class "wb-command-centre-field st-search", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
                                             [ Widget.icon "search" [ class "wb-command-centre-icon" ]
-                                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
+                                            , Html.span [ class "cds--type-body-compact-01", attribute "title" "Search files, symbols and commands" ] [ Html.text "Search files, symbols and commands" ]
                                             , chips "⌘P"
                                             ]
                                         ]
@@ -2726,6 +3025,12 @@ view handlers parts arrangement current desktop =
                                     )
 
                             Menu _ ->
+                                Nothing
+
+                            ModeSwitch _ ->
+                                Nothing
+
+                            Summoner _ ->
                                 Nothing
 
                 top =
@@ -2854,6 +3159,23 @@ view handlers parts arrangement current desktop =
                     )
                 , id "code"
                 , attribute "data-layout" layout.name
+                , attribute "data-canvas" (Maybe.withDefault "" (Maybe.map .id canvasView))
+                , attribute "data-code"
+                    (case canvasShown of
+                        Shown ->
+                            "shown"
+
+                        Hidden ->
+                            "hidden"
+                    )
+                , attribute "data-bottom"
+                    (case dockVisibility current arrangement "bottom" of
+                        Shown ->
+                            "shown"
+
+                        Hidden ->
+                            "hidden"
+                    )
                 , attribute "data-maximized"
                     (case zoomed of
                         Just LeftPane ->
@@ -2894,12 +3216,67 @@ view handlers parts arrangement current desktop =
                     , splitter "frame"
                         Widget.Across
                         (List.filterMap identity
-                            [ dockPane "left" frame.left current.placed.left 160 (Just 640) Titled
+                            [ Maybe.map
+                                (\pane ->
+                                    case ( canvasView, ( canvasShown, pane.shown, parts.tabs ) ) of
+                                        ( Nothing, _ ) ->
+                                            pane
+
+                                        ( Just _, ( Shown, Shown, _ ) ) ->
+                                            pane
+
+                                        ( Just _, ( Shown, Hidden, 0 ) ) ->
+                                            { pane | shown = Shown }
+
+                                        ( Just _, _ ) ->
+                                            { pane | shown = Hidden }
+                                )
+                                (dockPane "left" frame.left current.placed.left 160 (Just 640) Titled)
+                            , Maybe.map
+                                (\_ ->
+                                    { key = "code"
+                                    , least = 320
+                                    , most = Nothing
+                                    , extent = ( "share", Encode.int 5 )
+                                    , shown =
+                                        case parts.tabs of
+                                            0 ->
+                                                Hidden
+
+                                            _ ->
+                                                canvasShown
+                                    , body =
+                                        Html.div [ class "wb-code-panel", attribute "data-code-panel" "" ]
+                                            [ Maybe.withDefault (Html.text "")
+                                                (Maybe.map
+                                                    (\back ->
+                                                        Html.div [ class "wb-code-back" ]
+                                                            [ Html.button [ class "wb-code-back-button cds--type-label-01", attribute "type" "button", id "code-back", Html.Events.onClick back.run ]
+                                                                [ Widget.icon "arrow--left" [ class "wb-code-back-icon" ], Html.span [] [ Html.text back.label ], chips "Esc" ]
+                                                            ]
+                                                    )
+                                                    parts.back
+                                                )
+                                            , parts.editors
+                                            ]
+                                    }
+                                )
+                                canvasView
                             , Just
                                 { key = "center"
                                 , least = 320
                                 , most = Nothing
-                                , extent = ( "share", Encode.int 1 )
+                                , extent =
+                                    ( "share"
+                                    , Encode.int
+                                        (case canvasView of
+                                            Just _ ->
+                                                4
+
+                                            Nothing ->
+                                                1
+                                        )
+                                    )
                                 , shown =
                                     case zoomed of
                                         Just LeftPane ->
@@ -2938,10 +3315,15 @@ view handlers parts arrangement current desktop =
                     , leaderElement
                     , Html.div [ class "wb-which-key-host" ] [ whichKey ]
                     ]
-                , Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
-                    [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
-                    , Html.div [ class "wb-status-side wb-status-trailing" ] (List.map statusItem (side Trailing))
-                    ]
+                , case canvasView of
+                    Just _ ->
+                        Html.text ""
+
+                    Nothing ->
+                        Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
+                            [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
+                            , Html.div [ class "wb-status-side wb-status-trailing" ] (List.map statusItem (side Trailing))
+                            ]
                 , parts.toasts
                 ]
 

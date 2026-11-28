@@ -3,6 +3,7 @@ import "@teaide/facades/copy.js";
 import "@teaide/facades/drag.js";
 import "@teaide/facades/menus.js";
 import "@teaide/facades/press.js";
+import "@teaide/facades/since.js";
 import "@ibm/plex-sans/css/ibm-plex-sans-default.min.css";
 import "@ibm/plex-mono/css/ibm-plex-mono-default.min.css";
 import "@carbon/charts/styles.min.css";

@@ -55,7 +55,7 @@ const kinds = {
 
 const word = /[\w$']+/;
 
-const rendered = (view, contents) => {
+export const rendered = (view, contents) => {
   const dom = document.createElement("div");
   const parser = view.state.facet(language)?.parser;
   contents.split(/```[\w-]*\n?/).forEach((part, index) => {

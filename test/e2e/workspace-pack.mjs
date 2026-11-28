@@ -64,7 +64,7 @@ process.on("uncaughtException", (error) => {
   process.exit(1);
 });
 const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
-const packed = `${url}&workspace=classic-ide`;
+const packed = `${url}&workspace=classic-ide&layout=Code`;
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
@@ -252,7 +252,7 @@ check("the dock keeps the dragged size across a reload", Math.abs(widthReloaded 
 check("the open tabs and their order come back after a reload", await settled(() => [...document.querySelectorAll("#code-tabs cds-tab")].map((tab) => tab.getAttribute("value")).join(",") === "components/ui/button.tsx,app/api/posts/route.ts", null, 15000), (await order()).join(","));
 
 // the agent pane: a goal from its composer, the question answered with a decision only the person makes
-check("the status bar says nobody waits yet", await settled(() => /^0 need you/.test(document.querySelector('[data-status="waiting"]')?.textContent ?? ""), null, 5000), await page.locator('[data-status="waiting"]').innerText());
+check("the status bar shows no waiting count while nothing waits", await settled(() => !document.querySelector('[data-status="waiting"]') && /Agents/.test(document.querySelector('[data-status="running"]')?.textContent ?? ""), null, 5000), (await page.locator(".wb-status").innerText()).replace(/\s+/g, " "));
 await page.locator(".wb-composer-field").click();
 await page.keyboard.type("Fix the posts API crash after the Prisma migration");
 await page.keyboard.press("Enter");
@@ -329,7 +329,7 @@ await page.locator(".invite-modal cds-modal-close-button").click().catch(() => n
 const guestContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const guest = await guestContext.newPage();
 guest.on("pageerror", (e) => errors.push(`guest: ${e}`));
-await guest.goto(`${invite}&workspace=classic-ide`);
+await guest.goto(`${invite}&workspace=classic-ide&layout=Code`);
 await guest.waitForFunction((rows) => document.querySelectorAll(rows).length >= 3, agentRows, { timeout: 60000 }).catch(() => null);
 const guestDefault = await pickedIn(guest);
 const rowTitles = await page.locator(agentRows).locator(".w-row-title").allTextContents();

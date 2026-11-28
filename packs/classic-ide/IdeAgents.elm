@@ -72,11 +72,33 @@ view model =
                     List.filter (\agent -> agent.goal == goal.id) model.agents
 
                 compact count =
-                    if count >= 1000 then
+                    if count >= 1000000 then
+                        String.fromInt (count // 1000000) ++ "." ++ String.fromInt (modBy 10 (count // 100000)) ++ "M"
+
+                    else if count >= 100000 then
+                        String.fromInt (count // 1000) ++ "k"
+
+                    else if count >= 1000 then
                         String.fromInt (count // 1000) ++ "." ++ String.fromInt (modBy 10 (count // 100)) ++ "k"
 
                     else
                         String.fromInt count
+
+                standing =
+                    if goal.ended == "over-budget" then
+                        Widget.callout Widget.Warning
+                            ("Stopped: the " ++ compact goal.budget ++ " token budget is spent")
+                            [ Widget.text ("It spent " ++ compact goal.tokens ++ " tokens. Its agents stopped where they were; raise the budget and they go on with their work and their conversation.")
+                            , Widget.line [ Widget.ruling (Widget.Continue goal.id), Widget.act (Open (File ".teaide/agents.json")) "Open .teaide/agents.json" ]
+                            ]
+
+                    else if String.isEmpty goal.ended && goal.budget > 0 && goal.tokens * 5 >= goal.budget * 4 then
+                        Widget.callout Widget.Info
+                            (String.fromInt (goal.tokens * 100 // goal.budget) ++ "% of the budget is spent")
+                            [ Widget.text ("It spent " ++ compact goal.tokens ++ " of " ++ compact goal.budget ++ " tokens. At the budget its agents stop, and you can raise it to let them go on.") ]
+
+                    else
+                        Widget.none
 
                 waitingFor agent =
                     List.filter (\decision -> decision.agent == agent.id) model.decisions
@@ -114,16 +136,80 @@ view model =
                         Bus.Stopped ->
                             Widget.SkippedIcon
 
-                row agent =
+                activity agent =
+                    if agent.state == Bus.Running || agent.state == Bus.Queued then
+                        String.join " · "
+                            (List.filter (not << String.isEmpty)
+                                [ case agent.reading of
+                                    first :: rest ->
+                                        "Reading "
+                                            ++ first
+                                            ++ (if List.isEmpty rest then
+                                                    ""
+
+                                                else
+                                                    " and " ++ String.fromInt (List.length rest) ++ " more"
+                                               )
+
+                                    [] ->
+                                        agent.doing
+                                , if agent.turns > 0 then
+                                    "turn " ++ String.fromInt (agent.turns + 1)
+
+                                  else
+                                    ""
+                                ]
+                            )
+
+                    else
+                        ""
+
+                live agent =
+                    if agent.state == Bus.Running || agent.state == Bus.Queued then
+                        Widget.since
+                            (let
+                                said =
+                                    activity agent
+                             in
+                             if String.isEmpty said then
+                                "Starting"
+
+                             else
+                                said
+                            )
+                            agent.since
+
+                    else
+                        Widget.none
+
+                word agent =
+                    case ( agent.state, diffOf agent ) of
+                        ( Bus.NeedsYou, Just _ ) ->
+                            "To review"
+
+                        ( Bus.Running, _ ) ->
+                            "Running"
+
+                        ( Bus.Queued, _ ) ->
+                            "Queued"
+
+                        ( Bus.Done, _ ) ->
+                            "Done"
+
+                        ( Bus.NeedsYou, Nothing ) ->
+                            "Needs you"
+
+                        ( Bus.Failed, _ ) ->
+                            "Failed"
+
+                        ( Bus.Stopped, _ ) ->
+                            "Stopped"
+
+                row picked agent =
                     Widget.row
                         { icon = Just (stateIcon agent.state)
-                        , title =
-                            if String.isEmpty agent.parent then
-                                "Plan the goal"
-
-                            else
-                                agent.task
-                        , detail = ""
+                        , title = agent.title
+                        , detail = String.join " · " (List.filter (not << String.isEmpty) [ word agent, activity agent ])
                         , meta =
                             Maybe.withDefault (compact agent.tokens)
                                 (Maybe.map
@@ -136,12 +222,7 @@ view model =
                                     )
                                     (diffOf agent)
                                 )
-                        , pick =
-                            if Maybe.map .id chosen == Just agent.id then
-                                Widget.Picked
-
-                            else
-                                Widget.Unpicked
+                        , pick = picked
                         , run = Just (Choose "IdeAgents/agent" agent.id)
                         }
 
@@ -167,6 +248,17 @@ view model =
 
                         rules =
                             Maybe.withDefault [] (Maybe.map .rules trail)
+
+                        needed =
+                            let
+                                prefix =
+                                    "This widget needs an integration first: "
+                            in
+                            if String.startsWith prefix said then
+                                List.head (String.split ". Add one" (String.dropLeft (String.length prefix) said))
+
+                            else
+                                Nothing
 
                         waits decision =
                             case decision.waiting of
@@ -197,14 +289,7 @@ view model =
                                         ]
                     in
                     Widget.column
-                        ([ Widget.label
-                            (if String.isEmpty agent.parent then
-                                "Plan the goal"
-
-                             else
-                                agent.task
-                            )
-                         ]
+                        ([ live agent ]
                             ++ (if List.isEmpty rules then
                                     []
 
@@ -212,18 +297,56 @@ view model =
                                     [ Widget.row { icon = Just Widget.RuleIcon, title = String.join " · " rules, detail = "", meta = "", pick = Widget.Unpicked, run = Nothing } ]
                                )
                             ++ List.map (\step -> Widget.row { icon = Just Widget.CheckIcon, title = step, detail = "", meta = "", pick = Widget.Unpicked, run = Nothing }) (List.take 6 steps)
-                            ++ (if String.isEmpty said || List.member said (List.take 6 steps ++ List.map .title (waitingFor agent)) then
-                                    []
+                            ++ (case ( needed, String.isEmpty said || List.member said (List.take 6 steps ++ List.map .title (waitingFor agent)) ) of
+                                    ( Just integration, _ ) ->
+                                        [ Widget.callout Widget.Info
+                                            ("This widget needs " ++ integration)
+                                            [ Widget.text "Nothing was written to the project. Turn the integration on, then ask for the widget again."
+                                            , Widget.line [ Widget.act (Show "integrations") "Open Integrations" ]
+                                            ]
+                                        ]
 
-                                else
-                                    [ Widget.text said ]
+                                    ( Nothing, True ) ->
+                                        []
+
+                                    ( Nothing, False ) ->
+                                        [ Widget.markdown said ]
                                )
                             ++ List.map waits (waitingFor agent)
+                            ++ (case ( goal.target, String.indexes " is in " said ) of
+                                    ( "workspace", at :: _ ) ->
+                                        [ Widget.line [ Widget.act (Open (Hosted (String.left at said))) ("Open " ++ String.left at said) ] ]
+
+                                    _ ->
+                                        []
+                               )
+                            ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id) ] ]
                         )
             in
             Widget.column
                 [ Widget.column
-                    [ Widget.label goal.text
+                    [ Widget.line
+                        [ Widget.heading goal.text
+                        , Widget.status
+                            (case ( goal.ended, List.any (\agent -> agent.state == Bus.NeedsYou) mine ) of
+                                ( "", True ) ->
+                                    Bus.NeedsYou
+
+                                ( "", False ) ->
+                                    Bus.Running
+
+                                ( "done", _ ) ->
+                                    Bus.Done
+
+                                ( "failed", _ ) ->
+                                    Bus.Failed
+
+                                _ ->
+                                    Bus.Stopped
+                            )
+                            ""
+                        , Widget.ruling (Widget.StopGoal goal.id)
+                        ]
                     , Widget.muted
                         (String.join " · "
                             (List.filter (not << String.isEmpty)
@@ -235,24 +358,36 @@ view model =
                                         else
                                             " agents"
                                        )
-                                , compact goal.tokens
-                                    ++ (if goal.budget > 0 then
-                                            " of " ++ compact goal.budget ++ " tokens"
-
-                                        else
-                                            " tokens"
-                                       )
                                 ]
                             )
                         )
                     , if goal.budget > 0 then
-                        Widget.gauge goal.tokens goal.budget
+                        Widget.progress (compact goal.tokens ++ " of " ++ compact goal.budget ++ " tokens") goal.tokens goal.budget
 
                       else
-                        Widget.none
+                        Widget.muted (compact goal.tokens ++ " tokens")
                     ]
-                , Widget.column (List.map row mine)
-                , Widget.choice "IdeAgents/agent" (Maybe.withDefault "" (Maybe.map .id chosen)) (List.map (\agent -> ( agent.id, thread agent )) mine)
+                , standing
+                , Widget.column
+                    (List.map
+                        (\agent ->
+                            Widget.choice "IdeAgents/agent"
+                                (Maybe.withDefault "" (Maybe.map .id chosen))
+                                (List.map
+                                    (\other ->
+                                        ( other.id
+                                        , if other.id == agent.id then
+                                            Widget.column [ row Widget.Picked agent, thread agent ]
+
+                                          else
+                                            row Widget.Unpicked agent
+                                        )
+                                    )
+                                    mine
+                                )
+                        )
+                        mine
+                    )
                 ]
 
         running =
@@ -262,15 +397,15 @@ view model =
             List.filter (\decision -> decision.waiting /= Bus.Review) model.decisions
 
         summary =
-            Widget.column
-                [ Widget.tonedStat Widget.Normal "running" (String.fromInt (List.length running))
-                , Widget.tonedStat (if List.isEmpty asking then Widget.Normal else Widget.Attention) "need you" (String.fromInt (List.length asking))
-                , if List.isEmpty model.goals then
-                    Widget.muted "No goal yet: give the agents one"
+            case model.goals of
+                [] ->
+                    Widget.column [ Widget.label "No goal yet", Widget.muted "Write a goal" ]
 
-                  else
-                    Widget.none
-                ]
+                _ ->
+                    Widget.column
+                        [ Widget.tonedStat Widget.Normal "running" (String.fromInt (List.length running))
+                        , Widget.tonedStat (if List.isEmpty asking then Widget.Normal else Widget.Attention) "need you" (String.fromInt (List.length asking))
+                        ]
 
         latestFrames =
             List.map (\goal -> Widget.column [ Widget.label goal.text, Widget.muted (goal.branch ++ " · " ++ String.fromInt goal.agents ++ " agents") ]) (List.take 2 (List.reverse model.goals))
@@ -300,8 +435,8 @@ view model =
             (case List.head (List.reverse model.goals) of
                 Nothing ->
                     [ Widget.paneBar [ Widget.iconButton Widget.ChartIcon "Open the agents board" (Show "board"), Widget.iconButton Widget.HistoryIcon "Ask threads" (Show "threads") ]
-                    , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Say what should change; a planner splits it and agents work on it in their own worktrees. Their questions and diffs come here and to the review queue." ]
-                    , Widget.composer "Ask, or give the agents a goal. @ adds context."
+                    , Widget.column [ Widget.label "Give the agents a goal", Widget.muted "Agents work on branches of their own and bring their questions and changes back to you; nothing lands without your review." ]
+                    , Widget.composer "What should change?"
                     ]
 
                 Just latest ->
@@ -311,7 +446,7 @@ view model =
                         , Widget.iconButton Widget.CompareIcon "Review layout" (Switch "Review")
                         ]
                     , Widget.choice "IdeAgents/goal" latest.id (List.map (\goal -> ( goal.id, goalView goal )) model.goals)
-                    , Widget.composer "Ask, or give the agents a goal. @ adds context."
+                    , Widget.composer "What should change next? Type @ to point at code…"
                     ]
             )
         )

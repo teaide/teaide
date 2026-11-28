@@ -126,7 +126,7 @@ let () =
       in
       let spawn goal parent task acts =
         let agent = Protocol.Agent_id (fresh "a") in
-        append (Agent_spawned { agent; goal; parent; task });
+        append (Agent_spawned { agent; goal; parent; task; title = None });
         Lwt.bind (pause 0.5 1.5) (fun () -> run agent acts)
       in
       let worker task =
@@ -151,7 +151,7 @@ let () =
         append (Goal_created { goal; text });
         Lwt.bind (pause 0.5 1.) (fun () ->
             let planner = Protocol.Agent_id (fresh "a") in
-            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner" });
+            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner"; title = None });
             Lwt.bind
               (run planner [ Step "reads the task"; Step "splits it into subtasks" ])
               (fun () ->
@@ -188,7 +188,7 @@ let () =
       in
       let studio = Studio.create log ~session ~project ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
       ignore (Studio.host studio hub);
-      let agents = Agents.create log ~session ~project ~hub ~skills ~studio in
+      let agents = Agents.create log ~session ~project ~hub ~skills ~studio ~person:(Filename.concat project ".teaide-person") in
       Result.iter
         (fun converse ->
           ignore
@@ -198,6 +198,7 @@ let () =
         (Converse.create log ~project ~agents ~hub);
       let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project in
       ignore (Layout.Store.host layouts ~owner:(Person_id "owner") hub);
+      ignore (Node.Served.host hub ~project ~room:Node.Served.Project);
       let pulls = Inbox.Pulls.create log ~session hub in
       ignore (Inbox.Pulls.host pulls);
       let elsewhere =
@@ -227,6 +228,7 @@ let () =
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
           auto_view = Widgets.Host.view host;
           goal_stop = (fun ~goal ~reply -> reply (Protocol.Problem { problem = Goal_not_running { goal } }));
+          goal_continue = (fun ~goal ~budget:_ ~reply -> reply (Protocol.Problem { problem = Goal_not_found { goal } }));
           agent_stop = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
           editor_focused = Widgets.Host.focus host;
         }

@@ -8,6 +8,8 @@ import Browser
 import Browser.Dom
 import Browser.Events
 import Chrome
+import FirstRun
+import Home
 import Rules
 import Code
 import Composer
@@ -31,12 +33,14 @@ import Notices
 import Palette
 import Phone
 import Pin
+import Prompt
 import Portal exposing (Edits(..), File(..), Portal)
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
 import Review
 import Start
 import Task
+import Time
 import Threads
 import Tiles
 import Tiling
@@ -89,7 +93,7 @@ type alias Composing =
     { reads : Composition, compositor : Maybe (Widget.Compositor Msg) }
 
 
-{-| What the compositor reads: the person's arrangement, what waits for a ruling, and the agent pane's composer.
+{-| What the compositor reads: the person's arrangement, what waits for a ruling, the agent pane's composer, and what the start surface shows: the prompt, the projects, the setup.
 -}
 type alias Composition =
     { arranged : Arrange.Arrangement
@@ -97,7 +101,19 @@ type alias Composition =
     , diagnoses : List Composer.Diagnosis
     , composer : Composer.Composer
     , draft : String
+    , firstRun : FirstRun.Facts
+    , started : FirstRun.Started
+    , room : Room
+    , home : Home.Model
+    , homeTurn : Int
     }
+
+
+{-| Where this window is: no project open (the start surface opens one), or a project.
+-}
+type Room
+    = InProject
+    | InLauncher
 
 
 {-| What a ruling's buttons read from the board: whether the diff, decision, consent, conflict or pull still waits.
@@ -108,7 +124,24 @@ type alias Rulings =
     , consents : Dict String Board.Consent
     , conflicts : Dict String Board.Conflict
     , pulls : Dict String Board.Pull
+    , goals : List Board.Goal
+    , agents : Dict String Board.Agent
     }
+
+
+{-| What the person is about to stop, waiting for their yes: a running goal with its words and its agents still at work, or one agent with its title.
+-}
+type Halt
+    = HaltGoal { goal : Protocol.GoalId, text : String, working : Int }
+    | HaltAgent { agent : Protocol.AgentId, title : String }
+
+
+{-| How much a goal its budget stopped goes on with: half again, twice its budget, or a number the person types.
+-}
+type Raise
+    = HalfAgain
+    | Twice
+    | Typed String
 
 
 type Restoring
@@ -126,7 +159,10 @@ type Overlay
     | Prompting { items : List Composer.Item, text : String }
     | Renaming { id : String, title : String }
     | Deleting Threads.Row
+    | Raising { goal : Protocol.GoalId, spent : Int, budget : Int, raise : Raise }
+    | Halting Halt
     | Phones Devices.Offer
+    | Mapping
 
 
 {-| How the shell lays itself out: the workbench of a computer, or the Mobile arrangement of a phone or a tablet (a touch screen, or a window narrower than Carbon's md breakpoint).
@@ -187,6 +223,8 @@ type Hotkey
     | StartEditing
     | Invoke Action
     | Bound Msg
+    | Back
+    | ShowKeys
 
 
 {-| Whether a key came with Shift held.
@@ -232,6 +270,43 @@ type Field
 type Focus
     = InField
     | Elsewhere
+
+
+{-| Whether a field the key came from (a code editor's own keymap) already acted on it.
+-}
+type Handling
+    = Unhandled
+    | HandledInField
+
+
+{-| What had the keyboard when a key came: a text field, a code editor (CodeMirror's content), or nothing that types.
+-}
+type Target
+    = TextField
+    | CodeField
+    | NotTyping
+
+
+{-| Whether this person's Classic IDE arrangement was moved once to the agent-first default: not yet, moved from the layout they had (the offer to go back shows), or settled (they went back, or closed the offer).
+-}
+type Move
+    = NotMoved
+    | MovedFrom String
+    | Settled
+
+
+{-| What a code span in an agent's words points at: a place in a file (its line when it names one), a name to look up among the symbols, or neither.
+-}
+type Spanned
+    = SpanPlace String (Maybe Int)
+    | SpanName String
+    | SpanProse
+
+
+{-| Where the person was before a jump took them to code: the layout, whether the code panel showed, and the document in front.
+-}
+type alias Spot =
+    { layout : String, code : Arrange.Visibility, document : Maybe String }
 
 
 {-| Whether a key came with Command (or Control) held.
@@ -304,6 +379,12 @@ type alias Model =
     , tiles : Tiles.Session
     , start : Start.Session
     , composing : Composing
+    , room : Room
+    , home : Home.Model
+    , homeTurn : Int
+    , firstRun : FirstRun.Facts
+    , askedLayout : String
+    , trail : List Spot
     }
 
 
@@ -362,6 +443,9 @@ type Msg
     | Attended Notices.Attention
     | Permitted Notices.Permission
     | Clicked Notices.Target
+    | MovedBack String
+    | MoveSeen String
+    | SpanPicked String
     | Selected Composer.Item
     | Prompted String
     | PromptDropped Int
@@ -381,6 +465,9 @@ type Msg
     | RenameDrafted String
     | Renamed
     | DeleteConfirmed Threads.Row
+    | Raised Raise
+    | RaiseConfirmed
+    | Halted Halt
     | Heard Phone.Heard
     | FromPhone Phone.Msg
     | FromMobile Mobile.Msg
@@ -398,6 +485,14 @@ type Msg
     | Contexted Composer.Item
     | Sent
     | FromHosts Hosts.Msg
+    | FromHome Home.Msg
+    | FromFirstRun FirstRun.Msg
+    | PointSuggestion Int
+    | Unpointed
+    | SetUpTheModel
+    | HomeTick
+    | FirstRunTick
+    | FocusComposer
 
 
 main : Program Decode.Value Model Msg
@@ -411,6 +506,17 @@ main =
                     , diagnoses = Code.diagnoses model.code
                     , composer = model.composer
                     , draft = model.draft
+                    , firstRun = model.firstRun
+                    , started =
+                        case model.board.goals of
+                            [] ->
+                                FirstRun.NoGoalYet
+
+                            _ ->
+                                FirstRun.GoalsGiven
+                    , room = model.room
+                    , home = model.home
+                    , homeTurn = model.homeTurn
                     }
                 kept =
                     model.composing.reads
@@ -423,6 +529,10 @@ main =
                     && (reads.composer.items == kept.composer.items)
                     && (Composer.mentioning reads.composer == Composer.mentioning kept.composer)
                     && (reads.draft == kept.draft)
+                    && (reads.firstRun.turn == kept.firstRun.turn)
+                    && (reads.started == kept.started)
+                    && (reads.room == kept.room)
+                    && (reads.homeTurn == kept.homeTurn)
             then
                 model
 
@@ -723,6 +833,21 @@ main =
 
                             Nothing ->
                                 ( stood, issued )
+        startListed model =
+            let
+                wanted =
+                    case startOn model of
+                        Just "projects" ->
+                            Home.RecentsBelow
+
+                        _ ->
+                            Home.RecentsOnFocus
+            in
+            if model.home.listing == wanted then
+                model
+
+            else
+                { model | home = Home.listed wanted model.home, homeTurn = model.homeTurn + 1 }
     in
     Browser.element
         { init =
@@ -811,11 +936,34 @@ main =
                   , ruled = { seen = Rules.unseen, at = Nothing }
                   , tiles = Tiles.idle
                   , start = Start.idle
-                  , composing = composing { arranged = Arrange.empty, rulings = rulings Board.empty, diagnoses = Code.diagnoses Code.empty, composer = Composer.empty, draft = "" }
+                  , composing =
+                        composing
+                            { arranged = Arrange.empty
+                            , rulings = rulings Board.empty
+                            , diagnoses = Code.diagnoses Code.empty
+                            , composer = Composer.empty
+                            , draft = ""
+                            , firstRun = FirstRun.unread
+                            , started = FirstRun.NoGoalYet
+                            , room = InProject
+                            , home = Home.empty
+                            , homeTurn = 0
+                            }
+                  , room =
+                        if flag "launcher" "" == "1" then
+                            InLauncher
+
+                        else
+                            InProject
+                  , home = Home.empty
+                  , homeTurn = 0
+                  , firstRun = FirstRun.unread
+                  , askedLayout = flag "layout" ""
+                  , trail = []
                   }
                 , Cmd.none
                 )
-        , update = \msg model -> Tuple.mapFirst recomposed (observed model (followed model (update msg (expecting msg model))))
+        , update = \msg model -> Tuple.mapFirst (recomposed << startListed) (observed model (followed model (update msg (expecting msg model))))
         , view = view
         , subscriptions = subscriptions
         }
@@ -827,7 +975,14 @@ update msg model =
         FromSocket Opened ->
             ( { model | connection = Live }
             , Cmd.batch
-                [ send (LogSince { seq = model.board.last })
+                ((case model.room of
+                    InLauncher ->
+                        homeOrders Home.opened
+
+                    InProject ->
+                        Cmd.batch (homeOrders Home.refresh :: browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ]) :: List.map send FirstRun.opened)
+                 )
+                    :: [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
                 , send (EditorFocused { path = Code.activePath model.code })
                 , case model.workspace of
@@ -836,25 +991,95 @@ update msg model =
 
                     Builtin ->
                         Cmd.none
-                ]
+                   ]
+                )
             )
 
         FromStart event ->
             startEvent event model
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
-            ( { model
-                | arranged = Arrange.loaded arrangement
-                , restoring =
-                    case model.restoring of
-                        Awaiting ->
-                            Read
+            let
+                loaded =
+                    { model
+                        | arranged = Arrange.loaded arrangement
+                        , restoring =
+                            case model.restoring of
+                                Awaiting ->
+                                    Read
 
-                        other ->
-                            other
-              }
-            , Cmd.none
-            )
+                                other ->
+                                    other
+                    }
+            in
+            case ( ( loaded.workspace, loaded.room ), ( moveOf loaded.arranged, Arrange.picked "" "layout" loaded.arranged ) ) of
+                ( ( Packed "classic-ide", InProject ), ( NotMoved, Just previous ) ) ->
+                    if List.member previous [ "Agents", "Diff" ] then
+                        rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] loaded
+
+                    else
+                        rearranged "" [ Arrange.Picked "layout" "Agents", Arrange.Picked "agent-first" ("moved:" ++ previous) ] loaded
+
+                ( ( Packed "classic-ide", InProject ), ( NotMoved, Nothing ) ) ->
+                    rearranged "" [ Arrange.Picked "agent-first" "seen:" ] loaded
+
+                _ ->
+                    ( loaded, Cmd.none )
+
+        MovedBack previous ->
+            let
+                ( kept, keeping ) =
+                    rearranged "" [ Arrange.Picked "agent-first" ("kept:" ++ previous) ] model
+            in
+            Tuple.mapSecond (\switching -> Cmd.batch [ keeping, switching ]) (acted (Widget.SwitchLayout previous) kept)
+
+        MoveSeen previous ->
+            rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] model
+
+        SpanPicked text ->
+            let
+                word =
+                    String.trim text
+
+                file path =
+                    if String.contains "/" path || List.any (\suffix -> String.endsWith suffix path) [ ".ts", ".tsx", ".js", ".ml", ".mli", ".elm", ".json", ".md", ".py", ".css", ".prisma", ".sql" ] then
+                        Just path
+
+                    else
+                        Nothing
+
+                spanned =
+                    case String.split ":" word of
+                        [ path, line ] ->
+                            Maybe.withDefault SpanProse (Maybe.map (\found -> SpanPlace found (String.toInt line)) (file path))
+
+                        [ path ] ->
+                            case file path of
+                                Just found ->
+                                    SpanPlace found Nothing
+
+                                Nothing ->
+                                    if String.all (\c -> Char.isAlphaNum c || List.member c [ '_', '.', '\'' ]) word && String.any Char.isAlpha word then
+                                        SpanName word
+
+                                    else
+                                        SpanProse
+
+                        _ ->
+                            SpanProse
+            in
+            case spanned of
+                SpanPlace path (Just line) ->
+                    acted (Widget.OpenRef (Widget.LineRef path line)) model
+
+                SpanPlace path Nothing ->
+                    acted (Widget.OpenRef (Widget.FileRef path)) model
+
+                SpanName name ->
+                    summoned ("@" ++ name) model
+
+                SpanProse ->
+                    ( model, Cmd.none )
 
         FromSocket (Received (Replied (LayoutSaved layout))) ->
             ( notice News ("Saved the layout " ++ layout.name ++ " as code in " ++ layout.path ++ ". Edit it like any Elm; it replaces the pack's " ++ layout.name ++ " for you.") model, Cmd.none )
@@ -1117,7 +1342,18 @@ update msg model =
                     ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
-            if String.startsWith "hosts:" answered.call then
+            if String.startsWith "home:" answered.call then
+                homeDid (\home -> Home.answered answered.call (Ok answered.result) home) model
+
+            else if String.startsWith "firstrun:" answered.call then
+                case ( answered.call, Decode.decodeValue (Decode.field "kind" Decode.string) answered.result, model.room ) of
+                    ( "firstrun:here", Ok "launcher", InProject ) ->
+                        ( { model | room = InLauncher }, homeOrders Home.opened )
+
+                    _ ->
+                        firstRunDid (FirstRun.answered answered.call (Ok answered.result) model.firstRun) model
+
+            else if String.startsWith "hosts:" answered.call then
                 hostsDid (Hosts.answered answered.call (Ok answered.result) model.hosts) model
 
             else if String.startsWith "mention:" answered.call then
@@ -1219,7 +1455,40 @@ update msg model =
                     ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            if String.startsWith "hosts:" refused.call then
+            if String.startsWith "home:" refused.call then
+                homeDid
+                    (Home.answered refused.call
+                        (Err
+                            { code =
+                                case refused.problem of
+                                    Protocol.ToolFailed failed ->
+                                        Result.withDefault "" (Decode.decodeString (Decode.oneOf [ Decode.field "code" Decode.string, Decode.field "error" Decode.string ]) failed.report)
+
+                                    _ ->
+                                        ""
+                            , text = problemText refused.problem
+                            }
+                        )
+                    )
+                    model
+
+            else if String.startsWith "firstrun:" refused.call then
+                firstRunDid
+                    (FirstRun.answered refused.call
+                        (Err
+                            (case refused.problem of
+                                Protocol.ToolFailed failed ->
+                                    failed.report
+
+                                other ->
+                                    problemText other
+                            )
+                        )
+                        model.firstRun
+                    )
+                    model
+
+            else if String.startsWith "hosts:" refused.call then
                 hostsDid (Hosts.answered refused.call (Err (problemText refused.problem)) model.hosts) model
 
             else if String.startsWith "mention:" refused.call then
@@ -1337,34 +1606,63 @@ update msg model =
                     String.trim model.draft
 
                 cleared =
-                    { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, calls = model.calls + 1 }
+                    { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, calls = model.calls + 1, firstRun = FirstRun.sent model.firstRun }
+
+                begun ( next, command ) =
+                    let
+                        ( seen, noting ) =
+                            case moveOf next.arranged of
+                                MovedFrom previous ->
+                                    rearranged "" [ Arrange.Picked "agent-first" ("seen:" ++ previous) ] next
+
+                                _ ->
+                                    ( next, Cmd.none )
+                    in
+                    case startOn seen of
+                        Just _ ->
+                            Tuple.mapSecond (\shown -> Cmd.batch [ command, noting, shown ]) (acted (Widget.ShowView "agent") seen)
+
+                        Nothing ->
+                            ( seen, Cmd.batch [ command, noting ] )
             in
-            case ( String.isEmpty text, Pin.asked text model.pins, ( model.composer.mode, model.composer.items ) ) of
+            case ( String.isEmpty text, Pin.asked text model.pins, ( FirstRun.blocked model.firstRun, model.composer.mode, model.composer.items ) ) of
                 ( True, _, _ ) ->
                     ( model, Cmd.none )
 
                 ( False, Just ( pins, command ), _ ) ->
                     ( { model | draft = "", pins = pins }, send command )
 
-                ( False, Nothing, ( AskMode, items ) ) ->
+                ( False, Nothing, ( Just reason, _, _ ) ) ->
+                    ( { model | firstRun = FirstRun.held reason model.firstRun }, Cmd.none )
+
+                ( False, Nothing, ( Nothing, AskMode, items ) ) ->
                     ( { cleared | overlay = Conversing (Conversation.Starting text), thread = Nothing }
                     , feed (ConversationAsk { question = text, context = Encode.list Composer.encode items })
                     )
 
-                ( False, Nothing, ( GoalMode, [] ) ) ->
-                    ( cleared, send (InputSubmit { text = text }) )
+                ( False, Nothing, ( Nothing, GoalMode, [] ) ) ->
+                    case ( stopWord text, runningGoal model.board "" ) of
+                        ( Just _, Just halt ) ->
+                            ( { model | overlay = Halting halt }, Cmd.none )
 
-                ( False, Nothing, ( GoalMode, items ) ) ->
-                    ( cleared
-                    , send
-                        (ToolCall
-                            { call = "compose:" ++ String.fromInt cleared.calls
-                            , integration = "agents"
-                            , tool = "start_goal"
-                            , arguments = Encode.object [ ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
-                            }
+                        ( Just _, Nothing ) ->
+                            ( notice News "No goal is running, so there is nothing to stop." cleared, Cmd.none )
+
+                        ( Nothing, _ ) ->
+                            begun ( cleared, send (InputSubmit { text = text }) )
+
+                ( False, Nothing, ( Nothing, GoalMode, items ) ) ->
+                    begun
+                        ( cleared
+                        , send
+                            (ToolCall
+                                { call = "compose:" ++ String.fromInt cleared.calls
+                                , integration = "agents"
+                                , tool = "start_goal"
+                                , arguments = Encode.object [ ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
+                                }
+                            )
                         )
-                    )
 
         Composed message ->
             let
@@ -1821,6 +2119,29 @@ update msg model =
         DeleteConfirmed row ->
             ( { model | overlay = Bare }, feed (ConversationSet { conversation = ConversationId row.id, setting = SetDeleted }) )
 
+        Raised raise ->
+            case model.overlay of
+                Raising raising ->
+                    ( { model | overlay = Raising { raising | raise = raise } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Halted (HaltGoal halt) ->
+            ( { model | overlay = Bare, draft = Maybe.withDefault model.draft (Maybe.map (\_ -> "") (stopWord model.draft)) }, send (GoalStop { goal = halt.goal }) )
+
+        Halted (HaltAgent halt) ->
+            ( { model | overlay = Bare }, send (AgentStop { agent = halt.agent }) )
+
+        RaiseConfirmed ->
+            case model.overlay of
+                Raising raising ->
+                    Maybe.withDefault ( model, Cmd.none )
+                        (Maybe.map (\budget -> ( { model | overlay = Bare }, send (GoalContinue { goal = raising.goal, budget = budget }) )) (raisedTo raising raising.raise))
+
+                _ ->
+                    ( model, Cmd.none )
+
         Pinned pinning ->
             let
                 ( pins, command ) =
@@ -1982,6 +2303,20 @@ update msg model =
                 Widget.AcceptPull pull ->
                     update (AcceptPull (Protocol.PullId pull)) model
 
+                Widget.StopGoal goal ->
+                    ( Maybe.withDefault model (Maybe.map (\halt -> { model | overlay = Halting halt }) (runningGoal model.board goal)), Cmd.none )
+
+                Widget.StopAgent agent ->
+                    ( Maybe.withDefault model (Maybe.map (\halt -> { model | overlay = Halting halt }) (runningAgent model.board agent)), Cmd.none )
+
+                Widget.Continue goal ->
+                    ( Maybe.withDefault model
+                        (Maybe.map (\spent -> { model | overlay = Raising { goal = spent.goal, spent = spent.spent, budget = spent.budget, raise = HalfAgain } })
+                            (spentGoal (rulings model.board) goal)
+                        )
+                    , Cmd.none
+                    )
+
                 Widget.ReturnPull pull ->
                     update
                         (OpenQueue
@@ -2112,6 +2447,51 @@ update msg model =
         Pressing (Summon prefix) ->
             summoned prefix model
 
+        Pressing Back ->
+            let
+                stepped =
+                    case ( model.trail, sceneOf model ) of
+                        ( spot :: rest, _ ) ->
+                            let
+                                restored =
+                                    { model | trail = rest, code = Maybe.withDefault model.code (Maybe.map (\key -> Code.select key model.code) spot.document) }
+
+                                ( switched, switching ) =
+                                    if layoutName model == spot.layout then
+                                        ( restored, Cmd.none )
+
+                                    else
+                                        acted (Widget.SwitchLayout spot.layout) restored
+
+                                ( folded, folding ) =
+                                    rearranged spot.layout [ Arrange.Toggled "code" spot.code ] switched
+                            in
+                            ( { folded | focusing = Just { id = "canvas", frames = 10 } }, Cmd.batch [ switching, folding ] )
+
+                        ( [], Just current ) ->
+                            case ( current.layout.frame.center, Chrome.dockVisibility current model.arranged "bottom", Chrome.dockVisibility current model.arranged "code" ) of
+                                ( Chrome.Canvassed _, Arrange.Shown, _ ) ->
+                                    rearranged current.layout.name [ Arrange.Toggled "bottom" Arrange.Hidden ] model
+
+                                ( Chrome.Canvassed _, Arrange.Hidden, Arrange.Shown ) ->
+                                    rearranged current.layout.name [ Arrange.Toggled "code" Arrange.Hidden ] model
+
+                                _ ->
+                                    ( model, Cmd.none )
+
+                        ( [], Nothing ) ->
+                            ( model, Cmd.none )
+            in
+            stepped
+
+        Pressing ShowKeys ->
+            case model.overlay of
+                Mapping ->
+                    ( { model | overlay = Bare }, Cmd.none )
+
+                _ ->
+                    ( { model | overlay = Mapping }, Cmd.none )
+
         Pressing (Bound bound) ->
             update bound model
 
@@ -2136,6 +2516,79 @@ update msg model =
 
         Focused ->
             ( model, Cmd.none )
+
+        FromHome message ->
+            homeDid (Home.update message) model
+
+        HomeTick ->
+            ( model, homeOrders Home.refresh )
+
+        FirstRunTick ->
+            ( model, Cmd.batch (List.map send FirstRun.refresh) )
+
+        FromFirstRun message ->
+            case message of
+                FirstRun.UseSuggestion suggestion ->
+                    ( { model
+                        | draft = FirstRun.draftOf suggestion
+                        , composer =
+                            case suggestion.source of
+                                FirstRun.Marker marker ->
+                                    Composer.withItem (Composer.Lines { path = marker.path, first = marker.line, last = marker.line }) model.composer
+
+                                FirstRun.Failing failing ->
+                                    Maybe.withDefault model.composer (Maybe.map (\path -> Composer.withItem (Composer.File path) model.composer) failing.path)
+
+                                FirstRun.Issue _ ->
+                                    model.composer
+                      }
+                    , Cmd.none
+                    )
+                        |> Tuple.first
+                        |> update FocusComposer
+
+                FirstRun.SetUpModel from ->
+                    setUpModel from model
+
+                FirstRun.FoldExplanation ->
+                    ( { model | firstRun = FirstRun.fold model.firstRun, focusing = Maybe.map (\from -> { id = from, frames = 6 }) (FirstRun.opener model.firstRun) }, Cmd.none )
+
+                FirstRun.InitRepository ->
+                    ( { model | firstRun = FirstRun.initializing model.firstRun }, send (ToolCall { call = "firstrun:init", integration = "node", tool = "init_repository", arguments = Encode.object [] }) )
+
+                FirstRun.WriteGoal ->
+                    update FocusComposer model
+
+        PointSuggestion by ->
+            ( { model | firstRun = FirstRun.point by model.firstRun }, Cmd.none )
+
+        Unpointed ->
+            ( { model | firstRun = FirstRun.unpoint model.firstRun }, Cmd.none )
+
+        SetUpTheModel ->
+            case startOn model of
+                Just "setup" ->
+                    setUpModel "fr-set-up-step" model
+
+                Just _ ->
+                    setUpModel "sp-set-up" model
+
+                Nothing ->
+                    Tuple.mapFirst (\next -> { next | focusing = Just { id = "fr-explain", frames = 30 } }) (acted (Widget.ShowView "agent") (Tuple.first (setUpModel "fr-set-up" model)))
+
+        FocusComposer ->
+            case ( model.workspace, ( startOn model, canvasOf model ) ) of
+                ( Packed _, ( Just _, _ ) ) ->
+                    ( { model | focusing = Just { id = "start-prompt", frames = 6 } }, Cmd.none )
+
+                ( Packed _, ( Nothing, Just "start" ) ) ->
+                    ( { model | focusing = Just { id = "start-prompt", frames = 6 } }, Cmd.none )
+
+                ( Packed _, ( Nothing, _ ) ) ->
+                    acted (Widget.ShowView "agent") { model | focusing = Just { id = "pack-composer", frames = 30 } }
+
+                ( Builtin, _ ) ->
+                    ( { model | focusing = Just { id = "command-line", frames = 30 } }, Cmd.none )
 
         Paletted message ->
             Maybe.withDefault ( model, Cmd.none )
@@ -2290,13 +2743,16 @@ update msg model =
             update (Consent consent grant) model
 
         FromBoard (Agents.StoppedGoal goal) ->
-            ( model, send (GoalStop { goal = goal }) )
+            update (Ruled (Widget.StopGoal (Protocol.goalIdToString goal))) model
+
+        FromBoard (Agents.RaisedGoal goal) ->
+            update (Ruled (Widget.Continue (Protocol.goalIdToString goal))) model
 
         FromBoard Agents.ShowedThreads ->
             perform ShowThreads model
 
         FromBoard (Agents.StoppedAgent agent) ->
-            ( model, send (AgentStop { agent = agent }) )
+            update (Ruled (Widget.StopAgent (Protocol.agentIdToString agent))) model
 
         Dismissed number ->
             ( { model | toasts = List.filter (\toast -> toast.number /= number) model.toasts }, Cmd.none )
@@ -2786,7 +3242,6 @@ retiled current before after model =
     )
 
 
-
 tiledEvent : Tiles.Event -> Model -> ( Model, Cmd Msg )
 tiledEvent event model =
     Maybe.withDefault ( model, Cmd.none )
@@ -2951,6 +3406,12 @@ centerRefs center =
         Chrome.Opened refs ->
             refs
 
+        Chrome.Welcoming _ ->
+            []
+
+        Chrome.Canvassed _ ->
+            []
+
         Chrome.Tiled spaces ->
             List.concatMap .refs spaces
 
@@ -2965,23 +3426,178 @@ packId name =
 
 layoutName : Model -> String
 layoutName model =
-    Maybe.withDefault "" (Arrange.picked "" "layout" model.arranged)
+    Maybe.withDefault model.askedLayout (Arrange.picked "" "layout" model.arranged)
 
 
 rearranged : String -> List Arrange.Change -> Model -> ( Model, Cmd Msg )
 rearranged layout changes model =
-    if List.isEmpty changes then
-        ( model, Cmd.none )
+    let
+        ( shared, own ) =
+            List.partition
+                (\change ->
+                    case change of
+                        Arrange.Toggled "code" _ ->
+                            True
 
-    else
-        ( { model | arranged = List.foldl (Arrange.apply layout) model.arranged changes }
-        , send (Arrange.commit { device = model.viewer, form = model.form, layout = layout } changes)
-        )
+                        _ ->
+                            False
+                )
+                changes
+
+        applied sheet each ( done, commands ) =
+            if List.isEmpty each then
+                ( done, commands )
+
+            else
+                ( { done | arranged = List.foldl (Arrange.apply sheet) done.arranged each }
+                , send (Arrange.commit { device = model.viewer, form = model.form, layout = sheet } each) :: commands
+                )
+    in
+    Tuple.mapSecond Cmd.batch (applied layout own (applied "" shared ( model, [] )))
 
 
 rulings : Board -> Rulings
 rulings board =
-    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls }
+    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals, agents = board.agents }
+
+
+runningGoal : Board -> String -> Maybe Halt
+runningGoal board goal =
+    List.head
+        (List.filterMap
+            (\found ->
+                case ( goal == "" || Protocol.goalIdToString found.id == goal, found.course ) of
+                    ( True, Board.Launched _ ) ->
+                        Just
+                            (HaltGoal
+                                { goal = found.id
+                                , text = found.text
+                                , working =
+                                    List.length
+                                        (List.filter
+                                            (\agent ->
+                                                case Maybe.map .phase (Dict.get (Protocol.agentIdToString agent) board.agents) of
+                                                    Just Board.Spawned ->
+                                                        True
+
+                                                    Just (Board.Working _) ->
+                                                        True
+
+                                                    _ ->
+                                                        False
+                                            )
+                                            found.agents
+                                        )
+                                }
+                            )
+
+                    _ ->
+                        Nothing
+            )
+            (List.reverse board.goals)
+        )
+
+
+runningAgent : Board -> String -> Maybe Halt
+runningAgent board agent =
+    Maybe.andThen
+        (\found ->
+            case found.phase of
+                Board.Spawned ->
+                    Just (HaltAgent { agent = found.id, title = found.title })
+
+                Board.Working _ ->
+                    Just (HaltAgent { agent = found.id, title = found.title })
+
+                _ ->
+                    Nothing
+        )
+        (Dict.get agent board.agents)
+
+
+stopWord : String -> Maybe String
+stopWord text =
+    let
+        bare =
+            String.toLower (String.trim (String.filter (\c -> not (List.member c [ '.', '!', '?', ',' ])) text))
+    in
+    if List.member bare [ "стоп", "stop", "cancel", "отмена", "отмени", "остановись", "хватит", "halt" ] then
+        Just bare
+
+    else
+        Nothing
+
+
+spentGoal : Rulings -> String -> Maybe { goal : Protocol.GoalId, spent : Int, budget : Int }
+spentGoal pending goal =
+    List.head
+        (List.filterMap
+            (\found ->
+                case ( Protocol.goalIdToString found.id == goal, found.course ) of
+                    ( True, Board.Ended _ (Protocol.OverBudget over) ) ->
+                        Just { goal = found.id, spent = over.spent, budget = over.budget }
+
+                    _ ->
+                        Nothing
+            )
+            pending.goals
+        )
+
+
+raisedTo : { a | spent : Int, budget : Int } -> Raise -> Maybe Int
+raisedTo goal raise =
+    let
+        above tokens =
+            if tokens > goal.spent then
+                Just tokens
+
+            else
+                Nothing
+    in
+    case raise of
+        HalfAgain ->
+            above (goal.budget + goal.budget // 2)
+
+        Twice ->
+            above (goal.budget * 2)
+
+        Typed text ->
+            let
+                cleaned =
+                    String.toLower (String.filter (\c -> c /= ' ' && c /= ',' && c /= '_') text)
+
+                scaled suffix factor =
+                    if String.endsWith suffix cleaned then
+                        Maybe.map (\number -> round (number * factor)) (String.toFloat (String.dropRight 1 cleaned))
+
+                    else
+                        Nothing
+            in
+            Maybe.andThen above
+                (List.head
+                    (List.filterMap identity
+                        [ scaled "k" 1000, scaled "m" 1000000, String.toInt cleaned ]
+                    )
+                )
+
+
+tokensShort : Int -> String
+tokensShort count =
+    if count >= 1000000 then
+        String.fromInt (count // 1000000)
+            ++ (if modBy 1000000 count >= 100000 then
+                    "." ++ String.fromInt (modBy 10 (count // 100000))
+
+                else
+                    ""
+               )
+            ++ "M"
+
+    else if count >= 1000 then
+        String.fromInt (count // 1000) ++ "k"
+
+    else
+        String.fromInt count
 
 
 composing : Composition -> Composing
@@ -2989,31 +3605,162 @@ composing reads =
     let
         composer placeholder =
             Html.div [ class "wb-composer" ]
-                [ Composer.view reads.diagnoses Composed reads.composer
-                , Html.div [ class "wb-composer-box" ]
-                    [ Html.node "cds-textarea"
-                        [ attribute "id" "pack-composer"
-                        , class "wb-composer-field"
-                        , attribute "placeholder" placeholder
-                        , attribute "rows" "2"
-                        , attribute "label-text" "Goal or question for the agents"
-                        , attribute "hide-label" ""
-                        , property "value" (Encode.string reads.draft)
-                        , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
-                        , Html.Events.preventDefaultOn "keydown" (composerKeys reads.diagnoses reads.composer)
-                        ]
-                        []
-                    , Html.div [ class "wb-composer-bar" ]
-                        [ Html.node "cds-icon-button"
-                            [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
-                            [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
-                        , Html.span [ class "wb-spacer" ] []
-                        , Html.node "cds-icon-button"
-                            [ attribute "kind" "primary", attribute "size" "sm", attribute "align" "top-right", attribute "id" "pack-send", Html.Events.onClick Submitted ]
-                            [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
-                        ]
-                    ]
-                ]
+                (FirstRun.repositoryBlock FromFirstRun reads.firstRun
+                    ++ [ Html.Keyed.node "div"
+                            [ class "wb-composer-box", id "command-panel" ]
+                            (List.indexedMap (\at item -> ( "context-" ++ String.fromInt at, item )) (Composer.context reads.diagnoses Composed reads.composer)
+                                ++ [ ( "field"
+                                     , Html.textarea
+                                        [ id "pack-composer"
+                                        , class "wb-composer-field"
+                                        , attribute "placeholder"
+                                            (case reads.composer.mode of
+                                                GoalMode ->
+                                                    placeholder
+
+                                                AskMode ->
+                                                    "Ask about the code; nothing changes…"
+                                            )
+                                        , attribute "rows" "2"
+                                        , attribute "aria-label" "Goal or question for the agents"
+                                        , property "value" (Encode.string reads.draft)
+                                        , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
+                                        , Html.Events.preventDefaultOn "keydown" (composerKeys reads.diagnoses reads.composer)
+                                        ]
+                                        []
+                                     )
+                                   , ( "bar"
+                                     , Html.div [ class "wb-composer-bar" ]
+                                        ([ Composer.switcher Composed reads.composer
+                                         , Html.node "cds-icon-button"
+                                            [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", class "wb-composer-at", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
+                                            [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
+                                         , Html.span [ class "wb-spacer" ] []
+                                         ]
+                                            ++ FirstRun.readyBar FromFirstRun reads.firstRun
+                                            ++ [ sendButton "pack-send" "top-right" ]
+                                        )
+                                     )
+                                   ]
+                            )
+                       ]
+                    ++ FirstRun.suggestionsBlock FromFirstRun reads.started reads.draft reads.firstRun
+                )
+
+        sendButton identity align =
+            Html.node "cds-icon-button"
+                ([ attribute "kind" "primary", attribute "size" "sm", attribute "align" align, attribute "id" identity, Html.Events.onClick Submitted ]
+                    ++ (if String.isEmpty (String.trim reads.draft) then
+                            [ attribute "disabled" "" ]
+
+                        else
+                            []
+                       )
+                )
+                [ Widget.icon "send" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Send (Enter)" ] ]
+
+        prompt placeholder =
+            case reads.room of
+                InLauncher ->
+                    Html.map FromHome (Home.prompt reads.home)
+
+                InProject ->
+                    let
+                        facts =
+                            reads.firstRun
+
+                        suggestions =
+                            case ( reads.started, String.isEmpty (String.trim reads.draft) ) of
+                                ( FirstRun.NoGoalYet, True ) ->
+                                    facts.suggestions
+
+                                _ ->
+                                    []
+
+                        keys =
+                            Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
+                                |> Decode.andThen
+                                    (\( key, shifted ) ->
+                                        case ( key, suggestions, FirstRun.pointed facts ) of
+                                            ( "ArrowDown", _ :: _, _ ) ->
+                                                Decode.succeed ( PointSuggestion 1, True )
+
+                                            ( "ArrowUp", _ :: _, _ ) ->
+                                                Decode.succeed ( PointSuggestion -1, True )
+
+                                            ( "Escape", _ :: _, Just _ ) ->
+                                                Decode.succeed ( Unpointed, True )
+
+                                            ( "Enter", _ :: _, Just chosen ) ->
+                                                if shifted then
+                                                    Decode.fail key
+
+                                                else
+                                                    Decode.succeed ( FromFirstRun (FirstRun.UseSuggestion chosen), True )
+
+                                            _ ->
+                                                Decode.fail key
+                                    )
+                    in
+                    Prompt.view
+                        { heading =
+                            if String.isEmpty facts.name then
+                                "What should change?"
+
+                            else
+                                "What should change in " ++ facts.name ++ "?"
+                        , label = "A goal for the agents"
+                        , placeholder = placeholder
+                        , field =
+                            [ property "value" (Encode.string reads.draft)
+                            , Html.Events.on "input" (Decode.map Drafted (Decode.at [ "target", "value" ] Decode.string))
+                            , Html.Events.preventDefaultOn "keydown" (Decode.oneOf [ keys, composerKeys reads.diagnoses reads.composer ])
+                            ]
+                        , context = Composer.context reads.diagnoses Composed reads.composer
+                        , tools =
+                            [ Html.node "cds-icon-button"
+                                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-left", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
+                                [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem (@)" ] ]
+                            ]
+                        , send = [ sendButton "start-send" "bottom-right" ]
+                        , completions =
+                            { groups =
+                                case suggestions of
+                                    [] ->
+                                        []
+
+                                    _ ->
+                                        [ { label = "From this repository"
+                                          , rows =
+                                                List.map
+                                                    (\suggestion ->
+                                                        { key = FirstRun.whereFrom suggestion.source
+                                                        , icon =
+                                                            case suggestion.source of
+                                                                FirstRun.Marker _ ->
+                                                                    "code"
+
+                                                                FirstRun.Failing _ ->
+                                                                    "error--outline"
+
+                                                                FirstRun.Issue _ ->
+                                                                    "chat"
+                                                        , title = FirstRun.draftOf suggestion
+                                                        , detail = Just (Prompt.Place (FirstRun.whereFrom suggestion.source))
+                                                        , chord = []
+                                                        , chosen = FromFirstRun (FirstRun.UseSuggestion suggestion)
+                                                        }
+                                                    )
+                                                    suggestions
+                                          }
+                                        ]
+                            , active = facts.pointed
+                            , showing = Prompt.OnFocus
+                            }
+                        , after = FirstRun.notice reads.draft facts ++ FirstRun.explanation FromFirstRun "sp-set-up" facts ++ FirstRun.refusal facts
+                        , state = FirstRun.standing FromFirstRun facts
+                        , keys = [ ( [ "⌘", "P" ], "Files" ), ( [ "⇧", "⌘", "P" ], "Commands" ) ]
+                        }
     in
     { reads = reads
     , compositor =
@@ -3024,6 +3771,15 @@ composing reads =
             , act = Acted
             , ruled = ruling reads.rulings
             , composer = composer
+            , prompt = prompt
+            , projects = Html.map FromHome (Home.projects reads.home)
+            , setup =
+                case reads.room of
+                    InLauncher ->
+                        Html.map FromHome (Home.setup reads.home)
+
+                    InProject ->
+                        FirstRun.checklist FromFirstRun reads.firstRun
             }
     }
 
@@ -3177,14 +3933,27 @@ acted act model =
                             arranging (\current -> Chrome.toggling key current model.arranged)
 
                         Widget.OpenRef ref ->
-                            case ref of
-                                Widget.FileRef path ->
+                            case ( ref, canvasOf model ) of
+                                ( Widget.FileRef path, Just _ ) ->
+                                    jumped (OpenFile path Nothing Nothing) model
+
+                                ( Widget.LineRef path line, Just _ ) ->
+                                    jumped (OpenFile path (Just line) Nothing) model
+
+                                ( Widget.ReviewRef diff, Just _ ) ->
+                                    reviewing diff model
+
+                                ( Widget.NewestReviewRef, Just _ ) ->
+                                    Maybe.withDefault (Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\mode -> acted (Widget.SwitchLayout mode) model) (reviewMode model)))
+                                        (Maybe.map (\diff -> reviewing diff model) (List.head (List.reverse (pendingDiffs model))))
+
+                                ( Widget.FileRef path, Nothing ) ->
                                     update (OpenFile path Nothing Nothing) model
 
-                                Widget.LineRef path line ->
+                                ( Widget.LineRef path line, Nothing ) ->
                                     update (OpenFile path (Just line) Nothing) model
 
-                                Widget.ReviewRef diff ->
+                                ( Widget.ReviewRef diff, Nothing ) ->
                                     case ( model.workspace, List.filter (\( _, pending ) -> List.member (pendingKey pending) [ "diff:" ++ diff, "pull:" ++ diff ]) (List.indexedMap Tuple.pair (Board.queue model.board)) ) of
                                         ( Builtin, ( position, _ ) :: _ ) ->
                                             update (OpenQueue position) model
@@ -3192,24 +3961,24 @@ acted act model =
                                         _ ->
                                             ( { model | code = Code.openDocument ("review:" ++ diff) model.code }, Cmd.none )
 
-                                Widget.HostedRef name ->
-                                    ( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none )
+                                ( Widget.HostedRef name, _ ) ->
+                                    revealCode (( { model | code = Code.openDocument ("widget:" ++ name) model.code }, Cmd.none ))
 
-                                Widget.BoardRef ->
-                                    ( { model | code = Code.openDocument "board" model.code }, Cmd.none )
+                                ( Widget.BoardRef, _ ) ->
+                                    revealCode (( { model | code = Code.openDocument "board" model.code }, Cmd.none ))
 
-                                Widget.GalleryRef ->
-                                    ( { model | code = Code.openDocument "gallery" model.code }, Cmd.none )
+                                ( Widget.GalleryRef, _ ) ->
+                                    revealCode (( { model | code = Code.openDocument "gallery" model.code }, Cmd.none ))
 
-                                Widget.NewestReviewRef ->
+                                ( Widget.NewestReviewRef, Nothing ) ->
                                     Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\diff -> acted (Widget.OpenRef (Widget.ReviewRef diff)) model) (List.head (List.reverse (pendingDiffs model))))
 
-                                Widget.ProjectsRef ->
+                                ( Widget.ProjectsRef, _ ) ->
                                     let
                                         ( hosts, commands ) =
                                             Hosts.opened model.hosts
                                     in
-                                    ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
+                                    revealCode ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
 
                         Widget.OpenPalette prefix ->
                             summoned prefix model
@@ -3263,11 +4032,122 @@ acted act model =
                                 entered
 
 
+canvasOf : Model -> Maybe String
+canvasOf model =
+    Maybe.andThen
+        (\current ->
+            case current.layout.frame.center of
+                Chrome.Canvassed viewId ->
+                    Just viewId
+
+                _ ->
+                    Nothing
+        )
+        (sceneOf model)
+
+
+reviewMode : Model -> Maybe String
+reviewMode model =
+    case model.workspace of
+        Packed name ->
+            Maybe.andThen Chrome.reviewMode (desktopOf name model)
+
+        Builtin ->
+            Nothing
+
+
+reviewing : String -> Model -> ( Model, Cmd Msg )
+reviewing diff model =
+    let
+        ( picked, picking ) =
+            rearranged "" [ Arrange.Picked "review" diff ] model
+    in
+    case reviewMode model of
+        Just mode ->
+            if layoutName model == mode then
+                ( picked, picking )
+
+            else
+                Tuple.mapSecond (\switching -> Cmd.batch [ picking, switching ]) (acted (Widget.SwitchLayout mode) picked)
+
+        Nothing ->
+            ( { picked | code = Code.openDocument ("review:" ++ diff) picked.code }, picking )
+
+
+revealCode : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+revealCode ( model, commands ) =
+    case canvasOf model of
+        Just _ ->
+            Tuple.mapSecond (\showing -> Cmd.batch [ commands, showing ]) (rearranged (layoutName model) [ Arrange.Toggled "code" Arrange.Shown ] model)
+
+        Nothing ->
+            ( model, commands )
+
+
+jumped : Msg -> Model -> ( Model, Cmd Msg )
+jumped opening model =
+    let
+        spot =
+            Maybe.map
+                (\current ->
+                    { layout = current.layout.name
+                    , code = Chrome.dockVisibility current model.arranged "code"
+                    , document = Code.activeDocument model.code
+                    }
+                )
+                (sceneOf model)
+
+        ( opened, commands ) =
+            update opening { model | trail = List.take 20 (Maybe.withDefault [] (Maybe.map List.singleton spot) ++ model.trail) }
+    in
+    revealCode ( opened, commands )
+
+
+moveOf : Arrange.Arrangement -> Move
+moveOf arrangement =
+    case Maybe.map (String.split ":") (Arrange.picked "" "agent-first" arrangement) of
+        Nothing ->
+            NotMoved
+
+        Just [ "moved", previous ] ->
+            MovedFrom previous
+
+        Just _ ->
+            Settled
+
+
+canvasReview : Model -> Maybe String
+canvasReview model =
+    let
+        pending =
+            pendingDiffs model
+
+        newest =
+            List.head (List.reverse pending)
+    in
+    Maybe.withDefault newest
+        (Maybe.map
+            (\picked ->
+                if List.member picked pending then
+                    Just picked
+
+                else
+                    newest
+            )
+            (Arrange.picked "" "review" model.arranged)
+        )
+
+
 ruling : Rulings -> Widget.Ruling -> Html Msg
 ruling pending decision =
     let
         pressed kind label =
             Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", class "wb-ruling", attribute "data-ruling" label, Html.Events.onClick (Ruled decision) ] [ Html.text label ]
+
+        stopping label =
+            Html.node "cds-icon-button"
+                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-ruling wb-ruling-stop", attribute "data-ruling" label, attribute "aria-label" label, Html.Events.onClick (Ruled decision) ]
+                [ Widget.icon "stop--outline" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text (label ++ "…") ] ]
 
         waitingDiff diff kind label =
             case Maybe.map .resolution (Dict.get diff pending.diffs) of
@@ -3330,7 +4210,7 @@ ruling pending decision =
             waitingConsent consent "primary" "Allow once"
 
         Widget.Deny consent ->
-            waitingConsent consent "danger--tertiary" "Deny"
+            waitingConsent consent "danger-tertiary" "Deny"
 
         Widget.KeepBranch diff ->
             waitingConflict diff "secondary" "Keep the goal branch"
@@ -3350,6 +4230,33 @@ ruling pending decision =
             case Maybe.map .resolution (Dict.get pull pending.pulls) of
                 Just Board.Open ->
                     pressed "secondary" "Ask for changes"
+
+                _ ->
+                    Html.text ""
+
+        Widget.Continue goal ->
+            Maybe.withDefault (Html.text "") (Maybe.map (\_ -> pressed "primary" "Raise budget and continue") (spentGoal pending goal))
+
+        Widget.StopGoal goal ->
+            case List.filter (\found -> Protocol.goalIdToString found.id == goal) pending.goals of
+                found :: _ ->
+                    case found.course of
+                        Board.Launched _ ->
+                            stopping "Stop goal"
+
+                        _ ->
+                            Html.text ""
+
+                [] ->
+                    Html.text ""
+
+        Widget.StopAgent agent ->
+            case Maybe.map .phase (Dict.get agent pending.agents) of
+                Just Board.Spawned ->
+                    stopping "Stop agent"
+
+                Just (Board.Working _) ->
+                    stopping "Stop agent"
 
                 _ ->
                     Html.text ""
@@ -3485,15 +4392,20 @@ packView model name toasting =
                                     ]
 
                                 active =
-                                    Maybe.andThen
-                                        (\key ->
-                                            if String.startsWith "review:" key then
-                                                Just (String.dropLeft 7 key)
+                                    case layout.frame.center of
+                                        Chrome.Canvassed _ ->
+                                            canvasReview model
 
-                                            else
-                                                Nothing
-                                        )
-                                        (Code.activeDocument model.code)
+                                        _ ->
+                                            Maybe.andThen
+                                                (\key ->
+                                                    if String.startsWith "review:" key then
+                                                        Just (String.dropLeft 7 key)
+
+                                                    else
+                                                        Nothing
+                                                )
+                                                (Code.activeDocument model.code)
 
                                 counts =
                                     Code.tally model.code
@@ -3614,6 +4526,41 @@ packView model name toasting =
                                         [ ( "Classic IDE", Packed "classic-ide" ), ( "Tiling WM", Packed "tiled" ), ( "Live tiles", Packed "tiles" ), ( "Built-in screens", Builtin ) ]
                                 }
                                 { editors = editing.area
+                                , opened = List.length (Code.documentKeys model.code)
+                                , tabs = List.length (Code.documentKeys model.code) + List.length (Code.openPaths model.code)
+                                , notice =
+                                    case moveOf model.arranged of
+                                        MovedFrom previous ->
+                                            Html.div [ class "wb-canvas-notice" ]
+                                                [ Html.node "cds-actionable-notification"
+                                                    [ id "moved"
+                                                    , attribute "kind" "info"
+                                                    , attribute "inline" ""
+                                                    , attribute "low-contrast" ""
+                                                    , attribute "timeout" "10000"
+                                                    , property "hasFocus" (Encode.bool False)
+                                                    , attribute "title" "TeaIDE now starts on Agents"
+                                                    , attribute "subtitle" (previous ++ " is still in the Layout menu; code is a key away (⌘E).")
+                                                    , attribute "close-button-label" "Keep Agents"
+                                                    , Html.Events.on "cds-notification-closed" (Decode.succeed (MoveSeen previous))
+                                                    ]
+                                                    [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", id "moved-back", Html.Events.onClick (MovedBack previous) ] [ Html.text ("Back to " ++ previous) ] ]
+                                                ]
+
+                                        _ ->
+                                            Html.text ""
+                                , diff =
+                                    Maybe.withDefault
+                                        (Html.div [ class "wb-canvas-empty", attribute "data-diff-empty" "" ]
+                                            [ Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Nothing to review yet" ]
+                                            , Html.p [ class "cds--type-body-compact-01 wb-canvas-empty-text" ] [ Html.text "When an agent finishes a change, its diff opens here, file by file, with what it checked. You accept it or ask for changes." ]
+                                            ]
+                                        )
+                                        (Maybe.map
+                                            (\key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board) } layout.name model.arranged model.board key)
+                                            (canvasReview model)
+                                        )
+                                , back = Maybe.map (\spot -> { label = "Back to " ++ spot.layout, run = Pressing Back }) (List.head model.trail)
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
                                     Maybe.map2
@@ -3902,8 +4849,6 @@ pendingKey pending =
 
         Board.External pull ->
             "pull:" ++ Protocol.pullIdToString pull.snapshot.pull
-
-
 
 
 summoned : String -> Model -> ( Model, Cmd Msg )
@@ -4280,6 +5225,8 @@ paletteContext model =
         , command "code" "Show Code" "" (Navigate OnCode)
         , command "projects" "Show Projects" "" (Navigate OnHosts)
         , command "phones" "Pair a phone or a tablet" "" PairPhones
+        , command "goal" "Give the agents a goal" "⌘I" (Running FocusComposer)
+        , command "model-setup" "Set up a model" "" (Running SetUpTheModel)
         ]
             ++ List.map (\screen -> command ("screen:" ++ widgetIdToString screen.id) ("Show " ++ screen.title) "" (Navigate (OnScreen screen.id))) (screens model.board)
             ++ Maybe.withDefault [] (Maybe.map (\current -> layoutCommands current) (sceneOf model))
@@ -4592,6 +5539,18 @@ problemText problem =
         Protocol.GoalNotRunning _ ->
             "This goal is not running."
 
+        Protocol.GoalNotFound _ ->
+            "There is no such goal in the log."
+
+        Protocol.GoalStillRunning _ ->
+            "This goal is still running; its budget can be raised once it stops."
+
+        Protocol.GoalNotSpent _ ->
+            "Only a goal its token budget stopped can go on with a larger one."
+
+        Protocol.BudgetBelowSpent p ->
+            "The new budget must be above the " ++ String.fromInt p.spent ++ " tokens the goal spent."
+
         Protocol.AgentNotRunning _ ->
             "This agent is not running."
 
@@ -4849,6 +5808,60 @@ focus name =
     Task.attempt (\_ -> Focused) (Browser.Dom.focus name)
 
 
+homeOrders : List Home.Order -> Cmd Msg
+homeOrders orders =
+    Cmd.batch
+        (List.map
+            (\order ->
+                case order of
+                    Home.Call command ->
+                        send command
+
+                    Home.Go url ->
+                        browser (Encode.object [ ( "action", Encode.string "go" ), ( "url", Encode.string url ) ])
+
+                    Home.GoNewTab url ->
+                        browser (Encode.object [ ( "action", Encode.string "open" ), ( "url", Encode.string url ) ])
+
+                    Home.FocusField ->
+                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ])
+
+                    Home.SetField text ->
+                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "value", Encode.string text ) ])
+            )
+            orders
+        )
+
+
+homeDid : (Home.Model -> ( Home.Model, List Home.Order )) -> Model -> ( Model, Cmd Msg )
+homeDid step model =
+    Tuple.mapBoth (\next -> { model | home = next, homeTurn = model.homeTurn + 1 }) homeOrders (step model.home)
+
+
+startOn : Model -> Maybe String
+startOn model =
+    Maybe.andThen
+        (\current ->
+            case ( current.layout.frame.center, Code.documentKeys model.code ) of
+                ( Chrome.Welcoming view_, [] ) ->
+                    Just view_
+
+                _ ->
+                    Nothing
+        )
+        (sceneOf model)
+
+
+firstRunDid : ( FirstRun.Facts, List Command ) -> Model -> ( Model, Cmd Msg )
+firstRunDid ( facts, commands ) model =
+    ( { model | firstRun = facts }, Cmd.batch (List.map send commands) )
+
+
+setUpModel : String -> Model -> ( Model, Cmd Msg )
+setUpModel from model =
+    ( { model | firstRun = FirstRun.explain from model.firstRun, focusing = Just { id = "fr-explain", frames = 10 } }, Cmd.none )
+
+
 browse : Int -> Model -> Model
 browse delta model =
     case model.overlay of
@@ -4946,6 +5959,9 @@ subscriptions model =
                             "notified" ->
                                 Decode.map Clicked (Decode.field "target" Notices.decodeTarget)
 
+                            "code-span" ->
+                                Decode.map SpanPicked (Decode.field "text" Decode.string)
+
                             other ->
                                 Decode.fail other
                     )
@@ -4965,23 +5981,57 @@ subscriptions model =
                                 Garbled (Decode.errorToString error)
                         )
 
+        launcherKeys =
+            Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool))
+                |> Decode.andThen
+                    (\( key, held ) ->
+                        case ( model.overlay, String.toLower key, held ) of
+                            ( Bare, "k", True ) ->
+                                Decode.succeed (Pressing (Summon ">"))
+
+                            ( Bare, _, _ ) ->
+                                Decode.map FromHome Home.keys
+
+                            _ ->
+                                Decode.fail key
+                    )
     in
     Sub.batch
         (inbound socket
-            :: Browser.Events.onKeyDown
-                (Decode.map Pressing
-                    (hotkey model.overlay
-                        (\chord ->
-                            case model.workspace of
-                                Packed name ->
-                                    Maybe.andThen
-                                        (\desktop -> Chrome.pressed chord (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (sceneOf model))) desktop)
-                                        (desktopOf name model)
+            :: (case model.room of
+                    InLauncher ->
+                        Time.every 15000 (\_ -> HomeTick)
 
-                                Builtin ->
-                                    Nothing
+                    InProject ->
+                        case FirstRun.blocked model.firstRun of
+                            Just _ ->
+                                Time.every 8000 (\_ -> FirstRunTick)
+
+                            Nothing ->
+                                Sub.none
+               )
+            :: Browser.Events.onKeyDown
+                (Decode.oneOf
+                    [ case model.room of
+                        InLauncher ->
+                            launcherKeys
+
+                        InProject ->
+                            Decode.fail "a project"
+                    , Decode.map Pressing
+                        (hotkey model.overlay
+                            (\chord ->
+                                case model.workspace of
+                                    Packed name ->
+                                        Maybe.andThen
+                                            (\desktop -> Chrome.pressed chord (Maybe.withDefault "" (Maybe.map (\current -> current.layout.name) (sceneOf model))) desktop)
+                                            (desktopOf name model)
+
+                                    Builtin ->
+                                        Nothing
+                            )
                         )
-                    )
+                    ]
                 )
             :: Maybe.withDefault [] (Maybe.map (\_ -> [ Browser.Events.onAnimationFrame (\_ -> Refocus) ]) model.focusing)
         )
@@ -4989,9 +6039,19 @@ subscriptions model =
 
 hotkey : Overlay -> (Chrome.Chord -> Maybe Msg) -> Decode.Decoder Hotkey
 hotkey overlay bound =
-    Decode.map6
-        (\key tag editable held shifted alted ->
+    Decode.map7
+        (\key tag editable held shifted alted handling ->
             { key = key
+            , handling = handling
+            , target =
+                if List.member tag [ "INPUT", "TEXTAREA", "CDS-TEXT-INPUT", "CDS-SEARCH", "CDS-TEXTAREA", "CDS-NUMBER-INPUT", "CDS-COMBO-BOX", "CDS-MULTI-SELECT", "CDS-DATE-PICKER", "CDS-DATE-PICKER-INPUT" ] then
+                    TextField
+
+                else if tag == "X-EDITOR" || tag == "X-DIFF" || editable then
+                    CodeField
+
+                else
+                    NotTyping
             , alt =
                 if alted then
                     [ Chrome.Alt ]
@@ -5024,6 +6084,16 @@ hotkey overlay bound =
         (Decode.map2 (||) (Decode.oneOf [ Decode.field "metaKey" Decode.bool, Decode.succeed False ]) (Decode.oneOf [ Decode.field "ctrlKey" Decode.bool, Decode.succeed False ]))
         (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
         (Decode.oneOf [ Decode.field "altKey" Decode.bool, Decode.succeed False ])
+        (Decode.map
+            (\prevented ->
+                if prevented then
+                    HandledInField
+
+                else
+                    Unhandled
+            )
+            (Decode.oneOf [ Decode.field "defaultPrevented" Decode.bool, Decode.succeed False ])
+        )
         |> Decode.andThen
             (\press ->
                 let
@@ -5034,6 +6104,17 @@ hotkey overlay bound =
 
                             Elsewhere ->
                                 Decode.succeed chosen
+
+                    unhandled chosen =
+                        case press.handling of
+                            HandledInField ->
+                                Decode.fail "the field took it"
+
+                            Unhandled ->
+                                Decode.succeed chosen
+
+                    boundOr fallback =
+                        Maybe.withDefault (Decode.succeed fallback) (Maybe.map (\run -> Decode.succeed (Bound run)) (bound { key = String.toLower press.key, modifiers = [ Chrome.Mod ] }))
                 in
                 case ( overlay, String.toLower press.key, ( press.chord, press.shift ) ) of
                     ( Bare, "p", ( Command, Shifted ) ) ->
@@ -5054,6 +6135,9 @@ hotkey overlay bound =
                     ( Bare, "t", ( Command, Shifted ) ) ->
                         Decode.succeed (Invoke Reopen)
 
+                    ( Bare, "i", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Bound FocusComposer)
+
                     ( Bare, "t", ( Command, Unshifted ) ) ->
                         plain (Summon "#")
 
@@ -5064,13 +6148,42 @@ hotkey overlay bound =
                         Decode.succeed (Invoke (Arranged Code.SplitRight))
 
                     ( Bare, "1", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 1)))
+                        boundOr (Invoke (Arranged (Code.FocusGroup 1)))
 
                     ( Bare, "2", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 2)))
+                        boundOr (Invoke (Arranged (Code.FocusGroup 2)))
 
                     ( Bare, "3", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Invoke (Arranged (Code.FocusGroup 3)))
+                        boundOr (Invoke (Arranged (Code.FocusGroup 3)))
+
+                    ( Bare, "k", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Summon "")
+
+                    ( Searching _, "k", ( Command, Unshifted ) ) ->
+                        Decode.succeed Leave
+
+                    ( Bare, "/", ( Command, _ ) ) ->
+                        unhandled ShowKeys
+
+                    ( Mapping, "/", ( Command, _ ) ) ->
+                        Decode.succeed ShowKeys
+
+                    ( Mapping, "escape", ( Plain, _ ) ) ->
+                        Decode.succeed Leave
+
+                    ( Bare, "[", ( Command, Unshifted ) ) ->
+                        unhandled Back
+
+                    ( Bare, "escape", ( Plain, Unshifted ) ) ->
+                        case press.target of
+                            TextField ->
+                                Decode.fail "a text field keeps Escape"
+
+                            CodeField ->
+                                unhandled Back
+
+                            NotTyping ->
+                                unhandled Back
 
                     ( Bare, " ", ( Plain, _ ) ) ->
                         plain (Summon "")
@@ -5150,6 +6263,11 @@ frame =
 
 view : Model -> Html Msg
 view model =
+    workbench model
+
+
+workbench : Model -> Html Msg
+workbench model =
     let
         waiting =
             List.length (Board.queue model.board)
@@ -5518,6 +6636,84 @@ view model =
                             ]
                         ]
 
+                    Raising raising ->
+                        raiseModal raising
+
+                    Halting halt ->
+                        [ Html.node "cds-modal"
+                            [ id "halt", class "modal", attribute "open" "", attribute "size" "sm", attribute "danger" "", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
+                            [ Html.node "cds-modal-header"
+                                []
+                                [ Html.node "cds-modal-close-button" [] []
+                                , Html.node "cds-modal-label" []
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal stopping ->
+                                                "Goal " ++ Protocol.goalIdToString stopping.goal
+
+                                            HaltAgent stopping ->
+                                                "Agent " ++ Protocol.agentIdToString stopping.agent
+                                        )
+                                    ]
+                                , Html.node "cds-modal-heading"
+                                    []
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal _ ->
+                                                "Stop the running goal?"
+
+                                            HaltAgent stopping ->
+                                                "Stop " ++ stopping.title ++ "?"
+                                        )
+                                    ]
+                                ]
+                            , Html.node "cds-modal-body"
+                                []
+                                [ Html.p [ class "cds--type-body-01" ]
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal stopping ->
+                                                "“"
+                                                    ++ stopping.text
+                                                    ++ "” stops now"
+                                                    ++ (if stopping.working == 0 then
+                                                            "."
+
+                                                        else
+                                                            ", and its "
+                                                                ++ String.fromInt stopping.working
+                                                                ++ (if stopping.working == 1 then
+                                                                        " working agent stops where it is."
+
+                                                                    else
+                                                                        " working agents stop where they are."
+                                                                   )
+                                                       )
+                                                    ++ " What they committed stays on the goal's branch."
+
+                                            HaltAgent _ ->
+                                                "The agent stops where it is; the rest of its goal goes on. What it committed stays on its branch."
+                                        )
+                                    ]
+                                ]
+                            , Html.node "cds-modal-footer"
+                                []
+                                [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (Pressing Leave) ] [ Html.text "Keep going" ]
+                                , Html.node "cds-modal-footer-button"
+                                    [ attribute "kind" "danger", id "halt-confirm", Html.Events.onClick (Halted halt) ]
+                                    [ Html.text
+                                        (case halt of
+                                            HaltGoal _ ->
+                                                "Stop goal"
+
+                                            HaltAgent _ ->
+                                                "Stop agent"
+                                        )
+                                    ]
+                                ]
+                            ]
+                        ]
+
                     Deleting row ->
                         [ Html.node "cds-modal"
                             [ id "thread-delete", class "modal", attribute "open" "", attribute "size" "sm", attribute "danger" "", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
@@ -5615,6 +6811,70 @@ view model =
                     Phones offer ->
                         [ Devices.view { close = Pressing Leave, pair = Pair, revoke = Revoke, test = TestPush, back = OpenPhones } offer model.devices ]
 
+                    Mapping ->
+                        [ let
+                            keyMap =
+                                let
+                                    commands =
+                                        case model.workspace of
+                                            Packed name ->
+                                                Maybe.withDefault [] (Maybe.map (\desktop -> List.filter (\command -> not (String.isEmpty command.keys)) (Chrome.offered (layoutName model) desktop).commands) (desktopOf name model))
+
+                                            Builtin ->
+                                                []
+
+                                    chip keys =
+                                        Html.span [ class "wb-keys" ] (List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ]) (String.words keys))
+
+                                    row ( title, keys ) =
+                                        Html.div [ class "wb-keymap-row" ] [ Html.span [ class "cds--type-body-compact-01 wb-keymap-title" ] [ Html.text title ], chip keys ]
+
+                                    group name rows =
+                                        if List.isEmpty rows then
+                                            Html.text ""
+
+                                        else
+                                            Html.section [ class "wb-keymap-group", attribute "data-keymap-group" name ]
+                                                (Html.h3 [ class "cds--type-label-01 wb-keymap-label" ] [ Html.text name ] :: List.map row rows)
+                                in
+                                Html.div [ class "wb-keymap-scrim", Html.Events.onClick (Pressing Leave) ]
+                                    [ Html.div
+                                        [ class "wb-keymap"
+                                        , id "keymap"
+                                        , attribute "role" "dialog"
+                                        , attribute "aria-label" "Keyboard map"
+                                        , Html.Events.stopPropagationOn "click" (Decode.succeed ( Focused, True ))
+                                        ]
+                                        [ Html.div [ class "wb-keymap-head" ]
+                                            [ Html.h2 [ class "cds--type-heading-compact-01" ] [ Html.text "Keyboard" ]
+                                            , Html.span [ class "cds--type-label-01 wb-keymap-hint" ] [ Html.text "Every key the layout offers, then the shell's own" ]
+                                            , Html.node "cds-icon-button" [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-keymap-close", Html.Events.onClick (Pressing Leave) ]
+                                                [ Widget.icon "close" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Close (Esc)" ] ]
+                                            ]
+                                        , Html.div [ class "wb-keymap-groups" ]
+                                            [ group "This layout" (List.map (\command -> ( command.title, command.keys )) commands)
+                                            , group "Everywhere"
+                                                [ ( "Search files, symbols and commands", "⌘K" )
+                                                , ( "Find a file", "⌘P" )
+                                                , ( "Run a command", "⇧⌘P" )
+                                                , ( "Give the agents a goal", "⌘I" )
+                                                , ( "Back to where you were", "Esc" )
+                                                , ( "Back, outside the editor", "⌘[" )
+                                                , ( "This map", "⌘/" )
+                                                ]
+                                            , group "In a diff"
+                                                [ ( "The type and its documentation", "Hover" )
+                                                , ( "Go to the definition", "⌘ Click" )
+                                                , ( "Peek the definition in place", "⌥ Click" )
+                                                , ( "Next and previous change", "F7 ⇧F7" )
+                                                ]
+                                            ]
+                                        ]
+                                    ]
+                          in
+                          keyMap
+                        ]
+
                     Bare ->
                         []
                )
@@ -5638,6 +6898,8 @@ view model =
                         _ ->
                             Nothing
                 , pages = List.map (\page -> { id = widgetIdToString page.id, title = page.title }) pages
+                , waits = FirstRun.onPhone model.draft model.firstRun
+                , start = Maybe.withDefault (Html.text "") (Maybe.map (\compositor -> compositor.prompt "One change, in a sentence") model.composing.compositor)
                 , drawn =
                     case model.mobile.screen of
                         Mobile.Widgets ->
@@ -5698,11 +6960,14 @@ view model =
                     , rulePull = \pull ruling -> Then Mobile.Inbox (RulePull pull ruling)
                     , drafted = Drafted
                     , submitted =
-                        case model.composer.mode of
-                            GoalMode ->
+                        case ( FirstRun.blocked model.firstRun, model.composer.mode ) of
+                            ( Just _, _ ) ->
+                                Submitted
+
+                            ( Nothing, GoalMode ) ->
                                 Then Mobile.Goals Submitted
 
-                            AskMode ->
+                            ( Nothing, AskMode ) ->
                                 Then Mobile.Threads Submitted
                     , composed = Composed
                     , sought = Sought
@@ -6256,3 +7521,131 @@ drawn drawing scope hosted =
 
                 _ ->
                     Notification { kind = Widget.Error, title = "The widget stopped", subtitle = failureText failure }
+
+
+raiseModal : { goal : Protocol.GoalId, spent : Int, budget : Int, raise : Raise } -> List (Html Msg)
+raiseModal raising =
+    let
+        choice raise =
+            case raise of
+                HalfAgain ->
+                    "half"
+
+                Twice ->
+                    "twice"
+
+                Typed _ ->
+                    "typed"
+
+        option raise label =
+            Html.node "cds-radio-button"
+                [ attribute "value" (choice raise)
+                , attribute "label-text" label
+                , property "checked" (Encode.bool (choice raise == choice raising.raise))
+                ]
+                []
+
+        offered raise label =
+            Maybe.map (\tokens -> option raise (label ++ " · " ++ tokensShort tokens ++ " tokens")) (raisedTo raising raise)
+
+        typed =
+            case raising.raise of
+                Typed text ->
+                    text
+
+                _ ->
+                    ""
+
+        target =
+            raisedTo raising raising.raise
+    in
+    [ Html.node "cds-modal"
+        [ id "goal-raise", class "modal", attribute "open" "", attribute "size" "sm", Html.Events.preventDefaultOn "cds-modal-beingclosed" (Decode.succeed ( Pressing Leave, True )) ]
+        [ Html.node "cds-modal-header"
+            []
+            [ Html.node "cds-modal-close-button" [] []
+            , Html.node "cds-modal-label" [] [ Html.text ("Goal " ++ Protocol.goalIdToString raising.goal) ]
+            , Html.node "cds-modal-heading" [] [ Html.text "Raise the budget and continue" ]
+            ]
+        , Html.node "cds-modal-body"
+            []
+            [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                [ Html.p [ class "cds--type-body-01" ]
+                    [ Html.text
+                        ("It spent "
+                            ++ tokensShort raising.spent
+                            ++ " of its "
+                            ++ tokensShort raising.budget
+                            ++ " tokens. The agents the budget stopped go on where they stopped, with their work and their conversation. The new budget is for this goal only; .teaide/agents.json stays as it is."
+                        )
+                    ]
+                , Html.node "cds-radio-button-group"
+                    [ attribute "legend-text" "New budget"
+                    , attribute "name" "goal-raise"
+                    , attribute "orientation" "vertical"
+                    , attribute "value" (choice raising.raise)
+                    , Html.Events.on "cds-radio-button-group-changed"
+                        (Decode.at [ "detail", "value" ] Decode.string
+                            |> Decode.map
+                                (\value ->
+                                    Raised
+                                        (case value of
+                                            "half" ->
+                                                HalfAgain
+
+                                            "twice" ->
+                                                Twice
+
+                                            _ ->
+                                                Typed typed
+                                        )
+                                )
+                        )
+                    ]
+                    (List.filterMap identity
+                        [ offered HalfAgain "+50%"
+                        , offered Twice "×2"
+                        , Just (option (Typed typed) "Another amount")
+                        ]
+                    )
+                , case raising.raise of
+                    Typed text ->
+                        Html.node "cds-text-input"
+                            ([ id "goal-raise-tokens"
+                             , attribute "label" "Tokens"
+                             , attribute "placeholder" ("More than " ++ tokensShort raising.spent ++ ", such as " ++ tokensShort (raising.budget * 3) ++ " or 1.5M")
+                             , attribute "size" "md"
+                             , property "value" (Encode.string text)
+                             , Html.Events.on "input" (Decode.map (Raised << Typed) (Decode.at [ "target", "value" ] Decode.string))
+                             ]
+                                ++ (case ( String.isEmpty (String.trim text), target ) of
+                                        ( False, Nothing ) ->
+                                            [ attribute "invalid" "", attribute "invalid-text" ("Give more than the " ++ tokensShort raising.spent ++ " tokens it spent, such as " ++ tokensShort (raising.budget * 2) ++ ".") ]
+
+                                        _ ->
+                                            []
+                                   )
+                            )
+                            []
+
+                    _ ->
+                        Html.text ""
+                ]
+            ]
+        , Html.node "cds-modal-footer"
+            []
+            [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick (Pressing Leave) ] [ Html.text "Cancel" ]
+            , Html.node "cds-modal-footer-button"
+                ([ attribute "kind" "primary", id "goal-raise-confirm", Html.Events.onClick RaiseConfirmed ]
+                    ++ (case target of
+                            Just _ ->
+                                []
+
+                            Nothing ->
+                                [ attribute "disabled" "" ]
+                       )
+                )
+                [ Html.text (Maybe.withDefault "Continue" (Maybe.map (\tokens -> "Continue with " ++ tokensShort tokens) target)) ]
+            ]
+        ]
+    ]

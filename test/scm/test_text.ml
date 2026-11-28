@@ -5,6 +5,7 @@ type arrival =
   | Typed of int * string  (** An editor's buffer at this stamp. *)
   | Read of string  (** The file on disk. *)
   | Let_go of int  (** The editor let go at this stamp. *)
+  | Reviewed of string  (** A change under review asked about once. *)
 
 let check name ok =
   if not ok then incr failures;
@@ -81,7 +82,8 @@ let () =
         match arrival with
         | Typed (stamp, text) -> checked state (Lsp_document.step held (Stamped stamp) text)
         | Read text -> checked state (Lsp_document.step held Unstamped text)
-        | Let_go stamp -> ( match Lsp_document.release held stamp with Closed -> (None, ok) | Untouched -> state))
+        | Let_go stamp -> ( match Lsp_document.release held stamp with Closed -> (None, ok) | Untouched -> state)
+        | Reviewed text -> checked state (Lsp_document.step held Reviewing text))
       (None, true) arrivals
   in
   let newest arrivals =
@@ -90,14 +92,17 @@ let () =
          (fun newest arrival ->
            match arrival with
            | Typed (stamp, text) when Option.fold ~none:true ~some:(fun (best, _) -> stamp > best) newest -> Some (stamp, text)
-           | Typed _ | Read _ | Let_go _ -> newest)
+           | Typed _ | Read _ | Let_go _ | Reviewed _ -> newest)
          None arrivals)
   in
   let printed arrivals =
     String.concat ", "
       (List.map
          (function
-           | Typed (stamp, text) -> Printf.sprintf "%d %S" stamp text | Read text -> Printf.sprintf "disk %S" text | Let_go stamp -> Printf.sprintf "let go at %d" stamp)
+           | Typed (stamp, text) -> Printf.sprintf "%d %S" stamp text
+           | Read text -> Printf.sprintf "disk %S" text
+           | Let_go stamp -> Printf.sprintf "let go at %d" stamp
+           | Reviewed text -> Printf.sprintf "review %S" text)
          arrivals)
   in
   Pbt.run
@@ -187,6 +192,54 @@ let () =
           |> map (fun (earlier, later) -> earlier @ later))
         (fun arrivals ->
           let held, ok = arrived arrivals in
-          let reopened = List.filter (function Typed (stamp, _) -> List.exists (function Let_go gone -> stamp > gone | Typed _ | Read _ -> false) arrivals | Read _ | Let_go _ -> false) arrivals in
+          let reopened =
+            List.filter
+              (function
+                | Typed (stamp, _) -> List.exists (function Let_go gone -> stamp > gone | Typed _ | Read _ | Reviewed _ -> false) arrivals
+                | Read _ | Let_go _ | Reviewed _ -> false)
+              arrivals
+          in
           ok && Option.map (fun (held : Lsp_document.t) -> held.text.text) held = newest reopened);
+      Test.make ~name:"a change under review answers its own call and leaves the document to its editor, whose next text at its stamp brings the server back"
+        ~count ~print:printed
+        Gen.(
+          pair (list_size (int_range 1 6) Pbt.utf8) (list_size (int_range 1 3) Pbt.utf8)
+          |> map (fun (typed, reviewed) -> List.mapi (fun index text -> Typed (index + 1, text)) typed @ List.map (fun text -> Reviewed text) reviewed))
+        (fun arrivals ->
+          let typed = List.filter_map (function Typed (stamp, text) -> Some (stamp, text) | Read _ | Let_go _ | Reviewed _ -> None) arrivals in
+          let stamp, text = List.nth typed (List.length typed - 1) in
+          let answered, ok =
+            List.fold_left
+              (fun (held, ok) arrival ->
+                match arrival with
+                | Reviewed reviewed ->
+                    let after = Lsp_document.held (Lsp_document.step held Reviewing reviewed) in
+                    (Some after, ok && after.text.text = reviewed && after.holder = Lsp_document.Editor stamp)
+                | Typed (stamp, text) -> (Some (Lsp_document.held (Lsp_document.step held (Stamped stamp) text)), ok)
+                | Read _ | Let_go _ -> (held, ok))
+              (None, true) arrivals
+          in
+          let back = Lsp_document.held (Lsp_document.step answered (Stamped stamp) text) in
+          (ok && back.text.text = text) || Test.fail_reportf "after the review the server holds %S" back.text.text);
+      Test.make ~name:"a change under review answers its own call and leaves the document to its editor, whose next text at its stamp brings the server back"
+        ~count ~print:printed
+        Gen.(
+          pair (list_size (int_range 1 6) Pbt.utf8) (list_size (int_range 1 3) Pbt.utf8)
+          |> map (fun (typed, reviewed) -> List.mapi (fun index text -> Typed (index + 1, text)) typed @ List.map (fun text -> Reviewed text) reviewed))
+        (fun arrivals ->
+          let typed = List.filter_map (function Typed (stamp, text) -> Some (stamp, text) | Read _ | Let_go _ | Reviewed _ -> None) arrivals in
+          let stamp, text = List.nth typed (List.length typed - 1) in
+          let answered, ok =
+            List.fold_left
+              (fun (held, ok) arrival ->
+                match arrival with
+                | Reviewed reviewed ->
+                    let after = Lsp_document.held (Lsp_document.step held Reviewing reviewed) in
+                    (Some after, ok && after.text.text = reviewed && after.holder = Lsp_document.Editor stamp)
+                | Typed (stamp, text) -> (Some (Lsp_document.held (Lsp_document.step held (Stamped stamp) text)), ok)
+                | Read _ | Let_go _ -> (held, ok))
+              (None, true) arrivals
+          in
+          let back = Lsp_document.held (Lsp_document.step answered (Stamped stamp) text) in
+          (ok && back.text.text = text) || Test.fail_reportf "after the review the server holds %S" back.text.text);
     ]

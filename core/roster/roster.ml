@@ -665,6 +665,22 @@ let host log ~session ~project ~skills agents converse ~owner hub =
               Lwt.return
                 (Result.fold ~ok:(fun () -> Ok (`Assoc [ ("goal", `String goal) ])) ~error:(fun refused -> Error (problem refused))
                    (Agents.stop_goal agents (Goal_id goal)))));
+      tool "continue" "Goes on with a goal its token budget stopped, under a larger budget for that goal alone: each agent the budget stopped resumes in its own worktree from its journal, and parts never begun start."
+        Integration.Client.Changes
+        [ goal_id; ("budget", Whole, "The goal's new token budget, above the tokens it spent.") ]
+        [ "goal"; "budget" ]
+        (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              match number "budget" arguments with
+              | None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "budget") ])
+              | Some budget ->
+                  Lwt.return
+                    (Result.fold
+                       ~ok:(fun () -> Ok (`Assoc [ ("goal", `String goal); ("budget", `Int budget) ]))
+                       ~error:(fun refused -> Error (problem refused))
+                       (Agents.continue_goal agents
+                          ~by:(match owner with Person { name; _ } -> name | Assistant { model } -> model)
+                          (Goal_id goal) ~budget))));
       tool "stop_agent" "Stops one running agent." Integration.Client.Changes [ ("agent", Text, "An agent id, such as a3.") ] [ "agent" ]
         (fun arguments ->
           needed "agent" arguments (fun agent ->
