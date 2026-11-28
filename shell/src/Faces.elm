@@ -143,7 +143,7 @@ face context key size =
                                     [ [ heading "No problems" ] ]
 
                                 ( errors, warnings ) ->
-                                    [ [ figure (String.fromInt errors) "errors", note (plural warnings "warning" "warnings") ] ]
+                                    [ [ figureRow [ figure (String.fromInt errors) "errors" ], note (plural warnings "warning" "warnings") ] ]
                             )
                     , live = []
                     }
@@ -246,7 +246,7 @@ face context key size =
                             [ [ heading "No agents yet", note "Give a goal" ] ]
 
                         _ ->
-                            [ figure (String.fromInt (List.length working)) "at work", note (plural (List.length waiting) "needs you" "need you") ]
+                            [ figureRow [ figure (String.fromInt (List.length working)) "at work" ], note (plural (List.length waiting) "needs you" "need you") ]
                                 :: List.map (\goal -> [ heading goal.text, note (goalState goal) ]) (List.take 3 goals)
                     )
             , live = []
@@ -325,7 +325,7 @@ face context key size =
                             [ [ heading "No threads yet", note "Ask the agents" ] ]
 
                         _ ->
-                            [ figure (String.fromInt (List.length context.threads)) "threads", note (String.fromInt (List.length fresh) ++ " with news") ]
+                            [ figureRow [ figure (String.fromInt (List.length context.threads)) "threads" ], note (String.fromInt (List.length fresh) ++ " with news") ]
                                 :: List.map (\row -> [ heading row.title, note (plural row.turns "turn" "turns") ]) (List.take 3 (fresh ++ List.filter (\row -> unread context.seen row == 0) context.threads))
                     )
             , live = []
@@ -393,7 +393,7 @@ face context key size =
                         agentsFace "Agents board" "chart--network"
 
                     "tab:doc:gallery" ->
-                        { title = "Widget gallery", icon = "dashboard", tone = Start.Teal, inner = inner "dashboard" Nothing [ [ figure (String.fromInt (Dict.size context.board.hosted)) "widgets" ] ], live = [] }
+                        { title = "Widget gallery", icon = "dashboard", tone = Start.Teal, inner = inner "dashboard" Nothing [ [ figureRow [ figure (String.fromInt (Dict.size context.board.hosted)) "widgets" ] ] ], live = [] }
 
                     "tab:doc:projects" ->
                         { title = "Projects", icon = "folder", tone = Start.Gray, inner = inner "folder" Nothing [], live = [] }
@@ -573,6 +573,42 @@ figure value label =
     Html.div [ class "st-figure" ] [ Html.span [ class "st-figure-value cds--type-productive-heading-04" ] [ Html.text value ], Html.span [ class "st-figure-label cds--type-label-01" ] [ Html.text label ] ]
 
 
+figureRow : List (Html msg) -> Html msg
+figureRow figures =
+    Html.div [ class "st-figures" ] figures
+
+
+faced : Widget.Widget msg -> List (Html msg)
+faced frame =
+    let
+        flushed stats done =
+            case stats of
+                [] ->
+                    done
+
+                _ ->
+                    figureRow (List.map Widget.view (List.reverse stats)) :: done
+
+        step item ( stats, done ) =
+            case Widget.peek item of
+                Widget.Stat _ ->
+                    ( item :: stats, done )
+
+                _ ->
+                    ( [], Widget.view item :: flushed stats done )
+    in
+    case Widget.peek frame of
+        Widget.Stack Widget.Column items ->
+            let
+                ( last, built ) =
+                    List.foldl step ( [], [] ) items
+            in
+            List.reverse (flushed last built)
+
+        _ ->
+            [ Widget.view frame ]
+
+
 inner : String -> Maybe Int -> List (List (Html msg)) -> Html msg
 inner icon badge frames =
     let
@@ -738,7 +774,7 @@ treeInner hooks icon name size tree =
 
                     else
                         Maybe.withDefault [] (Maybe.map (\title -> [ heading title ]) found.title)
-                            ++ List.map (\( value, label ) -> figure value label) figures
+                            ++ [ figureRow (List.map (\( value, label ) -> figure value label) figures) ]
 
                 rowFrames =
                     List.filter (not << List.isEmpty) (List.map (\at -> List.map (\row -> Html.p [ class "st-line st-note cds--type-label-01" ] [ Html.text row ]) (List.take perFrame (List.drop (perFrame * at) rows))) [ 0, 1, 2 ])
@@ -753,7 +789,7 @@ treeInner hooks icon name size tree =
             in
             case fitting of
                 ( _, frames ) :: _ ->
-                    inner icon declared.badge (List.map (\frame -> [ Widget.view frame ]) frames)
+                    inner icon declared.badge (List.map faced frames)
 
                 [] ->
                     summary declared.badge

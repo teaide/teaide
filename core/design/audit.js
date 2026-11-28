@@ -228,11 +228,11 @@
     for (let at = line.node.assignedSlot ?? line.owner; at && !cut; at = parentOf(at)) {
       if (at.nodeType !== 1) continue;
       const style = getComputedStyle(at);
-      const clamped = style.webkitLineClamp !== "none" || style.display === "-webkit-box";
+      const clamped = style.webkitLineClamp !== "none" || style.display === "-webkit-box" || (style.flexWrap === "wrap" && style.maxHeight !== "none");
       if (!/hidden|clip/.test(style.overflowY) || (style.textOverflow === "ellipsis" && !clamped)) continue;
       const box = at.getBoundingClientRect();
       if (box.width <= 2 || box.height <= 2) break;
-      const past = ({ rect, lead }) => rect.top < box.top - lead || rect.bottom > box.bottom + lead;
+      const past = ({ rect, lead }) => rect.right > box.left + 1 && rect.left < box.right - 1 && (rect.top < box.top - lead || rect.bottom > box.bottom + lead);
       const hidden = ({ rect, lead }) => rect.bottom <= box.top + lead || rect.top >= box.bottom - lead;
       if (shown.some((one) => past(one) && !(clamped && hidden(one)))) cut = at;
       if (clamped) shown = shown.filter((one) => !hidden(one));

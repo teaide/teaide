@@ -1,8 +1,9 @@
 // The geometry of one pane, measured in the page (geometry.mjs passes it to page.evaluate): the invariants of
 // docs/design/DESIGN.md §4 "Insets" on the text, icons and boxes a person sees.
 //   inset    no text closer than the pane's inset to its frame's left or right edge (a frame is the pane, a card in
-//            it, a pane of its grid or split), and the first line at least 8 px under the frame's top; a band (a
-//            row's background, an accordion's hairline) that reaches one side edge reaches the other.
+//            it, a pane of its grid or split, a column of a built-in screen's grid), and the first line at least 8 px
+//            under the frame's top (a column flows on from what is above it); a band (a row's background, an
+//            accordion's hairline) that reaches one side edge reaches the other.
 //   edge     the blocks of one column of a page share one left edge within 1 px: the title, its text, rows,
 //            accordions, tables, notifications, fields and buttons; and a table's header and the cells under it. A
 //            band that hangs one inset past the column, its glyph and text on the edge (a row, a ghost button), may be
@@ -13,8 +14,8 @@
 //            as code may break), and no cut label without its whole text as a title.
 //   rhythm   the gap between a title and what follows it is a step of the spacing scale.
 //   clipped  no line of text cut by an ancestor that hides its overflow (an ellipsis is not a cut, nor a line a clamp
-//            hides whole, nor a glyph box past a tight line height; a line peeking out under a clamp is), or lying
-//            under a sticky or fixed bar it does not belong to.
+//            or a capped wrapping row hides whole, a line out of sight to the side, a glyph box past a tight line
+//            height; a line peeking out under a clamp is), or lying under a sticky or fixed bar it does not belong to.
 //   gaps     siblings stacked in one column are a step of the spacing scale apart, and what they show at most its
 //            largest step (48 px, and 4 px for the half-leading of line boxes) apart, unless a spacer stands between them
 //            or the last one is pinned to the column's foot.
@@ -24,10 +25,10 @@
 export const probe = ({ pane: selector, inset, top }) => {
   const scale = [0, 2, 4, 8, 12, 16, 24, 32, 40, 48];
   const internals =
-    "x-editor, x-terminal, x-diff, .cm-editor, .xterm, .w-patch, svg, x-chart, .cds--chart-holder, iframe, x-canvas, canvas, cds-modal, cds-tooltip-content, cds-popover-content, cds-toggletip-content, cds-overflow-menu-body, cds-menu, [role=tooltip], .w-preview-frame";
+    "x-editor, x-terminal, x-diff, .cm-editor, .xterm, .w-patch, svg, x-chart, .cds--chart-holder, iframe, x-canvas, canvas, cds-modal, cds-tooltip-content, cds-popover-content, .cds--popover-content, cds-toggletip-content, cds-overflow-menu-body, cds-menu, [role=tooltip], .w-preview-frame";
   const controls =
     "input:not([type=hidden]), textarea, select, img, video, button, .cds--btn, cds-button, cds-icon-button, cds-content-switcher, cds-dropdown, cds-select, cds-search, cds-text-input, cds-textarea, cds-number-input, cds-combo-box, cds-multi-select, cds-date-picker, cds-overflow-menu, cds-code-snippet, cds-table-toolbar, cds-checkbox, cds-radio-button, cds-toggle, cds-slider, cds-progress-bar, cds-inline-notification, cds-actionable-notification, cds-file-uploader";
-  const frames = ".cds--tile, .w-split-pane, .w-cds-tabs > .w-panel, .wb-document-page .w-grid > .cds--css-grid-column";
+  const frames = ".cds--tile, .w-split-pane, .w-cds-tabs > .w-panel, .wb-document-page .w-grid > .cds--css-grid-column, .place .w-grid:not(.w-grid-even) > .cds--css-grid-column";
   const parentOf = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host ?? null;
   const describe = (element) => {
     const parts = [];
@@ -152,7 +153,8 @@ export const probe = ({ pane: selector, inset, top }) => {
           found.inset.push(`"${words(text.node.textContent)}" in ${describe(text.owner)} is ${px(left)} px from the ${frame === pane ? "pane" : describe(frame)}'s left edge and ${px(right)} px from its right (the inset is ${inset} px)`);
         }
         const first = firstLines.get(frame);
-        if (!first || rect.top < first.rect.top) firstLines.set(frame, { rect, text });
+        const flowing = frame.matches(".place .w-grid > .cds--css-grid-column");
+        if (!flowing && (!first || rect.top < first.rect.top)) firstLines.set(frame, { rect, text });
       }
     }
     for (const [frame, { rect, text }] of firstLines) {
@@ -378,12 +380,12 @@ export const probe = ({ pane: selector, inset, top }) => {
       for (let at = text.drawn; at && !cut && !veiled; at = parentOf(at)) {
         if (at.nodeType !== 1) continue;
         const style = getComputedStyle(at);
-        const clamped = style.webkitLineClamp !== "none" || style.display === "-webkit-box";
+        const clamped = style.webkitLineClamp !== "none" || style.display === "-webkit-box" || (style.flexWrap === "wrap" && style.maxHeight !== "none");
         if (!/hidden|clip/.test(style.overflowY) || (style.textOverflow === "ellipsis" && !clamped)) continue;
         const box = at.getBoundingClientRect();
         veiled = box.width <= 2 || box.height <= 2;
         if (veiled) break;
-        const past = ({ rect, lead }) => rect.top < box.top - lead || rect.bottom > box.bottom + lead;
+        const past = ({ rect, lead }) => rect.right > box.left + 1 && rect.left < box.right - 1 && (rect.top < box.top - lead || rect.bottom > box.bottom + lead);
         const hidden = ({ rect, lead }) => rect.bottom <= box.top + lead || rect.top >= box.bottom - lead;
         const line = shown.find((one) => past(one) && !(clamped && hidden(one)));
         if (line) cut = { by: at, line: line.rect };

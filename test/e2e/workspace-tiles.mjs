@@ -11,6 +11,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
+import { probe } from "./geometry-probe.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync, rmdirSync, symlinkSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -385,6 +386,32 @@ check("every tile pinned before the random operations is still pinned once", awa
   const now = keysOf(await groups());
   return now.length === new Set(now).size;
 })());
+// every face shows whole lines at the sizes the random operations left, frame by frame, in g100 and in g10: no line,
+// row of figures or widget block cut by the face (geometry-probe.mjs, "clipped")
+const facesCut = async (view) => {
+  const cut = [];
+  for (const frame of [1, 2, 3, 4]) {
+    await view.evaluate((frame) => {
+      const style = document.getElementById("one-frame") ?? document.head.appendChild(Object.assign(document.createElement("style"), { id: "one-frame" }));
+      style.textContent = `.st-face > .st-frame { animation: none !important; transform: none !important; opacity: 1 !important; } .st-face > .st-frame:not(:nth-child(${frame})) { display: none !important; }`;
+    }, frame);
+    await view.waitForTimeout(100);
+    const found = await view.evaluate(probe, { pane: ".st-groups .st-tile .st-face:not(.st-flips-0)", inset: 0, top: -Infinity });
+    cut.push(...found.clipped.map((line) => `frame ${frame}: ${line}`));
+  }
+  await view.evaluate(() => document.getElementById("one-frame")?.remove());
+  return cut;
+};
+const cutDark = await facesCut(page);
+check("every face shows whole lines, frame by frame (g100)", cutDark.length === 0, cutDark.slice(0, 4).join(" | "));
+const light = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+light.on("pageerror", (e) => errors.push(`g10: ${e}`));
+await light.goto(`${tiles}&theme=g10`);
+await light.waitForFunction(() => document.querySelectorAll(".st-groups .st-tile .st-face:not(.st-flips-0)").length >= 4, null, { timeout: 60000 }).catch(() => null);
+await light.waitForTimeout(3000);
+const cutLight = await facesCut(light);
+check("every face shows whole lines, frame by frame (g10)", cutLight.length === 0, cutLight.slice(0, 4).join(" | "));
+await light.close();
 await shoot("after-random-1440");
 await page.locator("#layout-menu").click();
 await page.locator('#layout-menu cds-menu-item[data-layout-action="reset"]').click();

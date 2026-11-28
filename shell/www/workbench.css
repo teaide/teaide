@@ -117,6 +117,12 @@
    the place and a table, a list or a widget's tabs run to its edges like in a pane */
 .place .w-page-body > .cds--css-grid-column { margin-inline-end: 0; }
 .place .w-page-body > .cds--css-grid-column > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
+/* A grid of columns that are not all cards runs to the edges like a table; each column takes the flow as its padding
+   and keeps Carbon's 16 px gutter after it, so its title, text, lists and tables share the place's edge. The grid, not
+   its frame, runs out, so the frame's width still picks the grid's breakpoint */
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) { margin-inline: calc(-1 * var(--wb-flow)) calc(-1 * var(--wb-flow) - var(--cds-grid-mode-end)); }
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column { --wb-gutter: var(--wb-flow); padding-inline: var(--wb-flow); }
+.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* In a narrow dock, labels shrink before a content switcher runs out of the pane: each cuts with an ellipsis, its whole
    text a title */
 @container wb-view (max-width: 30rem) {
@@ -135,6 +141,8 @@
 /* A card inside a card (a tile in a widget drawn as a card) is a group, not a second frame: its padding shrinks to
    8 px above and below, so stacked groups stay a step of the scale apart instead of opening holes */
 .wb :is(.cds--tile, cds-tile) :is(.cds--tile, cds-tile) { padding-block: var(--cds-spacing-03); }
+/* On a built-in screen and the phone, a widget drawn as a card inside its host card spans the host, as in the workbench */
+.place .hosted :is(.w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); }
 /* A document that opens on a grid of panes keeps the grid flush under its bar */
 .wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical > .w-grid-frame:first-child { margin-block-start: calc(-1 * var(--cds-spacing-03)); }
 /* Steps in a table's place keep to the column: the first glyph on its edge */

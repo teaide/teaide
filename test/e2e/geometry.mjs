@@ -390,21 +390,24 @@ if (mode === "tiles") {
   };
   const open = async (key) => {
     await page.locator(`.st-groups .st-tile[data-tile="${key}"]`).click();
-    await settled((key) => document.querySelector(".wb.st")?.dataset.showing === key, key, 10000);
+    await settled(() => !["start", undefined].includes(document.querySelector(".wb.st")?.dataset.showing), null, 10000);
     await frames();
+    return page.evaluate(() => document.querySelector(".wb.st")?.dataset.showing ?? "");
   };
   await settled(() => document.querySelectorAll(".st-groups .st-tile").length >= 8, null, 60000);
   await page.waitForTimeout(3000);
   const tiles = await page.evaluate(() => [...document.querySelectorAll(".st-groups .st-tile")].map((tile) => tile.dataset.tile));
-  if (wanted("faces")) for (const key of tiles) await measure("live tile", key, `.st-groups .st-tile[data-tile="${key}"] .st-face:not(.st-flips-0)`, { inset: 0, top: -Infinity, absent: "skips" });
+  if (wanted("faces")) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const key of tiles) await measure("live tile", key, `.st-groups .st-tile[data-tile="${key}"] .st-face:not(.st-flips-0)`, { inset: 0, top: -Infinity, absent: "skips" });
+    await page.emulateMedia({ reducedMotion: null });
+  }
   if (wanted("apps"))
     for (const key of tiles.filter((key) => key.startsWith("view:") && !/terminal/.test(key))) {
-      const view = key.replace(/^view:/, "");
-      const surface = `.wb-layer :is([data-surface="${key}"], [data-surface="canvas"][data-view="${view}"])`;
-      await open(key);
+      const surface = `.wb-layer [data-surface="${await open(key)}"]`;
       await page.waitForTimeout(800);
       await loaded(surface);
-      await measure("app", view, surface);
+      await measure("app", key.replace(/^view:/, ""), surface);
       await home();
     }
   if (wanted("widgets"))
