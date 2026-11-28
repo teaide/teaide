@@ -1,4 +1,4 @@
-// The geometry of one pane, measured in the page (geometry.mjs passes it to page.evaluate): the four invariants of
+// The geometry of one pane, measured in the page (geometry.mjs passes it to page.evaluate): the invariants of
 // docs/design/DESIGN.md §4 "Insets" on the text, icons and boxes a person sees.
 //   inset    no text closer than the pane's inset to its frame's left or right edge (a frame is the pane, a card in
 //            it, a pane of its grid or split), and the first line at least 8 px under the frame's top; a band (a
@@ -11,7 +11,13 @@
 //   words    no word broken across lines in a heading, a table header, a tab label or a button, and no cut label
 //            without its whole text as a title.
 //   rhythm   the gap between a title and what follows it is a step of the spacing scale.
-// Each finding names the element and its offsets in CSS pixels from its frame.
+//   clipped  no line of text cut by an ancestor that hides its overflow (an ellipsis or a line clamp is not a cut), or
+//            lying under a sticky or fixed bar it does not belong to.
+//   gaps     siblings stacked in one column are a step of the spacing scale apart and at most its largest step (48 px),
+//            unless a spacer stands between them or the last one is pinned to the column's foot.
+//   fields   an icon that decorates a field (a search's magnifier) lies inside the field's box, and the field inside
+//            its column.
+// Each finding names the element and its offsets in CSS pixels from its frame; its box is in marks, for an overlay.
 export const probe = ({ pane: selector, inset, top }) => {
   const scale = [0, 2, 4, 8, 12, 16, 24, 32, 40, 48];
   const internals =
@@ -31,7 +37,10 @@ export const probe = ({ pane: selector, inset, top }) => {
   };
   const words = (text) => text.replace(/\s+/g, " ").trim().slice(0, 40);
   const panes = [...document.querySelectorAll(selector)].filter((pane) => pane.checkVisibility() && pane.getBoundingClientRect().width > 40);
-  const found = { inset: [], edge: [], words: [], rhythm: [], panes: panes.length, texts: 0 };
+  const found = { inset: [], edge: [], words: [], rhythm: [], clipped: [], gaps: [], fields: [], marks: [], panes: panes.length, texts: 0 };
+  const mark = (kind, box) => {
+    if (found.marks.length < 60) found.marks.push({ kind, x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) });
+  };
   for (const pane of panes) {
     const paneBox = pane.getBoundingClientRect();
     const within = (element, stop) => {
@@ -135,8 +144,10 @@ export const probe = ({ pane: selector, inset, top }) => {
         if (rect.left < clip.left - 1 || rect.right > clip.right + 1) continue;
         const left = rect.left - edges.left;
         const right = edges.right - rect.right;
-        if (left < inset - 0.5 || right < inset - 0.5)
+        if (left < inset - 0.5 || right < inset - 0.5) {
+          mark("inset", rect);
           found.inset.push(`"${words(text.node.textContent)}" in ${describe(text.owner)} is ${px(left)} px from the ${frame === pane ? "pane" : describe(frame)}'s left edge and ${px(right)} px from its right (the inset is ${inset} px)`);
+        }
         const first = firstLines.get(frame);
         if (!first || rect.top < first.rect.top) firstLines.set(frame, { rect, text });
       }
@@ -149,8 +160,10 @@ export const probe = ({ pane: selector, inset, top }) => {
         const band = element.getBoundingClientRect();
         return band.top <= edges.top + 1 && band.left <= edges.left + 1 && band.right >= edges.right - 1;
       });
-      if (gap < top - 0.5 && gap > -rect.height && !banded)
+      if (gap < top - 0.5 && gap > -rect.height && !banded) {
+        mark("inset", rect);
         found.inset.push(`the first line, "${words(text.node.textContent)}" in ${describe(text.owner)}, is ${px(gap)} px under the top of the ${frame === pane ? "pane" : describe(frame)} (at least ${top} px)`);
+      }
     }
     for (const { element, painted, lined } of boxes) {
       if (!(painted || lined)) continue;
@@ -160,8 +173,10 @@ export const probe = ({ pane: selector, inset, top }) => {
       if (own.width < edges.width * 0.6 || own.height > 200 || inside(element, "cds-table, table, .cds--structured-list, .w-table")) continue;
       const atLeft = own.left <= edges.left + 1;
       const atRight = own.right >= edges.right - 1;
-      if (atLeft !== atRight && own.width < edges.width - 1)
+      if (atLeft !== atRight && own.width < edges.width - 1) {
+        mark("inset", own);
         found.inset.push(`${describe(element)} runs from ${px(own.left - edges.left)} px to ${px(edges.right - own.right)} px short of the ${frame === pane ? "pane" : describe(frame)}'s right edge: a band reaches both edges or neither`);
+      }
     }
 
     // edge: the blocks of each column of the page, nested columns flattened
@@ -222,11 +237,13 @@ export const probe = ({ pane: selector, inset, top }) => {
       const most = Math.max(...counts.values());
       const edge = [...counts.entries()].filter(([, count]) => count === most).map(([left]) => left).sort((a, b) => Math.abs(a - inset) - Math.abs(b - inset))[0];
       const reference = blocks.find(({ left }) => Math.round(left) === edge);
-      for (const { block, left } of blocks)
-        if (Math.abs(left - reference.left) > 1)
-          found.edge.push(
-            `${describe(block)} "${words(block.innerText ?? "")}" starts ${px(left)} px from the ${frame === pane ? "pane" : describe(frame)}'s edge, the column's edge, ${describe(reference.block)} "${words(reference.block.innerText ?? "")}" at ${px(reference.left)} px`,
-          );
+      for (const { block, left } of blocks) {
+        if (Math.abs(left - reference.left) <= 1) continue;
+        mark("edge", block.getBoundingClientRect());
+        found.edge.push(
+          `${describe(block)} "${words(block.innerText ?? "")}" starts ${px(left)} px from the ${frame === pane ? "pane" : describe(frame)}'s edge, the column's edge, ${describe(reference.block)} "${words(reference.block.innerText ?? "")}" at ${px(reference.left)} px`,
+        );
+      }
     }
     // edge, within a table: a column's header and its cells start on one edge
     const tables = everything.filter((element) => element.matches("cds-table, .cds--structured-list, table") && shown(element) && !inside(element, internals));
@@ -246,8 +263,10 @@ export const probe = ({ pane: selector, inset, top }) => {
         if (start === null) return;
         const lefts = body.map((row) => (shown(row[column]) ? leftOf(row[column], frame) : null)).filter((left) => left !== null);
         const worst = lefts.reduce((far, left) => (Math.abs(left - start) > Math.abs(far - start) ? left : far), start);
-        if (Math.abs(worst - start) > 1)
+        if (Math.abs(worst - start) > 1) {
+          mark("edge", head.getBoundingClientRect());
           found.edge.push(`${describe(table)} column "${words(head.textContent)}": its header starts ${px(start)} px from the ${frame === pane ? "pane" : describe(frame)}'s edge, a cell under it at ${px(worst)} px`);
+        }
       });
     }
 
@@ -263,7 +282,10 @@ export const probe = ({ pane: selector, inset, top }) => {
         range.setStart(text.node, match.index);
         range.setEnd(text.node, match.index + match[0].length);
         const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0.5).map((rect) => Math.round(rect.top / 3)));
-        if (tops.size > 1) found.words.push(`"${match[0]}" breaks across lines in ${describe(label)} "${words(label.textContent)}" (${px(label.getBoundingClientRect().width)} px wide)`);
+        if (tops.size > 1) {
+          mark("words", label.getBoundingClientRect());
+          found.words.push(`"${match[0]}" breaks across lines in ${describe(label)} "${words(label.textContent)}" (${px(label.getBoundingClientRect().width)} px wide)`);
+        }
       }
       if (checked.has(label)) continue;
       checked.add(label);
@@ -273,7 +295,10 @@ export const probe = ({ pane: selector, inset, top }) => {
           const whole = words(at.textContent);
           let titled = false;
           for (let up = at; up && !titled; up = parentOf(up)) titled = (up.getAttribute?.("title") ?? "").includes(whole.slice(0, 20)) || (up.getAttribute?.("aria-label") ?? "").includes(whole.slice(0, 20));
-          if (!titled) found.words.push(`${describe(at)} cuts "${whole}" with an ellipsis and no title`);
+          if (!titled) {
+            mark("words", at.getBoundingClientRect());
+            found.words.push(`${describe(at)} cuts "${whole}" with an ellipsis and no title`);
+          }
         }
       }
     }
@@ -286,10 +311,140 @@ export const probe = ({ pane: selector, inset, top }) => {
         const block = blocks[at];
         if (!(block.matches(titles) || (block.children.length === 1 && block.firstElementChild.matches(titles)))) continue;
         const gap = blocks[at + 1].getBoundingClientRect().top - block.getBoundingClientRect().bottom;
-        if (off(gap)) found.rhythm.push(`${describe(blocks[at + 1])} follows the title "${words(block.textContent)}" ${px(gap)} px under it, off the spacing scale`);
+        if (off(gap)) {
+          mark("rhythm", blocks[at + 1].getBoundingClientRect());
+          found.rhythm.push(`${describe(blocks[at + 1])} follows the title "${words(block.textContent)}" ${px(gap)} px under it, off the spacing scale`);
+        }
+      }
+    }
+
+    // clipped: no line of text cut by an ancestor that hides its overflow, or covered by a sticky or fixed bar. Text a
+    // scroller can scroll back into view, or passing under a bar pinned in the same scroller (a composer), is not cut;
+    // text above where the scroller's content starts, or in a sticky block, can never be scrolled to and is
+    const pinned = (element) => {
+      for (let at = element; at; at = parentOf(at)) if (at.nodeType === 1 && /sticky|fixed/.test(getComputedStyle(at).position)) return at;
+      return null;
+    };
+    const scrollerOf = (element) => {
+      for (let at = parentOf(element); at; at = parentOf(at))
+        if (at.nodeType === 1 && /auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1) return at;
+      return null;
+    };
+    for (const text of texts) {
+      const scroller = scrollerOf(text.drawn);
+      const view = scroller?.getBoundingClientRect();
+      const stuck = pinned(text.drawn);
+      const scrolledAway =
+        !!view &&
+        !(stuck && within(stuck, scroller)) &&
+        text.rects.some((rect) => (rect.top < view.top - 1 && rect.top - view.top + scroller.scrollTop >= -1) || rect.bottom > view.bottom + 1);
+      if (scrolledAway) continue;
+      let cut = null;
+      for (let at = text.drawn; at && !cut; at = parentOf(at)) {
+        if (at.nodeType !== 1) continue;
+        const style = getComputedStyle(at);
+        if (!/hidden|clip/.test(style.overflowY) || style.textOverflow === "ellipsis" || /line-clamp|-webkit-box/.test(style.display + style.webkitLineClamp)) continue;
+        const box = at.getBoundingClientRect();
+        if (text.rects.some((rect) => rect.top < box.top - 1 || rect.bottom > box.bottom + 1)) cut = at;
+      }
+      const rect = text.rects[0];
+      if (cut) {
+        mark("clipped", rect);
+        found.clipped.push(`"${words(text.node.textContent)}" in ${describe(text.owner)} is cut by ${describe(cut)}, which hides its overflow`);
+        continue;
+      }
+      const middle = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      if (middle.x < 0 || middle.y < 0 || middle.x > innerWidth || middle.y > innerHeight) continue;
+      const over = document.elementFromPoint(middle.x, middle.y);
+      if (!over || within(text.owner, over) || within(over, text.owner)) continue;
+      const bar = pinned(over);
+      const scrolledUnder = !!bar && !!scroller && getComputedStyle(bar).position === "sticky" && within(bar, scroller);
+      if (bar && !scrolledUnder && !within(text.owner, bar) && bar !== pinned(text.owner)) {
+        mark("clipped", rect);
+        found.clipped.push(`"${words(text.node.textContent)}" in ${describe(text.owner)} lies under ${describe(bar)}, a ${getComputedStyle(bar).position} bar`);
+      }
+    }
+
+    // gaps: siblings stacked in one column are a step of the scale apart, and what they show (their text, icons, fields
+    // and painted boxes; a rule or a guide is not content) at most the scale's largest step apart, so a track or a flex line stretched by its column does not
+    // open a hole between them; a spacer between them, or a last one pinned to the column's foot (a composer), is meant
+    const largest = scale[scale.length - 1];
+    const inkOf = (item) => {
+      let least = Infinity;
+      let most = -Infinity;
+      const take = (rect) => {
+        if (rect.width < 1 || rect.height < 1) return;
+        least = Math.min(least, rect.top);
+        most = Math.max(most, rect.bottom);
+      };
+      for (const text of texts) if (within(text.owner, item)) text.rects.forEach(take);
+      for (const icon of icons) if (within(icon, item)) take(icon.getBoundingClientRect());
+      for (const { element, painted, field } of boxes) if ((painted || field) && within(element, item)) take(element.getBoundingClientRect());
+      return least === Infinity ? null : { top: least, bottom: most };
+    };
+    for (const column of everything) {
+      if (!shown(column) || inside(column, internals) || column.getRootNode() !== document) continue;
+      const style = getComputedStyle(column);
+      const stacked = (style.display === "flex" && style.flexDirection === "column") || (style.display === "grid" && style.gridTemplateColumns.split(" ").length === 1);
+      if (!stacked) continue;
+      const items = [...column.children].filter((child) => shown(child) && !/absolute|fixed/.test(getComputedStyle(child).position) && child.getBoundingClientRect().height > 0);
+      for (let at = 0; at + 1 < items.length; at++) {
+        const above = items[at].getBoundingClientRect();
+        const below = items[at + 1].getBoundingClientRect();
+        if (below.top < above.bottom - 1 || below.left >= above.right || below.right <= above.left) continue;
+        const spacer = [items[at], items[at + 1]].some((item) => item.matches(".wb-spacer, [class*='spacer'], [data-spacer]"));
+        const foot = column.getBoundingClientRect().bottom - parseFloat(style.paddingBottom || "0");
+        const pinnedToFoot = at + 2 === items.length && Math.abs(below.bottom - foot) <= 1 && !/space-/.test(style.justifyContent);
+        if (spacer || pinnedToFoot) continue;
+        const gap = below.top - above.bottom;
+        const first = inkOf(items[at]);
+        const second = inkOf(items[at + 1]);
+        const hole = first && second ? second.top - first.bottom : gap;
+        if (off(gap) || hole > largest + 0.5) {
+          mark("gaps", { left: below.left, top: first ? first.bottom : above.bottom, width: below.width, height: Math.max(hole, gap, 1) });
+          found.gaps.push(
+            hole > largest + 0.5
+              ? `${px(hole)} px of empty space between ${describe(items[at])} and ${describe(items[at + 1])} in ${describe(column)}, more than the scale's largest step (${largest} px)`
+              : `${describe(items[at + 1])} sits ${px(gap)} px under ${describe(items[at])} in ${describe(column)}, off the spacing scale`,
+          );
+        }
+      }
+    }
+
+    // fields: an icon that decorates a field (a search's magnifier, an input's glyph) lies inside the field's box
+    const fieldsOf = everything.filter((element) => element.matches("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, [role=searchbox]") && shown(element));
+    for (const field of fieldsOf) {
+      const box = field.getBoundingClientRect();
+      if (box.width < 8 || box.height < 8) continue;
+      let column = parentOf(field);
+      for (; column && column !== pane; column = parentOf(column)) {
+        if (column.nodeType !== 1) continue;
+        const style = getComputedStyle(column);
+        if ((style.display === "flex" && style.flexDirection === "column") || (style.display === "grid" && style.gridTemplateColumns.split(" ").length === 1)) break;
+      }
+      if (column && column.nodeType === 1) {
+        const room = column.getBoundingClientRect();
+        const past = Math.max(room.left - box.left, box.right - room.right);
+        if (past > 1) {
+          mark("fields", box);
+          found.fields.push(`${describe(field)} runs ${px(past)} px past the edge of its column ${describe(column)}`);
+        }
+      }
+      const iconsIn = (root) => [...root.querySelectorAll("svg"), ...(root.shadowRoot ? root.shadowRoot.querySelectorAll("svg") : [])];
+      let wrapper = field.parentNode;
+      for (let step = 0; step < 3 && wrapper && !iconsIn(wrapper).some(shown); step++) wrapper = wrapper.parentNode ?? wrapper.host ?? null;
+      if (!wrapper) continue;
+      for (const icon of iconsIn(wrapper)) {
+        if (!shown(icon) || inside(icon, "button, cds-button, cds-icon-button, [role=button]")) continue;
+        const own = icon.getBoundingClientRect();
+        if (own.width === 0) continue;
+        if (own.left < box.left - 1 || own.right > box.right + 1 || own.top < box.top - 1 || own.bottom > box.bottom + 1) {
+          mark("fields", own);
+          found.fields.push(`an icon of ${describe(field)} stands at ${px(own.left - box.left)} px from the field's left edge and ${px(box.right - own.right)} px from its right, outside the field's box`);
+        }
       }
     }
   }
-  for (const key of ["inset", "edge", "words", "rhythm"]) found[key] = [...new Set(found[key])];
+  for (const key of ["inset", "edge", "words", "rhythm", "clipped", "gaps", "fields"]) found[key] = [...new Set(found[key])];
   return found;
 };

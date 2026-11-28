@@ -1,4 +1,17 @@
-type check = Contrast | Hierarchy | Spacing | Type_scale | Overflow | States | Density | Inset | Alignment | Word_breaks
+type check =
+  | Contrast
+  | Hierarchy
+  | Spacing
+  | Type_scale
+  | Overflow
+  | States
+  | Density
+  | Inset
+  | Alignment
+  | Word_breaks
+  | Clipped_text
+  | Gaps
+  | Field_icons
 type severity = Must_fix | Should_fix | Consider | Verify
 type finding = { check : check; severity : severity; summary : string; places : string list }
 
@@ -30,6 +43,15 @@ type edge = { where : string; heading : string; offset : float }
 (** A word a label breaks across lines. *)
 type broken = { where : string; word : string; label : string }
 
+(** A line of text cut by a box that hides its overflow, or covered by a bar. *)
+type cut = { where : string; words : string; by : string; how : [ `Cut | `Covered ] }
+
+(** The empty space between what two stacked siblings show. *)
+type hole = { where : string; after : string; height : float }
+
+(** How far a field's icon stands outside the field, or the field outside its column. *)
+type astray = { where : string; past : float; what : [ `Icon | `Field ] }
+
 type measured = {
   viewport : float * float;
   page : float * float;
@@ -40,13 +62,16 @@ type measured = {
   insets : inset list;
   edges : edge list;
   breaks : broken list;
+  cuts : cut list;
+  holes : hole list;
+  strays : astray list;
   loading : int;
   errors : int;
   empty : int;
   emptied : string list;
 }
 
-let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks ]
+let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons ]
 
 let check_name = function
   | Contrast -> "contrast"
@@ -59,6 +84,9 @@ let check_name = function
   | Inset -> "inset"
   | Alignment -> "alignment"
   | Word_breaks -> "word_breaks"
+  | Clipped_text -> "clipped_text"
+  | Gaps -> "gaps"
+  | Field_icons -> "field_icons"
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
 
@@ -113,6 +141,16 @@ let measured json =
         (items "insets" json);
     edges = List.map (fun item : edge -> { where = text "where" item; heading = text "heading" item; offset = number "offset" item }) (items "edges" json);
     breaks = List.map (fun item : broken -> { where = text "where" item; word = text "word" item; label = text "label" item }) (items "breaks" json);
+    cuts =
+      List.map
+        (fun item : cut ->
+          { where = text "where" item; words = text "text" item; by = text "by" item; how = (match text "kind" item with "covered" -> `Covered | _ -> `Cut) })
+        (items "clipped" json);
+    holes = List.map (fun item : hole -> { where = text "where" item; after = text "after" item; height = number "hole" item }) (items "gaps" json);
+    strays =
+      List.map
+        (fun item : astray -> { where = text "where" item; past = number "past" item; what = (match text "kind" item with "column" -> `Field | _ -> `Icon) })
+        (items "fields" json);
     loading = int_of_float (number "loading" states);
     errors = int_of_float (number "errors" states);
     empty = int_of_float (number "empty" states);
@@ -385,4 +423,53 @@ let judge (scale : Scale.t) measured =
           };
         ]
   in
-  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks ]
+  let clipped_text =
+    match measured.cuts with
+    | [] -> []
+    | (first : cut) :: _ as cuts ->
+        [
+          {
+            check = Clipped_text;
+            severity = Should_fix;
+            summary =
+              Printf.sprintf "%d lines of text are cut or covered, such as \"%s\", %s %s" (List.length cuts) first.words
+                (match first.how with `Cut -> "cut by" | `Covered -> "under")
+                first.by;
+            places = places (List.map (fun (cut : cut) -> cut.where) cuts);
+          };
+        ]
+  in
+  let gaps =
+    let largest = List.fold_left Float.max 0. (List.filter (fun step -> step <= 48.) scale.spacing) in
+    let wide = List.filter (fun (hole : hole) -> hole.height > largest +. 0.5) measured.holes in
+    match wide with
+    | [] -> []
+    | first :: rest ->
+        let widest = List.fold_left (fun (kept : hole) (hole : hole) -> if hole.height > kept.height then hole else kept) first rest in
+        [
+          {
+            check = Gaps;
+            severity = Should_fix;
+            summary =
+              Printf.sprintf "%d holes wider than %s open between siblings stacked in one column; the widest, %s, comes after %s" (List.length wide) (px largest)
+                (px widest.height) widest.after;
+            places = places (List.map (fun (hole : hole) -> hole.where) wide);
+          };
+        ]
+  in
+  let field_icons =
+    match List.filter (fun (stray : astray) -> stray.past > 1.) measured.strays with
+    | [] -> []
+    | (first : astray) :: _ as strays ->
+        [
+          {
+            check = Field_icons;
+            severity = Should_fix;
+            summary =
+              Printf.sprintf "%d fields have an icon outside their box or run past their column, one by %s (%s)" (List.length strays) (px first.past)
+                (match first.what with `Icon -> "an icon" | `Field -> "the field");
+            places = places (List.map (fun (stray : astray) -> stray.where) strays);
+          };
+        ]
+  in
+  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons ]

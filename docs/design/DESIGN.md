@@ -79,7 +79,7 @@ Controls in the workbench are `sm` (32 px) or `xs` (24 px); `md` only inside mod
 
 ### Insets
 
-Every widget is drawn in a pane, and a pane has one inset whatever hosts it. `test/e2e/geometry.mjs` measures these rules on every widget in every host, and `design.critique` checks the first three on any page.
+Every widget is drawn in a pane, and a pane has one inset whatever hosts it. `test/e2e/geometry.mjs` measures these rules on every widget in every host (`geometry-probe.mjs`), and `design.critique` checks the first four on any page.
 
 | Host | Pane | Side inset | Top |
 | --- | --- | --- | --- |
@@ -93,7 +93,8 @@ Every widget is drawn in a pane, and a pane has one inset whatever hosts it. `te
 1. **Text keeps the inset.** No line of text is closer than the inset to its pane's left or right edge, and the first line sits at least 8 px under the pane's top: nothing touches the tab strip. A band (a row's background, an accordion's or a list's hairline, a table) that reaches one side edge reaches the other.
 2. **One left edge.** In a column of a pane, the title, its text, fields, buttons, notifications, callouts and charts start at the inset; full-bleed blocks (rows, tables, accordions, trees, line tabs, contained lists, cards and grids of panes in a document, the composer) run from edge to edge and put their own text on that same edge, 16 px in. So a title, the first row's icon, an accordion's heading and a table's first header line up within 1 px.
 3. **Labels never break inside a word.** Headings, table headers, tab labels and buttons wrap between words; a label with no room for its longest word is cut with an ellipsis and carries its whole text as a title. Body text and table cells may break a long token (a path, an id) anywhere.
-4. **Gaps are steps of the scale.** A title and what follows it are a step of the spacing scale apart, 8 px in a dense pane (`spacing-03`) and 16 px on a built-in screen (`spacing-05`), never an odd value; rows touch each other; a widget's tab panel starts 8 px under its strip.
+4. **Nothing is cut, nothing floats away.** No line of text is cut by a box that hides its overflow or lies under a sticky or fixed bar it does not belong to (text a scroller can bring back, or passing under the composer pinned in its own scroller, is not cut). Siblings stacked in one column show their content at most 48 px apart (`spacing-09`): a stretched grid track or a `space-between` column never opens a hole, unless a spacer or a block pinned to the column's foot says so. A field's icon lies inside the field, and the field inside its column.
+5. **Gaps are steps of the scale.** A title and what follows it are a step of the spacing scale apart, 8 px in a dense pane (`spacing-03`) and 16 px on a built-in screen (`spacing-05`), never an odd value; rows touch each other; a widget's tab panel starts 8 px under its strip.
 
 The workbench applies them with one rule (`workbench.css`, "The inset"): the pane sets `--wb-gutter`, the column at the root of its widget takes it as its padding, and full-bleed blocks take it back as a negative margin; a nested column or an embedded widget passes it on, anything else (a card, a row, a cell) starts over. A pack or a layer that adds a host gives it the same custom property instead of paddings of its own, and a new empty or first-run state drawn in a pane gets the inset for free by drawing its content as a column.
 

@@ -3363,6 +3363,9 @@ type DesignCheck
     | DesignInset
     | DesignAlignment
     | DesignWordBreaks
+    | DesignClippedText
+    | DesignGaps
+    | DesignFieldIcons
 
 designCheckDecoder : Decode.Decoder DesignCheck
 designCheckDecoder =
@@ -3399,6 +3402,15 @@ designCheckDecoder =
 
                     "word_breaks" ->
                         Decode.succeed DesignWordBreaks
+
+                    "clipped_text" ->
+                        Decode.succeed DesignClippedText
+
+                    "gaps" ->
+                        Decode.succeed DesignGaps
+
+                    "field_icons" ->
+                        Decode.succeed DesignFieldIcons
 
                     _ ->
                         Decode.fail ("unknown design_check " ++ tag)

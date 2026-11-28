@@ -119,6 +119,9 @@
 .place .w-page-body > .cds--css-grid-column > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
 /* Labels shrink before a content switcher runs out of its pane: each cuts with an ellipsis, its whole text a title */
 cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
+/* A row of ghost buttons at the start of a column hangs its first button by its padding, so its label, not its
+   invisible box, sits on the column's edge (its hover reaches into the inset, as a row's does) */
+.wb .cds--stack-vertical > .cds--stack-horizontal > cds-button[kind="ghost"]:first-child { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
 /* A button never shrinks under its label: the row of buttons wraps instead of breaking a word */
 .cds--stack-horizontal > :is(cds-button, cds-icon-button) { min-inline-size: max-content; }
 /* A screen's page header drawn in a card keeps the card's inset instead of adding its grid's own */

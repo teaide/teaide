@@ -10,7 +10,8 @@ import { probe } from "./geometry-probe.mjs";
 // The insets and edges of docs/design/DESIGN.md §4, measured on every widget in the hosts a person sees it in
 // (geometry-probe.mjs says what is measured): on the demo of Step 1 (every demo widget), or Step 2 with
 // TEAIDE_LAYOUT_STEP=2 (the Dream widgets).
-//   classic-ide (the default) every widget as an editor tab; a sample in the left dock, the right dock and the bottom
+//   classic-ide (the default) the Agents, Diff and Chat only canvases; then, in the Code layout, every widget as an
+//               editor tab; a sample in the left dock, the right dock and the bottom
 //               panel (a person layer, Geometry.elm, places three of them in each of its layouts "Geometry 1", "2"…);
 //               the pack's own views; every widget as a card of the gallery document
 //   builtin     every widget as a card of the Widgets screen, every screen
@@ -20,7 +21,8 @@ import { probe } from "./geometry-probe.mjs";
 // Usage: node geometry.mjs [shots-dir]; TEAIDE_WORKSPACE picks the chrome, GEOMETRY_THEME=g10 the light theme,
 // GEOMETRY_ONLY=<host,...> a subset of hosts, GEOMETRY_WIDGETS=<n> at most n widgets as tabs (a sample, for a quick
 // run); TEAIDE_LAYOUT_URL=<url> checks a demo already running, without the docks' sample.
-// With a shots dir, each measured pane's top-left corner is shot at 2x, as the review of a change looks at it.
+// With a shots dir, each measured pane's top-left corner is shot at 2x (960 × 600 at most, as a review of an edge needs
+// it), and again with an overlay drawn from the DOM: the inset and the top as dashed guides, each finding's box numbered.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const shots = process.argv[2];
@@ -79,7 +81,7 @@ layer =
 }
 
 const results = [];
-const findings = { inset: 0, edge: 0, words: 0, rhythm: 0 };
+const findings = { inset: 0, edge: 0, words: 0, rhythm: 0, clipped: 0, gaps: 0, fields: 0 };
 const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   if (!ok || process.env.TEAIDE_LAYOUT_VERBOSE) console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? " — " + detail : ""}`);
@@ -135,19 +137,50 @@ const measure = async (host, widget, selector, { inset = 16, top = 8, absent = "
     return;
   }
   measured.add(widget);
-  for (const key of ["inset", "edge", "words", "rhythm"]) findings[key] += found[key].length;
+  for (const key of Object.keys(findings)) findings[key] += found[key].length;
   check(`${label}: text keeps the inset`, found.inset.length === 0, found.inset.slice(0, 6).join("; "));
   check(`${label}: a column's blocks share one left edge`, found.edge.length === 0, found.edge.slice(0, 6).join("; "));
   check(`${label}: no word breaks in a heading, header, tab or button`, found.words.length === 0, found.words.slice(0, 6).join("; "));
   check(`${label}: a title's gap is on the spacing scale`, found.rhythm.length === 0, found.rhythm.slice(0, 6).join("; "));
+  check(`${label}: no text cut by its box or covered by a bar`, found.clipped.length === 0, found.clipped.slice(0, 6).join("; "));
+  check(`${label}: stacked siblings are a step of the scale apart, 48 px at most`, found.gaps.length === 0, found.gaps.slice(0, 6).join("; "));
+  check(`${label}: a field's icons lie inside the field`, found.fields.length === 0, found.fields.slice(0, 6).join("; "));
   if (folder) {
     const box = await page.evaluate((selector) => {
       const pane = [...document.querySelectorAll(selector)].find((each) => each.checkVisibility() && each.getBoundingClientRect().width > 40);
       return pane ? pane.getBoundingClientRect().toJSON() : null;
     }, selector);
     if (box && box.width > 0 && box.height > 0) {
-      const clip = { x: Math.max(0, box.x), y: Math.max(0, box.y), width: Math.min(box.width, mobile ? 390 : 520), height: Math.min(box.height, 320) };
-      await page.screenshot({ path: join(folder, `${slug(host)}--${slug(widget)}.png`), clip }).catch(() => null);
+      const clip = { x: Math.max(0, box.x), y: Math.max(0, box.y), width: Math.min(box.width, mobile ? 390 : 480), height: Math.min(box.height, 300) };
+      const name = `${slug(host)}--${slug(widget)}`;
+      await page.screenshot({ path: join(folder, `${name}.png`), clip }).catch(() => null);
+      await page.evaluate(
+        ({ box, inset, top, marks }) => {
+          const layer = document.createElement("div");
+          layer.id = "geometry-overlay";
+          layer.style.cssText = "position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;";
+          const draw = (x, y, width, height, colour, dashed) => {
+            const line = document.createElement("div");
+            line.style.cssText = `position: fixed; left: ${x}px; top: ${y}px; width: ${width}px; height: ${height}px; outline: 1px ${dashed ? "dashed" : "solid"} ${colour};`;
+            layer.append(line);
+            return line;
+          };
+          draw(box.x + inset, box.y, 0, box.height, "#08bdba", true);
+          draw(box.x + box.width - inset, box.y, 0, box.height, "#08bdba", true);
+          draw(box.x, box.y + top, box.width, 0, "#08bdba", true);
+          marks.forEach((mark, at) => {
+            const outline = draw(mark.x, mark.y, mark.width, mark.height, "#fa4d56", false);
+            const label = document.createElement("span");
+            label.textContent = `${at + 1} ${mark.kind}`;
+            label.style.cssText = "position: absolute; left: 0; top: -14px; font: 10px/12px monospace; color: #fff; background: #da1e28; padding: 0 2px;";
+            outline.append(label);
+          });
+          document.body.append(layer);
+        },
+        { box, inset, top: Number.isFinite(top) ? top : 0, marks: found.marks },
+      );
+      await page.screenshot({ path: join(folder, `${name}.overlay.png`), clip }).catch(() => null);
+      await page.evaluate(() => document.getElementById("geometry-overlay")?.remove());
     }
   }
 };
@@ -177,6 +210,15 @@ if (mode === "classic-ide") {
     await settled((name) => document.querySelector(".wb")?.dataset.layout === name, name, 10000);
     await frames();
   };
+  if (wanted("canvases"))
+    for (const layout of ["Agents", "Diff", "Chat only"]) {
+      if (!(await page.locator(`cds-header-menu-item[data-layout="${layout}"]`).count())) continue;
+      await switchTo(layout);
+      await page.waitForTimeout(800);
+      await loaded("#canvas");
+      await measure("canvas", layout, "#canvas", { absent: "skips" });
+    }
+  await switchTo("Code");
   await settled(() => !!document.querySelector('cds-tree-node[data-branch]'), null, 60000);
   if (wanted("views")) {
     for (const view of ["explorer", "search", "scm", "agents", "debug", "tests", "widgets", "integrations", "settings"]) {
@@ -393,7 +435,7 @@ if (mode === "mobile") {
 
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 const failed = results.filter((result) => !result.ok);
-console.log(`measured ${measured.size} widgets and views; findings: ${findings.inset} inset, ${findings.edge} edge, ${findings.words} words, ${findings.rhythm} rhythm`);
+console.log(`measured ${measured.size} widgets and views; findings: ${Object.entries(findings).map(([key, count]) => `${count} ${key}`).join(", ")}`);
 console.log(`${results.length - failed.length}/${results.length} geometry checks passed`);
 await browser.close();
 process.exit(failed.length === 0 ? 0 : 1);

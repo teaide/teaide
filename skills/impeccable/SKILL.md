@@ -15,8 +15,8 @@ upstream: "pbakaus/impeccable 4.11.1 (skill) / engine 0.1.31"
 > - `impeccable shot <page>` and any "look at the rendered result": `Design.screenshot` (a loopback URL, a file of your
 >   worktree or a widget, at the viewports it ships at); the shots come back to you as images.
 > - The detector, `critique` and `audit` measurements: `Design.critique` on the same target; it returns findings for
->   contrast, hierarchy, spacing, type scale, overflow, states, density and target sizes, insets, alignment and words
->   broken inside a label.
+>   contrast, hierarchy, spacing, type scale, overflow, states, density and target sizes, insets, alignment, words
+>   broken inside a label, clipped text, holes in a column and field icons outside their field.
 > - `live`, `generate`, `hooks`, `pin`, `doctor` and `foundations` need the scripts and do not apply in TeaIDE.
 > - Read a reference file with `Agents.skillFile { name = "impeccable", path = "reference/<file>.md" }`.
 > - In TeaIDE widgets and workspace packs, the `carbon-design` skill sets the visual world: Carbon g100, its tokens and

@@ -164,7 +164,10 @@ let serve t caller ~tool arguments =
                                             | Density -> Design_density
                                             | Inset -> Design_inset
                                             | Alignment -> Design_alignment
-                                            | Word_breaks -> Design_word_breaks);
+                                            | Word_breaks -> Design_word_breaks
+                                            | Clipped_text -> Design_clipped_text
+                                            | Gaps -> Design_gaps
+                                            | Field_icons -> Design_field_icons);
                                           severity =
                                             (match finding.severity with
                                             | Must_fix -> Must_fix

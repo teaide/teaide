@@ -71,7 +71,9 @@ never raw values in components. Design every state you listed, with its copy.
 2. `Design.critique` the same target, one viewport per call. It measures contrast, hierarchy, spacing against the
    scale, type against the type scale, overflow and truncation, visible states, density and target sizes, the inset
    (text kept 16 px, or the `inset:` of DESIGN.md's tokens, off the side edges of its pane), alignment (blocks on their
-   heading's left edge) and word breaks (no heading, table header, tab or button broken inside a word), and returns
+   heading's left edge), word breaks (no heading, table header, tab or button broken inside a word), clipped text (cut by
+   a box or under a sticky bar), gaps (no hole over 48 px between stacked siblings) and field icons (a search's icon
+   inside its field, the field inside its column), and returns
    findings with where they are; each critique also keeps its shot.
 
    ```elm

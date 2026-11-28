@@ -165,8 +165,8 @@ const state = (page) =>
 const visible = (page, selector) => page.evaluate((selector) => [...document.querySelectorAll(selector)].some((node) => node.checkVisibility() && node.getBoundingClientRect().width > 0), selector);
 const geometry = async (page, pane, label, top = 8) => {
   const found = await page.evaluate(probe, { pane, inset: 16, top });
-  const faults = [...found.inset, ...found.edge, ...found.words];
-  check(`${label}: text keeps its inset, a column shares one left edge, no word breaks (${found.texts} texts)`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
+  const faults = [...found.inset, ...found.edge, ...found.words, ...found.clipped, ...found.gaps, ...found.fields];
+  check(`${label}: text keeps its inset, a column shares one left edge, no word breaks, nothing cut, no holes, fields whole (${found.texts} texts)`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
 };
 const wordAt = (page, selector, word, nth = 0) =>
   page.evaluate(

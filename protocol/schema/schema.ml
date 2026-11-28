@@ -731,6 +731,9 @@ let protocol =
               named "inset" "design_inset" [];
               named "alignment" "design_alignment" [];
               named "word_breaks" "design_word_breaks" [];
+              named "clipped_text" "design_clipped_text" [];
+              named "gaps" "design_gaps" [];
+              named "field_icons" "design_field_icons" [];
             ];
         };
         {

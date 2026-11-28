@@ -197,6 +197,105 @@
       if (tops.size > 1) breaks.push({ where: where(label), word: match[0], label: label.textContent.trim().slice(0, 60) });
     }
   }
+  const clipped = [];
+  const pinned = (element) => {
+    for (let at = element; at; at = parentOf(at)) if (at.nodeType === 1 && /sticky|fixed/.test(getComputedStyle(at).position)) return at;
+    return null;
+  };
+  const contains = (outer, inner) => {
+    for (let at = inner; at; at = parentOf(at)) if (at === outer) return true;
+    return false;
+  };
+  const scrollerOf = (element) => {
+    for (let at = parentOf(element); at; at = parentOf(at))
+      if (at.nodeType === 1 && /auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1) return at;
+    return null;
+  };
+  for (const line of lines.slice(0, limit)) {
+    if (clipped.length >= 200) break;
+    const scroller = scrollerOf(line.node.assignedSlot ?? line.owner);
+    const view = scroller?.getBoundingClientRect();
+    const stuck = pinned(line.owner);
+    if (
+      view &&
+      !(stuck && contains(scroller, stuck)) &&
+      line.rects.some((rect) => (rect.top < view.top - 1 && rect.top - view.top + scroller.scrollTop >= -1) || rect.bottom > view.bottom + 1)
+    )
+      continue;
+    let cut = null;
+    for (let at = line.node.assignedSlot ?? line.owner; at && !cut; at = parentOf(at)) {
+      if (at.nodeType !== 1) continue;
+      const style = getComputedStyle(at);
+      if (!/hidden|clip/.test(style.overflowY) || style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none") continue;
+      const box = at.getBoundingClientRect();
+      if (line.rects.some((rect) => rect.top < box.top - 1 || rect.bottom > box.bottom + 1)) cut = at;
+    }
+    if (cut) {
+      clipped.push({ where: where(line.owner), text: line.node.textContent.trim().slice(0, 60), by: where(cut), kind: "cut" });
+      continue;
+    }
+    const rect = line.rects[0];
+    const middle = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    if (middle.x < 0 || middle.y < 0 || middle.x > innerWidth || middle.y > innerHeight) continue;
+    const over = document.elementFromPoint(middle.x, middle.y);
+    if (!over || contains(line.owner, over) || contains(over, line.owner)) continue;
+    const bar = pinned(over);
+    const scrolledUnder = !!bar && !!scroller && getComputedStyle(bar).position === "sticky" && contains(scroller, bar);
+    if (bar && !scrolledUnder && !contains(bar, line.owner)) clipped.push({ where: where(line.owner), text: line.node.textContent.trim().slice(0, 60), by: where(bar), kind: "covered" });
+  }
+  const gaps = [];
+  const inkOf = (item) => {
+    let least = Infinity;
+    let most = -Infinity;
+    const take = (rect) => {
+      if (rect.width < 1 || rect.height < 1) return;
+      least = Math.min(least, rect.top);
+      most = Math.max(most, rect.bottom);
+    };
+    for (const line of lines) if (contains(item, line.owner)) line.rects.forEach(take);
+    for (const mark of item.querySelectorAll("svg, img, input, textarea, select, button")) if (shown(mark)) take(mark.getBoundingClientRect());
+    return least === Infinity ? null : { top: least, bottom: most };
+  };
+  for (const column of [...document.querySelectorAll("body *")].slice(0, limit * 4)) {
+    if (gaps.length >= 200) break;
+    const style = getComputedStyle(column);
+    const stacked = (style.display === "flex" && style.flexDirection === "column") || (style.display === "grid" && style.gridTemplateColumns.split(" ").length === 1);
+    if (!stacked || !shown(column)) continue;
+    const items = [...column.children].filter((child) => shown(child) && !/absolute|fixed/.test(getComputedStyle(child).position));
+    const foot = column.getBoundingClientRect().bottom - parseFloat(style.paddingBottom || "0");
+    for (let at = 0; at + 1 < items.length; at++) {
+      if ([items[at], items[at + 1]].some((item) => item.matches(".wb-spacer, [class*='spacer'], [data-spacer]"))) continue;
+      const below = items[at + 1].getBoundingClientRect();
+      if (at + 2 === items.length && Math.abs(below.bottom - foot) <= 1 && !/space-/.test(style.justifyContent)) continue;
+      const first = inkOf(items[at]);
+      const second = inkOf(items[at + 1]);
+      if (first && second && second.top >= first.bottom) gaps.push({ where: where(items[at + 1]), after: where(items[at]), hole: second.top - first.bottom });
+    }
+  }
+  const fields = [];
+  for (const field of document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, [role=searchbox]")) {
+    if (!shown(field) || fields.length >= 100) continue;
+    const box = field.getBoundingClientRect();
+    for (let column = parentOf(field); column && column !== document.body; column = parentOf(column)) {
+      if (column.nodeType !== 1) continue;
+      const style = getComputedStyle(column);
+      if (!((style.display === "flex" && style.flexDirection === "column") || (style.display === "grid" && style.gridTemplateColumns.split(" ").length === 1))) continue;
+      const room = column.getBoundingClientRect();
+      const past = Math.max(room.left - box.left, box.right - room.right);
+      if (past > 1) fields.push({ where: where(field), past, kind: "column" });
+      break;
+    }
+    let wrapper = field.parentNode;
+    const iconsIn = (root) => [...root.querySelectorAll("svg"), ...(root.shadowRoot ? root.shadowRoot.querySelectorAll("svg") : [])];
+    for (let step = 0; step < 3 && wrapper && !iconsIn(wrapper).some(shown); step++) wrapper = wrapper.parentNode ?? wrapper.host ?? null;
+    if (!wrapper) continue;
+    for (const icon of iconsIn(wrapper)) {
+      if (!shown(icon) || icon.closest("button, [role=button]")) continue;
+      const own = icon.getBoundingClientRect();
+      if (own.left < box.left - 1 || own.right > box.right + 1 || own.top < box.top - 1 || own.bottom > box.bottom + 1)
+        fields.push({ where: where(field), past: Math.max(box.left - own.left, own.right - box.right, box.top - own.top, own.bottom - box.bottom), kind: "icon" });
+    }
+  }
   const count = (selector) => document.querySelectorAll(selector).length;
   const laid = (element) => !!element.parentElement && shown(element.parentElement) && getComputedStyle(element).display !== "none";
   const emptied = [...document.querySelectorAll("tbody, ul, ol, [role=list], [role=grid]")].filter((list) => laid(list) && list.children.length === 0).map(where);
@@ -211,6 +310,9 @@
     insets,
     edges,
     breaks,
+    clipped,
+    gaps,
+    fields,
     states: {
       loading: count("[aria-busy=true], [role=progressbar], .cds--skeleton, [class*=skeleton], cds-loading, cds-inline-loading, .cds--loading"),
       errors: count("[role=alert], cds-inline-notification[kind=error], .cds--inline-notification--error, [aria-invalid=true]") + said(/^(error|failed|something went wrong|could not)/i),

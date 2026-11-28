@@ -1,6 +1,7 @@
 (** A checklist pass over what the browser measured on one page: contrast, hierarchy, spacing on the scale, the type
     scale, overflow and truncation, the states it shows, density and target sizes, and the insets of docs/design/DESIGN.md
-    §4: text kept off its region's edges, blocks on their heading's left edge, labels that never break inside a word. *)
+    §4: text kept off its region's edges, blocks on their heading's left edge, labels that never break inside a word,
+    text never cut or covered, no holes in a column, a field's icons inside the field. *)
 
 (** What one check looks at. *)
 type check =
@@ -14,6 +15,9 @@ type check =
   | Inset  (** Text closer than the scale's inset to the side edge of its pane or region. *)
   | Alignment  (** A block under a heading that does not start on the heading's left edge. *)
   | Word_breaks  (** A word broken across lines in a heading, a table header, a tab or a button. *)
+  | Clipped_text  (** Text cut by a box that hides its overflow, or lying under a sticky or fixed bar. *)
+  | Gaps  (** A hole between siblings stacked in one column, wider than the scale's largest step. *)
+  | Field_icons  (** A field's icon outside the field's box, or a field past its column's edge. *)
 
 (** How much a finding matters. *)
 type severity =

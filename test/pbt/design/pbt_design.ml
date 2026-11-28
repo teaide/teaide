@@ -205,6 +205,41 @@ let () =
           | _ :: _ :: _ -> false)
           && (match of_check Alignment with [] -> off = [] | [ finding ] -> off <> [] && String.starts_with ~prefix:(string_of_int (List.length off) ^ " blocks") finding.summary | _ :: _ :: _ -> false)
           && match of_check Word_breaks with [] -> words = [] | [ finding ] -> words <> [] && finding.severity = Should_fix | _ :: _ :: _ -> false);
+      Test.make
+        ~name:
+          "the critique's vertical checks: one clipped-text finding exactly when a line is cut or covered; one gaps finding exactly when a hole is wider than the scale's largest step up to 48 px; one field finding exactly when an icon or a field is more than 1 px astray"
+        ~count:(Pbt.count 500)
+        ~print:Print.(quad (list string) (list float) (list float) (list float))
+        Gen.(
+          quad
+            (list_size (int_range 0 4) (oneof_list [ "cut"; "covered" ]))
+            (list_size (int_range 0 6) (map (fun tenth -> float_of_int tenth /. 10.) (int_range 0 2000)))
+            (list_size (int_range 0 4) (map (fun tenth -> float_of_int tenth /. 10.) (int_range 0 400)))
+            (list_size (int_range 1 6) (map float_of_int (int_range 2 64))))
+        (fun (cuts, holes, strays, spacing) ->
+          let json =
+            `Assoc
+              [
+                ("viewport", `Assoc [ ("width", `Int 1000); ("height", `Int 800) ]);
+                ("page", `Assoc [ ("width", `Int 1000); ("height", `Int 800) ]);
+                ("clipped", `List (List.map (fun kind -> `Assoc [ ("where", `String "h3"); ("text", `String "Sessions"); ("by", `String "x-layer"); ("kind", `String kind) ]) cuts));
+                ("gaps", `List (List.map (fun hole -> `Assoc [ ("where", `String "cds-search"); ("after", `String "h3"); ("hole", `Float hole) ]) holes));
+                ("fields", `List (List.map (fun past -> `Assoc [ ("where", `String "input"); ("past", `Float past); ("kind", `String "icon") ]) strays));
+                ("states", `Assoc [ ("loading", `Int 0); ("errors", `Int 0); ("empty", `Int 0); ("emptied", `List []) ]);
+              ]
+          in
+          let scale = Design.Scale.of_design_md (Design.Scale.tokens ~spacing ~type_sizes:[ 12.; 14. ] ~inset:16.) in
+          let largest = List.fold_left Float.max 0. (List.filter (fun step -> step <= 48.) scale.spacing) in
+          let findings = Design.Critique.judge scale (Design.Critique.measured json) in
+          let of_check check = List.filter (fun (finding : Design.Critique.finding) -> finding.check = check) findings in
+          let wide = List.filter (fun hole -> hole > largest +. 0.5) holes in
+          let astray = List.filter (fun past -> past > 1.) strays in
+          (match of_check Clipped_text with [] -> cuts = [] | [ finding ] -> cuts <> [] && finding.severity = Should_fix | _ :: _ :: _ -> false)
+          && (match of_check Gaps with
+             | [] -> wide = []
+             | [ finding ] -> wide <> [] && String.starts_with ~prefix:(string_of_int (List.length wide) ^ " holes") finding.summary
+             | _ :: _ :: _ -> false)
+          && match of_check Field_icons with [] -> astray = [] | [ finding ] -> astray <> [] && List.length finding.places <= 5 | _ :: _ :: _ -> false);
       Test.make ~name:"the design workflow applies to work whose words or files are visual, and only to that" ~count:(Pbt.count 300)
         ~print:Print.(pair string (list string))
         Gen.(
