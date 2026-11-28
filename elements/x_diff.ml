@@ -21,7 +21,7 @@ external show : view -> string -> string -> string -> string -> unit = "show"
 external destroy : view -> unit = "destroy" [@@mel.module "@teaide/facades/merge"]
 
 (** Both sides of the change the element shows, the file whose language colours them, and whether they stand side by
-    side or in one column. *)
+    side or in one column (always one when a side is empty: an added or a deleted file). *)
 module Doc : sig
   type layout = Split | Unified
   type t = private { path : string; language : string; before : string; after : string; layout : layout }
@@ -52,7 +52,10 @@ end = struct
                   language = Option.value ~default:"" (text "language");
                   before;
                   after;
-                  layout = (match text "layout" with Some "unified" -> Unified | Some _ | None -> Split);
+                  layout =
+                    (match (before, after, text "layout") with
+                    | "", _, _ | _, "", _ | _, _, Some "unified" -> Unified
+                    | _, _, (Some _ | None) -> Split);
                 })
               (text "after")))
 end

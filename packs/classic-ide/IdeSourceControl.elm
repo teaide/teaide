@@ -64,18 +64,6 @@ type Branches
     = Branches { current : String, local : List String }
 
 
-{-| One hunk of the selected file, with its text before and after and the line it starts at in the new text.
--}
-type Hunk
-    = Hunk { index : Int, header : String, line : Int, before : String, after : String, added : Int, removed : Int }
-
-
-{-| A file's whole text before and after.
--}
-type Versions
-    = Versions { before : String, after : String }
-
-
 {-| What Ctrl+Enter in the message does.
 -}
 type Mode
@@ -90,9 +78,6 @@ type Action
     = Stage (List String)
     | Unstage (List String)
     | Discard (List String)
-    | StageHunk String Hunk
-    | UnstageHunk String Hunk
-    | DiscardHunk String Hunk
     | Commit Mode String
     | Checkout String
     | Branch String
@@ -123,7 +108,7 @@ type Composer
     | Committed String
 
 
-{-| The file whose diff is shown, on one side.
+{-| The file whose diff the person opened last, on one side; the diff itself opens in the main area.
 -}
 type Selection
     = NothingSelected
@@ -135,8 +120,6 @@ type Model
         { status : Feed Status
         , branches : Feed Branches
         , selection : Selection
-        , hunks : Feed (List Hunk)
-        , versions : Feed Versions
         , mode : Mode
         , signoff : Widget.Switch
         , outcome : Outcome
@@ -148,8 +131,6 @@ type Model
 type Msg
     = GotStatus Decode.Value
     | GotBranches Decode.Value
-    | GotHunks Decode.Value
-    | GotVersions Decode.Value
     | Select String Side
     | PickMode String
     | Signoff Widget.Switch
@@ -171,8 +152,6 @@ main =
                 { status = Waiting
                 , branches = Waiting
                 , selection = NothingSelected
-                , hunks = Waiting
-                , versions = Waiting
                 , mode = Plain
                 , signoff = Widget.Off
                 , outcome = Quiet
@@ -188,30 +167,11 @@ main =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions (Model model) =
-    let
-        file path =
-            Encode.object [ ( "path", Encode.string path ) ]
-    in
+subscriptions _ =
     Sub.batch
-        ([ Git.gitStatusFeed (Encode.object []) GotStatus
-         , Git.gitBranchesFeed (Encode.object []) GotBranches
-         ]
-            ++ (case model.selection of
-                    NothingSelected ->
-                        []
-
-                    Selected path Staged ->
-                        [ Git.gitHunksFeed (Encode.object [ ( "path", Encode.string path ), ( "staged", Encode.bool True ) ]) GotHunks
-                        , Git.gitDiffStagedFeed (file path) GotVersions
-                        ]
-
-                    Selected path _ ->
-                        [ Git.gitHunksFeed (file path) GotHunks
-                        , Git.gitDiffFeed (file path) GotVersions
-                        ]
-               )
-        )
+        [ Git.gitStatusFeed (Encode.object []) GotStatus
+        , Git.gitBranchesFeed (Encode.object []) GotBranches
+        ]
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -362,12 +322,6 @@ update msg (Model model) =
                 { model
                     | status = status
                     , selection = selection
-                    , hunks =
-                        if selection == model.selection then
-                            model.hunks
-
-                        else
-                            Waiting
                 }
             , Cmd.none
             )
@@ -386,62 +340,8 @@ update msg (Model model) =
             , Cmd.none
             )
 
-        GotHunks value ->
-            let
-                line =
-                    Decode.map2 Tuple.pair (Decode.field "kind" Decode.string) (Decode.field "text" Decode.string)
-
-                hunk =
-                    Decode.map4
-                        (\index header start lines ->
-                            let
-                                side wanted =
-                                    List.filterMap
-                                        (\( kind, text ) ->
-                                            if kind == "context" || kind == wanted then
-                                                Just text
-
-                                            else
-                                                Nothing
-                                        )
-                                        lines
-
-                                count wanted =
-                                    List.length (List.filter (\( kind, _ ) -> kind == wanted) lines)
-                            in
-                            Hunk
-                                { index = index
-                                , header = header
-                                , line = start
-                                , before = String.join "\n" (side "removed")
-                                , after = String.join "\n" (side "added")
-                                , added = count "added"
-                                , removed = count "removed"
-                                }
-                        )
-                        (Decode.field "index" Decode.int)
-                        (Decode.field "header" Decode.string)
-                        (Decode.field "newStart" Decode.int)
-                        (Decode.field "lines" (Decode.list line))
-            in
-            ( Model { model | hunks = Feed.decode (Decode.field "hunks" (Decode.list hunk)) value }, Cmd.none )
-
-        GotVersions value ->
-            ( Model
-                { model
-                    | versions =
-                        Feed.decode
-                            (Decode.map2 (\before after -> Versions { before = before, after = after })
-                                (Decode.field "before" Decode.string)
-                                (Decode.field "after" Decode.string)
-                            )
-                            value
-                }
-            , Cmd.none
-            )
-
         Select path side ->
-            ( Model { model | selection = Selected path side, hunks = Waiting, versions = Waiting }, Cmd.none )
+            update (OpenChanges path side) (Model { model | selection = Selected path side })
 
         PickMode label ->
             ( Model
@@ -477,9 +377,6 @@ update msg (Model model) =
                 paths list =
                     Encode.object [ ( "paths", Encode.list Encode.string list ) ]
 
-                hunk path (Hunk h) =
-                    Encode.object [ ( "path", Encode.string path ), ( "index", Encode.int h.index ), ( "header", Encode.string h.header ) ]
-
                 commit mode message =
                     Git.gitCommit
                         (Encode.object
@@ -502,15 +399,6 @@ update msg (Model model) =
 
                         Discard list ->
                             Git.gitDiscard (paths list)
-
-                        StageHunk path h ->
-                            Git.gitStageHunk (hunk path h)
-
-                        UnstageHunk path h ->
-                            Git.gitUnstageHunk (hunk path h)
-
-                        DiscardHunk path h ->
-                            Git.gitDiscardHunk (hunk path h)
 
                         Commit AndPush message ->
                             commit AndPush message |> Agent.andThen (\_ -> Git.gitPush (Encode.object []))
@@ -596,15 +484,6 @@ view (Model model) =
                 Discard list ->
                     "Discard " ++ String.join ", " list
 
-                StageHunk path (Hunk h) ->
-                    "Stage hunk " ++ h.header ++ " of " ++ path
-
-                UnstageHunk path (Hunk h) ->
-                    "Unstage hunk " ++ h.header ++ " of " ++ path
-
-                DiscardHunk path (Hunk h) ->
-                    "Discard hunk " ++ h.header ++ " of " ++ path
-
                 Commit Plain _ ->
                     "Commit"
 
@@ -678,15 +557,17 @@ view (Model model) =
             Confirm (Discard list)
 
         rowActions (Entry e) =
-            case e.side of
-                Staged ->
-                    [ Widget.iconButton Widget.RemoveIcon "Unstage" (Action.Tell (Run (Unstage [ e.path ]))) ]
+            Widget.iconButton Widget.CompareIcon "Open changes" (Action.Tell (Select e.path e.side))
+                :: (case e.side of
+                        Staged ->
+                            [ Widget.iconButton Widget.RemoveIcon "Unstage" (Action.Tell (Run (Unstage [ e.path ]))) ]
 
-                Unstaged ->
-                    [ Widget.iconButton Widget.RevertIcon "Discard" (Action.Tell (discard [ e.path ])), Widget.iconButton Widget.AddIcon "Stage" (Action.Tell (Run (Stage [ e.path ]))) ]
+                        Unstaged ->
+                            [ Widget.iconButton Widget.RevertIcon "Discard" (Action.Tell (discard [ e.path ])), Widget.iconButton Widget.AddIcon "Stage" (Action.Tell (Run (Stage [ e.path ]))) ]
 
-                Conflicted ->
-                    [ Widget.iconButton Widget.CheckIcon "Mark resolved" (Action.Tell (Run (Stage [ e.path ]))) ]
+                        Conflicted ->
+                            [ Widget.iconButton Widget.CheckIcon "Mark resolved" (Action.Tell (Run (Stage [ e.path ]))) ]
+                   )
 
         group title side groupActions entries =
             case List.filter (\(Entry e) -> e.side == side) entries of
@@ -837,62 +718,6 @@ view (Model model) =
                 _ ->
                     []
 
-        hunkCard path side (Hunk h) =
-            Widget.card h.header
-                (Widget.diff path h.before h.after)
-                [ Widget.muted ("+" ++ String.fromInt h.added ++ " −" ++ String.fromInt h.removed)
-                , Widget.button "Open" (Open path (max 1 h.line))
-                , case side of
-                    Staged ->
-                        Widget.button "Unstage hunk" (Run (UnstageHunk path (Hunk h)))
-
-                    _ ->
-                        Widget.line
-                            [ Widget.tonedButton Widget.Danger "Discard hunk" (Confirm (DiscardHunk path (Hunk h)))
-                            , Widget.button "Stage hunk" (Run (StageHunk path (Hunk h)))
-                            ]
-                ]
-
-        selected =
-            case model.selection of
-                NothingSelected ->
-                    Widget.muted "Pick a file to see its hunks"
-
-                Selected path side ->
-                    Widget.column
-                        [ Widget.heading
-                            (path
-                                ++ (if side == Staged then
-                                        " (staged)"
-
-                                    else
-                                        ""
-                                   )
-                            )
-                        , Widget.button "Open changes" (OpenChanges path side)
-                        , Widget.tabs
-                            [ ( "Hunks"
-                              , case model.hunks of
-                                    Ready [] ->
-                                        Widget.muted "No hunks: the change is binary, a mode change, or already moved"
-
-                                    Ready all ->
-                                        Widget.column (List.map (hunkCard path side) all)
-
-                                    other ->
-                                        broken "Could not read the hunks" other
-                              )
-                            , ( "Whole file"
-                              , case model.versions of
-                                    Ready (Versions v) ->
-                                        Widget.diff path v.before v.after
-
-                                    other ->
-                                        broken "Could not read the file" other
-                              )
-                            ]
-                        ]
-
         confirm =
             case model.confirming of
                 Just action ->
@@ -914,5 +739,4 @@ view (Model model) =
             ++ outcome
             ++ confirm
             ++ (composer :: groups)
-            ++ [ selected ]
         )
