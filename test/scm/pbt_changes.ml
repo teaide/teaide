@@ -123,6 +123,39 @@ let () =
           let paths = List.map (fun record -> String.sub record 3 (String.length record - 3)) expected in
           (listed = List.sort compare paths || Test.fail_reportf "listed %s, git status has %s" (String.concat "," listed) (String.concat "," paths))
           && List.for_all sides_match (changes ()));
+      Test.make ~name:"untracked build output (_build/, node_modules/) at any depth is left out of git_changes and named; nothing else is" ~count
+        ~print:(fun (scenario, (chosen, tracked)) -> print scenario ^ " | output " ^ String.concat "," chosen ^ " | tracked build file " ^ string_of_bool tracked)
+        (Gen.pair scenario
+           (Gen.pair
+              (Gen.list_size (Gen.int_range 0 5)
+                 (Gen.oneof_list [ "_build/default/a.ml"; "_build/log"; "node_modules/x/index.js"; "lib/_build/log"; "lib/node_modules/y/z.js"; "build/x.js"; "my_build/x"; "node_modules_old/z"; "lib/_build" ]))
+              Gen.bool))
+        (fun (scenario, (chosen, tracked)) ->
+          arranged scenario;
+          if tracked then (
+            write "_build/kept.ml" "kept\n";
+            shell "git add -f _build/kept.ml && git commit -qm kept";
+            write "_build/kept.ml" "changed\n");
+          let chosen = List.filter (fun path -> not (List.exists (fun other -> other <> path && String.starts_with ~prefix:(path ^ "/") other) chosen)) chosen in
+          List.iter (fun path -> shell ("mkdir -p " ^ Filename.quote (Filename.dirname path)); write path "out\n") chosen;
+          let folder path =
+            let rec within kept = function
+              | [] | [ _ ] -> None
+              | ("_build" | "node_modules") as name :: _ -> Some (String.concat "/" (List.rev (name :: kept)) ^ "/")
+              | segment :: rest -> within (segment :: kept) rest
+            in
+            within [] (String.split_on_char '/' path)
+          in
+          match call "git_changes" [] with
+          | Error code -> Test.fail_reportf "git_changes: %s" code
+          | Ok json ->
+              let listed = List.map (fun file -> text (member "path" file)) (list (member "files" json)) in
+              let left_out = List.map text (list (member "left_out" json)) in
+              let expected_out = List.sort_uniq compare (List.filter_map folder chosen) in
+              List.for_all (fun path -> Option.is_none (folder path) || Test.fail_reportf "%s is listed" path) (List.filter (fun path -> path <> "_build/kept.ml") listed)
+              && ((not tracked) || List.mem "_build/kept.ml" listed || Test.fail_reportf "the tracked _build/kept.ml is not listed")
+              && List.for_all (fun path -> Option.is_some (folder path) || List.mem path listed || Test.fail_reportf "%s is missing" path) chosen
+              && (left_out = expected_out || Test.fail_reportf "left out [%s], expected [%s]" (String.concat "," left_out) (String.concat "," expected_out)));
       Test.make ~name:"staging every hunk git_changes lists, last first, stages the file whole; unstaging them all takes it back" ~count ~print scenario
         (fun scenario ->
           arranged scenario;

@@ -550,9 +550,36 @@ let tools root =
       run =
         (fun arguments ->
           let limit = Tool.number arguments "limit" ~default:40 in
+          let built path =
+            let rec within kept = function
+              | [] | [ _ ] -> None
+              | ("_build" | "node_modules") as folder :: _ -> Some (String.concat "/" (List.rev (folder :: kept)) ^ "/")
+              | segment :: rest -> within (segment :: kept) rest
+            in
+            within [] (String.split_on_char '/' path)
+          in
+          let untracked output =
+            List.filter_map
+              (fun record -> if String.length record > 3 && record.[0] = '?' then Some (String.sub record 3 (String.length record - 3)) else None)
+              (String.split_on_char '\000' output)
+          in
+          let collapsed =
+            List.filter_map
+              (fun path -> if String.ends_with ~suffix:"/" path then Option.map (fun folder -> (path, folder)) (built (path ^ "x")) else None)
+              (Result.fold ~ok:untracked ~error:(fun _ -> []) (run root [ "status"; "--porcelain=v1"; "-z"; "-unormal" ]))
+          in
           Result.map_error failure
             (Result.map
                (fun output ->
+                 let kept, dropped =
+                   List.partition_map
+                     (fun record ->
+                       match String.length record > 3 && record.[0] = '?' with
+                       | false -> Either.Left record
+                       | true -> Option.fold ~none:(Either.Left record) ~some:Either.right (built (String.sub record 3 (String.length record - 3))))
+                     (String.split_on_char '\000' output)
+                 in
+                 let output = String.concat "\000" kept and left_out = List.sort_uniq compare (List.map snd collapsed @ dropped) in
                  let rec records = function
                    | record :: rest when String.length record > 3 -> (
                        let entry = (record.[0], record.[1], String.sub record 3 (String.length record - 3)) in
@@ -597,8 +624,13 @@ let tools root =
                        `Assoc [ ("path", `String path); ("status", `String named); ("staged", staged); ("unstaged", unstaged) ])
                      (List.sort (fun (_, _, a) (_, _, b) -> compare a b) (records (String.split_on_char '\000' output)))
                  in
-                 `Assoc [ ("branch", `String (current_or_head ())); ("files", `List files) ])
-               (run root [ "status"; "--porcelain=v1"; "-z"; "-uall" ])));
+                 `Assoc
+                   [
+                     ("branch", `String (current_or_head ()));
+                     ("files", `List files);
+                     ("left_out", `List (List.map (fun folder -> `String folder) left_out));
+                   ])
+               (run root ([ "status"; "--porcelain=v1"; "-z"; "-uall"; "--"; "." ] @ List.map (fun (untracked, _) -> ":(exclude)" ^ untracked) collapsed))));
     };
     {
       name = "git_incoming";

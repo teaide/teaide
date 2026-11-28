@@ -2,6 +2,7 @@
 type error =
   | Unstartable of { program : string; report : string }  (** The program is missing or the system refused to start it. *)
   | Refused of { program : string; status : int; output : string }  (** It ran and failed. *)
+  | No_dune_project  (** Neither the project nor a folder in it has a dune-project, so there is nothing for dune. *)
 
 (** A dune build that finished: when, how long it took, how it ended, and what it printed. *)
 type outcome = { finished : float; seconds : float; ending : [ `Passed | `Failed ]; problems : Ocaml_output.problem list; output : string }
@@ -47,13 +48,41 @@ let failure = function
         id = `Assoc [ ("program", `String program); ("status", `Int status); ("output", `String output) ];
         text = Printf.sprintf "%s exited with %d: %s" program status output;
       }
+  | `Ocaml No_dune_project ->
+      { Tool.code = "no_dune_project"; id = `Null; text = "Not an OCaml project: no dune-project here or in a folder of it, so dune does not run." }
 
 let ocaml () =
   let root = Sys.getcwd () in
   let lock = Mutex.create () in
   let state = ref Never in
   let latest = ref None in
-  let newest () =
+  let project () =
+    let skipped name = name = "" || name.[0] = '.' || name.[0] = '_' || name = "node_modules" in
+    let rec found depth = function
+      | [] -> None
+      | _ when depth > 3 -> None
+      | folders -> (
+          match List.find_opt (fun folder -> Sys.file_exists (Filename.concat (Filename.concat root folder) "dune-project")) folders with
+          | Some folder -> Some folder
+          | None ->
+              found (depth + 1)
+                (List.concat_map
+                   (fun folder ->
+                     match Sys.readdir (Filename.concat root folder) with
+                     | exception Sys_error _ -> []
+                     | names ->
+                         List.filter_map
+                           (fun name ->
+                             let path = if folder = "" then name else Filename.concat folder name in
+                             if (not (skipped name)) && Sys.is_directory (Filename.concat root path) then Some path else None)
+                           (List.sort compare (Array.to_list names)))
+                   folders))
+    in
+    Option.to_result ~none:(`Ocaml No_dune_project) (found 0 [ "" ])
+  in
+  let dune folder arguments = run (Option.value ~default:"dune" (located "dune")) (arguments @ [ "--root"; (match folder with "" -> "." | folder -> folder) ]) in
+  let placed folder path = match folder with "" -> path | folder -> Filename.concat folder path in
+  let newest folder =
     let rec walk dir newest =
       match Sys.readdir dir with
       | exception Sys_error _ -> newest
@@ -73,10 +102,10 @@ let ocaml () =
                 | _ -> newest)
             newest names
     in
-    walk root 0.
+    walk (Filename.concat root folder) 0.
   in
   let tail text = if String.length text > 6000 then String.sub text (String.length text - 6000) 6000 else text in
-  let build targets =
+  let build folder targets =
     let started = Unix.gettimeofday () in
     Result.map
       (fun (status, output) ->
@@ -87,13 +116,14 @@ let ocaml () =
           problems =
             List.map
               (fun (problem : Ocaml_output.problem) ->
+                let problem = { problem with path = placed folder problem.path } in
                 match In_channel.with_open_bin (Filename.concat root problem.path) In_channel.input_all with
                 | text -> Ocaml_output.in_characters text problem
                 | exception Sys_error _ -> problem)
               (Ocaml_output.problems output);
           output = tail output;
         })
-      (run (Option.value ~default:"dune" (located "dune")) ([ "build"; "--root"; "."; "--display=quiet" ] @ targets))
+      (dune folder ([ "build"; "--display=quiet" ] @ targets))
   in
   let unlocked outcome =
     match Str.search_forward (Str.regexp "locked the build directory\\|Another Dune instance is currently running") outcome.output 0 with
@@ -111,14 +141,14 @@ let ocaml () =
       ]
   in
   let ended outcome = match outcome.ending with `Passed -> "passed" | `Failed -> "failed" in
-  let watched () =
-    let seen = newest () in
+  let watched folder =
+    let seen = newest folder in
     let start last =
       state := Running { stamp = seen; last };
       ignore
         (Thread.create
            (fun () ->
-             let finished = build [ "@check" ] in
+             let finished = build folder [ "@check" ] in
              Mutex.protect lock (fun () ->
                  state :=
                    match (Option.bind (Result.to_option finished) unlocked, finished, last) with
@@ -251,11 +281,12 @@ let ocaml () =
           (fun arguments ->
             let targets = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"@check" (Tool.text arguments "targets"))) in
             Result.map_error failure
-              (Result.map
-                 (fun outcome ->
-                   Mutex.protect lock (fun () -> Option.iter (fun outcome -> state := Built { stamp = newest (); outcome }) (unlocked outcome));
-                   described outcome (ended outcome))
-                 (build (match targets with [] -> [ "@check" ] | given -> given))));
+              (Result.bind (project ()) (fun folder ->
+                   Result.map
+                     (fun outcome ->
+                       Mutex.protect lock (fun () -> Option.iter (fun outcome -> state := Built { stamp = newest folder; outcome }) (unlocked outcome));
+                       described outcome (ended outcome))
+                     (build folder (match targets with [] -> [ "@check" ] | given -> given)))));
       };
       {
         name = "ocaml_problems";
@@ -264,7 +295,7 @@ let ocaml () =
            the background and state is building until it ends (then passed or failed). Read it repeatedly to watch the build.";
         access = Tool.Reads;
         fields = [];
-        run = (fun _ -> Ok (watched ()));
+        run = (fun _ -> Result.map_error failure (Result.map watched (project ())));
       };
       {
         name = "ocaml_describe";
@@ -276,9 +307,10 @@ let ocaml () =
         run =
           (fun _ ->
             Result.map_error failure
-              (Result.bind (run (Option.value ~default:"dune" (located "dune")) [ "describe"; "workspace"; "--root"; "." ]) (fun (status, output) ->
-                   if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
-                   else Ok (`Assoc [ ("units", `List (Ocaml_output.units output)) ]))));
+              (Result.bind (project ()) (fun folder ->
+                   Result.bind (dune folder [ "describe"; "workspace" ]) (fun (status, output) ->
+                       if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
+                       else Ok (`Assoc [ ("units", `List (Ocaml_output.units output)) ])))));
       };
       {
         name = "ocaml_promote";
@@ -291,9 +323,15 @@ let ocaml () =
               (Result.bind
                  (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) (Tool.text arguments "path"))
                  (fun paths ->
-                   Result.bind (run (Option.value ~default:"dune" (located "dune")) ("promote" :: paths)) (fun (status, output) ->
-                       if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
-                       else Ok (`Assoc [ ("promoted", `List (List.map (fun path -> `String path) (Ocaml_output.promoted output))) ])))));
+                   Result.bind (project ()) (fun folder ->
+                       let within path =
+                         match String.starts_with ~prefix:(folder ^ "/") path with
+                         | true -> String.sub path (String.length folder + 1) (String.length path - String.length folder - 1)
+                         | false -> path
+                       in
+                       Result.bind (dune folder ("promote" :: List.map within paths)) (fun (status, output) ->
+                           if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
+                           else Ok (`Assoc [ ("promoted", `List (List.map (fun path -> `String (placed folder path)) (Ocaml_output.promoted output))) ]))))));
       };
       {
         name = "ocaml_packages";

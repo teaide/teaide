@@ -488,12 +488,22 @@ if (existsSync(join(source, "package.json"))) {
   const taxUrl = await address(tax);
   const tpage = await opened(taxUrl);
   check("taxonomy: it opens on Agents with no widgets/ folder", (await settled(tpage, () => document.querySelector(".wb")?.dataset.layout === "Agents", null, 120000)) && !existsSync(join(taxonomy, "widgets")));
+  await tpage.waitForTimeout(5000);
+  check("D36: opening taxonomy, which is not an OCaml project, leaves no _build/ in it", !existsSync(join(taxonomy, "_build")), git(taxonomy, "status", "--porcelain"));
+  mkdirSync(join(taxonomy, "packages/ui/_build/default"), { recursive: true });
+  writeFileSync(join(taxonomy, "packages/ui/_build/default/built.js"), "export {}\n");
   const route = join(taxonomy, "app/api/posts/route.ts");
   writeFileSync(route, readFileSync(route, "utf8").replace("return new Response(JSON.stringify(posts))", "const listed = JSON.stringify(posts)\n    return new Response(listed)"));
   await toDiff(tpage);
   await toSection(tpage, "changes");
   const mine = () => tpage.evaluate(() => [...document.querySelectorAll("#canvas .wb-changes .wb-review-file")].map((file) => file.dataset.file));
   check("taxonomy: the person's edit is in Your changes", await settled(tpage, () => [...document.querySelectorAll("#canvas .wb-changes .wb-review-file")].some((file) => file.dataset.file === "app/api/posts/route.ts"), null, 60000), JSON.stringify(await mine()));
+  check("D36: an untracked _build/ the .gitignore does not cover is not among them", (await mine()).every((path) => !path.includes("_build/")), JSON.stringify(await mine()));
+  check(
+    "D36: a quiet line says it is left out as build output",
+    await settled(tpage, () => /packages\/ui\/_build\/ left out: build output/.test(document.querySelector("#canvas .wb-changes-left-out")?.textContent ?? ""), null, 10000),
+    await tpage.evaluate(() => document.querySelector("#canvas .wb-changes")?.innerText.slice(0, 300) ?? ""),
+  );
   let typed = null;
   for (let tries = 0; tries < 12 && !typed; tries++) {
     const at = await wordAt(tpage, '#canvas .wb-review-file[data-file="app/api/posts/route.ts"] x-diff .cm-content', "stringify");

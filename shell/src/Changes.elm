@@ -60,7 +60,7 @@ type alias File =
 -}
 type Tree
     = Unread
-    | Read { branch : String, files : List File }
+    | Read { branch : String, files : List File, leftOut : List String }
     | Unreadable String
 
 
@@ -201,7 +201,10 @@ received value changes =
                         (Decode.field "unstaged" part)
             in
             Decode.oneOf
-                [ Decode.map2 (\branch files -> Read { branch = branch, files = files }) (Decode.field "branch" Decode.string) (Decode.field "files" (Decode.list file))
+                [ Decode.map3 (\branch files leftOut -> Read { branch = branch, files = files, leftOut = leftOut })
+                    (Decode.field "branch" Decode.string)
+                    (Decode.field "files" (Decode.list file))
+                    (Decode.oneOf [ Decode.field "left_out" (Decode.list Decode.string), Decode.succeed [] ])
                 , Decode.map Unreadable (Decode.field "error" (Decode.oneOf [ Decode.string, Decode.field "text" Decode.string, Decode.succeed "git_changes failed" ]))
                 ]
     in
@@ -600,7 +603,7 @@ view handlers changes =
                     , arrange = handlers.arrange
                     , act = handlers.act
                     , presentation = handlers.presentation
-                    , lead = [ committing ]
+                    , lead = [ committing, leftOutNote read.leftOut ]
                     , decision = []
                     , files = Review.Grouped groups
                     }
@@ -624,12 +627,24 @@ view handlers changes =
                     [ Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "No changes of yours" ]
                     , Html.p [ class "cds--type-body-compact-01 wb-canvas-empty-text" ]
                         [ Html.text ("Your working tree matches " ++ read.branch ++ ". A file you edit shows here, ready to stage and commit. The agents write in worktrees of their own, never here.") ]
+                    , leftOutNote read.leftOut
                     ]
 
             else
                 tree read
 
 
+
+
+leftOutNote : List String -> Html msg
+leftOutNote folders =
+    case folders of
+        [] ->
+            Html.text ""
+
+        _ ->
+            Html.p [ class "wb-changes-left-out cds--type-helper-text-01 tone-muted", attribute "data-left-out" (String.join " " folders) ]
+                [ Html.text (String.join ", " folders ++ " left out: build output the repository's .gitignore does not cover.") ]
 
 
 {-| Which side of a file a sheet draws: the index (staged) or the working tree (not staged).
