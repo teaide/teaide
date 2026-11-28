@@ -421,17 +421,20 @@ let host hub ~project ~room =
           needed "target" arguments (fun given ->
               match Target.parse given with
               | Error (`Target error) -> Lwt.return_error (Target.json_of_error error)
-              | Ok target ->
+              | Ok target -> (
+                  match Option.map Remote_home.parse (text "remote_home" arguments) with
+                  | Some (Error (`Remote_home (Remote_home.Unsafe found))) -> Lwt.return_error (Control.failure "unsafe_remote_home" [ ("remote_home", `String found) ])
+                  | (None | Some (Ok _)) as home ->
                   daemon
                     (Connect
                        {
                          target;
                          config = None;
-                         home = text "remote_home" arguments;
+                         home = Option.map Result.get_ok home;
                          trust = (match text "accept_new" arguments with Some ("yes" | "true") -> Accept_new | Some _ | None -> Known_hosts);
                          jump = [];
                          env = [];
-                       })));
+                       }))));
       tool "disconnect" "Drops the ssh connection to a host; its daemon and agents keep running there." Changes [ ("host", "The host's id or name.") ] [ "host" ]
         (fun arguments -> needed "host" arguments (fun host -> daemon (Disconnect { host })));
     ]

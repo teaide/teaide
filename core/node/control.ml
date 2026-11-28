@@ -35,10 +35,10 @@ let envelope_to_json { id; host; request } =
         [
           ("target", `String (Target.to_string remote.target));
           ("config", optional remote.config);
-          ("home", optional remote.home);
+          ("home", optional (Option.map Remote_home.to_string remote.home));
           ("trust", `String (match remote.trust with Known_hosts -> "known_hosts" | Accept_new -> "accept_new"));
           ("jump", `List (List.map (fun hop -> `String (Target.to_string hop)) remote.jump));
-          ("env", `Assoc (List.map (fun (name, value) -> (name, `String value)) remote.env));
+          ("env", `Assoc (List.map (fun variable -> (Remote_variable.name variable, `String (Remote_variable.value variable))) remote.env));
         ]
   | Disconnect { host = which } -> op "disconnect" [ ("which", `String which) ]
   | Stop cores -> op "stop" [ ("cores", `String (match cores with End_cores -> "end" | Keep_cores -> "keep")) ]
@@ -62,10 +62,19 @@ let envelope_of_json json =
             {
               target = target (text "target");
               config = to_string_option (member "config" json);
-              home = to_string_option (member "home" json);
+              home =
+                Option.map
+                  (fun given -> Result.fold ~ok:Fun.id ~error:(fun (`Remote_home (Remote_home.Unsafe found)) -> raise (Type_error ("an unsafe remote home " ^ found, `Null))) (Remote_home.parse given))
+                  (to_string_option (member "home" json));
               trust = (match text "trust" with "accept_new" -> Accept_new | _ -> Known_hosts);
               jump = List.map (fun hop -> target (to_string hop)) (to_list (member "jump" json));
-              env = List.map (fun (name, value) -> (name, to_string value)) (to_assoc (member "env" json));
+              env =
+                List.map
+                  (fun (name, value) ->
+                    Result.fold ~ok:Fun.id
+                      ~error:(fun (`Remote_variable (Remote_variable.Unsafe found)) -> raise (Type_error ("an unsafe remote variable " ^ found, `Null)))
+                      (Remote_variable.parse ~name ~value:(to_string value)))
+                  (to_assoc (member "env" json));
             }
       | "disconnect" -> Disconnect { host = text "which" }
       | "stop" -> Stop (match text "cores" with "keep" -> Keep_cores | _ -> End_cores)

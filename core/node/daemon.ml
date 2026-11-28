@@ -369,7 +369,7 @@ and master host =
       in
       wait 0.
 
-and remote_home host = Option.value ~default:".teaide" host.remote.home
+and remote_home host = Option.fold ~none:".teaide" ~some:Remote_home.to_string host.remote.home
 
 and run_remote host command =
   Lwt_process.with_process_full (program (Ssh.run host.ssh command)) (fun process ->
@@ -455,7 +455,7 @@ and channel t host upgrade =
   let command =
     Printf.sprintf "exec $SHELL -l -c '%s'"
       (String.concat " "
-         ([ "env" ] @ List.map (fun (name, value) -> name ^ "=" ^ value) host.remote.env @ [ "TEAIDE_HOME=" ^ home; home ^ "/current/bin/teaide"; "daemon"; "attach" ]))
+         ([ "env" ] @ List.map (fun variable -> Remote_variable.name variable ^ "=" ^ Remote_variable.value variable) host.remote.env @ [ "TEAIDE_HOME=" ^ home; home ^ "/current/bin/teaide"; "daemon"; "attach" ]))
   in
   let process = Lwt_process.open_process (program (Ssh.run host.ssh command)) in
   let rec hello () =

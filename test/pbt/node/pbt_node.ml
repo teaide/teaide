@@ -40,7 +40,15 @@ let cli =
     map
       (fun ((targets, config, home), (trust, jump, env)) ->
         Option.map
-          (fun target -> { Node.Cli.target; config; home; trust; jump; env })
+          (fun target ->
+            {
+              Node.Cli.target;
+              config;
+              home = Option.bind home (fun home -> Result.to_option (Node.Remote_home.parse home));
+              trust;
+              jump;
+              env = List.filter_map (fun (name, value) -> Result.to_option (Node.Remote_variable.parse ~name ~value)) env;
+            })
           (List.nth_opt targets 0))
       (pair
          (triple targets (option text) (option (string_size ~gen:(oneof_list (explode "az09._/-")) (int_range 1 12))))
@@ -351,9 +359,33 @@ let link_abandoned () =
       let _ = run link actions in
       List.for_all (fun id -> Hashtbl.find_opt delivered id = Some 1) ids && Hashtbl.length delivered = before + after)
 
+let shell_words =
+  Gen.(
+    oneof
+      [
+        Pbt.utf8;
+        map2 ( ^ ) (oneof_list [ ".teaide"; "opt/teaide"; "A_B" ]) (oneof_list [ ""; "; rm -rf ~"; "'"; "$(id)"; "`id`"; " x"; "\n"; "&&x"; "|x"; "\"" ]);
+      ])
+
+let remote_shell =
+  [
+    Test.make ~name:"a remote home or variable that parses is one plain word the remote shell cannot run" ~count:(Pbt.count 600) ~print:Print.(pair string string)
+      (Gen.pair shell_words shell_words) (fun (home, value) ->
+        let plain text = String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '.' | '_' | '/' | ':' | '@' | '%' | '+' | '=' | ',' | '-' -> true | _ -> false) text in
+        (match Node.Remote_home.parse home with Ok parsed -> plain (Node.Remote_home.to_string parsed) && home <> "" | Error _ -> true)
+        && match Node.Remote_variable.parse ~name:"NAME" ~value with Ok parsed -> plain (Node.Remote_variable.value parsed) | Error _ -> true);
+    Test.make ~name:"the daemon's connect request with an unsafe remote home or variable is malformed, never carried out" ~count:(Pbt.count 300)
+      ~print:Print.(pair string string) (Gen.pair shell_words shell_words) (fun (home, value) ->
+        let request fields = `Assoc ([ ("id", `String "1"); ("op", `String "connect"); ("target", `String "me@example.invalid"); ("trust", `String "known_hosts"); ("jump", `List []) ] @ fields) in
+        let accepted fields = Result.is_ok (Node.Control.envelope_of_json (request fields)) in
+        accepted [ ("home", `String home); ("env", `Assoc []) ] = Result.is_ok (Node.Remote_home.parse home)
+        && accepted [ ("env", `Assoc [ ("NAME", `String value) ]) ] = Result.is_ok (Node.Remote_variable.parse ~name:"NAME" ~value));
+  ]
+
 let () =
   Pbt.run
-    [
+    @@ remote_shell
+    @ [
       Test.make ~name:"a remote destination prints and parses back to itself" ~count:(Pbt.count 2000)
         ~print:(function Ok target -> shown target | Error (`Target error) -> Yojson.Safe.to_string (Node.Target.json_of_error error))
         target

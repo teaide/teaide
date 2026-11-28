@@ -29,10 +29,10 @@ type trust = Known_hosts | Accept_new
 type remote = {
   target : Target.t;
   config : string option;  (** An ssh config file instead of the person's own. *)
-  home : string option;  (** Where TeaIDE lives on the remote, relative to its home folder; [.teaide] by default. *)
+  home : Remote_home.t option;  (** Where TeaIDE lives on the remote, relative to its home folder; [.teaide] by default. *)
   trust : trust;
   jump : Target.t list;  (** Hosts to jump through ([ssh -J]), besides any ProxyJump in the config. *)
-  env : (string * string) list;  (** Variables the remote daemon starts with. *)
+  env : Remote_variable.t list;  (** Variables the remote daemon starts with. *)
 }
 
 type t =

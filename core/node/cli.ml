@@ -10,10 +10,10 @@ type trust = Known_hosts | Accept_new
 type remote = {
   target : Target.t;
   config : string option;
-  home : string option;
+  home : Remote_home.t option;
   trust : trust;
   jump : Target.t list;
-  env : (string * string) list;
+  env : Remote_variable.t list;
 }
 
 type t =
@@ -241,26 +241,18 @@ let parse arguments =
         List.fold_right
           (fun given known ->
             Result.bind known (fun known ->
-                match String.index_opt given '=' with
-                | Some at
-                  when at > 0
-                       && String.for_all
-                            (function 'A' .. 'Z' | 'a' .. 'z' | '_' | '0' .. '9' -> true | _ -> false)
-                            (String.sub given 0 at)
-                       && (match given.[0] with '0' .. '9' -> false | _ -> true)
-                       && String.for_all
-                            (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '.' | '_' | '/' | ':' | '@' | '%' | '+' | '=' | ',' | '-' -> true | _ -> false)
-                            (String.sub given (at + 1) (String.length given - at - 1)) ->
-                    Ok ((String.sub given 0 at, String.sub given (at + 1) (String.length given - at - 1)) :: known)
-                | _ -> fail (Bad_value { flag = "env"; value = given; expected = "NAME=VALUE, the value of letters, digits and . _ / : @ % + = , -" })))
+                match Remote_variable.of_assignment given with
+                | Ok variable -> Ok (variable :: known)
+                | Error (`Remote_variable (Remote_variable.Unsafe _)) ->
+                    fail (Bad_value { flag = "env"; value = given; expected = "NAME=VALUE, the value of letters, digits and . _ / : @ % + = , -" })))
           (every "env") (Ok [])
       in
       let* home =
         Option.fold ~none:(Ok None)
           ~some:(fun given ->
-            if given <> "" && String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '.' | '_' | '/' | '-' -> true | _ -> false) given
-            then Ok (Some given)
-            else fail (Bad_value { flag = "remote-home"; value = given; expected = "a folder of letters, digits, . _ / and -" }))
+            match Remote_home.parse given with
+            | Ok home -> Ok (Some home)
+            | Error (`Remote_home (Remote_home.Unsafe _)) -> fail (Bad_value { flag = "remote-home"; value = given; expected = "a folder of letters, digits, . _ / and -" }))
           (value "remote-home")
       in
       exactly [ "destination" ] (fun positional ->
@@ -339,10 +331,10 @@ let arguments t =
   | Remote { remote; output } ->
       line "remote"
         (given "ssh-config" remote.config
-        @ given "remote-home" remote.home
+        @ given "remote-home" (Option.map Remote_home.to_string remote.home)
         @ (match remote.trust with Accept_new -> [ "--accept-new" ] | Known_hosts -> [])
         @ List.concat_map (fun hop -> [ "--jump"; Target.to_string hop ]) remote.jump
-        @ List.concat_map (fun (name, value) -> [ "--env"; name ^ "=" ^ value ]) remote.env
+        @ List.concat_map (fun variable -> [ "--env"; Remote_variable.name variable ^ "=" ^ Remote_variable.value variable ]) remote.env
         @ json output)
         [ Target.to_string remote.target ]
   | Hosts output -> "hosts" :: json output
