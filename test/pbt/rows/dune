@@ -1,0 +1,3 @@
+(tests
+ (names pbt_rows)
+ (libraries pbt protocol widgets yojson qcheck-core))

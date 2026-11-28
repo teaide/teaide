@@ -15,6 +15,7 @@ let catalogue ~widgets =
     { view = "explorer"; names = [ "explorer"; "files"; "file tree"; "проводник"; "файлы" ]; dock = Code_dock };
     { view = "search"; names = [ "search"; "find in files"; "поиск" ]; dock = Code_dock };
     { view = "scm"; names = [ "source control"; "scm"; "git"; "changes"; "контроль версий"; "гит" ]; dock = Code_dock };
+    { view = "branches"; names = [ "branches"; "branch"; "git branches"; "ветки"; "бранчи" ]; dock = Code_dock };
     { view = "outline"; names = [ "outline"; "symbols"; "структура" ]; dock = Code_dock };
     { view = "debug"; names = [ "debugger"; "debug"; "run and debug"; "отладка"; "отладчик" ]; dock = Code_dock };
     { view = "tests"; names = [ "tests"; "test explorer"; "тесты" ]; dock = Code_dock };
@@ -23,6 +24,7 @@ let catalogue ~widgets =
     { view = "settings"; names = [ "settings"; "настройки" ]; dock = Code_dock };
     { view = "problems"; names = [ "problems"; "errors"; "diagnostics"; "проблемы"; "ошибки" ]; dock = Bottom_dock };
     { view = "terminal"; names = [ "terminal"; "shell"; "терминал"; "консоль" ]; dock = Bottom_dock };
+    { view = "terminals"; names = [ "terminals"; "processes"; "терминалы"; "процессы" ]; dock = Bottom_dock };
     { view = "test-runs"; names = [ "test runs"; "test results"; "latest tests"; "результаты тестов" ]; dock = Bottom_dock };
     { view = "output"; names = [ "output"; "вывод" ]; dock = Bottom_dock };
     { view = "timeline"; names = [ "timeline"; "history"; "история" ]; dock = Bottom_dock };

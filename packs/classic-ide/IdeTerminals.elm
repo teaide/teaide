@@ -1,4 +1,4 @@
-module Terminals exposing (main)
+module IdeTerminals exposing (main)
 
 import Feed exposing (Feed(..))
 import Json.Decode as Decode

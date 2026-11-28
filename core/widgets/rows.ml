@@ -191,7 +191,12 @@ let fold events =
           | No_work _ -> "no-work"
           | Plan_failed | Plan_empty | Isolation_failed _ | Plan_unreadable _ -> "failed"
         in
-        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended } else g) folded.goals }
+        let ours (w : waiting) = List.exists (fun (a : agent) -> a.id = w.agent && a.goal = id) folded.agents in
+        {
+          folded with
+          goals = List.map (fun (g : goal) -> if g.id = id then { g with ended } else g) folded.goals;
+          waiting = List.filter (fun w -> not (ours w)) folded.waiting;
+        }
     | Agent_spawned { agent = Agent_id id; goal = Goal_id goal; task; parent; title } ->
         let parent = Option.fold ~none:"" ~some:(fun (Protocol.Agent_id parent) -> parent) parent in
         let title = Option.value ~default:(Plan.Task.title_of task) title in
@@ -226,7 +231,11 @@ let fold events =
     | Consent_answered { consent = Consent_id key; _ } -> settled key
     | Merge_conflicted { diff = Diff_id key; files; _ } ->
         let agent = Option.value ~default:"" (List.assoc_opt key folded.authors) in
-        { folded with waiting = folded.waiting @ [ { key; agent; title = String.concat ", " files; kind = `Conflict } ]; staged = judged key Conflicted }
+        {
+          folded with
+          waiting = List.filter (fun (w : waiting) -> w.key <> key) folded.waiting @ [ { key; agent; title = String.concat ", " files; kind = `Conflict } ];
+          staged = judged key Conflicted;
+        }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
     | Budget_tick { agent = id; input_tokens; output_tokens } ->
         agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; turns = a.turns + 1; since = event.ts })
@@ -364,6 +373,29 @@ let sources events =
                    `Int
                      (List.fold_left (fun sum a -> if a.goal = goal then sum + a.tokens else sum) 0 folded.agents) );
                ])
+           folded.goals) );
+    ( "branches",
+      let labelled ~branch ~goal ~title ~agent ~agent_title =
+        `Assoc
+          [
+            ("branch", `String branch);
+            ("worktree", `String (match String.split_on_char '/' branch with "teaide" :: (_ :: _ as name) -> ".teaide/worktrees/" ^ String.concat "/" name | _ -> ""));
+            ("goal", `String goal);
+            ("title", `String title);
+            ("agent", `String agent);
+            ("agentTitle", `String agent_title);
+          ]
+      in
+      `List
+        (List.concat_map
+           (fun (g : goal) ->
+             match g.branch with
+             | "" -> []
+             | branch ->
+                 labelled ~branch ~goal:g.id ~title:g.text ~agent:"" ~agent_title:""
+                 :: List.map
+                      (fun (a : agent) -> labelled ~branch:(branch ^ "-" ^ a.id) ~goal:g.id ~title:g.text ~agent:a.id ~agent_title:a.title)
+                      (List.filter (fun (a : agent) -> a.goal = g.id && a.parent <> "") folded.agents))
            folded.goals) );
     ( "budget",
       `Assoc

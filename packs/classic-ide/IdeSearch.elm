@@ -1,4 +1,4 @@
-module Search exposing (main)
+module IdeSearch exposing (main)
 
 import Action
 import Json.Decode as Decode

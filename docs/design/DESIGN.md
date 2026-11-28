@@ -346,7 +346,7 @@ it or goes to a definition. Two layouts use it, and they are the two modes:
 | Mode (header, key) | Canvas | Beside it |
 | --- | --- | --- |
 | Agents (`⌘1`), the default | `IdeStart` (the start prompt alone) until the project's first goal, then `IdeAgents`: the goal, its agents, the picked agent's thread under its row, the composer pinned to the canvas's foot | nothing; the evidence and the threads wait in the right dock, hidden |
-| Diff (`⌘2`) | `System Diff`: the review the person picked, else the newest change waiting, with Ask for changes and Accept; "Nothing to review yet" when none waits | the agent's evidence (claims, checks, steps) in a 20 rem right dock |
+| Diff (`⌘2`) | `System Diff` in two sections (below, The Diff canvas): Waiting for your review and Your changes | the agent's evidence (claims, checks, steps) in a 20 rem right dock |
 
 Opening a review from anywhere in a canvas layout goes to Diff and picks it; opening a file opens the code panel. The
 code panel's state is shared by both modes, so switching modes never moves it. A canvas layout has no rail and no
@@ -445,11 +445,55 @@ them, `core/layout/summoning.ml` and `arranging.ml` read them, the events `goal.
 - **An agent's question** waits inline in its turn of the chat; outside Agents its corner notification names the agent
   and opens that chat.
 
+### The Diff canvas
+
+Two sections under Carbon line tabs on the review bar's 16 px edge, each tab with its count; the section picked is the
+person's (`diff/section`) and opening any review picks Waiting for your review (`shell/src/Diffing.elm`):
+
+- **Waiting for your review**: a list of what waits (40 px rows, the picked one with the accent edge, at most 4.5 rows
+  before it scrolls), then the picked item's page. The items, in the queue's order: an agent's change (its review with
+  Ask for changes and Accept), a merge conflict an accept ran into (Keep the goal branch, Take the agent's change), a pull
+  request from GitHub, then each goal whose branch has commits the person's branch lacks: **Bring into <branch>**. Its
+  page says where the agents wrote (their worktrees and branches), that each accepted change merged into the goal's
+  branch and that bringing it in merges that branch into the person's checkout, then draws what merging brings
+  (`git_preview`: the files since the two forked) as a review; the button merges (`git_merge`), and **Leave it on
+  <goal branch>** takes it off the list for good (the person's `bring/left` marks). The Diff switch in the
+  header counts exactly these rows (`Board.reviewing` and `git_incoming`); questions and consents wait in their chat,
+  and a goal's end withdraws what its agents still asked.
+- **Your changes**: the person's working tree from `git_changes`, file by file under Staged for the next commit and Not
+  staged (a file partly staged stands under both), conflicts first. Each file's header stages, unstages or discards it;
+  a file of several hunks lists them above its diff, each with its own Stage, Unstage or Discard; Discard asks first in a
+  small danger modal and the file goes to `.teaide/trash`. The commit row (a message field and Commit N files, ⌘↵ in the
+  field) stands between the bar and the files. TeaIDE's own state and the agents' worktrees never show here.
+- **Both** are the same sheet (`Review.sheet`): the bar's counts, ⇧F7 / F7 (a stepped change stays current until the
+  person scrolls, so stepping works when every change fits), Unified / Side by side, and every diff talks to the
+  language server: hover, ⌥-click peek, ⌘-click definition.
+
+### Branches
+
+The header's branch picker (`Desktop.Sections`) lists **Your branches** (the current one marked; another one switches
+to it) and **Agents' branches**, each labelled by its goal's words, never by `teaide/g…`; Show branches and Source
+control follow. The **Branches** view (`IdeBranches`, words "show branches") says where agents write (a worktree and a
+branch of their own), lists the person's branches and each goal's branch with its agents' branches and worktrees under
+it; a goal opens Diff, where its accepted work waits to come in. The labels come from the core's `branches` source
+(`core/widgets/rows.ml`), so the picker, the view and Diff say the same.
+
+### Workspace presets
+
+Every preset shows the same small switcher (`shell/src/Presets.elm`, a ghost menu button): beside TeaIDE's name in a
+header (Agents, Diff and the Classic IDE's other layouts), at the start of the Tiling WM's status line, on the Live tiles
+Start bar; below 90 rem it takes the place of TeaIDE's name. It names the preset on screen and lists Agents, Classic
+IDE, Tiling WM and Live tiles. Moving is only ever
+that pick (or the palette's Switch workspace), and a toast names the new preset and the way back. Layout menus hold
+layouts only: on sqlgg the person landed in Tiling WM from the Layouts menu, whose "Workspace: Tiling WM" stood right
+under "Save Screens as code".
+
 ### Keyboard map
 
 The map is discoverable three ways: the header's switch and buttons name their keys, one quiet line under the canvas
 names the panels' (`⌘E Code · ⌘J Panel · ⌘/ All keys`), and `⌘/` opens the whole map (the layout's bound commands,
-then the shell's).
+then the shell's). The map stays inside the window and scrolls, its search field has the focus and keeps the rows (and
+groups) whose words match, and Esc closes it from anywhere in it; the Tiling WM's leader panel scrolls too.
 
 | Keys | What | Where |
 | --- | --- | --- |
@@ -499,7 +543,7 @@ blocks of a column on one left edge within 1 px, no word broken across lines) an
 | The key line | `label-01`, `$text-helper`, on the conversation's text edges under the composer (in Diff and on the start prompt, centred under the canvas), 12 px above the window's bottom edge; gone on a phone |
 | The offer after the move | on the same text edges, 688 px at 1440, 16 px under the header |
 | The start prompt | the start surface's 44 rem column (§12), text edge 368 at 1440 |
-| The header's switch | centred in the space between the branch menu and the command centre (16 rem, 10 rem at least), never touching either |
+| The header's switch | centred in the space between the branch menu and the command centre (16 rem, 10 rem at least, 8 rem below 90 rem where the preset switcher stands in place of TeaIDE's name), never touching either |
 | The code panel | the explorer 240 px (the person's after a drag), then the editor area and the canvas sharing the rest 5 : 4 (630 and 568 px at 1440), 320 px at least each; with no document open only the explorer comes, so an empty editor area never shows; the divider is a 1 px hairline that turns `$border-strong-01` under a resting pointer and `$border-interactive` only while dragged or focused |
 | The editor in the code panel | the gutter 8 px off the panel's edge, the path above the code 32 px tall, no focus outline around the text (the caret is the focus) |
 | Diff's evidence | a 288 px right dock |

@@ -111,6 +111,9 @@ desktop context model =
         widgetOr names title text =
             Maybe.withDefault (Drawn (Widget.column [ Widget.label title, Widget.muted text ])) (Maybe.map WidgetNamed (List.head (List.filter has names)))
 
+        shipped names own =
+            WidgetNamed (Maybe.withDefault own (List.head (List.filter has names)))
+
         waiting =
             List.length model.decisions
 
@@ -219,8 +222,8 @@ desktop context model =
 
         views =
             [ view "explorer" "Explorer" Widget.FolderIcon (WidgetNamed "IdeExplorer")
-            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] "Find in files" "Add demo/widgets/24-Search.elm to the project's widgets/ for find and replace in files.")
-            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] "Source control" "Add a source control widget, such as demo/widgets/26-SourceControl.elm.")
+            , view "search" "Search" Widget.SearchIcon (shipped [ "Search" ] "IdeSearch")
+            , view "scm" "Source control" Widget.BranchIcon (shipped [ "SourceControl" ] "IdeSourceControl")
             , view "git" "Branch" Widget.BranchIcon git
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
@@ -240,12 +243,12 @@ desktop context model =
             , view "threads" "Threads" Widget.CommentIcon (System Threads)
             , view "problems" "Problems" Widget.FailureIcon (System Problems)
             , view "outline" "Outline" Widget.ListIcon (System Outline)
-            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] "Run and debug" "Add demo/widgets/29-Debugger.elm to debug over DAP.")
+            , view "debug" "Run and debug" Widget.DebugIcon (shipped [ "Debugger" ] "IdeDebugger")
             , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] "Tests" "Add a test widget, such as TestExplorer or TestRunner.")
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] "No output" "The dev server's or the build's output shows here.")
-            , view "timeline" "Timeline" Widget.HistoryIcon (widgetOr [ "Timeline" ] "Timeline" "Add demo/widgets/23-Timeline.elm for the active file's commits.")
+            , view "timeline" "Timeline" Widget.HistoryIcon (shipped [ "Timeline" ] "IdeTimeline")
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
-            , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off.")
+            , view "integrations" "Integrations" Widget.PlugIcon (shipped [ "Integrations" ] "IdeIntegrations")
             , view "gallery" "Widget gallery" Widget.DashboardIcon (Opens Gallery)
             ]
 

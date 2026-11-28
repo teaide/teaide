@@ -1,8 +1,8 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import { builtinOnly } from "./chrome.mjs";
-import { mkdtempSync, mkdirSync, cpSync, copyFileSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, cpSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ const check = (name, ok, detail = "") => {
 const project = mkdtempSync(join(tmpdir(), "teaide-auto-"));
 cpSync(join(root, "demo/project"), project, { recursive: true });
 mkdirSync(join(project, "widgets"), { recursive: true });
-copyFileSync(join(root, "demo/widgets/25-Integrations.elm"), join(project, "widgets/Integrations.elm"));
+writeFileSync(join(project, "widgets/Integrations.elm"), widgetSource(root, "25-Integrations.elm"));
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("uncaughtException", (error) => {
   console.error(error);

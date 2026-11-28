@@ -1,4 +1,4 @@
-module Problems exposing (main)
+module IdeProblems exposing (main)
 
 import Dict exposing (Dict)
 import Json.Decode as Decode

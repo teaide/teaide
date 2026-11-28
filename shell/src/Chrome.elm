@@ -8,6 +8,7 @@ The desktop is the workspace program's: the starter and every layer over it alre
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
 import Mosaic
 import Placement
+import Presets
 import Start
 import Rules
 import Protocol exposing (FramePane(..))
@@ -165,7 +166,7 @@ type Link
 
 
 type Head msg
-    = Menu { id : String, icon : Icon, text : String, items : List ( String, Maybe msg ) }
+    = Menu { id : String, icon : Icon, text : String, sections : List { heading : String, items : List ( String, Maybe msg ) } }
     | ModeSwitch (List String)
     | Summoner { dock : String, icon : Icon, text : String }
     | CommandCentre
@@ -187,7 +188,6 @@ type alias Handlers msg =
     , quieted : Int -> msg
     , tiles : Tiles.Event -> msg
     , start : Start.Event -> msg
-    , workspaces : List ( String, msg )
     }
 
 
@@ -212,6 +212,7 @@ type alias Parts msg =
     , said : Maybe Said
     , widget : String -> Maybe (Widget msg)
     , waiting : Int
+    , reviewing : Int
     , unread : Int
     , notices : Visibility
     , people : Html msg
@@ -226,6 +227,7 @@ type alias Parts msg =
     , notice : Html msg
     , diff : Html msg
     , back : Maybe { label : String, run : msg }
+    , presets : Presets.Place -> Html msg
     }
 
 
@@ -612,7 +614,7 @@ decoder wiring =
                         case tag of
                             "Menu" ->
                                 Decode.index 1
-                                    (Decode.map4 (\menu icon text items -> Menu { id = menu, icon = icon, text = text, items = items })
+                                    (Decode.map4 (\menu icon text items -> Menu { id = menu, icon = icon, text = text, sections = [ { heading = "", items = items } ] })
                                         (Decode.field "id" Decode.string)
                                         (Decode.field "icon" Widget.iconOf)
                                         (Decode.field "text" Decode.string)
@@ -622,6 +624,31 @@ decoder wiring =
                                                     Decode.map2 Tuple.pair
                                                         (Decode.index 0 Decode.string)
                                                         (Decode.index 1 (Widget.actionOf wiring [ key "header", int index, int 1, key "items", int item, int 1 ]))
+                                                )
+                                            )
+                                        )
+                                    )
+
+                            "Sections" ->
+                                Decode.index 1
+                                    (Decode.map4 (\menu icon text sections -> Menu { id = menu, icon = icon, text = text, sections = sections })
+                                        (Decode.field "id" Decode.string)
+                                        (Decode.field "icon" Widget.iconOf)
+                                        (Decode.field "text" Decode.string)
+                                        (Decode.field "sections"
+                                            (indexed
+                                                (\section ->
+                                                    Decode.map2 (\heading items -> { heading = heading, items = items })
+                                                        (Decode.field "heading" Decode.string)
+                                                        (Decode.field "items"
+                                                            (indexed
+                                                                (\item ->
+                                                                    Decode.map2 Tuple.pair
+                                                                        (Decode.index 0 Decode.string)
+                                                                        (Decode.index 1 (Widget.actionOf wiring [ key "header", int index, int 1, key "sections", int section, key "items", int item, int 1 ]))
+                                                                )
+                                                            )
+                                                        )
                                                 )
                                             )
                                         )
@@ -1665,7 +1692,7 @@ view handlers parts arrangement current desktop =
             in
             Html.div [ class "wb-hints", attribute "data-hints" "" ]
                 [ Html.div [ class "wb-watermark-list" ]
-                    (List.map row [ ( "Find a file", "⌘P" ), ( "Run a command", "⇧⌘P" ), ( "Give the agents a goal", "⌘I" ) ]
+                    (List.map row [ ( "Find a file", "⌘P" ), ( "Run a command", "⇧⌘P" ), ( "Give the agents a goal", "⌘I" ), ( "Every key, to search", "⌘/" ) ]
                         ++ (if String.isEmpty led then
                                 []
 
@@ -2375,6 +2402,7 @@ view handlers parts arrangement current desktop =
             Html.node "cds-header"
                 [ attribute "aria-label" "TeaIDE", class "wb-header" ]
                 (Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ]
+                    :: parts.presets Presets.Header
                     :: List.map
                         (\head ->
                             case head of
@@ -2383,13 +2411,23 @@ view handlers parts arrangement current desktop =
                                         [ attribute "menu-bar-label" menu.text, class "wb-header-menu" ]
                                         [ Html.node "cds-header-menu"
                                             [ attribute "menu-label" menu.text, attribute "trigger-content" menu.text, attribute "data-menu" menu.id ]
-                                            (List.map
-                                                (\( label, run ) ->
-                                                    Html.node "cds-header-menu-item"
-                                                        (attribute "href" "#" :: Maybe.withDefault [] (Maybe.map (\message -> [ Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ]) run))
-                                                        [ Html.text label ]
+                                            (List.concatMap
+                                                (\section ->
+                                                    (if String.isEmpty section.heading then
+                                                        []
+
+                                                     else
+                                                        [ Html.li [ class "wb-menu-heading cds--type-label-01", attribute "role" "presentation", attribute "data-heading" section.heading ] [ Html.text section.heading ] ]
+                                                    )
+                                                        ++ List.map
+                                                            (\( label, run ) ->
+                                                                Html.node "cds-header-menu-item"
+                                                                    (attribute "href" "#" :: Maybe.withDefault [] (Maybe.map (\message -> [ Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ]) run))
+                                                                    [ Html.text label ]
+                                                            )
+                                                            section.items
                                                 )
-                                                menu.items
+                                                menu.sections
                                             )
                                         ]
 
@@ -2424,8 +2462,8 @@ view handlers parts arrangement current desktop =
                                                            )
                                                     )
                                                     (Html.span [ class "wb-mode-name" ] [ Html.text name ]
-                                                        :: (if reviewMode desktop == Just name && parts.waiting > 0 then
-                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "aria-label" (String.fromInt parts.waiting ++ " waiting") ] [ Html.text (String.fromInt parts.waiting) ] ]
+                                                        :: (if reviewMode desktop == Just name && parts.reviewing > 0 then
+                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "aria-label" (String.fromInt parts.reviewing ++ " waiting for your review") ] [ Html.text (String.fromInt parts.reviewing) ] ]
 
                                                             else
                                                                 []
@@ -2492,9 +2530,6 @@ view handlers parts arrangement current desktop =
                                                 ++ [ Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "reset", Html.Events.preventDefaultOn "click" (Decode.succeed ( arrange [ Reset ], True )) ] [ Html.text ("Reset " ++ layout.name) ]
                                                    , Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "save", Html.Events.preventDefaultOn "click" (Decode.succeed ( handlers.save, True )) ] [ Html.text ("Save " ++ layout.name ++ " as code") ]
                                                    ]
-                                                ++ List.map
-                                                    (\( title, message ) -> Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-workspace" title, Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ] [ Html.text ("Workspace: " ++ title) ])
-                                                    handlers.workspaces
                                             )
                                         ]
 
@@ -2715,9 +2750,7 @@ view handlers parts arrangement current desktop =
                                                  , Html.node "cds-menu-item-divider" [] []
                                                  , entry ("Reset " ++ layout.name) (arrange [ Reset ])
                                                  , entry ("Save " ++ layout.name ++ " as code") handlers.save
-                                                 , Html.node "cds-menu-item-divider" [] []
                                                  ]
-                                                    ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message) handlers.workspaces
                                                 )
                                             ]
                                     )
@@ -2733,7 +2766,7 @@ view handlers parts arrangement current desktop =
                                                 Maybe.map
                                                     (\shown ->
                                                         Html.span [ class "wb-status-item wb-tile-focus", attribute "data-status" item.id, attribute "title" (shown.title ++ " " ++ shown.detail) ]
-                                                            [ Widget.icon shown.icon [ class "wb-status-icon" ], Html.span [] [ Html.text shown.title ] ]
+                                                            [ Widget.icon shown.icon [ class "wb-status-icon" ], Html.span [ attribute "title" shown.title ] [ Html.text shown.title ] ]
                                                     )
                                                     (tileView key)
                                             )
@@ -2785,7 +2818,7 @@ view handlers parts arrangement current desktop =
                                             in
                                             [ ( String.fromInt number
                                               , Html.span [ class "wb-status-item wb-status-message", attribute "role" "status", attribute "title" text, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
-                                                    (glyph ++ [ Html.span [] [ Html.text text ] ])
+                                                    (glyph ++ [ Html.span [ attribute "title" text ] [ Html.text text ] ])
                                               )
                                             ]
                                         )
@@ -3033,9 +3066,7 @@ view handlers parts arrangement current desktop =
                                             []
                                             ([ entry ("Reset " ++ layout.name) (arrange [ Reset ]) [ attribute "data-layout-action" "reset" ]
                                              , entry ("Save " ++ layout.name ++ " as code") handlers.save [ attribute "data-layout-action" "save" ]
-                                             , Html.node "cds-menu-item-divider" [] []
                                              ]
-                                                ++ List.map (\( title, message ) -> entry ("Workspace: " ++ title) message [ attribute "data-workspace" title ]) handlers.workspaces
                                             )
                                         ]
                                     )
@@ -3050,10 +3081,11 @@ view handlers parts arrangement current desktop =
                                 Nothing
 
                 top =
-                    List.filterMap topOf desktop.header
+                    parts.presets Presets.StartBar :: List.filterMap topOf desktop.header
 
                 appTop =
-                    List.filterMap topOf
+                    parts.presets Presets.StartBar
+                        :: List.filterMap topOf
                         (List.filter
                             (\head ->
                                 case head of
@@ -3337,7 +3369,16 @@ view handlers parts arrangement current desktop =
 
                     Nothing ->
                         Html.footer [ class "wb-status", attribute "aria-label" "Status" ]
-                            [ Html.div [ class "wb-status-side" ] (List.map statusItem (side Leading))
+                            [ Html.div [ class "wb-status-side" ]
+                                ((case desktop.header of
+                                    [] ->
+                                        [ parts.presets Presets.StatusLine ]
+
+                                    _ ->
+                                        []
+                                 )
+                                    ++ List.map statusItem (side Leading)
+                                )
                             , Html.div [ class "wb-status-side wb-status-trailing" ] (List.map statusItem (side Trailing))
                             ]
                 , parts.toasts

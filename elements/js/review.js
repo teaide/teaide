@@ -21,18 +21,25 @@ const told = (host) => {
   const { found, index } = at(host);
   const position = host.querySelector("[data-review='position']");
   if (position === null) return;
-  const text = found.length === 0 ? "No changes" : `Change ${Math.min(index + 1, found.length)} of ${found.length}`;
+  const current = Math.min(host.teaideChange ?? index, found.length - 1);
+  const text = found.length === 0 ? "No changes" : `Change ${Math.max(0, current) + 1} of ${found.length}`;
   if (position.textContent !== text) position.textContent = text;
 };
 
 const go = (host, step) => {
   const { found, index } = at(host);
   if (found.length === 0) return;
-  const target = found[Math.max(0, Math.min(found.length - 1, index + step))];
+  const next = Math.max(0, Math.min(found.length - 1, (host.teaideChange ?? index) + step));
+  const target = found[next];
   const files = scroller(host);
   const offset = target.getBoundingClientRect().top - files.getBoundingClientRect().top - 40;
+  host.teaideChange = next;
+  host.teaideSteering = true;
   files.scrollBy({ top: offset, behavior: "instant" });
-  requestAnimationFrame(() => told(host));
+  requestAnimationFrame(() => {
+    host.teaideSteering = false;
+    told(host);
+  });
 };
 
 export const watch = (host) => {
@@ -43,6 +50,10 @@ export const watch = (host) => {
       frame = 0;
       told(host);
     });
+  };
+  const scrolled = () => {
+    if (!host.teaideSteering) host.teaideChange = undefined;
+    later();
   };
   const click = (event) => {
     const button = event.target.closest?.("[data-review='next'], [data-review='previous']");
@@ -56,11 +67,11 @@ export const watch = (host) => {
   };
   host.addEventListener("click", click);
   host.addEventListener("keydown", key);
-  host.addEventListener("scroll", later, true);
+  host.addEventListener("scroll", scrolled, true);
   const observer = new MutationObserver(later);
   observer.observe(host, { childList: true, subtree: true });
   later();
-  return { observer, click, key, later };
+  return { observer, click, key, later: scrolled };
 };
 
 export const stop = (host, watching) => {

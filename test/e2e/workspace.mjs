@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +38,7 @@ writeFileSync(join(project, ".gitignore"), readFileSync(join(project, ".gitignor
 git("add", "-A");
 git("commit", "-qm", "Notes for the workspace test");
 mkdirSync(join(project, "widgets"));
-for (const file of ["20-Explorer.elm", "23-Timeline.elm", "24-Search.elm", "24-SearchOwners.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of ["20-Explorer.elm", "23-Timeline.elm", "24-Search.elm", "24-SearchOwners.elm"]) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],

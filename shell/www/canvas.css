@@ -219,3 +219,63 @@
 .wb-composer-example { all: unset; box-sizing: border-box; block-size: var(--cds-spacing-06); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-spacing-06); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); white-space: nowrap; padding-inline: var(--cds-spacing-03); border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
 .wb-composer-example:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
 .wb-composer-example:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+
+/* Diff in two sections (docs/design/DESIGN.md §13, The Diff canvas): Carbon line tabs on the review bar's 16 px edge,
+   Waiting for your review (a list of what waits, the picked one with the accent edge, then its page) and Your changes
+   (the person's working tree drawn as every review is, with staging, discarding and the commit). */
+.wb-canvas-surface[data-view="diff"] > .wb-diffing { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; }
+.wb-diffing > x-review, .wb-diffing > .wb-changes { flex: 1 1 auto; min-block-size: 0; }
+.wb-diffing > .wb-canvas-empty { flex: 1 1 auto; }
+.wb-canvas-surface[data-view="diff"]:has(> .wb-diffing > .wb-canvas-empty, > .wb-diffing > .wb-changes > .wb-canvas-empty) { background: var(--cds-background); }
+.wb-diffing-head { position: relative; z-index: 5; flex: none; display: flex; align-items: flex-end; min-block-size: var(--cds-spacing-08); background: var(--cds-background); border-block-end: 1px solid var(--cds-border-subtle-00); }
+.wb-diffing-tabs { flex: 1 1 auto; min-inline-size: 0; }
+.wb-diffing-tabs cds-tab { white-space: nowrap; }
+.wb-awaiting { flex: none; max-block-size: calc(4.5 * var(--cds-spacing-09)); overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-background); border-block-end: 1px solid var(--cds-border-subtle-00); }
+.wb-awaiting-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-04); inline-size: 100%; min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; color: var(--cds-text-primary); box-shadow: inset 0 -1px 0 var(--cds-border-subtle-00); }
+.wb-awaiting-row:last-child { box-shadow: none; }
+.wb-awaiting-row:hover { background: var(--cds-background-hover); }
+.wb-awaiting-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.wb-awaiting-row[aria-current="true"] { background: var(--cds-layer-selected-01, var(--cds-background-selected)); box-shadow: inset 3px 0 0 var(--cds-border-interactive); }
+.wb-awaiting-glyph { flex: none; color: var(--cds-icon-secondary); }
+.wb-awaiting-text { display: grid; min-inline-size: 0; }
+.wb-awaiting-title, .wb-awaiting-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-awaiting-meta { color: var(--cds-text-secondary); }
+.wb-changes { display: flex; flex-direction: column; min-block-size: 0; }
+.wb-changes > x-review { flex: 1 1 auto; min-block-size: 0; }
+.wb-changes-commit { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-04); padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.wb-changes-commit[data-working] { cursor: progress; }
+.wb-changes-message { flex: 0 1 40rem; min-inline-size: 12rem; }
+.wb-changes-commit-button { flex: none; }
+.wb-changes-said { flex: 1 1 100%; margin: 0; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+.wb-changes-said.tone-danger { color: var(--cds-text-error); }
+.wb-review-group { position: sticky; inset-block-start: 0; z-index: 4; margin: 0; padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-layer-01); color: var(--cds-text-secondary); }
+.wb-review-group ~ .wb-review-group { margin-block-start: var(--cds-spacing-05); }
+.wb-review-group + .wb-review-file .wb-review-file-header { inset-block-start: calc(var(--cds-spacing-04) + var(--cds-spacing-03) + 1.125rem); }
+.wb-changes-hunks { display: grid; background: var(--cds-layer-01); }
+.wb-changes-hunk { display: flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); box-shadow: inset 0 -1px 0 var(--cds-border-subtle-01); }
+.wb-changes-hunk-header { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-secondary); }
+.wb-changes-note { margin: 0; padding: var(--cds-spacing-04) var(--cds-spacing-05); color: var(--cds-text-secondary); }
+.wb-incoming-how { flex: none; padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.wb-incoming-how > p { margin: 0; max-inline-size: 48rem; color: var(--cds-text-secondary); }
+.wb-incoming-how + .wb-changes-said { flex: none; padding: var(--cds-spacing-03) var(--cds-spacing-05); }
+.wb-conflict-rulings { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); margin-block-start: var(--cds-spacing-05); }
+
+/* A header menu in sections (Desktop.Sections, the branch picker): each heading a label-01 line on the menu's own layer,
+   on the items' text edge, the menu wide enough for a goal's words. */
+cds-header-menu:has(> .wb-menu-heading) { --wb-menu-inline: 18rem; }
+cds-header-menu > .wb-menu-heading { display: block; box-sizing: border-box; min-inline-size: var(--wb-menu-inline); max-inline-size: 22rem; padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-02); background: var(--cds-layer-01); color: var(--cds-text-secondary); list-style: none; overflow-wrap: anywhere; }
+cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size: var(--wb-menu-inline); }
+
+/* The workspace preset switcher (Presets.elm), the same small menu button in every preset: beside TeaIDE's name in a
+   header, at the start of a status line, on the Live tiles bar. The key map's search, and a which-key panel that scrolls. */
+.wb-header > .wb-presets { flex: none; align-self: stretch; }
+.wb-header > .wb-presets::part(button) { block-size: 100%; }
+.wb-status .wb-presets { flex: none; margin-inline-end: var(--cds-spacing-03); }
+.st-top .wb-presets { flex: none; }
+.wb-keymap-search { flex: 1 1 auto; min-inline-size: 0; }
+.wb-which-key { max-block-size: calc(100% - 2 * var(--cds-spacing-05)); overflow-y: auto; overscroll-behavior: contain; }
+.wb-presets { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); --cds-icon-primary: var(--cds-icon-secondary); }
+.wb-view > .wb-hints, .wb-tiles-empty { justify-content: safe center; }
+@media (max-width: 89.99rem) { .wb-header:has(> .wb-presets) > cds-header-name { display: none; } .wb-header:has(.wb-modes) .wb-command-centre { min-inline-size: 8rem; } }
+@container wb-review (max-width: 48rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
+.wb > cds-header.wb-header { min-inline-size: 0; }

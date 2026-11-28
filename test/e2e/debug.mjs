@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import { builtinOnly } from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ writeFileSync(
   ].join("\n"),
 );
 writeFileSync(join(project, "package.json"), JSON.stringify({ name: "debug-fixture", private: true, scripts: { start: "node app.js" } }, null, 2));
-copyFileSync(join(root, "demo/widgets/29-Debugger.elm"), join(project, "widgets/Debugger.elm"));
+writeFileSync(join(project, "widgets/Debugger.elm"), widgetSource(root, "29-Debugger.elm"));
 const spawned = () =>
   execFileSync("ps", ["-axo", "pid=,command="])
     .toString()

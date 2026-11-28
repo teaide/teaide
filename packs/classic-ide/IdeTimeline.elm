@@ -1,4 +1,4 @@
-module Timeline exposing (main)
+module IdeTimeline exposing (main)
 
 import Feed exposing (Feed(..))
 import Git

@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { start, stop } from "./harness.mjs";
+import { start, stop, widgetSource } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +39,7 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 const generated = Array.from({ length: 2000 }, (_, at) => `export const value${at} = (input: number): number => input * ${at} + ${at % 7}`).join("\n") + "\n";
 writeFileSync(join(project, "lib/generated.ts"), generated);
 mkdirSync(join(project, "widgets"));
-for (const file of ["20-Explorer.elm", "22-Changes.elm", "24-Search.elm", "29-Problems.elm", "50-Incident.elm"]) copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", file.replace(/^\d+-/, "")));
+for (const file of ["20-Explorer.elm", "22-Changes.elm", "24-Search.elm", "29-Problems.elm", "50-Incident.elm"]) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],

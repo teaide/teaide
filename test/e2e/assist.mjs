@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, exis
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { start } from "./harness.mjs";
+import { start, widgetSource } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
 
 // Items 1–4 of the gaps' top list on the replay provider: project rules reach agents and are shown, OS notifications
@@ -45,7 +45,7 @@ put(".teaide/model.json", JSON.stringify({ provider: "replay", script: join(root
 put(".teaide/agents.json", JSON.stringify({ budget: 400000 }));
 mkdirSync(join(project, "widgets"));
 copyFileSync(join(root, "demo/widgets/74-Rules.elm"), join(project, "widgets/Rules.elm"));
-copyFileSync(join(root, "demo/widgets/72-Terminals.elm"), join(project, "widgets/Terminals.elm"));
+writeFileSync(join(project, "widgets/Terminals.elm"), widgetSource(root, "72-Terminals.elm"));
 const received = () =>
   existsSync(join(project, ".teaide/replay/received.jsonl"))
     ? readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))

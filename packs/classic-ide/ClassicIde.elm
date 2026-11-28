@@ -27,7 +27,17 @@ type alias Model =
     , here : Here
     , window : Window
     , begun : Begun
+    , branches : List String
+    , labels : List Bus.Branch
+    , switching : Switching
     }
+
+
+{-| How the last switch of branch from the header went: none asked, or refused with git's reason.
+-}
+type Switching
+    = Switched
+    | Refused String String
 
 
 {-| Whether the project has had a goal yet: until then the Agents canvas is the start prompt alone.
@@ -91,6 +101,10 @@ type Msg
     | GotCore Layer.Core
     | GotHere Decode.Value
     | GotGoals (List Bus.Goal)
+    | GotBranches Decode.Value
+    | GotLabels (List Bus.Branch)
+    | Checkout String
+    | CheckedOut String (Result String Decode.Value)
 
 
 main : Live.Program Model Msg (Desktop.Desktop Msg)
@@ -100,7 +114,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread, window = WithProject, begun = NoGoalYet }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread, window = WithProject, begun = NoGoalYet, branches = [], labels = [], switching = Switched }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -128,6 +142,8 @@ starter =
                 , Layer.listen GotCore
                 , Node.hereFeed (Encode.object []) GotHere
                 , Bus.on Bus.goals GotGoals
+                , Git.gitBranchesFeed (Encode.object []) GotBranches
+                , Bus.on Bus.branches GotLabels
                 ]
     }
 
@@ -152,6 +168,28 @@ update msg model =
 
         GotCore core ->
             ( { model | core = core }, Cmd.none )
+
+        GotBranches value ->
+            ( { model | branches = Result.withDefault model.branches (Decode.decodeValue (Decode.field "branches" (Decode.list Decode.string)) value) }, Cmd.none )
+
+        GotLabels labels ->
+            ( { model | labels = labels }, Cmd.none )
+
+        Checkout name ->
+            ( model, Live.attempt (CheckedOut name) (Git.gitCheckout (Encode.object [ ( "branch", Encode.string name ) ])) )
+
+        CheckedOut name outcome ->
+            ( { model
+                | switching =
+                    case outcome of
+                        Ok _ ->
+                            Switched
+
+                        Err reason ->
+                            Refused name reason
+              }
+            , Cmd.none
+            )
 
         GotGoals goals ->
             ( { model
@@ -262,6 +300,9 @@ desktop context model =
 
         widgetOr names hint =
             Maybe.withDefault (Drawn (Widget.column [ Widget.label hint.title, Widget.muted hint.text ])) (Maybe.map WidgetNamed (firstOf names))
+
+        shipped names own =
+            WidgetNamed (Maybe.withDefault own (firstOf names))
 
         hinted title text =
             { title = title, text = text }
@@ -414,8 +455,9 @@ desktop context model =
 
         views =
             [ view "explorer" "Explorer" Widget.FolderIcon (WidgetNamed "IdeExplorer")
-            , view "search" "Search" Widget.SearchIcon (widgetOr [ "Search" ] (hinted "Find in files" "Find and replace in files comes from a widget this project does not have yet: copy demo/widgets/24-Search.elm into widgets/, or ask the agents to write one."))
-            , view "scm" "Source control" Widget.BranchIcon (widgetOr [ "SourceControl" ] (hinted "Source control" "Staging and commits come from a widget this project does not have yet: copy demo/widgets/26-SourceControl.elm into widgets/, or ask the agents to write one."))
+            , view "search" "Search" Widget.SearchIcon (shipped [ "Search" ] "IdeSearch")
+            , view "scm" "Source control" Widget.BranchIcon (shipped [ "SourceControl" ] "IdeSourceControl")
+            , view "branches" "Branches" Widget.BranchIcon (WidgetNamed "IdeBranches")
             , { id = "agents"
               , title = "Agents"
               , icon = Widget.BotIcon
@@ -427,18 +469,19 @@ desktop context model =
                         Unmarked
               , shows = WidgetNamed "IdeReview"
               }
-            , view "debug" "Run and debug" Widget.DebugIcon (widgetOr [ "Debugger" ] (hinted "Run and debug" "Debugging comes from a widget this project does not have yet: copy demo/widgets/29-Debugger.elm into widgets/."))
-            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] (hinted "Tests" "Running tests comes from a widget this project does not have yet: copy demo/widgets/40-TestExplorer.elm into widgets/, or ask the agents to write one."))
+            , view "debug" "Run and debug" Widget.DebugIcon (shipped [ "Debugger" ] "IdeDebugger")
+            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] (hinted "Tests" "Running tests comes from a test widget this project does not have yet: ask the agents to write one for its test runner."))
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
-            , view "integrations" "Integrations" Widget.PlugIcon (widgetOr [ "Integrations" ] (hinted "Integrations" "Add demo/widgets/25-Integrations.elm to turn integrations on and off."))
+            , view "integrations" "Integrations" Widget.PlugIcon (shipped [ "Integrations" ] "IdeIntegrations")
             , view "settings" "Settings" Widget.SettingsIcon (Drawn settings)
             , view "problems" "Problems" Widget.FailureIcon (System Problems)
-            , view "project-problems" "Project problems" Widget.FailureIcon (widgetOr [ "Problems", "Build" ] (hinted "Project problems" "Add demo/widgets/29-Problems.elm to check every source file, or the Build widget on an OCaml project."))
+            , view "project-problems" "Project problems" Widget.FailureIcon (shipped [ "Problems", "Build" ] "IdeProblems")
             , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "terminal" "Terminal" Widget.TerminalIcon (Drawn Widget.terminalNew)
-            , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "No tests run yet" "The latest run shows here once the project has a test widget, such as demo/widgets/40-TestExplorer.elm in widgets/."))
+            , view "terminals" "Terminals" Widget.TerminalIcon (shipped [ "Terminals" ] "IdeTerminals")
+            , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "No tests run yet" "The latest run shows here once the project has a test widget for its runner."))
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] (hinted "No output" "The dev server's or the build's output shows here."))
-            , view "timeline" "Timeline" Widget.HistoryIcon (widgetOr [ "Timeline" ] (hinted "Timeline" "Add demo/widgets/23-Timeline.elm for the active file's commits."))
+            , view "timeline" "Timeline" Widget.HistoryIcon (shipped [ "Timeline" ] "IdeTimeline")
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
             , view "evidence" "Agent" Widget.BotIcon (System Evidence)
             , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
@@ -482,11 +525,8 @@ desktop context model =
         outlined shown =
             { grid = Just (Split Widget.Down ( 3, sidebar shown ) ( 2, Stack [] "outline" [] ) []), size = 272, shown = Shown }
 
-        projectProblems =
-            Maybe.withDefault [] (Maybe.map (\_ -> [ "project-problems" ]) (firstOf [ "Problems", "Build" ]))
-
         bottom =
-            { grid = Just (Stack ("problems" :: projectProblems) "terminal" [ "test-runs", "output", "timeline", "threads", "workspace" ]), size = 216, shown = Shown }
+            { grid = Just (Stack [ "problems", "project-problems" ] "terminal" [ "test-runs", "output", "timeline", "threads", "workspace" ]), size = 216, shown = Shown }
 
         branchName =
             case model.branch of
@@ -524,7 +564,7 @@ desktop context model =
                   , frame =
                         { rail = []
                         , foot = []
-                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "outline" ]), size = 240, shown = Shown }
+                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "branches", "outline" ]), size = 240, shown = Shown }
                         , right = Desktop.hidden (Desktop.dock 320 [ "evidence", "threads" ])
                         , bottom = Desktop.hidden bottom
                         , center =
@@ -542,7 +582,7 @@ desktop context model =
                   , frame =
                         { rail = []
                         , foot = []
-                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "outline" ]), size = 240, shown = Shown }
+                        , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "branches", "outline" ]), size = 240, shown = Shown }
                         , right = Desktop.dock 288 [ "evidence", "agent" ]
                         , bottom = Desktop.hidden bottom
                         , center = Canvas "diff"
@@ -678,6 +718,8 @@ desktop context model =
                     , ( "show-explorer", "Show the Explorer", Show "explorer" )
                     , ( "show-search", "Show Search", Show "search" )
                     , ( "show-scm", "Show Source control", Show "scm" )
+                    , ( "show-branches", "Show branches", Show "branches" )
+                    , ( "show-terminals", "Show Terminals", Show "terminals" )
                     , ( "show-agents", "Show the agents' review", Show "agents" )
                     , ( "show-debug", "Show Run and debug", Show "debug" )
                     , ( "show-tests", "Show Tests", Show "tests" )
@@ -731,7 +773,7 @@ desktop context model =
                                 "Project"
                     , items = [ ( "Show the Explorer", Show "explorer" ), ( "Find a file", Palette "" ), ( "Find in files", Show "search" ), ( "Projects and hosts", Open Projects ) ]
                     }
-                , Menu
+                , Sections
                     { id = "branch"
                     , icon = Widget.BranchIcon
                     , text =
@@ -752,7 +794,52 @@ desktop context model =
 
                             ( HereUnread, False ) ->
                                 branchName
-                    , items = [ ( "Source control", Show "scm" ), ( "Run a command", Palette ">" ) ]
+                    , sections =
+                        let
+                            short text =
+                                if String.length text > 48 then
+                                    String.trimRight (String.left 47 text) ++ "…"
+
+                                else
+                                    text
+
+                            goals =
+                                List.filter (\label -> String.isEmpty label.agent && List.member label.branch model.branches) model.labels
+
+                            unknown =
+                                List.filter (\name -> String.startsWith "teaide/" name && not (List.any (\label -> label.branch == name) model.labels)) model.branches
+                        in
+                        (case model.switching of
+                            Refused name reason ->
+                                [ { heading = "Could not switch to " ++ name ++ ": " ++ reason, items = [] } ]
+
+                            Switched ->
+                                []
+                        )
+                            ++ [ { heading = "Your branches"
+                                 , items =
+                                    List.map
+                                        (\name ->
+                                            if name == branchName then
+                                                ( name ++ " · current", Show "branches" )
+
+                                            else
+                                                ( name, Tell (Checkout name) )
+                                        )
+                                        (List.filter (\name -> not (String.startsWith "teaide/" name)) model.branches)
+                                 }
+                               ]
+                            ++ (case ( goals, unknown ) of
+                                    ( [], [] ) ->
+                                        []
+
+                                    _ ->
+                                        [ { heading = "Agents' branches"
+                                          , items = List.map (\label -> ( short label.title, Show "branches" )) goals ++ List.map (\name -> ( name, Show "branches" )) unknown
+                                          }
+                                        ]
+                               )
+                            ++ [ { heading = "", items = [ ( "Show branches", Show "branches" ), ( "Source control", Show "scm" ) ] } ]
                     }
                 , Modes [ "Agents", "Diff" ]
                 , CommandCentre
