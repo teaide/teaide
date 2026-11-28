@@ -435,6 +435,25 @@ check("⌘K opens the palette", await settled(page, () => !!document.querySelect
 await page.keyboard.press("Escape");
 await settled(page, () => !document.querySelector("#finder"));
 await geometry(page, "#canvas", "the Agents canvas at 1440");
+// The chats rail stays pinned: with the transcript scrolled to its end, the rail's header is still in view and
+// nothing in the canvas is cut or covered
+for (const [width, height] of [[1440, 600], [2000, 1090]]) {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(300);
+  const pinned = await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    const head = canvas?.querySelector(".w-rail h3");
+    if (!head?.checkVisibility()) return "no rail drawn";
+    canvas.scrollTop = canvas.scrollHeight;
+    const view = canvas.getBoundingClientRect();
+    const box = head.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return box.top >= view.top && box.bottom <= view.bottom && head.contains(hit) ? "" : `the header is ${Math.round(box.top - view.top)} px from the canvas's top, scrolled ${canvas.scrollTop} of ${canvas.scrollHeight - canvas.clientHeight}`;
+  });
+  check(`at ${width}×${height} the chats rail's header stays in view after the transcript scrolls to its end`, pinned === "", pinned);
+  await geometry(page, "#canvas", `the Agents canvas scrolled to its end at ${width}×${height}`);
+}
+await page.setViewportSize({ width: 1440, height: 900 });
 
 // Reduced motion: the canvas fades in place instead of moving
 const calm = await opened(url, { motion: "reduce" });
