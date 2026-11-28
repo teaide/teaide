@@ -1000,6 +1000,7 @@ type ModelSetup
     | ProviderUnknown { provider : String }
     | CommandMissing
     | KeyMissing { variable : String }
+    | SetupUntrusted
 
 modelSetupDecoder : Decode.Decoder ModelSetup
 modelSetupDecoder =
@@ -1032,6 +1033,9 @@ modelSetupDecoder =
                         Decode.map
                             (\variable -> KeyMissing { variable = variable })
                             (Decode.field "variable" Decode.string)
+
+                    "setup_untrusted" ->
+                        Decode.succeed SetupUntrusted
 
                     _ ->
                         Decode.fail ("unknown model_setup " ++ tag)
@@ -1691,6 +1695,7 @@ type Problem
     | NameTooLong { name : String }
     | NameNotText { name : String }
     | OwnerOnly
+    | TrustUnsaved { path : String, report : String }
     | PairingCodeUnknown
     | PairingCodeUsed
     | PairingCodeExpired
@@ -1981,6 +1986,12 @@ problemDecoder =
 
                     "owner_only" ->
                         Decode.succeed OwnerOnly
+
+                    "trust_unsaved" ->
+                        Decode.map2
+                            (\path report -> TrustUnsaved { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
 
                     "pairing_code_unknown" ->
                         Decode.succeed PairingCodeUnknown
@@ -2290,6 +2301,7 @@ problemDecoder =
 
 type Info
     = EditStaged { diff : DiffId, path : String }
+    | FolderTrusted
     | OpenedExternally { path : String }
     | WidgetRequested { model : String }
     | WidgetRetrying { widget : WidgetId, attempt : Int }
@@ -2312,6 +2324,9 @@ infoDecoder =
                             (\diff path -> EditStaged { diff = diff, path = path })
                             (Decode.field "diff" (Decode.map DiffId Decode.string))
                             (Decode.field "path" Decode.string)
+
+                    "folder_trusted" ->
+                        Decode.succeed FolderTrusted
 
                     "opened_externally" ->
                         Decode.map
@@ -4110,11 +4125,13 @@ type Command
     | LayerDecline { proposal : ProposalId }
     | PullRule { pull : PullId, ruling : PullRuling }
     | AccessAnswer { access : AccessId, answer : AccessAnswer, note : String }
+    | TrustGrant { runs : List String }
 
 type Reply
     = Problem { problem : Problem }
     | Info { info : Info }
     | FileListed { query : String, paths : List String }
+    | TrustAsked { runs : List String }
     | FileOpened { path : String, text : String, version : String, access : FileAccess }
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, problem : Problem }
@@ -4671,6 +4688,10 @@ replyDecoder kind =
                 (\query paths -> FileListed { query = query, paths = paths })
                 (Decode.field "query" Decode.string)
                 (Decode.field "paths" (Decode.list Decode.string))
+        "trust.asked" ->
+            Decode.map
+                (\runs -> TrustAsked { runs = runs })
+                (Decode.field "runs" (Decode.list Decode.string))
         "file.opened" ->
             Decode.map4
                 (\path text version access -> FileOpened { path = path, text = text, version = version, access = access })
@@ -5017,4 +5038,9 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "access.answer" )
                 , ( "payload", Encode.object [ ( "access", Encode.string (accessIdToString payload.access) ), ( "answer", (encodeAccessAnswer payload.answer) ), ( "note", Encode.string payload.note ) ] )
+                ]
+        TrustGrant payload ->
+            Encode.object
+                [ ( "kind", Encode.string "trust.grant" )
+                , ( "payload", Encode.object [ ( "runs", (Encode.list (\item -> Encode.string item) payload.runs) ) ] )
                 ]

@@ -32,7 +32,10 @@ let defaults ~project ~person =
       models = [];
       patience = Watch.Patience.default;
     }
-    [ read (List.fold_left Filename.concat project [ ".teaide"; "agents.json" ]); read (Filename.concat person "agents.json") ]
+    [
+      (match Trust.standing ~project with Trusted -> read (List.fold_left Filename.concat project [ ".teaide"; "agents.json" ]) | Untrusted _ -> `Assoc []);
+      read (Filename.concat person "agents.json");
+    ]
 
 let applied t (setting : Protocol.session_setting) =
   match setting with

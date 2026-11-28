@@ -52,18 +52,19 @@ let read ~project =
   | json -> (
       let open Yojson.Safe.Util in
       let text key = to_string_option (member key json) in
-      match text "provider" with
-      | Some "command" ->
+      match (text "provider", Trust.standing ~project) with
+      | Some "command", Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
+      | Some "command", Trusted ->
           Option.to_result ~none:(`Model Protocol.Command_missing)
             (Option.map
                (fun command -> Command { command; args = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" json))) })
                (text "command"))
-      | Some "anthropic" ->
+      | Some "anthropic", (Trusted | Untrusted _) ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
                (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key; project })
                (Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") (fun key -> if key = "" then None else Some key)))
-      | Some "replay" -> (
+      | Some "replay", (Trusted | Untrusted _) -> (
           let script =
             Option.fold ~none:file
               ~some:(fun path -> if Filename.is_relative path then Filename.concat project path else path)
@@ -130,8 +131,8 @@ let read ~project =
                          (Option.value ~default:[] (to_option to_list (member "critiques" recorded)));
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                    }))
-      | Some provider -> Error (`Model (Protocol.Provider_unknown { provider }))
-      | None -> Error (`Model Protocol.Provider_missing))
+      | Some provider, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
+      | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
 
 let name = function
   | Command { command; args } -> String.concat " " (command :: args)

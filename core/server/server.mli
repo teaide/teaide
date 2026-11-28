@@ -29,6 +29,8 @@ type commands = {
   display : Display.t;  (** Each socket attaches to it as one compositor. *)
   layouts : Layout.Store.t;  (** Arrangements, keyed by the socket's person and the device it names. *)
   team : team;
+  standing : unit -> Trust.standing;  (** Whether the owner trusts this folder ([Trust]); asked on the owner's sockets until they do. *)
+  trusted : unit -> (unit, Protocol.problem) result Lwt.t;  (** Records the owner's trust and starts what it lets run. *)
 }
 
 (** The VAPID public key a browser subscribes with, and a sentence for the person when it is kept somewhere unusual. *)

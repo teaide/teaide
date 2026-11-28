@@ -16,6 +16,8 @@ type commands = {
   display : Display.t;
   layouts : Layout.Store.t;
   team : team;
+  standing : unit -> Trust.standing;
+  trusted : unit -> (unit, Protocol.problem) result Lwt.t;
 }
 type push_key = { key : string; note : string option }
 
@@ -537,6 +539,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                 | Phone own when own.id = device ->
                     Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
+          | Protocol.Trust_grant { runs }, _, _ ->
+              Some
+                (match (principal, commands.standing ()) with
+                | (Launch | Phone _), Trusted -> say (Info { info = Folder_trusted })
+                | (Launch | Phone _), Untrusted now when now = runs ->
+                    Lwt.bind (commands.trusted ()) (Result.fold ~ok:(fun () -> say (Info { info = Folder_trusted })) ~error:problem)
+                | (Launch | Phone _), Untrusted now -> say (Trust_asked { runs = now })
+                | Member _, (Trusted | Untrusted _) -> problem Owner_only)
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
               Lwt.cancel !following;
@@ -589,7 +599,12 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
         let compositor = Display.attach commands.display ~alias:(commands.team.surface member) ~send:say () in
-        let greeting () = say (admission member) in
+        let greeting () =
+          Lwt.bind (say (admission member)) (fun () ->
+              match (principal, commands.standing ()) with
+              | (Launch | Phone _), Untrusted runs -> say (Trust_asked { runs })
+              | (Launch | Phone _), Trusted | Member _, (Trusted | Untrusted _) -> Lwt.return_unit)
+        in
         let rec listen () =
           Lwt.bind (Frame.read input) (function
             | Frame.Close -> Lwt.return_unit

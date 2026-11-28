@@ -1,0 +1,4 @@
+(library
+ (name trust)
+ (public_name teaide.trust)
+ (libraries unix yojson digestif))

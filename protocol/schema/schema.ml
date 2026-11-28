@@ -273,6 +273,7 @@ let protocol =
               case "provider_unknown" [ field "provider" String ];
               case "command_missing" [];
               case "key_missing" [ field "variable" String ];
+              case "setup_untrusted" [];
             ];
         };
         {
@@ -440,6 +441,7 @@ let protocol =
               case "name_too_long" [ field "name" String ];
               case "name_not_text" [ field "name" String ];
               case "owner_only" [];
+              case "trust_unsaved" [ field "path" String; field "report" String ];
               case "pairing_code_unknown" [];
               case "pairing_code_used" [];
               case "pairing_code_expired" [];
@@ -508,6 +510,7 @@ let protocol =
           cases =
             [
               case "edit_staged" [ field "diff" (Id "diff"); field "path" String ];
+              case "folder_trusted" [];
               case "opened_externally" [ field "path" String ];
               case "widget_requested" [ field "model" String ];
               case "widget_retrying" [ field "widget" (Id "widget"); field "attempt" Int ];
@@ -1147,12 +1150,14 @@ let protocol =
         { kind = "layer.decline"; fields = [ field "proposal" (Id "proposal") ] };
         { kind = "pull.rule"; fields = [ field "pull" (Id "pull"); field "ruling" (Variant "pull_ruling") ] };
         { kind = "access.answer"; fields = [ field "access" (Id "access"); field "answer" (Variant "access_answer"); field "note" String ] };
+        { kind = "trust.grant"; fields = [ field "runs" (List String) ] };
       ];
     replies =
       [
         { kind = "problem"; fields = [ field "problem" (Variant "problem") ] };
         { kind = "info"; fields = [ field "info" (Variant "info") ] };
         { kind = "file.listed"; fields = [ field "query" String; field "paths" (List String) ] };
+        { kind = "trust.asked"; fields = [ field "runs" (List String) ] };
         {
           kind = "file.opened";
           fields = [ field "path" String; field "text" String; field "version" String; field "access" (Variant "file_access") ];

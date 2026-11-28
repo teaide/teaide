@@ -199,6 +199,19 @@ let fetch t name (source : source) =
       Lwt.map (fun result -> kept (Result.fold ~ok:Fun.id ~error:(fun error -> `Assoc [ ("error", error) ]) result)) (serve source.tool source.arguments)
   | Some _ | None -> Lwt.return_unit
 
+let admitted ~project (configs : Config.t list) =
+  match Trust.standing ~project with
+  | Trusted -> configs
+  | Untrusted _ ->
+      List.map
+        (fun (config : Config.t) ->
+          match config.use with
+          | (Demo (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })) | Live (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })))
+            when name = config.name && List.mem name Trust.inert ->
+              config
+          | Demo _ | Live _ | Off -> { config with use = Off })
+        configs
+
 let configured t =
   match Yojson.Safe.from_file t.file with
   | exception (Sys_error _ | Yojson.Json_error _) -> Lwt.return []
@@ -223,8 +236,9 @@ let configured t =
       in
       Lwt.map
         (fun found ->
-          Result.value ~default:[]
-            (Config.parse
+          admitted ~project:t.project
+          @@ Result.value ~default:[]
+               (Config.parse
                ~lookup:(fun name -> Option.fold ~none:(Option.join (List.assoc_opt name found)) ~some:Option.some (environment name))
                json))
         (Lwt_list.map_s
@@ -522,7 +536,7 @@ let start ~project ~path =
   let configs =
     match Yojson.Safe.from_file file with
     | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | json -> Result.value ~default:[] (Config.parse ~lookup:(fun _ -> None) json)
+    | json -> admitted ~project (Result.value ~default:[] (Config.parse ~lookup:(fun _ -> None) json))
   in
   let t =
     {
@@ -750,7 +764,7 @@ let choose t ~integration choice =
       Result.fold
         ~error:(fun error -> Lwt.return_error (error :> error))
         ~ok:(fun json ->
-          match Out_channel.with_open_bin t.file (fun channel -> output_string channel (Yojson.Safe.pretty_to_string json ^ "\n")) with
+          match Trust.rewrite ~project:t.project (fun () -> Out_channel.with_open_bin t.file (fun channel -> output_string channel (Yojson.Safe.pretty_to_string json ^ "\n"))) with
           | () -> Lwt.map Result.ok (reload t)
           | exception Sys_error reason -> Lwt.return_error (`Hub (Unwritable reason)))
         (Config.chosen ~name:integration choice json)

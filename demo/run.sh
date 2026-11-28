@@ -35,6 +35,8 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
+# The demo's scratch copy is built here from the demo's own sources, so the cores trust it at start (core/trust).
+export TEAIDE_TRUST="${TEAIDE_TRUST:-yes}"
 project=taxonomy
 drip=no
 simulate=no

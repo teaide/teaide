@@ -1,3 +1,3 @@
 (executable
  (name sandbox)
- (libraries protocol log display collab server kernel workspace widgets integration pty maker agents skills studio converse roster layout inbox node team organization telemetry toolchain yojson lwt lwt.unix))
+ (libraries trust protocol log display collab server kernel workspace widgets integration pty maker agents skills studio converse roster layout inbox node team organization telemetry toolchain yojson lwt lwt.unix))

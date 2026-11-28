@@ -31,6 +31,7 @@ import Html.Lazy
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Mobile
+import Modal
 import Mosaic
 import Notices
 import Palette
@@ -215,6 +216,7 @@ type Overlay
     | Rewinding { goal : String, text : String }
     | Phones Devices.Offer
     | Mapping String
+    | Trusting (List String)
 
 
 {-| How the shell lays itself out: the workbench of a computer, or the Mobile arrangement of a phone or a tablet (a touch screen, or a window narrower than Carbon's md breakpoint).
@@ -448,6 +450,8 @@ type alias Model =
 
 type Msg
     = FromSocket Socket
+    | TrustGranted (List String)
+    | TrustPostponed
     | Drafted String
     | Submitted
     | OpenQueue Int
@@ -1487,6 +1491,20 @@ update msg model =
 
         FromSocket (Received (Replied (Info reply))) ->
             case reply.info of
+                Protocol.FolderTrusted ->
+                    ( notice News (infoText reply.info)
+                        { model
+                            | overlay =
+                                case model.overlay of
+                                    Trusting _ ->
+                                        Bare
+
+                                    other ->
+                                        other
+                        }
+                    , Cmd.none
+                    )
+
                 Protocol.GithubSaved saved ->
                     ( notice News (infoText reply.info) { model | me = Maybe.map (\me -> { me | github = Just saved.login }) model.me }, Cmd.none )
 
@@ -1681,6 +1699,15 @@ update msg model =
 
         FromSocket (Received (Replied (InviteMinted _))) ->
             ( model, Cmd.none )
+
+        FromSocket (Received (Replied (TrustAsked asked))) ->
+            ( { model | overlay = Trusting asked.runs }, Cmd.none )
+
+        TrustGranted runs ->
+            ( model, send (TrustGrant { runs = runs }) )
+
+        TrustPostponed ->
+            ( { model | overlay = Bare }, Cmd.none )
 
         FromSocket (Received (Replied (MemberAdmitted admitted))) ->
             ( { model | me = Just { person = admitted.person, name = admitted.name, role = admitted.role, github = admitted.github } }, Cmd.none )
@@ -6562,6 +6589,9 @@ problemText problem =
         Protocol.OwnerOnly ->
             "Only the owner of the session can do that."
 
+        Protocol.TrustUnsaved p ->
+            "The folder's trust could not be saved to " ++ p.path ++ ": " ++ p.report
+
         Protocol.VersionConflict p ->
             "The file changed on disk after you opened it: " ++ p.path
 
@@ -6797,6 +6827,9 @@ infoText info =
 
         Protocol.GithubSaved p ->
             "Your GitHub is connected as " ++ p.login ++ "."
+
+        Protocol.FolderTrusted ->
+            "This folder is trusted: its integrations, toolchain and model start now."
 
 
 failureText : Protocol.WidgetFailure -> String
@@ -7916,6 +7949,17 @@ workbench model =
                                 [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick PromptedGoal ] [ Html.text "Start a goal with the selection" ]
                                 , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", Html.Events.onClick PromptedAsk ] [ Html.text "Ask agents about the selection" ]
                                 ]
+                            ]
+                        ]
+
+                    Trusting runs ->
+                        [ Modal.view { name = "trust-folder", label = "This folder", heading = "Run what this folder brings?", size = Modal.Medium, close = TrustPostponed }
+                            [ Html.p [ class "cds--type-body-01" ] [ Html.text "TeaIDE has not run anything from this folder yet. Trusting it lets these run on this computer:" ]
+                            , Html.ul [ class "trust-runs" ] (List.map (\run -> Html.li [ class "cds--type-body-compact-01" ] [ Html.text run ]) runs)
+                            , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "Trust only folders whose contents you know. If these files change, TeaIDE asks again." ]
+                            ]
+                            [ Html.node "cds-modal-footer-button" [ attribute "kind" "secondary", Html.Events.onClick TrustPostponed ] [ Html.text "Not now" ]
+                            , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", id "trust-folder-grant", Html.Events.onClick (TrustGranted runs) ] [ Html.text "Trust and run" ]
                             ]
                         ]
 

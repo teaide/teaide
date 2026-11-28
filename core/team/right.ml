@@ -34,5 +34,5 @@ let needed : Protocol.command -> t = function
   | Input_submit _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _ -> Start_goal
   | Decision_answer _ | Goal_stop _ | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ -> Steer
   | Diff_accept _ | Diff_return _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
-  | Consent_answer _ -> Answer_consent
+  | Consent_answer _ | Trust_grant _ -> Answer_consent
   | Person_invite _ | Invite_revoke _ -> Invite

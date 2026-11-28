@@ -265,6 +265,8 @@ let () =
                        layer = (fun proposal _ -> Error (Proposal_not_found { proposal }));
                        access = (fun ~by:_ access _ ~note:_ -> Error (Access_not_found { access }));
                      });
+                standing = (fun () -> Trust.Trusted);
+                trusted = (fun () -> Lwt.return_ok ());
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

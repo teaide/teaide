@@ -56,6 +56,8 @@ let () =
                     surface = (fun _ name -> name);
                     web = (fun ~origin:_ _ -> Lwt.return_none);
                   };
+                standing = (fun () -> Trust.Trusted);
+                trusted = (fun () -> Lwt.return_ok ());
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

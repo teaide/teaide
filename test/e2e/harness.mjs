@@ -7,6 +7,8 @@ const isolated = process.env.TEAIDE_CONFIG === undefined ? mkdtempSync(join(tmpd
 if (isolated !== undefined) process.env.TEAIDE_CONFIG = isolated;
 // Secrets a test core makes stay in its own files, never in the person's Keychain
 for (const [name, value] of [["TEAIDE_VAPID_STORE", "file"], ["TEAIDE_TEAM_STORE", "file"], ["TEAIDE_KEYCHAIN", "off"]]) if (process.env[name] === undefined) process.env[name] = value;
+// The fixture folders are the tests' own: a test core trusts its folder at start (trust.mjs unsets this to test the prompt)
+if (process.env.TEAIDE_TRUST === undefined && isolated !== undefined) process.env.TEAIDE_TRUST = "yes";
 
 const shipped = { "23-Timeline.elm": "IdeTimeline", "24-Search.elm": "IdeSearch", "25-Integrations.elm": "IdeIntegrations", "26-SourceControl.elm": "IdeSourceControl", "29-Debugger.elm": "IdeDebugger", "29-Problems.elm": "IdeProblems", "72-Terminals.elm": "IdeTerminals" };
 

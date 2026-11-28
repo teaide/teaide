@@ -43,12 +43,22 @@ let () =
             (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());
           let root_dir = project in
           let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
-          let toolchain =
+          (match Sys.getenv_opt "TEAIDE_TRUST" with
+          | Some "yes" -> Result.iter_error (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report) (Trust.grant ~project)
+          | Some _ | None -> ());
+          let adopted () =
             match Toolchain.adopt project with
             | Toolchain.Adopted found -> found
             | Toolchain.Fallen_back { inherited; error } ->
                 prerr_endline ("teaide: the project's toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error));
                 inherited
+          in
+          let toolchain =
+            match Trust.standing ~project with
+            | Trusted -> adopted ()
+            | Untrusted _ ->
+                prerr_endline "teaide: this folder is not trusted yet; nothing from it runs until its owner trusts it in the shell";
+                Toolchain.inherited ()
           in
           let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
@@ -321,6 +331,14 @@ let () =
                     display;
                     layouts;
                     team;
+                    standing = (fun () -> Trust.standing ~project);
+                    trusted =
+                      (fun () ->
+                        match Trust.grant ~project with
+                        | Error (`Trust (Trust.Unwritable { path; report })) -> Lwt.return_error (Protocol.Trust_unsaved { path; report })
+                        | Ok () ->
+                            ignore (adopted ());
+                            Lwt.map Result.ok (Integration.Hub.reload hub));
                   })
                (fun started ->
                  Printf.printf "TeaIDE: %s%s\nlog: %d events\n%!" started.url (match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "") (Log.last log);

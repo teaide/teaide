@@ -13,6 +13,7 @@
   eqaf
   protocol
   telemetry
+  trust
   teagent.api
   teagent.tools
   teagent.device
