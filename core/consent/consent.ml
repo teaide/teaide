@@ -12,6 +12,8 @@ let ask log ~session (asker : Protocol.asker) (call : Protocol.consent_call) =
           events
   in
   let key = function
+    | Protocol.Integration_call { integration = "terminal"; tool; arguments } ->
+        `Command (tool, Yojson.Safe.to_string (Yojson.Safe.Util.member "command" arguments))
     | Protocol.Integration_call { integration; tool; _ } -> `Tool (integration, tool)
     | Teagent_question { question } -> `Question question
   in

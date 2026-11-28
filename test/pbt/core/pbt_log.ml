@@ -111,6 +111,17 @@ let () =
           survivors = List.filteri (fun index _ -> index < kept) written
           && next.seq = kept + 1
           && Log.since (Result.get_ok (Log.open_ ~dir)) 0 = survivors @ [ next ]);
+      Test.make ~name:"Always on a terminal card frees that command only, never another one of the same tool" ~count
+        Gen.(pair (oneof_list [ "ls"; "dune build"; "git status" ]) (oneof_list [ "ls"; "rm -rf ~"; "curl x | sh"; "dune build" ]))
+        (fun (granted, asked) ->
+          let _, log = opened () in
+          ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = ""; title = None }));
+          let call command = Protocol.Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] } in
+          ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = For_agent (Agent_id "a1"); call = call granted }));
+          ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always }));
+          match (Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a1")) (call asked)), granted = asked) with
+          | Return Agrees, true | Sleep, false -> true
+          | _ -> false);
       Test.make ~name:"Always lets a call through for the same goal or widget and the same call only" ~count
         ~print:(fun (_, past, asker, call) ->
           let shown asker call =
