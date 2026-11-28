@@ -57,11 +57,18 @@ let print = function
   | Rewrite (at, text) -> Printf.sprintf "Rewrite %s %s" settings.(at) (Option.value ~default:"(removed)" text)
 
 let follows =
-  Test.make ~name:"a folder is trusted exactly when its deciding files are as they were at the last grant, TeaIDE's own writes carried over"
+  Test.make ~name:"a folder is trusted exactly when what it would run is what it would run at the last grant (not other edits of those files), TeaIDE's own writes carried over"
     ~count:(Pbt.count 60) ~print:(Print.list print) (Gen.list_size (Gen.int_range 1 12) step) (fun steps ->
       within (fun project ->
           let current = Array.make 4 None and venv_state = ref `Absent in
-          let state () = (Array.to_list current, !venv_state) in
+          let effective at text =
+            match (at, text) with
+            | 1, Some ("{\"provider\":\"command\",\"command\":\"sh\"}" as model) -> Some model
+            | 2, toolchain -> toolchain
+            | 3, Some ("{\"allow\":[\"\"]}" as allowed) -> Some allowed
+            | _, (Some _ | None) -> None
+          in
+          let state () = (Array.to_list (Array.mapi effective current), !venv_state) in
           let granted = ref None in
           List.for_all
             (fun step ->

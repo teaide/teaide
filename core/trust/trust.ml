@@ -16,7 +16,6 @@ let record () =
   in
   Filename.concat config "trust.json"
 
-let settings = [ "integrations.json"; "model.json"; "toolchain.json"; "agents.json" ]
 let folders = [ "_opam"; ".venv" ]
 let read file = match In_channel.with_open_bin file In_channel.input_all with text -> Some text | exception Sys_error _ -> None
 
@@ -36,14 +35,6 @@ let root project =
   in
   List.iter (fun fd -> try Unix.close fd with Unix.Unix_error _ -> ()) [ null; input; output ];
   found
-
-let fingerprint project =
-  let setting name = name ^ "\000" ^ Option.fold ~none:"-" ~some:(fun text -> "+" ^ text) (read (List.fold_left Filename.concat project [ ".teaide"; name ])) in
-  let folder name =
-    let path = Filename.concat project name in
-    name ^ "\000" ^ match Unix.realpath path with real -> "+" ^ real | exception Unix.Unix_error _ -> "-"
-  in
-  Digestif.SHA256.(to_hex (digest_string (String.concat "\000\000" (List.map setting settings @ List.map folder folders))))
 
 let entries () =
   let open Yojson.Safe.Util in
@@ -74,9 +65,11 @@ let runs project =
           (fun entry ->
             match text "use" entry with
             | Some (("demo" | "live") as side) ->
-                Option.bind (line (member side entry)) (fun command ->
-                    if command = "teaide-mcp " ^ Option.value ~default:"" (text "name" entry) then None
-                    else Some (Printf.sprintf "the %s integration's program: %s" (Option.value ~default:"?" (text "name" entry)) command))
+                let name = Option.value ~default:"?" (text "name" entry) in
+                Option.fold
+                  ~none:(Option.map (fun url -> Printf.sprintf "the %s integration's server, with your credentials for it: %s" name url) (text "url" (member side entry)))
+                  ~some:(fun command -> if command = "teaide-mcp " ^ name then None else Some (Printf.sprintf "the %s integration's program: %s" name command))
+                  (line (member side entry))
             | Some _ | None -> None
             | exception Type_error _ -> None)
           (match member "integrations" json with `List entries -> entries | _ -> [] | exception Type_error _ -> []))
@@ -102,6 +95,14 @@ let runs project =
   let python = if Sys.file_exists (Filename.concat project ".venv") then Some "the Python in .venv, for the debugger" else None in
   programs @ Option.to_list model @ Option.to_list allowed @ Option.to_list toolchain @ Option.to_list python
   @ [ "builds, tests, the debugger and language servers on the folder's code" ]
+
+let fingerprint project =
+  let toolchain = Option.fold ~none:"-" ~some:(fun text -> "+" ^ text) (read (List.fold_left Filename.concat project [ ".teaide"; "toolchain.json" ])) in
+  let folder name =
+    let path = Filename.concat project name in
+    name ^ "\000" ^ match Unix.realpath path with real -> "+" ^ real | exception Unix.Unix_error _ -> "-"
+  in
+  Digestif.SHA256.(to_hex (digest_string (String.concat "\000\000" ((toolchain :: runs project) @ List.map folder folders))))
 
 let standing ~project =
   let path = real project in

@@ -3,7 +3,8 @@
     servers start), no [command] model from [.teaide/model.json], no toolchain from [_opam] or
     [.teaide/toolchain.json], no allow-list from [.teaide/agents.json], no builds, tests, debugger or language servers
     on its code. The decision is the person's ([<config>/trust.json], mode 0600), kept per folder (its real path) and
-    root commit, with a fingerprint of the files that decide what runs; a change to any of them asks again. *)
+    root commit, with a fingerprint of what would run (the list the person was shown, the toolchain file, [_opam] and
+    [.venv]); a change to any of it asks again, a change to anything else (a budget in [agents.json]) does not. *)
 
 (** Whether the folder may run what it brings; [Untrusted] names what trusting it would let run. *)
 type standing = Trusted | Untrusted of string list
