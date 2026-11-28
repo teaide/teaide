@@ -192,8 +192,8 @@
 .wb-canvas-surface[data-view="agent"] .w-turn-label { margin: 0; color: var(--cds-text-secondary); }
 .wb-canvas-surface[data-view="agent"] .w-turn > .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) { margin-block-start: 0; }
 .wb-canvas-surface[data-view="agent"] .w-note { margin: var(--cds-spacing-05) 0 0; color: var(--cds-text-helper); }
-/* The transcript's words sit on the column's edge, where the title and the composer sit; its rows' bands hang 16 px past it. */
-.wb-canvas-surface[data-view="agent"] :is(.w-said, .w-turn-label, .w-note) { padding-inline-start: var(--cds-spacing-05); }
+/* The transcript's words sit on the column's edge, where the title and the composer sit; its rows' bands hang 16 px past
+   it, as every row does (workbench.css, "The inset": a turn passes the flow on). */
 
 /* A session's settings: a small popover under its button, floating with Carbon's shadow, on the column's right edge. */
 .wb-tune { position: relative; flex: none; }

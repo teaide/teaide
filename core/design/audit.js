@@ -248,7 +248,9 @@
     if (!over || contains(line.owner, over) || contains(over, line.owner)) continue;
     const bar = pinned(over);
     const scrolledUnder = !!bar && !!scroller && getComputedStyle(bar).position === "sticky" && contains(scroller, bar);
-    if (bar && !scrolledUnder && !contains(bar, line.owner)) clipped.push({ where: where(line.owner), text: line.node.textContent.trim().slice(0, 60), by: where(bar), kind: "covered" });
+    const popup = !!over.closest?.("[role=listbox], [role=menu], [role=dialog], [role=tooltip], [popover], .cds--popover-content");
+    const shaped = !!bar && (getComputedStyle(bar).position === "sticky" || (bar.getBoundingClientRect().width >= innerWidth / 2 && bar.getBoundingClientRect().height <= innerHeight / 4));
+    if (bar && shaped && !popup && !scrolledUnder && !contains(bar, line.owner)) clipped.push({ where: where(line.owner), text: line.node.textContent.trim().slice(0, 60), by: where(bar), kind: "covered" });
   }
   const gaps = [];
   const inkOf = (item) => {
