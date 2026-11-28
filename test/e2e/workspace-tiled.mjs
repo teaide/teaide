@@ -399,18 +399,23 @@ check("the status line counts what waits", await settled(() => /^[1-9]\d* needs?
 await lead("1");
 check("on another workspace, the question is an actionable toast over the tiles", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 await shoot("decision-toast-1440");
+check("the question's toast names the agent and offers its chat", /asks/.test(await page.locator(decisionToast).first().getAttribute("title")) && (await page.locator(`${decisionToast} cds-actionable-notification-button`).first().innerText()).trim() === "Open chat", await page.locator(decisionToast).first().evaluate((toast) => `${toast.getAttribute("title")} / ${toast.innerText}`));
 await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
-check("the toast's Review opens the queue on the question", await settled(() => /both routes/.test(document.querySelector("#queue")?.innerText ?? ""), null, 5000));
-await page.locator("#queue :is(cds-button, button)", { hasText: "Yes, both routes" }).first().click();
-check("answering in the queue answers the agent", await settled(() => true, null, 100).then(async () => {
+check(
+  "the toast's Open chat shows the agent's chat with the question and its rulings",
+  await settled(() => { const tile = document.querySelector('.wb-layer [data-surface="view:agent"]'); return !!tile?.checkVisibility() && /both routes/.test(tile.innerText); }, null, 10000),
+  JSON.stringify(await state()),
+);
+await answer.first().click();
+check("answering in the chat answers the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 50; tries++) {
     if (logged("decision.answered").some((line) => line.includes("Yes, both routes"))) return true;
     await page.waitForTimeout(200);
   }
   return false;
 }));
-await page.keyboard.press("Escape");
-await settled(() => !document.querySelector("#queue"), null, 5000);
+await lead("1");
+await settled(() => document.querySelector(".wb-tiles")?.dataset.space === "1", null, 5000);
 check("the agent's change lands on the Agents workspace as a review tile beside the agent", await settled(() => true, null, 100).then(async () => {
   for (let tries = 0; tries < 600; tries++) {
     const landed = logged("arrangement.committed").some((line) =>

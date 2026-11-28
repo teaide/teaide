@@ -173,6 +173,7 @@ export const watchers = (host) => {
   let item = null;
   const render = () => {
     const others = online().filter((person) => person.who === "other" && item !== null && person.here?.item === item);
+    host.toggleAttribute("data-alone", others.length === 0);
     const text = (person) => `${initial(person.name)} · ${person.name} · ${person.here.doing === "answering" ? "answering" : "looking"}`;
     if (list.children.length === others.length && others.every((person, at) => list.children[at].textContent === text(person))) return;
     list.replaceChildren(...others.map((person) => el("cds-tag", { type: person.colour, size: "sm", class: "watcher", "data-person": person.person }, [text(person)])));

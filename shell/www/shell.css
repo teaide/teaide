@@ -72,7 +72,9 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 .cds--tile { overflow-wrap: break-word; }
 .cds--progress-bar__label-text { white-space: normal; }
 .w-card-content { block-size: 100%; grid-template-rows: auto 1fr auto; }
-.w-card-footer { color: var(--cds-text-secondary); }
+.w-card-footer { color: var(--cds-text-secondary); flex-wrap: wrap; }
+/* A card's footer wraps its code like a table's cell does, so a long query stays inside a narrow card */
+.w-card-footer cds-code-snippet[type="inline"] { white-space: normal; overflow-wrap: anywhere; max-inline-size: 100%; }
 /* A card's body is bounded: past 40 rem it scrolls by itself (a region of its own, as an embedded surface is), so
    one long widget never makes the page many screens tall; tables and lists page before they get there */
 .w-card-scroll { max-block-size: 40rem; overflow: hidden auto; }
@@ -117,6 +119,8 @@ x-surface { display: contents; }
 .w-fit { white-space: nowrap; inline-size: 1%; }
 cds-table-header-cell.w-fit, .cds--structured-list-th.w-fit { white-space: normal; }
 .w-wrap { overflow-wrap: break-word; }
+/* A link that names a place (a long path) breaks inside a narrow card instead of running past its edge */
+.cds--tile cds-link { overflow-wrap: anywhere; min-inline-size: 0; }
 .w-break { overflow-wrap: anywhere; }
 .w-clip { inline-size: auto; max-inline-size: min(12rem, 20cqi); vertical-align: bottom; }
 cds-code-snippet[type="inline"] { white-space: nowrap; }

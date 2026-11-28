@@ -241,10 +241,10 @@ view model =
                             , Widget.text (String.fromInt crash.users)
                             , case touched crash of
                                 ( file, line ) :: _ ->
-                                    Widget.tag Widget.Green ("touches " ++ file ++ ":" ++ String.fromInt line)
+                                    Widget.column [ Widget.tag Widget.Green "Touched", Widget.text (file ++ ":" ++ String.fromInt line) ]
 
                                 [] ->
-                                    Widget.tag Widget.Gray "not touched"
+                                    Widget.tag Widget.Gray "Not touched"
                             ]
                         )
                         crashes

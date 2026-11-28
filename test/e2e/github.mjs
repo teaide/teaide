@@ -439,7 +439,7 @@ check(
   "PR × Sentry × tests joins the pull request with its Sentry issues and checks",
   !!(await until(async () => {
     await triage.scrollIntoViewIfNeeded().catch(() => {});
-    return /TAXONOMY-4F[\s\S]*touches app\/api\/posts\/route\.ts:23/.test((await triage.innerText().catch(() => "")) ?? "");
+    return /TAXONOMY-4F[\s\S]*Touched[\s\S]*app\/api\/posts\/route\.ts:23/.test((await triage.innerText().catch(() => "")) ?? "");
   }, 40000)),
   ((await triage.innerText().catch(() => "")) ?? "").slice(0, 300),
 );
