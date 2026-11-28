@@ -435,7 +435,8 @@ person's (`diff/section`) and opening any review picks Waiting for your review (
   request from GitHub, then each goal whose branch has commits the person's branch lacks: **Bring into <branch>**. Its
   page says where the agents wrote (their worktrees and branches), that each accepted change merged into the goal's
   branch and that bringing it in merges that branch into the person's checkout, then draws what merging brings
-  (`git_preview`: the files since the two forked) as a review; the button merges (`git_merge`). The Diff switch in the
+  (`git_preview`: the files since the two forked) as a review; the button merges (`git_merge`), and **Leave it on
+  <goal branch>** takes it off the list for good (the person's `bring/left` marks). The Diff switch in the
   header counts exactly these rows (`Board.reviewing` and `git_incoming`); questions and consents wait in their chat,
   and a goal's end withdraws what its agents still asked.
 - **Your changes**: the person's working tree from `git_changes`, file by file under Staged for the next commit and Not
@@ -460,7 +461,8 @@ it; a goal opens Diff, where its accepted work waits to come in. The labels come
 
 Every preset shows the same small switcher (`shell/src/Presets.elm`, a ghost menu button): beside TeaIDE's name in a
 header (Agents, Diff and the Classic IDE's other layouts), at the start of the Tiling WM's status line, on the Live tiles
-Start bar. It names the preset on screen and lists Agents, Classic IDE, Tiling WM and Live tiles. Moving is only ever
+Start bar; below 90 rem it takes the place of TeaIDE's name. It names the preset on screen and lists Agents, Classic
+IDE, Tiling WM and Live tiles. Moving is only ever
 that pick (or the palette's Switch workspace), and a toast names the new preset and the way back. Layout menus hold
 layouts only: on sqlgg the person landed in Tiling WM from the Layouts menu, whose "Workspace: Tiling WM" stood right
 under "Save Screens as code".
@@ -520,7 +522,7 @@ blocks of a column on one left edge within 1 px, no word broken across lines) an
 | The key line | `label-01`, `$text-helper`, on the conversation's text edges under the composer (in Diff and on the start prompt, centred under the canvas), 12 px above the window's bottom edge; gone on a phone |
 | The offer after the move | on the same text edges, 688 px at 1440, 16 px under the header |
 | The start prompt | the start surface's 44 rem column (§12), text edge 368 at 1440 |
-| The header's switch | centred in the space between the branch menu and the command centre (16 rem, 10 rem at least), never touching either |
+| The header's switch | centred in the space between the branch menu and the command centre (16 rem, 10 rem at least, 8 rem below 90 rem where the preset switcher stands in place of TeaIDE's name), never touching either |
 | The code panel | the explorer 240 px (the person's after a drag), then the editor area and the canvas sharing the rest 5 : 4 (630 and 568 px at 1440), 320 px at least each; with no document open only the explorer comes, so an empty editor area never shows; the divider is a 1 px hairline that turns `$border-strong-01` under a resting pointer and `$border-interactive` only while dragged or focused |
 | The editor in the code panel | the gutter 8 px off the panel's edge, the path above the code 32 px tall, no focus outline around the text (the caret is the focus) |
 | Diff's evidence | a 288 px right dock |

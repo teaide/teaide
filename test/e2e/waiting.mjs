@@ -3,7 +3,7 @@
 // Board, with random goals' branches ahead of the person's, and drawn by Diffing.view (test/e2e/waiting/Waiting.elm).
 // The badge is exactly the rows drawn, and the rows are exactly what a plain model of the log says still waits: an
 // open change or conflict whose agent was not stopped and whose goal has not ended, then a bring-in for each launched
-// goal whose branch is ahead.
+// goal whose branch is ahead and that the person did not leave on its branch.
 // Usage: node waiting.mjs. Needs $DARTEA.
 import fc from "fast-check";
 import { chromium } from "playwright-core";
@@ -60,6 +60,7 @@ const story = fc.record({
   acts: fc.array(act, { maxLength: 10 }),
   ended: fc.boolean(),
   ahead: fc.boolean(),
+  left: fc.boolean(),
 });
 const scenario = fc.array(story, { minLength: 1, maxLength: 3 }).chain((stories) => fc.tuple(fc.constant(stories), fc.array(fc.nat(stories.length - 1), { minLength: 60, maxLength: 60 }), fc.boolean()));
 
@@ -157,8 +158,9 @@ const outcome = await fc.check(
         ...(stray ? [{ name: "teaide/g99", ahead: 1, base: "abc", files: [] }] : []),
       ],
     };
-    const { said, rows } = await page.evaluate((input) => window.shown(input), { events, incoming });
-    const wanted = expected(events, incoming);
+    const left = stories.flatMap((story, index) => (story.left ? [`teaide/g${index + 1}`] : []));
+    const { said, rows } = await page.evaluate((input) => window.shown(input), { events, incoming, left });
+    const wanted = expected(events, incoming).filter((key) => !left.some((branch) => key === `bring:${branch}`));
     const ok = said.badge === rows.length && JSON.stringify(rows) === JSON.stringify(said.keys) && JSON.stringify(rows) === JSON.stringify(wanted);
     if (!ok) console.log(JSON.stringify({ badge: said.badge, rows, wanted }));
     return ok;

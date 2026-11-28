@@ -142,7 +142,7 @@ refused text incoming =
     { incoming | outcome = Refused text }
 
 
-view : { bring : String -> msg, arrange : Change -> msg, act : Act -> msg, presentation : String } -> Incoming -> { branch : String, goal : String, title : String } -> Html msg
+view : { bring : String -> msg, leave : String -> msg, arrange : Change -> msg, act : Act -> msg, presentation : String } -> Incoming -> { branch : String, goal : String, title : String } -> Html msg
 view handlers incoming goal =
     let
         into =
@@ -229,7 +229,12 @@ view handlers incoming goal =
                 , act = handlers.act
                 , presentation = handlers.presentation
                 , lead = explained :: said
-                , decision = [ button ]
+                , decision =
+                    [ Html.node "cds-button"
+                        [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", id "leave-it", attribute "data-ruling" "Leave it on its branch", Html.Events.onClick (handlers.leave goal.branch) ]
+                        [ Html.text ("Leave it on " ++ goal.branch) ]
+                    , button
+                    ]
                 , files =
                     Review.Ungrouped
                         (List.map

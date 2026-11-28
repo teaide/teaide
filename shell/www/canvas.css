@@ -238,7 +238,7 @@
 .wb-changes > x-review { flex: 1 1 auto; min-block-size: 0; }
 .wb-changes-commit { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-04); padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); border-block-end: 1px solid var(--cds-border-subtle-01); }
 .wb-changes-commit[data-working] { cursor: progress; }
-.wb-changes-message { flex: 1 1 18rem; min-inline-size: 12rem; }
+.wb-changes-message { flex: 0 1 40rem; min-inline-size: 12rem; }
 .wb-changes-commit-button { flex: none; }
 .wb-changes-said { flex: 1 1 100%; margin: 0; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
 .wb-changes-said.tone-danger { color: var(--cds-text-error); }
@@ -270,3 +270,6 @@ cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size
 .wb-which-key { max-block-size: calc(100% - 2 * var(--cds-spacing-05)); overflow-y: auto; overscroll-behavior: contain; }
 .wb-presets { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); --cds-icon-primary: var(--cds-icon-secondary); }
 .wb-view > .wb-hints, .wb-tiles-empty { justify-content: safe center; }
+@media (max-width: 89.99rem) { .wb-header:has(> .wb-presets) > cds-header-name { display: none; } .wb-header:has(.wb-modes) .wb-command-centre { min-inline-size: 8rem; } }
+@container wb-review (max-width: 48rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
+.wb > cds-header.wb-header { min-inline-size: 0; }

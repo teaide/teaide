@@ -140,8 +140,8 @@ const address = (child) => new Promise((found) => createInterface({ input: child
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const errors = [];
-const opened = async (url, { theme = "g100", width = 1440, height = 900 } = {}) => {
-  const context = await browser.newContext({ viewport: { width, height } });
+const opened = async (url, { theme = "g100", width = 1440, height = 900, scale = 1 } = {}) => {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   const target = new URL(url);
@@ -197,14 +197,18 @@ const toSection = async (page, value) => {
 };
 const measured = async (url, value, label) => {
   for (const [width, height] of [[1440, 900], [2000, 1090]]) {
-    const sized = await opened(url, { width, height });
+    const sized = await opened(url, { width, height, scale: 2 });
     await settled(sized, () => document.querySelector(".wb")?.dataset.layout !== undefined, null, 60000);
     await toDiff(sized);
     await toSection(sized, value);
     await settled(sized, () => !!document.querySelector("#canvas .wb-review-file x-diff .cm-content"), null, 30000);
     await sized.waitForTimeout(300);
     await geometry(sized, "#canvas", `${label} at ${width} × ${height}`);
-    await shot(sized, `${label.replace(/[^a-z]+/gi, "-").toLowerCase()}-${width}-g100`);
+    const name = `${label.replace(/[^a-z]+/gi, "-").toLowerCase()}-${width}-g100`;
+    await shot(sized, name);
+    if (shots)
+      for (const [part, selector] of [["head", "#canvas .wb-diffing-head"], ["list", "#canvas .wb-awaiting"], ["bar", "#canvas .wb-review-bar"], ["commit", "#canvas .wb-changes-commit"], ["file", "#canvas .wb-review-file-header"], ["hunks", "#canvas .wb-changes-hunks"]])
+        if ((await sized.locator(selector).count()) > 0) await sized.locator(selector).first().screenshot({ path: join(shots, `${name}-crop-${part}@2x.png`) }).catch(() => null);
     await sized.context().close();
   }
 };

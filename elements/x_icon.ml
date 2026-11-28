@@ -58,6 +58,8 @@ end = struct
       "renew";
       "stop--filled";
       "branch";
+      "commit";
+      "subtract";
       "plug";
       "notification/20";
       "task/20";

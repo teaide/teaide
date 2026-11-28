@@ -8,8 +8,9 @@ let starter = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
 let pack = Filename.remove_extension (Filename.basename Sys.argv.(1))
 
 let git =
-  {elm|module Git exposing (gitRemotesFeed, gitStatusFeed)
+  {elm|module Git exposing (gitBranchesFeed, gitCheckout, gitRemotesFeed, gitStatusFeed)
 
+import Agent exposing (Task)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -18,6 +19,16 @@ import Live
 gitStatusFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg
 gitStatusFeed _ toMsg =
     Live.listen "git.status" toMsg
+
+
+gitBranchesFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg
+gitBranchesFeed _ toMsg =
+    Live.listen "git.branches" toMsg
+
+
+gitCheckout : Encode.Value -> Task String Decode.Value
+gitCheckout _ =
+    Agent.fail "not in this check"
 
 
 gitRemotesFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg

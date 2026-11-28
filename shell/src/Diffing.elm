@@ -29,8 +29,8 @@ type Section
     | ChangesSection
 
 
-items : Board -> Incoming -> List Item
-items board incoming =
+items : Board -> Incoming -> List String -> List Item
+items board incoming left =
     let
         goalOf branch =
             List.head
@@ -58,7 +58,7 @@ items board incoming =
                                 (\goal -> BringIn { branch = branch.name, into = listing.into, goal = Protocol.goalIdToString goal.id, title = goal.text, ahead = branch.ahead, files = List.length branch.files })
                                 (goalOf branch.name)
                         )
-                        listing.branches
+                        (List.filter (\branch -> not (List.member branch.name left)) listing.branches)
 
                 Unlisted ->
                     []
@@ -201,10 +201,10 @@ view handlers section waiting chosen changes =
                             )
 
                         Waiting (Board.Clashed conflict) ->
-                            ( "warning--alt", "A merge conflict in " ++ String.join ", " conflict.files, "Accepting a change ran into it on the goal's branch" )
+                            ( "warning--alt--filled", "A merge conflict in " ++ String.join ", " conflict.files, "Accepting a change ran into it on the goal's branch" )
 
                         Waiting (Board.Pulled pull) ->
-                            ( "pull-request", "#" ++ String.fromInt pull.snapshot.number ++ " " ++ pull.snapshot.title, "A pull request on GitHub" )
+                            ( "compare", "#" ++ String.fromInt pull.snapshot.number ++ " " ++ pull.snapshot.title, "A pull request on GitHub" )
 
                         BringIn bring ->
                             ( "branch"

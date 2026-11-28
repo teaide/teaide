@@ -4778,7 +4778,7 @@ canvasReview : Model -> Maybe String
 canvasReview model =
     let
         waiting =
-            Diffing.items model.board model.incoming
+            Diffing.items model.board model.incoming (Arrange.marked "" "bring/left" model.arranged)
     in
     case ( Diffing.sectionOf (Arrange.picked "" "diff/section" model.arranged) waiting model.changes, Diffing.picked (Arrange.picked "" "review" model.arranged) waiting ) of
         ( Diffing.ReviewSection, Just (Diffing.Waiting (Board.Change diff)) ) ->
@@ -5415,7 +5415,7 @@ packView model name toasting =
                                         Just _ ->
                                             let
                                                 waitingItems =
-                                                    Diffing.items model.board model.incoming
+                                                    Diffing.items model.board model.incoming (Arrange.marked "" "bring/left" model.arranged)
 
                                                 presentation =
                                                     Review.presentation layout.name model.arranged
@@ -5425,7 +5425,7 @@ packView model name toasting =
                                                 , pick = \key -> Rearranged "" [ Arrange.Picked "review" key, Arrange.Picked "diff/section" "review" ]
                                                 , ruled = ruling (rulings model.board (nextOf model) model.tuning)
                                                 , review = \key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning) } layout.name model.arranged model.board key
-                                                , bring = Incoming.view { bring = BroughtIn, arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.incoming
+                                                , bring = Incoming.view { bring = BroughtIn, leave = \branch -> Rearranged "" [ Arrange.Marked "bring/left" branch Arrange.Viewed ], arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.incoming
                                                 , changes = \_ -> Changes.view { send = FromChanges, arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.changes
                                                 , board = model.board
                                                 }
@@ -5501,7 +5501,7 @@ packView model name toasting =
                                         )
                                 , widget = \widget -> Maybe.map (\hosted -> drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) (Dict.get widget model.board.hosted)
                                 , waiting = List.length (Board.queue model.board)
-                                , reviewing = List.length (Diffing.items model.board model.incoming)
+                                , reviewing = List.length (Diffing.items model.board model.incoming (Arrange.marked "" "bring/left" model.arranged))
                                 , unread = List.length (List.filter (\known -> known.seq > model.settings.seen && not (List.member known.kind model.settings.muted)) (Notices.settled model.notices))
                                 , notices =
                                     case model.panel of
@@ -5638,7 +5638,7 @@ sources model =
                 Just _ ->
                     Changes.source
                         :: "branches"
-                        :: (case Diffing.picked (Arrange.picked "" "review" model.arranged) (Diffing.items model.board model.incoming) of
+                        :: (case Diffing.picked (Arrange.picked "" "review" model.arranged) (Diffing.items model.board model.incoming (Arrange.marked "" "bring/left" model.arranged)) of
                                 Just (Diffing.BringIn bring) ->
                                     [ Incoming.previewSource bring.branch ]
 

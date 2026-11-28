@@ -21,10 +21,10 @@ port cases : (Decode.Value -> msg) -> Sub msg
 port badges : Encode.Value -> Cmd msg
 
 
-{-| The case drawn: the board its log folds into and the goals' branches git_incoming listed.
+{-| The case drawn: the board its log folds into, the goals' branches git_incoming listed, and those the person left on their branch.
 -}
 type alias Model =
-    { board : Board.Board, incoming : Incoming.Incoming }
+    { board : Board.Board, incoming : Incoming.Incoming, left : List String }
 
 
 type Msg
@@ -35,7 +35,7 @@ type Msg
 main : Program Decode.Value Model Msg
 main =
     Browser.element
-        { init = \_ -> ( { board = Board.empty, incoming = Incoming.empty }, Cmd.none )
+        { init = \_ -> ( { board = Board.empty, incoming = Incoming.empty, left = [] }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> cases Received
@@ -56,10 +56,13 @@ update msg model =
                 incoming =
                     Incoming.listed (Result.withDefault Encode.null (Decode.decodeValue (Decode.field "incoming" Decode.value) value)) Incoming.empty
 
+                left =
+                    Result.withDefault [] (Decode.decodeValue (Decode.field "left" (Decode.list Decode.string)) value)
+
                 items =
-                    Diffing.items board incoming
+                    Diffing.items board incoming left
             in
-            ( { board = board, incoming = incoming }
+            ( { board = board, incoming = incoming, left = left }
             , badges (Encode.object [ ( "badge", Encode.int (List.length items) ), ( "keys", Encode.list (Encode.string << Diffing.keyOf) items ) ])
             )
 
@@ -71,7 +74,7 @@ view : Model -> Html Msg
 view model =
     let
         items =
-            Diffing.items model.board model.incoming
+            Diffing.items model.board model.incoming model.left
     in
     Html.div [ id "drawn" ]
         [ Diffing.view

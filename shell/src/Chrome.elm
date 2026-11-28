@@ -2766,7 +2766,7 @@ view handlers parts arrangement current desktop =
                                                 Maybe.map
                                                     (\shown ->
                                                         Html.span [ class "wb-status-item wb-tile-focus", attribute "data-status" item.id, attribute "title" (shown.title ++ " " ++ shown.detail) ]
-                                                            [ Widget.icon shown.icon [ class "wb-status-icon" ], Html.span [] [ Html.text shown.title ] ]
+                                                            [ Widget.icon shown.icon [ class "wb-status-icon" ], Html.span [ attribute "title" shown.title ] [ Html.text shown.title ] ]
                                                     )
                                                     (tileView key)
                                             )
@@ -2818,7 +2818,7 @@ view handlers parts arrangement current desktop =
                                             in
                                             [ ( String.fromInt number
                                               , Html.span [ class "wb-status-item wb-status-message", attribute "role" "status", attribute "title" text, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
-                                                    (glyph ++ [ Html.span [] [ Html.text text ] ])
+                                                    (glyph ++ [ Html.span [ attribute "title" text ] [ Html.text text ] ])
                                               )
                                             ]
                                         )
