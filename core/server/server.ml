@@ -542,11 +542,11 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
           | Protocol.Trust_grant { runs }, _, _ ->
               Some
                 (match (principal, commands.standing ()) with
-                | (Launch | Phone _), Trusted -> say (Info { info = Folder_trusted })
-                | (Launch | Phone _), Untrusted now when now = runs ->
+                | Launch, Trusted -> say (Info { info = Folder_trusted })
+                | Launch, Untrusted now when now = runs ->
                     Lwt.bind (commands.trusted ()) (Result.fold ~ok:(fun () -> say (Info { info = Folder_trusted })) ~error:problem)
-                | (Launch | Phone _), Untrusted now -> say (Trust_asked { runs = now })
-                | Member _, (Trusted | Untrusted _) -> problem Owner_only)
+                | Launch, Untrusted now -> say (Trust_asked { runs = now })
+                | (Phone _ | Member _), (Trusted | Untrusted _) -> problem Owner_only)
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
               Lwt.cancel !following;
@@ -602,8 +602,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
         let greeting () =
           Lwt.bind (say (admission member)) (fun () ->
               match (principal, commands.standing ()) with
-              | (Launch | Phone _), Untrusted runs -> say (Trust_asked { runs })
-              | (Launch | Phone _), Trusted | Member _, (Trusted | Untrusted _) -> Lwt.return_unit)
+              | Launch, Untrusted runs -> say (Trust_asked { runs })
+              | Launch, Trusted | (Phone _ | Member _), (Trusted | Untrusted _) -> Lwt.return_unit)
         in
         let rec listen () =
           Lwt.bind (Frame.read input) (function
@@ -725,9 +725,9 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                               Collab.Relay.serve relay ~local ~door:(door Launch local) { path = request.path; query = request.query; headers = request.headers } input output
                           | Loopback, None -> Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
                       | None, Some terminal, Ok upgrade -> (
-                          match permit (who upgrade.principal) Team.Right.Steer with
-                          | Ok _ -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
-                          | Error _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
+                          match (side, permit (who upgrade.principal) Team.Right.Steer) with
+                          | Loopback, Ok _ -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
+                          | Network, (Ok _ | Error _) | Loopback, Error _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
                       | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
