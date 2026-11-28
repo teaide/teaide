@@ -63,6 +63,7 @@ let hub =
                 ("properties", `Assoc [ ("name", `Assoc [ ("type", `String "string") ]); ("path", `Assoc [ ("type", `String "string") ]) ]);
                 ("required", `List []);
               ];
+          answer = None;
         };
       serve = (fun _ -> Lwt.return_ok (`Assoc []));
     }

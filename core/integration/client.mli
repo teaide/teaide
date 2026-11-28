@@ -11,7 +11,9 @@ type endpoint =
 (** Whether a tool only reads, from MCP's [readOnlyHint]; a tool without the hint changes. *)
 type access = Reads | Changes
 
-type tool = { name : string; about : string; access : access; schema : Yojson.Safe.t }
+(** A tool: what it is called, what it does, whether it only reads, the JSON Schema of its arguments, and the shape of
+    its answer when it declares one. *)
+type tool = { name : string; about : string; access : access; schema : Yojson.Safe.t; answer : Schema.t option }
 
 type error =
   | Missing_program of string  (** Found neither on the path nor next to the core. *)

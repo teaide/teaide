@@ -2,6 +2,7 @@ open Lwt.Syntax
 
 type caller = Person | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list }
 type t = { log : Log.t; session : Protocol.session_id; project : string; search : Design.Search.t; shell : string Lwt.t }
+type shot = { id : Design.Shot.Id.t; viewport : Design.Shot.Viewport.t; findings : Design.Critique.finding list option; blocked : string list }
 
 let create log ~session ~project ~data ~shell = { log; session; project; search = Design.Search.open_ ~data; shell }
 let png t name =
@@ -10,22 +11,99 @@ let png t name =
       | exception Sys_error _ -> None
       | bytes -> Some bytes)
 
+let read t caller path =
+  let root, staged = match caller with Person -> (t.project, []) | Agent { tree; staged; _ } -> (tree, staged) in
+  Lwt.return
+    (Option.fold
+       ~none:
+         (match (Unix.realpath root, Unix.realpath (Filename.concat root path)) with
+         | exception Unix.Unix_error _ -> None
+         | inside, real when String.starts_with ~prefix:(inside ^ "/") real -> (
+             match In_channel.with_open_bin real In_channel.input_all with exception Sys_error _ -> None | text -> Some text)
+         | _, _ -> None)
+       ~some:Fun.id (List.assoc_opt path staged))
+
+let shoot t caller target ~label look viewports =
+  let open Lwt_result.Syntax in
+  let* source =
+    Lwt.map Result.ok
+      (match (target : Design.Target.t) with
+      | Page url -> Lwt.return (Design.Browser.Address url)
+      | File path -> Lwt.return (Design.Browser.Served { path; read = read t caller })
+      | Widget name -> Lwt.map (fun shell -> Design.Browser.Address (shell ^ "&arrangement=mobile#/screen/" ^ name)) t.shell)
+  in
+  let* design = Lwt.map Result.ok (read t caller "DESIGN.md") in
+  let scale = Option.fold ~none:Design.Scale.carbon ~some:Design.Scale.of_design_md design in
+  let* captures = Design.Browser.capture source viewports look in
+  let folder = List.fold_left Filename.concat t.project [ ".teaide"; "design"; "shots" ] in
+  ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; folder ]));
+  let protocol_target : Protocol.design_target =
+    match target with Page url -> Shot_of_page { url } | File path -> Shot_of_file { path } | Widget widget -> Shot_of_widget { widget }
+  in
+  Lwt.return_ok
+    ( scale,
+      List.map
+        (fun (capture : Design.Browser.capture) ->
+          let id = Design.Shot.id ~seq:(Log.last t.log + 1) capture.viewport in
+          Out_channel.with_open_bin (Design.Shot.path ~project:t.project id) (fun channel -> output_string channel capture.png);
+          ignore
+            (Log.append t.log ~session:t.session
+               (Design_shot
+                  {
+                    shot = Shot_id (Design.Shot.Id.to_string id);
+                    agent = (match caller with Person -> None | Agent { agent; _ } -> Some agent);
+                    target = protocol_target;
+                    width = capture.viewport.width;
+                    height = capture.viewport.height;
+                    label;
+                  }));
+          let findings = Option.map (fun measured -> Design.Critique.judge scale (Design.Critique.measured measured)) capture.measured in
+          Option.iter
+            (fun findings ->
+              ignore
+                (Log.append t.log ~session:t.session
+                   (Design_critiqued
+                      {
+                        shot = Shot_id (Design.Shot.Id.to_string id);
+                        scale = (match scale.source with Carbon -> "Carbon" | Design_md -> "DESIGN.md");
+                        findings =
+                          List.map
+                            (fun (finding : Design.Critique.finding) : Protocol.design_finding ->
+                              {
+                                check =
+                                  (match finding.check with
+                                  | Contrast -> Design_contrast
+                                  | Hierarchy -> Design_hierarchy
+                                  | Spacing -> Design_spacing
+                                  | Type_scale -> Design_type_scale
+                                  | Overflow -> Design_overflow
+                                  | States -> Design_states
+                                  | Density -> Design_density
+                                  | Inset -> Design_inset
+                                  | Alignment -> Design_alignment
+                                  | Word_breaks -> Design_word_breaks
+                                  | Clipped_text -> Design_clipped_text
+                                  | Gaps -> Design_gaps
+                                  | Field_icons -> Design_field_icons);
+                                severity =
+                                  (match finding.severity with
+                                  | Must_fix -> Must_fix
+                                  | Should_fix -> Should_fix
+                                  | Consider -> Consider_fixing
+                                  | Verify -> Verify_yourself);
+                                summary = finding.summary;
+                                places = finding.places;
+                              })
+                            findings;
+                      })))
+            findings;
+          { id; viewport = capture.viewport; findings; blocked = capture.blocked })
+        captures )
+
 let serve t caller ~tool arguments =
   let failed code fields = `Assoc (("code", `String code) :: fields) in
   let text key = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let number key = match Yojson.Safe.Util.member key arguments with `Int n -> Some n | `String s -> int_of_string_opt s | _ -> None in
-  let read path =
-    let root, staged = match caller with Person -> (t.project, []) | Agent { tree; staged; _ } -> (tree, staged) in
-    Lwt.return
-      (Option.fold
-         ~none:
-           (match (Unix.realpath root, Unix.realpath (Filename.concat root path)) with
-           | exception Unix.Unix_error _ -> None
-           | inside, real when String.starts_with ~prefix:(inside ^ "/") real -> (
-               match In_channel.with_open_bin real In_channel.input_all with exception Sys_error _ -> None | text -> Some text)
-           | _, _ -> None)
-         ~some:Fun.id (List.assoc_opt path staged))
-  in
   match tool with
   | "search" -> (
       match text "domain" with
@@ -99,16 +177,8 @@ let serve t caller ~tool arguments =
           Lwt.return_error (failed "bad_viewport" [ ("viewports", `List (List.map (fun viewport -> `String viewport) written)); ("expected", `String "up to four WIDTHxHEIGHT, 200 to 4096 each") ])
       | Ok target, true -> (
           let label = Option.value ~default:"" (text "label") in
-          let* source =
-            match target with
-            | Page url -> Lwt.return (Design.Browser.Address url)
-            | File path -> Lwt.return (Design.Browser.Served { path; read })
-            | Widget name -> Lwt.map (fun shell -> Design.Browser.Address (shell ^ "&arrangement=mobile#/screen/" ^ name)) t.shell
-          in
-          let* design = read "DESIGN.md" in
-          let scale = Option.fold ~none:Design.Scale.carbon ~some:Design.Scale.of_design_md design in
-          let* captured = Design.Browser.capture source viewports look in
-          match captured with
+          let* shot = shoot t caller target ~label look viewports in
+          match shot with
           | Error (`Browser error) ->
               Lwt.return_error
                 (match error with
@@ -116,86 +186,20 @@ let serve t caller ~tool arguments =
                 | Exited asked -> failed "browser_exited" [ ("while", `String asked) ]
                 | Timed_out waiting -> failed "timed_out" [ ("waiting_for", `String waiting) ]
                 | Refused report -> failed "browser_refused" [ ("report", `String report) ])
-          | Ok captures ->
-              let folder = List.fold_left Filename.concat t.project [ ".teaide"; "design"; "shots" ] in
-              ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; folder ]));
-              let protocol_target : Protocol.design_target =
-                match target with Page url -> Shot_of_page { url } | File path -> Shot_of_file { path } | Widget widget -> Shot_of_widget { widget }
-              in
-              let taken =
-                List.map
-                  (fun (capture : Design.Browser.capture) ->
-                    let id = Design.Shot.id ~seq:(Log.last t.log + 1) capture.viewport in
-                    Out_channel.with_open_bin (Design.Shot.path ~project:t.project id) (fun channel -> output_string channel capture.png);
-                    ignore
-                      (Log.append t.log ~session:t.session
-                         (Design_shot
-                            {
-                              shot = Shot_id (Design.Shot.Id.to_string id);
-                              agent = (match caller with Person -> None | Agent { agent; _ } -> Some agent);
-                              target = protocol_target;
-                              width = capture.viewport.width;
-                              height = capture.viewport.height;
-                              label;
-                            }));
-                    let findings =
-                      Option.map (fun measured -> Design.Critique.judge scale (Design.Critique.measured measured)) capture.measured
-                    in
-                    Option.iter
-                      (fun findings ->
-                        ignore
-                          (Log.append t.log ~session:t.session
-                             (Design_critiqued
-                                {
-                                  shot = Shot_id (Design.Shot.Id.to_string id);
-                                  scale = (match scale.source with Carbon -> "Carbon" | Design_md -> "DESIGN.md");
-                                  findings =
-                                    List.map
-                                      (fun (finding : Design.Critique.finding) : Protocol.design_finding ->
-                                        {
-                                          check =
-                                            (match finding.check with
-                                            | Contrast -> Design_contrast
-                                            | Hierarchy -> Design_hierarchy
-                                            | Spacing -> Design_spacing
-                                            | Type_scale -> Design_type_scale
-                                            | Overflow -> Design_overflow
-                                            | States -> Design_states
-                                            | Density -> Design_density
-                                            | Inset -> Design_inset
-                                            | Alignment -> Design_alignment
-                                            | Word_breaks -> Design_word_breaks
-                                            | Clipped_text -> Design_clipped_text
-                                            | Gaps -> Design_gaps
-                                            | Field_icons -> Design_field_icons);
-                                          severity =
-                                            (match finding.severity with
-                                            | Must_fix -> Must_fix
-                                            | Should_fix -> Should_fix
-                                            | Consider -> Consider_fixing
-                                            | Verify -> Verify_yourself);
-                                          summary = finding.summary;
-                                          places = finding.places;
-                                        })
-                                      findings;
-                                })))
-                      findings;
-                    (id, capture, findings))
-                  captures
-              in
-              let described (id, (capture : Design.Browser.capture), findings) =
+          | Ok (scale, taken) ->
+              let described (shot : shot) =
                 [
-                  ("shot", `String (Design.Shot.Id.to_string id));
-                  ("width", `Int capture.viewport.width);
-                  ("height", `Int capture.viewport.height);
+                  ("shot", `String (Design.Shot.Id.to_string shot.id));
+                  ("width", `Int shot.viewport.width);
+                  ("height", `Int shot.viewport.height);
                   ("label", `String label);
-                  ("see", `String (Design.Shot.marker id));
-                  ("blocked", `List (List.map (fun url -> `String url) capture.blocked));
+                  ("see", `String (Design.Shot.marker shot.id));
+                  ("blocked", `List (List.map (fun url -> `String url) shot.blocked));
                 ]
                 @ Option.fold ~none:[]
                     ~some:(fun findings ->
                       [
-                        ("scale", `String (match scale.source with Carbon -> "Carbon" | Design_md -> "DESIGN.md"));
+                        ("scale", `String (match scale.Design.Scale.source with Carbon -> "Carbon" | Design_md -> "DESIGN.md"));
                         ( "findings",
                           `List
                             (List.map
@@ -221,7 +225,7 @@ let serve t caller ~tool arguments =
                                  | false -> Some (`String (Design.Critique.check_name check)))
                                Design.Critique.checks) );
                       ])
-                    findings
+                    shot.findings
               in
               Lwt.return_ok
                 (match (look, taken) with
@@ -231,7 +235,7 @@ let serve t caller ~tool arguments =
                       [
                         ("target", `String (Design.Target.describe target));
                         ("shots", `List (List.map (fun shot -> `Assoc (described shot)) taken));
-                        ("see", `String (String.concat "\n" (List.map (fun (id, _, _) -> Design.Shot.marker id) taken)));
+                        ("see", `String (String.concat "\n" (List.map (fun (shot : shot) -> Design.Shot.marker shot.id) taken)));
                       ])))
   | other -> Lwt.return_error (failed "unknown_tool" [ ("tool", `String other) ])
 
@@ -253,7 +257,7 @@ let host t hub =
     ]
   in
   let tool name about properties required : Integration.Hub.served =
-    { tool = { name; about; access = Integration.Client.Reads; schema = schema properties required }; serve = serve t Person ~tool:name }
+    { tool = { name; about; access = Integration.Client.Reads; schema = schema properties required; answer = None }; serve = serve t Person ~tool:name }
   in
   Integration.Hub.host hub ~name:"design" ~title:"Design" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ()))
     [

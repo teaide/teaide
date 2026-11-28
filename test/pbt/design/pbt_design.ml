@@ -77,9 +77,52 @@ let hosts =
     "user@example.com"; "localhost@example.com"; "example.com@localhost"; "127.0.0.256"; "[::2]"; "10.0.0.1"; "0.0.0.0"; "localhost:99999"; "localhost:";
     "localhost:x" ]
 
+let tallies =
+  Gen.(
+    map
+      (fun rounds -> List.mapi (fun round (must_fix, should_fix, consider) -> (round, { Design.Rounds.must_fix; should_fix; consider })) rounds)
+      (list_size (int_range 1 6) (triple (int_range 0 2) (int_range 0 3) (int_range 0 3))))
+
+let preference = Gen.oneof_list Design.Rounds.[ First; Second; Neither ]
+
 let () =
+  let order (tally : Design.Rounds.tally) = (tally.must_fix, tally.should_fix, tally.consider) in
+  let rounds_print = Print.(list (pair int (fun (tally : Design.Rounds.tally) -> Printf.sprintf "%d/%d/%d" tally.must_fix tally.should_fix tally.consider))) in
   Pbt.run
     [
+      Test.make ~name:"the best round is one of the rounds and none has a smaller tally, whatever the critic prefers" ~count:(Pbt.count 500)
+        ~print:Print.(pair rounds_print (list (pair (pair int int) (fun _ -> "pref"))))
+        Gen.(pair tallies (list_size (pure 36) (pair (pair (int_range 0 5) (int_range 0 5)) preference)))
+        (fun (rounds, table) ->
+          let prefer a b = Option.value ~default:Design.Rounds.Neither (List.assoc_opt (a, b) table) in
+          let best, tally = Design.Rounds.best ~prefer (List.hd rounds, List.tl rounds) in
+          List.mem (best, tally) rounds && List.for_all (fun (_, other) -> compare (order other) (order tally) >= 0) rounds);
+      Test.make ~name:"with no preference the earliest of the fewest findings wins, not the last" ~count:(Pbt.count 500) ~print:rounds_print tallies
+        (fun rounds ->
+          let best, tally = Design.Rounds.best ~prefer:(fun _ _ -> Design.Rounds.Neither) (List.hd rounds, List.tl rounds) in
+          let least = List.fold_left (fun least (_, other) -> min least (order other)) (order tally) rounds in
+          order tally = least && best = fst (List.find (fun (_, other) -> order other = least) rounds));
+      Test.make ~name:"a round strictly better than every other wins against any preference" ~count:(Pbt.count 300)
+        ~print:Print.(pair rounds_print int)
+        Gen.(pair tallies (int_range 0 5))
+        (fun (rounds, picked) ->
+          let picked = picked mod List.length rounds in
+          let rounds = List.map (fun (round, tally) -> if round = picked then (round, { Design.Rounds.must_fix = 0; should_fix = 0; consider = 0 }) else (round, { tally with Design.Rounds.consider = tally.Design.Rounds.consider + 1 })) rounds in
+          fst (Design.Rounds.best ~prefer:(fun _ _ -> Design.Rounds.Second) (List.hd rounds, List.tl rounds)) = picked
+          && fst (Design.Rounds.best ~prefer:(fun _ _ -> Design.Rounds.First) (List.hd rounds, List.tl rounds)) = picked);
+      Test.make ~name:"between equal tallies the critic's preference decides when both orders agree" ~count:(Pbt.count 200)
+        ~print:Print.(pair (fun _ -> "shown") (fun _ -> "swapped"))
+        Gen.(pair preference preference)
+        (fun (shown, swapped) ->
+          let tally = { Design.Rounds.must_fix = 1; should_fix = 0; consider = 0 } in
+          let agreed = Design.Rounds.agreed ~shown ~swapped in
+          let best = fst (Design.Rounds.best ~prefer:(fun _ _ -> agreed) ((0, tally), [ (1, tally) ])) in
+          (match (shown, swapped) with
+          | First, Second -> agreed = First && best = 0
+          | Second, First -> agreed = Second && best = 1
+          | _ -> agreed = Neither && best = 0)
+          && Design.Rounds.agreed ~shown:swapped ~swapped:shown
+             = (match agreed with First -> Second | Second -> First | Neither -> Neither));
       Test.make ~name:"contrast is symmetric, between 1 and 21, 1 for a colour with itself and 21 for black on white" ~count:(Pbt.count 500)
         ~print:Print.(pair string string)
         Gen.(map (fun (a, b) -> (css a, css b)) (pair opaque opaque))

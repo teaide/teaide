@@ -1,4 +1,4 @@
-module Feed exposing (Feed(..), decode, map, withDefault)
+module Feed exposing (Feed(..), answered, decode, map, reason, withDefault)
 
 {-| What a widget has from one live source: still waiting, the data, or why there is none.
 
@@ -18,7 +18,7 @@ type Feed a
     = Waiting
     | Ready a
       -- The integration's own error, as it sent it under "error".
-    | Refused Decode.Value
+    | Refused Encode.Value
       -- One line on data that did not fit: where, what was expected, and a short excerpt of what came.
     | Garbled String
 
@@ -75,6 +75,54 @@ decode decoder value =
                             "; it found " ++ excerpt
                        )
                 )
+
+
+{-| What a call answered, as a Feed: the call's error is Refused, an answer that does not fit is Garbled.
+-}
+answered : Decode.Decoder a -> Result String Decode.Value -> Feed a
+answered decoder result =
+    case result of
+        Ok value ->
+            decode decoder value
+
+        Err reason ->
+            Refused (Encode.string reason)
+
+
+{-| An integration's error as one line for the person: its message, its code and what it concerns, or the error itself cut short.
+-}
+reason : Encode.Value -> String
+reason error =
+    let
+        text key =
+            Decode.decodeValue (Decode.field key Decode.string) error
+
+        shown =
+            case ( Decode.decodeValue Decode.string error, text "message", text "code" ) of
+                ( Ok said, _, _ ) ->
+                    said
+
+                ( Err _, Ok message, _ ) ->
+                    message
+
+                ( Err _, Err _, Ok code ) ->
+                    String.replace "_" " " code
+                        ++ (case Decode.decodeValue (Decode.field "id" Decode.string) error of
+                                Ok id ->
+                                    ": " ++ id
+
+                                Err _ ->
+                                    ""
+                           )
+
+                ( Err _, Err _, Err _ ) ->
+                    Encode.encode 0 error
+    in
+    if String.length shown > 200 then
+        String.left 199 shown ++ "…"
+
+    else
+        shown
 
 
 map : (a -> b) -> Feed a -> Feed b

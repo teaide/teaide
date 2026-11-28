@@ -291,14 +291,24 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
         match tool.access with Reads -> [ (name, action); (name ^ "Feed", feed) ] | Changes -> [ (name, action) ])
       tools
   in
+  let typed =
+    Typed.declared
+      (List.filter_map
+         (fun ((tool : Client.tool), _) -> Option.map (fun answer -> { Typed.call = function_name tool.name; access = tool.access; answer }) tool.answer)
+         tools)
+  in
   Device.hosted ~name:(module_name config.name)
     ~source:
       (Printf.sprintf
-         "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s"
+         "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\n%simport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s%s"
          (module_name config.name)
-         (String.concat ", " (List.map fst functions))
+         (String.concat ", " (List.map fst functions @ typed.exposed))
          config.title config.category
-         (String.concat "\n\n" (List.map snd functions)))
+         (match typed.exposed with [] -> "" | _ :: _ -> "import Feed exposing (Feed)\n")
+         (String.concat "\n\n" (List.map snd functions))
+         (match typed.exposed with
+         | [] -> ""
+         | _ :: _ -> "\n\n-- Typed answers\n\n\n" ^ typed.outline ^ "\n\n" ^ Typed.coders_heading ^ "\n\n\n" ^ typed.coders))
     ~calls:
       (List.map
          (fun ((tool : Client.tool), _) ->

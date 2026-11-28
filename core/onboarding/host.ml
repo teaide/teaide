@@ -147,7 +147,7 @@ let schema properties required =
     ]
 
 let tool name about access properties required serve : Integration.Hub.served =
-  { tool = { name; about; access; schema = schema properties required }; serve = (fun arguments -> Lwt.return (serve arguments)) }
+  { tool = { name; about; access; schema = schema properties required; answer = None }; serve = (fun arguments -> Lwt.return (serve arguments)) }
 
 let text key arguments = match Yojson.Safe.Util.member key arguments with `String value when String.trim value <> "" -> Some (String.trim value) | _ -> None
 

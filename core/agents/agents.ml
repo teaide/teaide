@@ -60,6 +60,7 @@ type t = {
   agents : (string, halt) Hashtbl.t;
   skills : Skills.Catalog.roots;
   studio : Studio.t;
+  sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;  (** What a widget shows once its sources answered. *)
   person : string;  (** The person's own TeaIDE folder, where their widgets live. *)
   arranged : (Layout.Store.t * Protocol.person_id) Lwt.t;  (** The layout store and the person whose arrangement words change. *)
 }
@@ -78,7 +79,7 @@ let stopped halts key cause =
       | Return _ | Fail _ -> Error ())
     (Hashtbl.find_opt halts key)
 
-let create log ~session ~project ~hub ~skills ~studio ~person ~arranged =
+let create log ~session ~project ~hub ~skills ~studio ~sight ~person ~arranged =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -103,7 +104,7 @@ let create log ~session ~project ~hub ~skills ~studio ~person ~arranged =
     (fun (agent, goal) -> if List.mem goal launched then ignore (Log.append log ~session (Agent_stopped { agent; cause = Core_restarted })))
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
-  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; person; arranged }
+  { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; person; arranged }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
@@ -715,8 +716,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   | exception Sys_error _ -> None))
             (Array.to_list names)
     in
+    let bench : Maker.bench = { sight = t.sight; shoot = Maker.shots t.studio (Agent { agent; tree = t.project; staged = [] }) } in
     let* made =
-      Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis
+      Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis ~bench
         ~on:(function
           | Asked { attempt = 1 } -> step "Writing the widget"
           | Asked { attempt } -> step (Printf.sprintf "Writing it again, attempt %d" attempt)
@@ -726,7 +728,18 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
               if !spent >= settings.budget then ignore (stopped t.goals goal_key Budget_spent);
               Lwt.return_unit
           | Wrote { widget = Widget_id name; _ } -> step ("Building " ^ name)
-          | Broke { widget = Widget_id name; _ } -> step (name ^ " did not build; the model fixes it"))
+          | Broke { widget = Widget_id name; _ } -> step (name ^ " did not build; the model fixes it")
+          | Tried { widget = Widget_id name; trial = Fine; _ } -> step ("Tried " ^ name ^ " with live data: it drew their data")
+          | Tried { widget = Widget_id name; trial; _ } -> step ("Tried " ^ name ^ " with live data: " ^ Maker.Trial.describe trial)
+          | Reviewed { round; widget = Widget_id name; tally } ->
+              step
+                (Printf.sprintf "Checked %s at a dock's and a tab's size%s: %s" name
+                   (match round with 0 -> "" | round -> Printf.sprintf " again (round %d)" round)
+                   (match (tally.must_fix, tally.should_fix) with
+                   | 0, 0 -> "no must-fix findings"
+                   | must, should -> Printf.sprintf "%d must fix, %d should fix" must should))
+          | Fixing { widget = Widget_id name; _ } -> step ("Fixing what the check found in " ^ name)
+          | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name))
         model task.brief
     in
     let* () =
@@ -755,7 +768,11 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    ^ ". Add one from Integrations, then ask for the widget again; nothing was written to the project.";
                });
           Lwt.return_unit
-      | Ok (Made (Widget_id name as made)) -> (
+      | Ok (Made { widget = Widget_id name as made; checked; trial }) -> (
+          let report =
+            String.concat " "
+              ((match trial with Fine | Silent _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
+          in
           let where =
             match place with
             | Personal -> "your own TeaIDE"
@@ -765,10 +782,10 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           append t (Widget_made { goal; widget = made; path; previous });
           match basis with
           | Changing _ ->
-              append t (Agent_finished { agent; summary = name ^ " is in " ^ where ^ ", changed in place. Rewind takes it back to how it was." });
+              append t (Agent_finished { agent; summary = name ^ " is in " ^ where ^ ", changed in place. " ^ report ^ " Rewind takes it back to how it was." });
               Lwt.return_unit
           | New_widget -> (
-              let* choice = decided agent cancelled (name ^ " runs in " ^ where ^ ". Keep it?") [ "Keep"; "Discard" ] in
+              let* choice = decided agent cancelled (name ^ " runs in " ^ where ^ ". " ^ report ^ " Keep it?") [ "Keep"; "Discard" ] in
               match choice with
               | `Chose "Discard" ->
                   (match previous with
@@ -777,7 +794,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   append t (Agent_finished { agent; summary = "Discarded " ^ name ^ "; nothing of it is left." });
                   Lwt.return_unit
               | `Chose _ ->
-                  append t (Agent_finished { agent; summary = name ^ " is in " ^ where ^ ". Open it from Widgets." });
+                  append t (Agent_finished { agent; summary = name ^ " is in " ^ where ^ ". " ^ report ^ " Open it from Widgets." });
                   Lwt.return_unit
               | `Stopped cause ->
                   append t (Agent_stopped { agent; cause });

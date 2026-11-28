@@ -12,6 +12,7 @@ val create :
   hub:Integration.Hub.t ->
   skills:Skills.Catalog.roots ->
   studio:Studio.t ->
+  sight:(Protocol.widget_id -> Widgets.Host.sighting option Lwt.t) ->
   person:string ->
   arranged:(Layout.Store.t * Protocol.person_id) Lwt.t ->
   t

@@ -17,6 +17,7 @@
   sessions
   layout
   studio
+  widgets
   telemetry
   trace.core
   lwt

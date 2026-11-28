@@ -11,5 +11,18 @@ type caller = Person | Agent of { agent : Protocol.agent_id; tree : string; stag
 
 val create : Log.t -> session:Protocol.session_id -> project:string -> data:string -> shell:string Lwt.t -> t
 val serve : t -> caller -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t
+
+(** A shot taken, kept and logged: its id, its viewport, what the critique found when it was measured, and the
+    requests the page made that were refused. *)
+type shot = { id : Design.Shot.Id.t; viewport : Design.Shot.Viewport.t; findings : Design.Critique.finding list option; blocked : string list }
+
+val shoot :
+  t ->
+  caller ->
+  Design.Target.t ->
+  label:string ->
+  Design.Browser.look ->
+  Design.Shot.Viewport.t list ->
+  (Design.Scale.t * shot list, [> `Browser of Design.Browser.error ]) result Lwt.t
 val host : t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 val png : t -> string -> string option

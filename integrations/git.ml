@@ -1621,3 +1621,71 @@ let tools root =
                      | _ -> Error (`Git (Unparsed_commit hash))))));
     };
   ]
+
+let answers =
+  let pair = Answer.(Fields [ required "path" Text; required "language" Text; required "before" Text; required "after" Text ]) in
+  let hunk =
+    Answer.(
+      Fields
+        [
+          required "index" Whole;
+          required "header" Text;
+          required "oldStart" Whole;
+          required "oldLines" Whole;
+          required "newStart" Whole;
+          required "newLines" Whole;
+          required "lines" (Many (Fields [ required "kind" (Choice [ "context"; "added"; "removed" ]); required "text" Text ]));
+        ])
+  in
+  let side =
+    Answer.(
+      Maybe
+        (Fields
+           [
+             required "hunks" (Many hunk);
+             required "texts" (Fields [ required "tag" (Choice [ "shown"; "large"; "binary"; "omitted" ]); optional "before" Text; optional "after" Text ]);
+           ]))
+  in
+  Answer.
+    [
+      ( "git_status",
+        Fields
+          [
+            required "branch" Text;
+            required "head" (Choice [ "attached"; "detached"; "unborn" ]);
+            required "upstream"
+              (Maybe (Fields [ required "name" Text; required "state" (Choice [ "tracking"; "gone" ]); required "ahead" Whole; required "behind" Whole ]));
+            required "files"
+              (Many
+                 (Fields
+                    [
+                      required "path" Text;
+                      required "status" (Choice [ "added"; "deleted"; "renamed"; "modified"; "untracked"; "conflicted" ]);
+                      required "staged" (Choice [ "yes"; "no" ]);
+                    ]));
+          ] );
+      ( "git_log",
+        Fields
+          [
+            required "commits"
+              (Many (Fields [ required "hash" Text; required "author" Text; required "date" Text; required "subject" Text; required "refs" (Many Text) ]));
+          ] );
+      ("git_diff", pair);
+      ("git_diff_staged", pair);
+      ("git_branches", Fields [ required "current" Text; required "branches" (Many Text); required "remotes" (Many Text) ]);
+      ("git_hunks", Fields [ required "path" Text; required "staged" Truth; required "hunks" (Many hunk) ]);
+      ( "git_changes",
+        Fields
+          [
+            required "branch" Text;
+            required "files"
+              (Many
+                 (Fields
+                    [
+                      required "path" Text;
+                      required "status" (Choice [ "added"; "deleted"; "renamed"; "modified"; "untracked"; "conflicted" ]);
+                      required "staged" side;
+                      required "unstaged" side;
+                    ]));
+          ] );
+    ]

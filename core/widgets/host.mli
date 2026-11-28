@@ -62,3 +62,10 @@ val focus : t -> path:string option -> unit Lwt.t
 val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `Preview of refusal ]) result Lwt.t
 
 val poke : t -> unit
+
+(** What a widget shows once every source it listens to has answered, or once its patience ran out: its tree, the
+    sources that fed it and those still silent. *)
+type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list }
+
+(** What the widget shows, in seconds of patience; nothing when it does not run or cannot draw. *)
+val sighted : t -> Protocol.widget_id -> patience:float -> sighting option Lwt.t

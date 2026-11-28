@@ -28,6 +28,7 @@ let tool name access properties required : Integration.Client.tool =
           ("properties", `Assoc (List.map (fun (key, kind) -> (key, `Assoc [ ("type", `String kind) ])) properties));
           ("required", `List (List.map (fun key -> `String key) required));
         ];
+    answer = None;
   }
 
 let git ~cwd arguments =

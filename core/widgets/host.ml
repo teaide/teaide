@@ -766,7 +766,19 @@ let run (t : t) =
     if generation <> Integration.Hub.generation t.hub then begin
       let modules =
         List.filter_map
-          (function (Device.Hosted _ | Device.Api _) as device -> Some ("```elm\n" ^ Device.source device ^ "```") | _ -> None)
+          (function
+            | (Device.Hosted _ | Device.Api _) as device ->
+                let source = Device.source device and heading = Integration.Typed.coders_heading in
+                let cut =
+                  let rec at index =
+                    if index + String.length heading > String.length source then source
+                    else if String.sub source index (String.length heading) = heading then String.sub source 0 index
+                    else at (index + 1)
+                  in
+                  at 0
+                in
+                Some ("```elm\n" ^ String.trim cut ^ "\n```")
+            | _ -> None)
           (devices t)
       in
       let debugger = Integration.Hub.module_name "debug" in
@@ -1025,3 +1037,23 @@ let preview (t : t) ~scope ~source =
                             List.filter (fun capability -> not (List.mem capability had)) (List.sort_uniq compare (Layers.Desktop.capabilities after @ called source));
                         })
                 (candidate t name (Layers.Stack.modules proposed (Layers.Stack.size proposed)))))
+
+type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list }
+
+let sighted t (Protocol.Widget_id name) ~patience =
+  let deadline = Unix.gettimeofday () +. patience in
+  let rec look () =
+    let late = Unix.gettimeofday () > deadline in
+    match Hashtbl.find_opt t.entries name with
+    | Some { built = Broken; _ } -> Lwt.return_none
+    | None when late -> Lwt.return_none
+    | Some { built = Running running; _ } -> (
+        let sources = Result.fold ~ok:(List.map (fun (listening : Live.listening) -> listening.source)) ~error:(fun _ -> []) (Live.listening running.live) in
+        let fed, silent = List.partition (fun source -> List.mem_assoc source running.fed) sources in
+        match (Live.drawn running.live, silent, late) with
+        | Error _, _, _ -> Lwt.return_none
+        | Ok value, [], _ | Ok value, _ :: _, true -> Lwt.return_some { tree = Wire.json value; fed; silent }
+        | Ok _, _ :: _, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
+    | None -> Lwt.bind (Lwt_unix.sleep 0.25) look
+  in
+  look ()

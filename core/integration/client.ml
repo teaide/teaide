@@ -4,7 +4,7 @@ type endpoint =
   | Events of { url : string; bearer : string option }
 
 type access = Reads | Changes
-type tool = { name : string; about : string; access : access; schema : Yojson.Safe.t }
+type tool = { name : string; about : string; access : access; schema : Yojson.Safe.t; answer : Schema.t option }
 
 type error =
   | Missing_program of string
@@ -307,6 +307,7 @@ let connect endpoint =
                access =
                  (match Option.bind (field "annotations" json) (field "readOnlyHint") with Some (`Bool true) -> Reads | _ -> Changes);
                schema = Option.value ~default:`Null (field "inputSchema" json);
+               answer = Option.map Schema.of_json (field "outputSchema" json);
              })
            (match field "tools" page with Some (`List tools) -> tools | _ -> [])
        in
