@@ -177,15 +177,16 @@ let refs decorations =
     (String.split_on_char ',' decorations)
 
 let name_status output =
-  `List
-    (List.filter_map
-       (fun line ->
-         match String.split_on_char '\t' line with
-         | code :: first :: rest ->
-             let status = match code.[0] with 'A' -> "added" | 'D' -> "deleted" | 'R' -> "renamed" | 'C' -> "copied" | _ -> "modified" in
-             Some (`Assoc [ ("path", `String (List.fold_left (fun _ name -> name) first rest)); ("status", `String status) ])
-         | _ -> None)
-       (lines output))
+  let entry code path =
+    let status = match code.[0] with 'A' -> "added" | 'D' -> "deleted" | 'R' -> "renamed" | 'C' -> "copied" | _ -> "modified" in
+    `Assoc [ ("path", `String path); ("status", `String status) ]
+  in
+  let rec read = function
+    | code :: first :: rest when String.length code > 0 -> (
+        match (code.[0], rest) with ('R' | 'C'), renamed :: rest -> entry code renamed :: read rest | _ -> entry code first :: read rest)
+    | _ -> []
+  in
+  `List (read (String.split_on_char '\000' output))
 
 let conflicted root = Result.map lines (run root [ "diff"; "--name-only"; "--diff-filter=U" ])
 
@@ -365,6 +366,15 @@ let tools root =
     | Unix.WEXITED 1, _, _ -> `Staged
     | _ -> ( match underway root with Some Merging -> `Staged | Some Rebasing | None -> `Clean)
   in
+  let texts before after =
+    let shape text = if String.length text > 524_288 then `Large else if String.contains text '\000' then `Binary else `Text in
+    match (shape before, shape after) with
+    | `Large, _ | _, `Large -> `Assoc [ ("tag", `String "large") ]
+    | `Binary, _ | _, `Binary -> `Assoc [ ("tag", `String "binary") ]
+    | `Text, `Text -> `Assoc [ ("tag", `String "shown"); ("before", `String before); ("after", `String after) ]
+  in
+  let shown revision path = Result.value ~default:"" (run root [ "show"; revision ^ ":" ^ path ]) in
+  let current_or_head () = Result.value ~default:"HEAD" (Result.map String.trim (run root [ "symbolic-ref"; "-q"; "--short"; "HEAD" ])) in
   let paths_field = Tool.required "paths" `String "Paths from the project root: a JSON array of strings or one path per line" in
   let path_field = Tool.required "path" `String "Path from the project root" in
   let index_field = Tool.required "index" `Integer "The hunk's index in git_hunks, from 0" in
@@ -528,6 +538,160 @@ let tools root =
                          ("hunks", `List (List.mapi Hunk.to_json patch.hunks));
                        ])
                    (changes side ~context:3 path))));
+    };
+    {
+      name = "git_changes";
+      about =
+        "The working tree's changes file by file, each side apart: the staged one (last commit to index) and the unstaged one \
+         (index to working tree), with its hunks as git_hunks numbers them and the file's text on both ends of the side. Files past \
+         the limit come with their status only.";
+      access = Tool.Reads;
+      fields = [ Tool.optional "limit" `Integer "How many files carry their hunks and texts, 40 by default" ];
+      run =
+        (fun arguments ->
+          let limit = Tool.number arguments "limit" ~default:40 in
+          Result.map_error failure
+            (Result.map
+               (fun output ->
+                 let rec records = function
+                   | record :: rest when String.length record > 3 -> (
+                       let entry = (record.[0], record.[1], String.sub record 3 (String.length record - 3)) in
+                       match (record.[0], rest) with ('R' | 'C'), _ :: renamed -> entry :: records renamed | _ -> entry :: records rest)
+                   | _ :: rest -> records rest
+                   | [] -> []
+                 in
+                 let worktree path = match In_channel.with_open_bin (Filename.concat root path) In_channel.input_all with exception Sys_error _ -> "" | text -> text in
+                 let side kind ~detailed path before after =
+                   match detailed with
+                   | `Omitted -> `Assoc [ ("hunks", `List []); ("texts", `Assoc [ ("tag", `String "omitted") ]) ]
+                   | `Detailed ->
+                       let hunks = Result.fold ~ok:(fun (patch : Patch.t) -> List.mapi Hunk.to_json patch.hunks) ~error:(fun _ -> []) (changes kind ~context:3 path) in
+                       `Assoc [ ("hunks", `List hunks); ("texts", texts (before ()) (after ())) ]
+                 in
+                 let status index tree =
+                   match (index, tree) with
+                   | '?', _ -> "untracked"
+                   | ('U', _ | _, 'U' | 'A', 'A' | 'D', 'D') -> "conflicted"
+                   | ('A', _ | _, 'A') -> "added"
+                   | ('D', _ | _, 'D') -> "deleted"
+                   | ('R', _ | _, 'R') -> "renamed"
+                   | _ -> "modified"
+                 in
+                 let files =
+                   List.mapi
+                     (fun at (index, tree, path) ->
+                       let detailed = if at < limit then `Detailed else `Omitted in
+                       let named = status index tree in
+                       let staged =
+                         match (named, index) with
+                         | ("untracked" | "conflicted"), _ | _, ' ' -> `Null
+                         | _ -> side `Staged ~detailed path (fun () -> shown "HEAD" path) (fun () -> shown "" path)
+                       in
+                       let unstaged =
+                         match (named, tree) with
+                         | "conflicted", _ -> `Null
+                         | "untracked", _ -> side `Unstaged ~detailed path (fun () -> "") (fun () -> worktree path)
+                         | _, ' ' -> `Null
+                         | _ -> side `Unstaged ~detailed path (fun () -> shown "" path) (fun () -> worktree path)
+                       in
+                       `Assoc [ ("path", `String path); ("status", `String named); ("staged", staged); ("unstaged", unstaged) ])
+                     (List.sort (fun (_, _, a) (_, _, b) -> compare a b) (records (String.split_on_char '\000' output)))
+                 in
+                 `Assoc [ ("branch", `String (current_or_head ())); ("files", `List files) ])
+               (run root [ "status"; "--porcelain=v1"; "-z"; "-uall" ])));
+    };
+    {
+      name = "git_incoming";
+      about =
+        "Local branches with commits the current branch lacks, only those named or under a prefix when asked: how many commits, the \
+         commit they forked from it at, and the files they change since then.";
+      access = Tool.Reads;
+      fields =
+        [
+          Tool.optional "prefix" `String "Only branches whose name starts with it, such as teaide/";
+          Tool.optional "branches" `Strings "Only these branches, by name";
+        ];
+      run =
+        (fun arguments ->
+          let prefix = Option.value ~default:"" (Tool.text arguments "prefix") in
+          let named =
+            match Yojson.Safe.Util.member "branches" arguments with
+            | `List names -> Some (List.filter_map (function `String name -> Some name | _ -> None) names)
+            | _ -> None
+          in
+          let wanted name = String.starts_with ~prefix name && Option.fold ~none:true ~some:(List.mem name) named in
+          let into = current_or_head () in
+          let counted =
+            match run root [ "for-each-ref"; "--format=%(refname:short)%09%(ahead-behind:HEAD)"; "refs/heads" ] with
+            | Ok output ->
+                Ok
+                  (List.filter_map
+                     (fun line ->
+                       match String.split_on_char '\t' line with
+                       | [ name; counts ] -> Option.map (fun ahead -> (name, ahead)) (int_of_string_opt (List.hd (String.split_on_char ' ' counts)))
+                       | _ -> None)
+                     (lines output))
+            | Error _ ->
+                Result.map
+                  (fun output ->
+                    List.filter_map
+                      (fun name ->
+                        Option.map (fun ahead -> (name, ahead))
+                          (Option.bind (Result.to_option (run root [ "rev-list"; "--count"; "HEAD.." ^ name ])) (fun text -> int_of_string_opt (String.trim text))))
+                      (List.filter wanted (List.map String.trim (lines output))))
+                  (run root [ "branch"; "--list"; "--format=%(refname:short)" ])
+          in
+          Result.map_error failure
+            (Result.map
+               (fun counts ->
+                 `Assoc
+                   [
+                     ("branch", `String into);
+                     ( "incoming",
+                       `List
+                         (List.filter_map
+                            (fun (name, ahead) ->
+                              match run root [ "merge-base"; "HEAD"; name ] with
+                              | Ok base ->
+                                  let base = String.trim base in
+                                  Some
+                                    (`Assoc
+                                       [
+                                         ("name", `String name);
+                                         ("ahead", `Int ahead);
+                                         ("base", `String base);
+                                         ("files", name_status (Result.value ~default:"" (run root [ "diff"; "--name-status"; "-z"; "-M"; base; name; "--" ])));
+                                       ])
+                              | Error _ -> None)
+                            (List.filter (fun (name, ahead) -> ahead > 0 && name <> into && wanted name) counts)) );
+                   ])
+               counted));
+    };
+    {
+      name = "git_preview";
+      about =
+        "What merging a branch into the current one brings: the commit they forked at, the files the branch changes since then, \
+         and each file as there and as on the branch.";
+      access = Tool.Reads;
+      fields = [ Tool.required "branch" `String "The branch to bring in" ];
+      run =
+        (fun arguments ->
+          Result.map_error failure
+            (Result.bind (branch arguments "branch") (fun name ->
+                 Result.bind (run root [ "merge-base"; "HEAD"; name ]) (fun base ->
+                     let base = String.trim base in
+                     Result.map
+                       (fun output ->
+                         let ahead = Option.value ~default:0 (int_of_string_opt (String.trim (Result.value ~default:"0" (run root [ "rev-list"; "--count"; "HEAD.." ^ name ])))) in
+                         let files =
+                           List.map
+                             (fun entry ->
+                               let path = Yojson.Safe.Util.(to_string (member "path" entry)) in
+                               `Assoc [ ("path", `String path); ("status", Yojson.Safe.Util.member "status" entry); ("texts", texts (shown base path) (shown name path)) ])
+                             (Yojson.Safe.Util.to_list (name_status output))
+                         in
+                         `Assoc [ ("branch", `String name); ("into", `String (current_or_head ())); ("base", `String base); ("ahead", `Int ahead); ("files", `List files) ])
+                       (run root [ "diff"; "--name-status"; "-z"; "-M"; base; name; "--" ])))));
     };
     {
       name = "git_stage_hunk";
@@ -1251,7 +1415,7 @@ let tools root =
                      | None ->
                          Result.map
                            (fun output -> `Assoc [ ("from", `String from); ("to", `String target); ("files", name_status output) ])
-                           (run root [ "diff"; "--name-status"; "-M"; from; target; "--" ])))));
+                           (run root [ "diff"; "--name-status"; "-z"; "-M"; from; target; "--" ])))));
     };
     {
       name = "git_stash";
@@ -1438,8 +1602,8 @@ let tools root =
                          let parents = List.filter (fun parent -> parent <> "") (String.split_on_char ' ' parents) in
                          let against =
                            match parents with
-                           | first :: _ -> [ "diff"; "--name-status"; "-M"; first; hash; "--" ]
-                           | [] -> [ "diff-tree"; "--root"; "--no-commit-id"; "-r"; "-M"; "--name-status"; hash; "--" ]
+                           | first :: _ -> [ "diff"; "--name-status"; "-z"; "-M"; first; hash; "--" ]
+                           | [] -> [ "diff-tree"; "--root"; "--no-commit-id"; "-r"; "-M"; "--name-status"; "-z"; hash; "--" ]
                          in
                          Result.map
                            (fun changes ->

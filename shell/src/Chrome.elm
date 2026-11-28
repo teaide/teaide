@@ -165,7 +165,7 @@ type Link
 
 
 type Head msg
-    = Menu { id : String, icon : Icon, text : String, items : List ( String, Maybe msg ) }
+    = Menu { id : String, icon : Icon, text : String, sections : List { heading : String, items : List ( String, Maybe msg ) } }
     | ModeSwitch (List String)
     | Summoner { dock : String, icon : Icon, text : String }
     | CommandCentre
@@ -212,6 +212,7 @@ type alias Parts msg =
     , said : Maybe Said
     , widget : String -> Maybe (Widget msg)
     , waiting : Int
+    , reviewing : Int
     , unread : Int
     , notices : Visibility
     , people : Html msg
@@ -612,7 +613,7 @@ decoder wiring =
                         case tag of
                             "Menu" ->
                                 Decode.index 1
-                                    (Decode.map4 (\menu icon text items -> Menu { id = menu, icon = icon, text = text, items = items })
+                                    (Decode.map4 (\menu icon text items -> Menu { id = menu, icon = icon, text = text, sections = [ { heading = "", items = items } ] })
                                         (Decode.field "id" Decode.string)
                                         (Decode.field "icon" Widget.iconOf)
                                         (Decode.field "text" Decode.string)
@@ -622,6 +623,31 @@ decoder wiring =
                                                     Decode.map2 Tuple.pair
                                                         (Decode.index 0 Decode.string)
                                                         (Decode.index 1 (Widget.actionOf wiring [ key "header", int index, int 1, key "items", int item, int 1 ]))
+                                                )
+                                            )
+                                        )
+                                    )
+
+                            "Sections" ->
+                                Decode.index 1
+                                    (Decode.map4 (\menu icon text sections -> Menu { id = menu, icon = icon, text = text, sections = sections })
+                                        (Decode.field "id" Decode.string)
+                                        (Decode.field "icon" Widget.iconOf)
+                                        (Decode.field "text" Decode.string)
+                                        (Decode.field "sections"
+                                            (indexed
+                                                (\section ->
+                                                    Decode.map2 (\heading items -> { heading = heading, items = items })
+                                                        (Decode.field "heading" Decode.string)
+                                                        (Decode.field "items"
+                                                            (indexed
+                                                                (\item ->
+                                                                    Decode.map2 Tuple.pair
+                                                                        (Decode.index 0 Decode.string)
+                                                                        (Decode.index 1 (Widget.actionOf wiring [ key "header", int index, int 1, key "sections", int section, key "items", int item, int 1 ]))
+                                                                )
+                                                            )
+                                                        )
                                                 )
                                             )
                                         )
@@ -2383,13 +2409,23 @@ view handlers parts arrangement current desktop =
                                         [ attribute "menu-bar-label" menu.text, class "wb-header-menu" ]
                                         [ Html.node "cds-header-menu"
                                             [ attribute "menu-label" menu.text, attribute "trigger-content" menu.text, attribute "data-menu" menu.id ]
-                                            (List.map
-                                                (\( label, run ) ->
-                                                    Html.node "cds-header-menu-item"
-                                                        (attribute "href" "#" :: Maybe.withDefault [] (Maybe.map (\message -> [ Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ]) run))
-                                                        [ Html.text label ]
+                                            (List.concatMap
+                                                (\section ->
+                                                    (if String.isEmpty section.heading then
+                                                        []
+
+                                                     else
+                                                        [ Html.li [ class "wb-menu-heading cds--type-label-01", attribute "role" "presentation", attribute "data-heading" section.heading ] [ Html.text section.heading ] ]
+                                                    )
+                                                        ++ List.map
+                                                            (\( label, run ) ->
+                                                                Html.node "cds-header-menu-item"
+                                                                    (attribute "href" "#" :: Maybe.withDefault [] (Maybe.map (\message -> [ Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ]) run))
+                                                                    [ Html.text label ]
+                                                            )
+                                                            section.items
                                                 )
-                                                menu.items
+                                                menu.sections
                                             )
                                         ]
 
@@ -2424,8 +2460,8 @@ view handlers parts arrangement current desktop =
                                                            )
                                                     )
                                                     (Html.span [ class "wb-mode-name" ] [ Html.text name ]
-                                                        :: (if reviewMode desktop == Just name && parts.waiting > 0 then
-                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "aria-label" (String.fromInt parts.waiting ++ " waiting") ] [ Html.text (String.fromInt parts.waiting) ] ]
+                                                        :: (if reviewMode desktop == Just name && parts.reviewing > 0 then
+                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "aria-label" (String.fromInt parts.reviewing ++ " waiting for your review") ] [ Html.text (String.fromInt parts.reviewing) ] ]
 
                                                             else
                                                                 []

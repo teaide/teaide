@@ -1,4 +1,4 @@
-module Review exposing (Handlers, document, evidence, title)
+module Review exposing (Grouping(..), Handlers, Letter(..), Sheet, Sheeted, document, evidence, presentation, sheet, tally, title)
 
 {-| The review of a staged diff or of a pull request from GitHub as a document of the editor area, and the agent's evidence beside it: system views the shell draws itself, because Accept is the person's decision and only the shell may offer it (docs/research/visual.md 2.12).
 -}
@@ -65,50 +65,12 @@ document handlers layout arrangement board key =
     case ( Dict.get key board.diffs, Dict.get key board.pulls ) of
         ( Just diff, _ ) ->
             let
-                counted hunk =
-                    let
-                        before =
-                            String.lines hunk.before
-
-                        after =
-                            String.lines hunk.after
-
-                        common left right =
-                            case ( left, right ) of
-                                ( x :: xs, y :: ys ) ->
-                                    if x == y then
-                                        1 + common xs ys
-
-                                    else
-                                        0
-
-                                _ ->
-                                    0
-
-                        head =
-                            common before after
-
-                        tail =
-                            min (common (List.reverse before) (List.reverse after)) (min (List.length before) (List.length after) - head)
-                    in
-                    ( if String.isEmpty hunk.after then
-                        0
-
-                      else
-                        List.length after - head - tail
-                    , if String.isEmpty hunk.before then
-                        0
-
-                      else
-                        List.length before - head - tail
-                    )
-
                 changed =
                     List.foldl
                         (\hunk found ->
                             let
                                 ( added, removed ) =
-                                    counted hunk
+                                    tally hunk
                             in
                             if List.any (\file -> file.path == hunk.file) found then
                                 List.map
@@ -240,6 +202,46 @@ document handlers layout arrangement board key =
             Html.div [ class "wb-review-missing" ] [ Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "This review is not in the log any more." ] ]
 
 
+tally : { a | before : String, after : String } -> ( Int, Int )
+tally hunk =
+    let
+        before =
+            String.lines hunk.before
+
+        after =
+            String.lines hunk.after
+
+        common left right =
+            case ( left, right ) of
+                ( x :: xs, y :: ys ) ->
+                    if x == y then
+                        1 + common xs ys
+
+                    else
+                        0
+
+                _ ->
+                    0
+
+        head =
+            common before after
+
+        tail =
+            min (common (List.reverse before) (List.reverse after)) (min (List.length before) (List.length after) - head)
+    in
+    ( if String.isEmpty hunk.after then
+        0
+
+      else
+        List.length after - head - tail
+    , if String.isEmpty hunk.before then
+        0
+
+      else
+        List.length before - head - tail
+    )
+
+
 page : Handlers msg -> String -> Arrangement -> String -> List File -> (Int -> String -> List (Html msg)) -> List Ruling -> Html msg
 page handlers layout arrangement reviewId changed threads rulings =
     let
@@ -249,16 +251,153 @@ page handlers layout arrangement reviewId changed threads rulings =
         viewed =
             Arrange.marked layout key arrangement
 
-        presentation =
-            Maybe.withDefault "unified" (Arrange.picked layout "review/layout" arrangement)
+        sheeted index file =
+            let
+                mark =
+                    if List.member file.path viewed then
+                        Viewed
+
+                    else
+                        Unviewed
+            in
+            { path = file.path
+            , letter =
+                case file.status of
+                    New ->
+                        AddedFile
+
+                    Changed ->
+                        ModifiedFile
+            , added = file.added
+            , removed = file.removed
+            , actions =
+                [ Html.node "cds-checkbox"
+                    ([ attribute "label-text" "Viewed"
+                     , class "wb-review-viewed"
+                     , Html.Events.on "cds-checkbox-changed"
+                        (Decode.map
+                            (\checked ->
+                                handlers.arrange
+                                    (Marked key
+                                        file.path
+                                        (if checked then
+                                            Viewed
+
+                                         else
+                                            Unviewed
+                                        )
+                                    )
+                            )
+                            (Decode.at [ "detail", "checked" ] Decode.bool)
+                        )
+                     ]
+                        ++ (case mark of
+                                Viewed ->
+                                    [ attribute "checked" "" ]
+
+                                Unviewed ->
+                                    []
+                           )
+                    )
+                    []
+                , Html.node "cds-icon-button"
+                    [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-review-open", Html.Events.onClick (handlers.act (OpenRef (FileRef file.path))) ]
+                    [ Widget.icon "launch" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Open the file" ] ]
+                ]
+            , above = []
+            , diffs =
+                case mark of
+                    Viewed ->
+                        []
+
+                    Unviewed ->
+                        file.hunks
+            , below = threads index file.path
+            }
+    in
+    sheet
+        { id = reviewId
+        , arrange = handlers.arrange
+        , act = handlers.act
+        , presentation = presentation layout arrangement
+        , lead = []
+        , decision = List.map handlers.ruled rulings
+        , files = Ungrouped (List.indexedMap sheeted changed)
+        }
+
+
+presentation : String -> Arrangement -> String
+presentation layout arrangement =
+    Maybe.withDefault "unified" (Arrange.picked layout "review/layout" arrangement)
+
+
+{-| A change drawn file by file the way every review is: the bar with its counts, the steps between changes (F7) and the layout, what stands at its right edge (the decision), then what leads the files, and the files, under headings or not.
+-}
+type alias Sheet msg =
+    { id : String
+    , arrange : Change -> msg
+    , act : Act -> msg
+    , presentation : String
+    , lead : List (Html msg)
+    , decision : List (Html msg)
+    , files : Grouping msg
+    }
+
+
+{-| The files of a sheet: one run, or runs under headings (the same path may stand under two).
+-}
+type Grouping msg
+    = Ungrouped (List (Sheeted msg))
+    | Grouped (List { heading : String, files : List (Sheeted msg) })
+
+
+{-| One file of a sheet: its path and letter, the lines it adds and removes, the actions in its header, what stands above its diffs, its diffs, and what follows them.
+-}
+type alias Sheeted msg =
+    { path : String, letter : Letter, added : Int, removed : Int, actions : List (Html msg), above : List (Html msg), diffs : List { header : String, before : String, after : String }, below : List (Html msg) }
+
+
+{-| What happened to a file, as its letter says it.
+-}
+type Letter
+    = AddedFile
+    | ModifiedFile
+    | DeletedFile
+    | RenamedFile
+    | UntrackedFile
+    | ConflictedFile
+
+
+sheet : Sheet msg -> Html msg
+sheet given =
+    let
+        everyFile =
+            case given.files of
+                Ungrouped files ->
+                    files
+
+                Grouped groups ->
+                    List.concatMap .files groups
 
         totals =
-            List.foldl (\file ( added, removed ) -> ( added + file.added, removed + file.removed )) ( 0, 0 ) changed
+            List.foldl (\file ( added, removed ) -> ( added + file.added, removed + file.removed )) ( 0, 0 ) everyFile
+
+        paths =
+            List.foldl
+                (\file seen ->
+                    if List.member file.path seen then
+                        seen
+
+                    else
+                        seen ++ [ file.path ]
+                )
+                []
+                everyFile
 
         toggle value icon label =
             Html.node "cds-icon-button"
-                ([ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", class "wb-review-layout", attribute "data-layout" value, Html.Events.onClick (handlers.arrange (Picked "review/layout" value)) ]
-                    ++ (if presentation == value then
+                ([ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", class "wb-review-layout", attribute "data-layout" value, Html.Events.onClick (given.arrange (Picked "review/layout" value)) ]
+                    ++ (if given.presentation == value then
                             [ attribute "is-selected" "" ]
 
                         else
@@ -272,26 +411,42 @@ page handlers layout arrangement reviewId changed threads rulings =
                 [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", attribute "data-review" direction ]
                 [ Widget.icon icon [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
 
-        fileView index file =
+        lettered letter =
+            case letter of
+                AddedFile ->
+                    ( "A", "tone-good" )
+
+                ModifiedFile ->
+                    ( "M", "tone-caution" )
+
+                DeletedFile ->
+                    ( "D", "tone-danger" )
+
+                RenamedFile ->
+                    ( "R", "tone-caution" )
+
+                UntrackedFile ->
+                    ( "U", "tone-good" )
+
+                ConflictedFile ->
+                    ( "!", "tone-danger" )
+
+        fileView heading file =
             let
-                mark =
-                    if List.member file.path viewed then
-                        Viewed
-
-                    else
-                        Unviewed
-
                 folders =
                     String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" file.path))))
 
                 name =
                     Maybe.withDefault file.path (List.head (List.reverse (String.split "/" file.path)))
+
+                ( letter, tone ) =
+                    lettered file.letter
             in
-            ( file.path
+            ( heading ++ "/" ++ file.path
             , Html.section [ class "wb-review-file", attribute "data-file" file.path ]
                 (Html.div [ class "wb-review-file-header" ]
-                    [ Widget.icon "code" [ class "wb-review-file-icon" ]
-                    , Html.span [ class "wb-review-path cds--type-code-01" ]
+                    ([ Widget.icon "code" [ class "wb-review-file-icon" ]
+                     , Html.span [ class "wb-review-path cds--type-code-01" ]
                         [ Html.span [ class "tone-muted" ]
                             [ Html.text
                                 (if String.isEmpty folders then
@@ -303,112 +458,74 @@ page handlers layout arrangement reviewId changed threads rulings =
                             ]
                         , Html.strong [] [ Html.text name ]
                         ]
-                    , Html.span
-                        [ class
-                            (case file.status of
-                                New ->
-                                    "wb-review-letter cds--type-label-01 tone-good"
-
-                                Changed ->
-                                    "wb-review-letter cds--type-label-01 tone-caution"
-                            )
-                        ]
-                        [ Html.text
-                            (case file.status of
-                                New ->
-                                    "A"
-
-                                Changed ->
-                                    "M"
-                            )
-                        ]
-                    , Html.span [ class "wb-review-stat cds--type-code-01" ]
+                     , Html.span [ class ("wb-review-letter cds--type-label-01 " ++ tone) ] [ Html.text letter ]
+                     , Html.span [ class "wb-review-stat cds--type-code-01" ]
                         [ Html.span [ class "tone-good" ] [ Html.text ("+" ++ String.fromInt file.added) ]
                         , Html.text " "
                         , Html.span [ class "tone-danger" ] [ Html.text ("−" ++ String.fromInt file.removed) ]
                         ]
-                    , Html.span [ class "wb-review-spacer" ] []
-                    , Html.node "cds-checkbox"
-                        ([ attribute "label-text" "Viewed"
-                         , class "wb-review-viewed"
-                         , Html.Events.on "cds-checkbox-changed"
-                            (Decode.map
-                                (\checked ->
-                                    handlers.arrange
-                                        (Marked key
-                                            file.path
-                                            (if checked then
-                                                Viewed
-
-                                             else
-                                                Unviewed
-                                            )
-                                        )
-                                )
-                                (Decode.at [ "detail", "checked" ] Decode.bool)
-                            )
-                         ]
-                            ++ (case mark of
-                                    Viewed ->
-                                        [ attribute "checked" "" ]
-
-                                    Unviewed ->
-                                        []
-                               )
-                        )
-                        []
-                    , Html.node "cds-icon-button"
-                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-review-open", Html.Events.onClick (handlers.act (OpenRef (FileRef file.path))) ]
-                        [ Widget.icon "launch" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Open the file" ] ]
-                    ]
-                    :: (case mark of
-                            Viewed ->
+                     , Html.span [ class "wb-review-spacer" ] []
+                     ]
+                        ++ file.actions
+                    )
+                    :: file.above
+                    ++ List.concatMap
+                        (\hunk ->
+                            (if String.isEmpty hunk.header then
                                 []
 
-                            Unviewed ->
-                                List.concatMap
-                                    (\hunk ->
-                                        (if String.isEmpty hunk.header then
-                                            []
-
-                                         else
-                                            [ Html.div [ class "wb-review-hunk cds--type-code-01" ] [ Html.text hunk.header ] ]
-                                        )
-                                            ++ [ Html.node "x-diff"
-                                            [ class "wb-review-diff"
-                                            , property "doc"
-                                                (Encode.object
-                                                    [ ( "path", Encode.string file.path )
-                                                    , ( "language", Encode.string "" )
-                                                    , ( "before", Encode.string hunk.before )
-                                                    , ( "after", Encode.string hunk.after )
-                                                    , ( "layout", Encode.string presentation )
-                                                    ]
-                                                )
-                                            ]
-                                            []
-                                               ]
-                                    )
-                                    file.hunks
-                       )
-                    ++ threads index file.path
+                             else
+                                [ Html.div [ class "wb-review-hunk cds--type-code-01" ] [ Html.text hunk.header ] ]
+                            )
+                                ++ [ Html.node "x-diff"
+                                        [ class "wb-review-diff"
+                                        , property "doc"
+                                            (Encode.object
+                                                [ ( "path", Encode.string file.path )
+                                                , ( "language", Encode.string "" )
+                                                , ( "before", Encode.string hunk.before )
+                                                , ( "after", Encode.string hunk.after )
+                                                , ( "layout", Encode.string given.presentation )
+                                                ]
+                                            )
+                                        ]
+                                        []
+                                   ]
+                        )
+                        file.diffs
+                    ++ file.below
                 )
             )
+
+        drawn =
+            case given.files of
+                Ungrouped files ->
+                    List.map (fileView "") files
+
+                Grouped groups ->
+                    List.concatMap
+                        (\group ->
+                            ( "heading/" ++ group.heading
+                            , Html.h4 [ class "wb-review-group cds--type-heading-compact-01", attribute "data-group" group.heading ] [ Html.text group.heading ]
+                            )
+                                :: List.map (fileView group.heading) group.files
+                        )
+                        groups
     in
     Html.node "x-review"
         [ class "wb-review"
-        , attribute "data-review-id" reviewId
+        , attribute "data-review-id" given.id
         , Html.Events.on "editor-open"
-            (Decode.map2 (\path line -> handlers.act (OpenRef (LineRef path line)))
+            (Decode.map2 (\path line -> given.act (OpenRef (LineRef path line)))
                 (Decode.at [ "detail", "path" ] Decode.string)
                 (Decode.at [ "detail", "line" ] Decode.int)
             )
         ]
-        [ Html.div [ class "wb-review-bar" ]
-            ([ Html.span [ class "cds--type-body-compact-01 wb-review-count" ]
+        ([ Html.div [ class "wb-review-bar" ]
+            [ Html.span [ class "cds--type-body-compact-01 wb-review-count" ]
                 [ Html.text
-                    (String.fromInt (List.length changed)
-                        ++ (if List.length changed == 1 then
+                    (String.fromInt (List.length paths)
+                        ++ (if List.length paths == 1 then
                                 " file"
 
                             else
@@ -416,22 +533,23 @@ page handlers layout arrangement reviewId changed threads rulings =
                            )
                     )
                 ]
-             , Html.span [ class "wb-review-stat cds--type-code-01" ]
+            , Html.span [ class "wb-review-stat cds--type-code-01" ]
                 [ Html.span [ class "tone-good" ] [ Html.text ("+" ++ String.fromInt (Tuple.first totals)) ]
                 , Html.text " "
                 , Html.span [ class "tone-danger" ] [ Html.text ("−" ++ String.fromInt (Tuple.second totals)) ]
                 ]
-             , Html.span [ class "wb-review-position cds--type-label-01", attribute "data-review" "position" ] []
-             , stepper "previous" "arrow--up" "Previous change (⇧F7)"
-             , stepper "next" "arrow--down" "Next change (F7)"
-             , toggle "unified" "list" "Unified"
-             , toggle "split" "column" "Side by side"
-             , Html.span [ class "wb-review-spacer" ] []
-             , Html.div [ class "wb-review-decision" ] (List.map handlers.ruled rulings)
-             ]
-            )
-        , Html.Keyed.node "div" [ class "wb-review-files", attribute "data-review" "files", attribute "tabindex" "0" ] (List.indexedMap fileView changed)
-        ]
+            , Html.span [ class "wb-review-position cds--type-label-01", attribute "data-review" "position" ] []
+            , stepper "previous" "arrow--up" "Previous change (⇧F7)"
+            , stepper "next" "arrow--down" "Next change (F7)"
+            , toggle "unified" "list" "Unified"
+            , toggle "split" "column" "Side by side"
+            , Html.span [ class "wb-review-spacer" ] []
+            , Html.div [ class "wb-review-decision" ] given.decision
+            ]
+         ]
+            ++ given.lead
+            ++ [ Html.Keyed.node "div" [ class "wb-review-files", attribute "data-review" "files", attribute "tabindex" "0" ] drawn ]
+        )
 
 
 evidence : Board -> Maybe String -> Html msg

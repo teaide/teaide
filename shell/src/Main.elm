@@ -4,6 +4,9 @@ import Agents
 import Arrange
 import Ask
 import Board exposing (Board, Diff, Hosted, Pending(..), Shown(..))
+import Changes
+import Diffing
+import Incoming
 import Browser
 import Browser.Dom
 import Browser.Events
@@ -409,6 +412,8 @@ type alias Model =
     , questions : Dict String Ask.Question
     , thread : Maybe Conversation.Thread
     , threads : Threads.Panel
+    , changes : Changes.Changes
+    , incoming : Incoming.Incoming
     , notices : Notices.Notices
     , settings : Notices.Settings
     , permission : Notices.Permission
@@ -514,6 +519,8 @@ type Msg
     | FollowedUp
     | ForkedAt String
     | FromThreads Threads.Event
+    | FromChanges Changes.Event
+    | BroughtIn String
     | RenameDrafted String
     | Renamed
     | DeleteConfirmed Threads.Row
@@ -969,6 +976,8 @@ main =
                   , questions = Ask.empty
                   , thread = Nothing
                   , threads = Threads.empty
+                  , changes = Changes.empty
+                  , incoming = Incoming.empty
                   , notices = Notices.empty
                   , settings = { mode = GoalMode, muted = [], seen = 0 }
                   , permission = Notices.permission (flag "permission" "unsupported")
@@ -1204,7 +1213,23 @@ update msg model =
             ( notice News ("Saved the layout " ++ layout.name ++ " as code in " ++ layout.path ++ ". Edit it like any Elm; it replaces the pack's " ++ layout.name ++ " for you.") model, Cmd.none )
 
         FromSocket (Received (Replied (SourceChanged changed))) ->
-            if changed.source == "integrations" then
+            if changed.source == Changes.source then
+                ( { model | changes = Changes.received changed.value model.changes }, Cmd.none )
+
+            else if String.startsWith "mcp:git/git_incoming?" changed.source then
+                ( { model | incoming = Incoming.listed changed.value model.incoming }, Cmd.none )
+
+            else if String.startsWith "mcp:git/git_preview?" changed.source then
+                ( { model | incoming = Incoming.previewed changed.value model.incoming }, Cmd.none )
+
+            else if changed.source == "branches" then
+                let
+                    incoming =
+                        model.incoming
+                in
+                ( { model | incoming = { incoming | labels = Result.withDefault incoming.labels (Decode.decodeValue Incoming.decodeLabels changed.value) } }, Cmd.none )
+
+            else if changed.source == "integrations" then
                 ( { model
                     | catalog = changed.value
                     , tools =
@@ -1461,7 +1486,13 @@ update msg model =
                     ( notice News (infoText reply.info) model, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
-            if String.startsWith "home:" answered.call then
+            if String.startsWith "changes:" answered.call then
+                ( { model | changes = Changes.answered answered.result model.changes }, Cmd.none )
+
+            else if String.startsWith "bring:" answered.call then
+                ( { model | incoming = Incoming.brought model.incoming }, Cmd.none )
+
+            else if String.startsWith "home:" answered.call then
                 homeDid (\home -> Home.answered answered.call (Ok answered.result) home) model
 
             else if String.startsWith "firstrun:" answered.call then
@@ -1655,7 +1686,13 @@ update msg model =
                     ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            if String.startsWith "home:" refused.call then
+            if String.startsWith "changes:" refused.call then
+                ( { model | changes = Changes.refused (toolText refused.problem) model.changes }, Cmd.none )
+
+            else if String.startsWith "bring:" refused.call then
+                ( { model | incoming = Incoming.refused (toolText refused.problem) model.incoming }, Cmd.none )
+
+            else if String.startsWith "home:" refused.call then
                 homeDid
                     (Home.answered refused.call
                         (Err
@@ -2319,6 +2356,20 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        FromChanges event ->
+            let
+                ( changes, call ) =
+                    Changes.update event model.changes
+            in
+            ( { model | changes = changes, calls = model.calls + 1 }
+            , Maybe.withDefault Cmd.none (Maybe.map (\found -> send (ToolCall { call = "changes:" ++ String.fromInt model.calls, integration = "git", tool = found.tool, arguments = found.arguments })) call)
+            )
+
+        BroughtIn branch ->
+            ( { model | incoming = Incoming.bringing branch model.incoming, calls = model.calls + 1 }
+            , send (ToolCall { call = "bring:" ++ String.fromInt model.calls, integration = "git", tool = "git_merge", arguments = Encode.object [ ( "branch", Encode.string branch ) ] })
+            )
 
         FromThreads (Threads.Opened id) ->
             ( { model | panel = PanelShut, overlay = Conversing (Conversation.Talking { id = id, draft = "" }), thread = Nothing }, Cmd.none )
@@ -4603,7 +4654,7 @@ reviewing : String -> Model -> ( Model, Cmd Msg )
 reviewing diff model =
     let
         ( picked, picking ) =
-            rearranged "" [ Arrange.Picked "review" diff ] model
+            rearranged "" [ Arrange.Picked "review" diff, Arrange.Picked "diff/section" "review" ] model
     in
     case reviewMode model of
         Just mode ->
@@ -4670,23 +4721,18 @@ moveOf device arrangement =
 canvasReview : Model -> Maybe String
 canvasReview model =
     let
-        pending =
-            pendingDiffs model
-
-        newest =
-            List.head (List.reverse pending)
+        waiting =
+            Diffing.items model.board model.incoming
     in
-    Maybe.withDefault newest
-        (Maybe.map
-            (\picked ->
-                if List.member picked pending then
-                    Just picked
+    case ( Diffing.sectionOf (Arrange.picked "" "diff/section" model.arranged) waiting model.changes, Diffing.picked (Arrange.picked "" "review" model.arranged) waiting ) of
+        ( Diffing.ReviewSection, Just (Diffing.Waiting (Board.Change diff)) ) ->
+            Just (Protocol.diffIdToString diff.id)
 
-                else
-                    newest
-            )
-            (Arrange.picked "" "review" model.arranged)
-        )
+        ( Diffing.ReviewSection, Just (Diffing.Waiting (Board.Pulled pull)) ) ->
+            Just (Protocol.pullIdToString pull.snapshot.pull)
+
+        _ ->
+            Nothing
 
 
 ruling : Rulings -> Widget.Ruling -> Html Msg
@@ -5319,16 +5365,31 @@ packView model name toasting =
                                         _ ->
                                             Html.text ""
                                 , diff =
-                                    Maybe.withDefault
-                                        (Html.div [ class "wb-canvas-empty", attribute "data-diff-empty" "" ]
-                                            [ Html.p [ class "cds--type-heading-compact-01" ] [ Html.text "Nothing to review yet" ]
-                                            , Html.p [ class "cds--type-body-compact-01 wb-canvas-empty-text" ] [ Html.text "When an agent finishes a change, its diff opens here, file by file, with what it checked. You accept it or ask for changes." ]
-                                            ]
-                                        )
-                                        (Maybe.map
-                                            (\key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning) } layout.name model.arranged model.board key)
-                                            (canvasReview model)
-                                        )
+                                    case diffShown model of
+                                        Just _ ->
+                                            let
+                                                waitingItems =
+                                                    Diffing.items model.board model.incoming
+
+                                                presentation =
+                                                    Review.presentation layout.name model.arranged
+                                            in
+                                            Diffing.view
+                                                { section = \value -> Rearranged "" [ Arrange.Picked "diff/section" value ]
+                                                , pick = \key -> Rearranged "" [ Arrange.Picked "review" key, Arrange.Picked "diff/section" "review" ]
+                                                , ruled = ruling (rulings model.board (nextOf model) model.tuning)
+                                                , review = \key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning) } layout.name model.arranged model.board key
+                                                , bring = Incoming.view { bring = BroughtIn, arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.incoming
+                                                , changes = \_ -> Changes.view { send = FromChanges, arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.changes
+                                                , board = model.board
+                                                }
+                                                (Diffing.sectionOf (Arrange.picked "" "diff/section" model.arranged) waitingItems model.changes)
+                                                waitingItems
+                                                (Diffing.picked (Arrange.picked "" "review" model.arranged) waitingItems)
+                                                model.changes
+
+                                        Nothing ->
+                                            Html.text ""
                                 , back = Maybe.map (\spot -> { label = "Back to " ++ spot.layout, run = Pressing Back }) (List.head model.trail)
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
@@ -5393,6 +5454,7 @@ packView model name toasting =
                                         )
                                 , widget = \widget -> Maybe.map (\hosted -> drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) (Dict.get widget model.board.hosted)
                                 , waiting = List.length (Board.queue model.board)
+                                , reviewing = List.length (Diffing.items model.board model.incoming)
                                 , unread = List.length (List.filter (\known -> known.seq > model.settings.seen && not (List.member known.kind model.settings.muted)) (Notices.settled model.notices))
                                 , notices =
                                     case model.panel of
@@ -5499,6 +5561,7 @@ searching model =
 sources : Model -> List String
 sources model =
     [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
+        ++ diffSources model
         ++ List.map Conversation.source (Maybe.withDefault [] (Maybe.map List.singleton (talking model)))
         ++ (case ( model.panel, model.arrangement, model.mobile.screen ) of
                 ( ThreadsShown, _, _ ) ->
@@ -5517,6 +5580,75 @@ sources model =
                 Packed _ ->
                     [ Threads.source model.threads ]
            )
+
+
+diffSources : Model -> List String
+diffSources model =
+    let
+        branches =
+            goalBranches model.board
+
+        incoming =
+            case branches of
+                [] ->
+                    []
+
+                _ ->
+                    [ Incoming.listSource branches ]
+
+        shown =
+            case diffShown model of
+                Just _ ->
+                    Changes.source
+                        :: "branches"
+                        :: (case Diffing.picked (Arrange.picked "" "review" model.arranged) (Diffing.items model.board model.incoming) of
+                                Just (Diffing.BringIn bring) ->
+                                    [ Incoming.previewSource bring.branch ]
+
+                                _ ->
+                                    []
+                           )
+
+                Nothing ->
+                    []
+    in
+    case model.workspace of
+        Packed _ ->
+            incoming ++ shown
+
+        Builtin ->
+            []
+
+
+goalBranches : Board -> List String
+goalBranches board =
+    List.filterMap
+        (\goal ->
+            case goal.course of
+                Board.Launched launched ->
+                    Just launched.branch
+
+                Board.Ended ended _ ->
+                    Just ended.branch
+
+                Board.Written ->
+                    Nothing
+        )
+        board.goals
+        |> List.filter (\branch -> not (String.isEmpty branch))
+
+
+diffShown : Model -> Maybe String
+diffShown model =
+    Maybe.andThen
+        (\mode ->
+            if mode == layoutName model then
+                Just mode
+
+            else
+                Nothing
+        )
+        (reviewMode model)
 
 
 talking : Model -> Maybe String
@@ -5886,7 +6018,7 @@ performed action model =
                     ( { model | place = OnScreen first }, Cmd.none )
 
                 ( [], _ ) ->
-                    ( notice Caution "No screen shows a terminal yet: add a widget with Widget.terminal, such as demo/widgets/72-Terminals.elm." model, Cmd.none )
+                    ( notice Caution "No screen shows a terminal yet: the Classic IDE workspace has one (Terminals), or add a widget with Widget.terminal." model, Cmd.none )
 
         Debug move ->
             let
@@ -5910,7 +6042,7 @@ performed action model =
                     )
 
                 [] ->
-                    ( notice Caution "No screen finds in files yet: add a widget with Widget.findInFiles, such as demo/widgets/24-Search.elm." model, Cmd.none )
+                    ( notice Caution "No screen finds in files yet: the Classic IDE workspace has one (Search), or add a widget with Widget.findInFiles." model, Cmd.none )
 
         Reopen ->
             case model.closed of
@@ -6176,6 +6308,16 @@ severity problem =
 
         _ ->
             Fault
+
+
+toolText : Protocol.Problem -> String
+toolText problem =
+    case problem of
+        Protocol.ToolFailed failed ->
+            Result.withDefault failed.report (Decode.decodeString (Decode.field "text" Decode.string) failed.report)
+
+        other ->
+            problemText other
 
 
 problemText : Protocol.Problem -> String

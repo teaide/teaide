@@ -3,6 +3,6 @@
 (copy_files# ../../integrations/{lsp_document,codeowners}.mli)
 
 (tests
- (names test_hunks test_search test_text pbt_search pbt_hunks pbt_churn)
+ (names test_hunks test_search test_text pbt_search pbt_hunks pbt_churn pbt_changes)
  (modules :standard)
  (libraries pbt qcheck-core yojson unix re))

@@ -1,0 +1,387 @@
+// TeaIDE on a plain git repository with no widgets/ folder (an OCaml project like sqlgg: a small slice of its prelude,
+// built by dune, on a branch named ir2) and on taxonomy, end to end on real cores and the replay model:
+//   - Source control, Search, Problems and Terminals work from the pack alone, never from demo widgets;
+//   - Diff has two sections, Waiting for your review and Your changes, and the Diff switch counts exactly what the
+//     first one lists;
+//   - the person's own edit is staged and unstaged by file and by hunk, discarded after a confirmation, and committed;
+//     its diff talks to the language server like every review;
+//   - an agent's change (replay) is accepted, merged into its goal's branch, then brought into ir2 after a preview;
+//   - the agents' branches are labelled by their goal and grouped apart from the person's;
+//   - every preset shows the same workspace switcher, and the key map scrolls, searches and closes on Esc.
+// Geometry is measured with geometry-probe.mjs at 1440 × 900 and 2000 × 1090.
+// Usage: node plain-repo.mjs [build dir] [screenshots dir]
+import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { start } from "./harness.mjs";
+import { probe } from "./geometry-probe.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const build = resolve(process.argv[2] ?? join(root, "_build/default"));
+const shots = process.argv[3];
+if (shots) mkdirSync(shots, { recursive: true });
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail && !ok ? " — " + detail : ""}`);
+};
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+const identity = { GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "dev@example.com", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "dev@example.com" };
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: { ...process.env, ...identity }, stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+
+// A slice of sqlgg's lib/prelude.ml (the parts with no dependency), a module that uses it, and dune files
+const prelude = [
+  "exception At of ((int * int) * exn)",
+  "let ($) f g = function x -> f (g x)",
+  "",
+  "external identity : 'a -> 'a = \"%identity\"",
+  "",
+  "let const c _ = c",
+  "let flip f x y = f y x",
+  "",
+  "let tuck l x = l := x :: !l",
+  "let option_list = function Some x -> [x] | None -> []",
+  "",
+  "module String_set = Set.Make (String)",
+  "",
+  "let unique_by ~key l =",
+  "  let (_, kept) =",
+  "    List.fold_left (fun ((seen, kept) as acc) x ->",
+  "      let k = key x in",
+  "      if String_set.mem k seen then acc else (String_set.add k seen, x :: kept))",
+  "      (String_set.empty, []) l",
+  "  in",
+  "  List.rev kept",
+  "",
+  "let fail fmt = Printf.ksprintf failwith fmt",
+  "let printfn fmt = Printf.ksprintf print_endline fmt",
+  "let eprintfn fmt = Printf.ksprintf prerr_endline fmt",
+  "",
+].join("\n");
+const names = ["let columns names = Prelude.unique_by ~key:Fun.id names", "", "let described names = String.concat \", \" (columns names)", ""].join("\n");
+
+const plain = mkdtempSync(join(tmpdir(), "teaide-plain-repo-"));
+git(plain, "init", "-q", "-b", "ir2");
+mkdirSync(join(plain, "lib"));
+writeFileSync(join(plain, "dune-project"), "(lang dune 3.0)\n");
+writeFileSync(join(plain, "lib/dune"), "(library\n (name sqlgg))\n");
+writeFileSync(join(plain, "lib/prelude.ml"), prelude);
+writeFileSync(join(plain, "lib/names.ml"), names);
+writeFileSync(join(plain, "README.md"), "# sqlgg slice\n\nA few modules of sqlgg for TeaIDE's plain-repository test.\n");
+writeFileSync(join(plain, ".gitignore"), "_build/\n");
+git(plain, "add", "-A");
+git(plain, "commit", "-qm", "A slice of sqlgg");
+git(plain, "branch", "main");
+try {
+  execFileSync("dune", ["build", "--root", plain], { cwd: plain, stdio: "ignore" });
+} catch {}
+
+// The recorded goal: one agent adds unique_names next to unique_by
+const last = "let eprintfn fmt = Printf.ksprintf prerr_endline fmt";
+const edit = [
+  "module Main exposing (main)",
+  "",
+  "import Agent exposing (..)",
+  "",
+  "",
+  "main : Task String String",
+  "main =",
+  "    edit",
+  '        { path = "lib/prelude.ml"',
+  `        , old = ${JSON.stringify(last)}`,
+  `        , new = ${JSON.stringify(last + "\n\nlet unique_names names = unique_by ~key:Fun.id names")}`,
+  "        }",
+  '        |> mapErr (\\_ -> "prelude.ml is not where I expected")',
+  '        |> map (\\_ -> "unique_names keeps the first of each name")',
+];
+const goal = "Give the prelude a helper for unique names";
+const script = {
+  goals: [
+    {
+      goal: "unique names",
+      planner: [
+        { reply: ["Reading the prelude first.", "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "", "", "main : Task String String", "main =", '    read "lib/prelude.ml"', '        |> mapErr (\\_ -> "no prelude")', "```"], input: 700, output: 60 },
+        { reply: ["One small helper in lib/prelude.ml.", "", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Unique names", brief: "Add unique_names to lib/prelude.ml, on top of unique_by" }] }), "```"], input: 900, output: 80 },
+      ],
+      parts: [
+        {
+          part: "lib/prelude.ml",
+          turns: [
+            { reply: ["Adding unique_names next to unique_by.", "", "```elm", ...edit, "```"], input: 1200, output: 160 },
+            { reply: ["lib/prelude.ml has unique_names, which keeps the first of each name."], input: 1400, output: 40 },
+          ],
+        },
+      ],
+    },
+  ],
+  questions: [],
+  threads: [],
+  widgets: [],
+};
+mkdirSync(join(plain, ".teaide"));
+writeFileSync(join(plain, ".teaide/turns.json"), JSON.stringify(script));
+writeFileSync(join(plain, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(plain, ".teaide/turns.json") }));
+
+const core = (project, env = {}) =>
+  start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
+    stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, ...env },
+  });
+const address = (child) => new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
+
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const errors = [];
+const opened = async (url, { theme = "g100", width = 1440, height = 900 } = {}) => {
+  const context = await browser.newContext({ viewport: { width, height } });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(String(error)));
+  const target = new URL(url);
+  target.searchParams.set("theme", theme);
+  await page.goto(target.toString());
+  return page;
+};
+const settled = (page, fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+const shot = async (page, name) => {
+  if (!shots) return;
+  await page.evaluate(() => document.getAnimations().forEach((animation) => animation.effect?.getComputedTiming().endTime !== Infinity && animation.finish()));
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+};
+const geometry = async (page, pane, label, top = 8) => {
+  const found = await page.evaluate(probe, { pane, inset: 16, top });
+  const faults = [...found.inset, ...found.edge, ...found.words];
+  check(`${label}: text keeps its inset, a column shares one left edge, no word breaks (${found.texts} texts)`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
+};
+const wordAt = (page, selector, word) =>
+  page.evaluate(
+    ({ selector, word }) => {
+      for (const content of document.querySelectorAll(selector))
+        for (const line of content.querySelectorAll(":scope > .cm-line")) {
+          const index = line.textContent.indexOf(word);
+          if (index < 0) continue;
+          const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          let offset = index + 1;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (offset < node.textContent.length) {
+              const range = document.createRange();
+              range.setStart(node, offset);
+              range.setEnd(node, Math.min(node.textContent.length, offset + 1));
+              const rect = range.getBoundingClientRect();
+              return rect.width === 0 ? null : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            }
+            offset -= node.textContent.length;
+          }
+        }
+      return null;
+    },
+    { selector, word },
+  );
+const badge = (page) => page.evaluate(() => Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0"));
+const listed = (page) => page.evaluate(() => document.querySelectorAll("#canvas .wb-awaiting .wb-awaiting-row").length);
+const section = (page) => page.evaluate(() => document.querySelector("#canvas .wb-diffing")?.dataset.section ?? "");
+const toDiff = async (page) => {
+  await page.locator('#modes cds-content-switcher-item[data-mode="Diff"]').click();
+  return settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff" && !!document.querySelector("#canvas .wb-diffing"));
+};
+const toSection = async (page, value) => {
+  await page.locator(`#diff-section-${value}`).click();
+  return settled(page, (value) => document.querySelector("#canvas .wb-diffing")?.dataset.section === value, value);
+};
+const badgeMatches = async (page, label) => {
+  const counted = await badge(page);
+  const shown = await section(page);
+  if (shown !== "review") await toSection(page, "review");
+  const rows = await listed(page);
+  check(`${label}: the Diff switch counts exactly what Waiting for your review lists (${counted})`, counted === rows, `badge ${counted}, listed ${rows}`);
+  if (shown !== "review" && shown !== "") await toSection(page, shown);
+};
+
+// The plain repository
+const child = core(plain);
+const url = await address(child);
+const page = await opened(url);
+check("plain: a plain repository with no widgets/ opens on Agents", await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents", null, 120000));
+check("plain: it has no widgets/ folder", !existsSync(join(plain, "widgets")));
+
+// Diff before anything waits: two sections, both empty, no badge
+check("plain: Diff opens with its two sections", await toDiff(page));
+check("plain: Waiting for your review is the section shown, empty, and nothing is counted", (await section(page)) === "review" && (await badge(page)) === 0 && (await listed(page)) === 0 && (await settled(page, () => /Nothing to review yet/.test(document.querySelector("#canvas")?.innerText ?? ""))));
+await toSection(page, "changes");
+check("plain: Your changes says the working tree matches ir2", await settled(page, () => /No changes of yours/.test(document.querySelector("#canvas")?.innerText ?? "") && /matches ir2/.test(document.querySelector("#canvas")?.innerText ?? ""), null, 30000));
+await shot(page, "plain-diff-clean-1440-g100");
+
+// The person's own edits: two hunks in prelude.ml, a new file
+const edited = prelude
+  .replace("let const c _ = c", "let const c _ = c\nlet twice f x = f (f x)")
+  .replace("let eprintfn fmt = Printf.ksprintf prerr_endline fmt", "let eprintfn fmt = Printf.ksprintf prerr_endline fmt\nlet columns_of names = unique_by ~key:String.lowercase_ascii names");
+writeFileSync(join(plain, "lib/prelude.ml"), edited);
+writeFileSync(join(plain, "NOTES.md"), "Scratch notes\n");
+check(
+  "plain: Your changes lists the edited file and the new one under Not staged, counted on its tab",
+  await settled(
+    page,
+    () => {
+      const files = [...document.querySelectorAll('#canvas .wb-changes .wb-review-file')].map((file) => file.dataset.file);
+      return files.includes("lib/prelude.ml") && files.includes("NOTES.md") && document.querySelector('#canvas [data-count="changes"]')?.textContent === "2" && !!document.querySelector('#canvas .wb-review-group[data-group="Not staged"]');
+    },
+    null,
+    30000,
+  ),
+  await page.evaluate(() => document.querySelector("#canvas")?.innerText.slice(0, 400)),
+);
+check("plain: the agents' worktrees and TeaIDE's own files never show among them", await page.evaluate(() => [...document.querySelectorAll("#canvas .wb-changes .wb-review-file")].every((file) => !file.dataset.file.startsWith(".teaide/"))));
+check("plain: the edited file shows each of its two hunks with its own Stage and Discard", (await page.locator('#canvas .wb-review-file[data-file="lib/prelude.ml"] .wb-changes-hunk').count()) === 2);
+let hovered = null;
+for (let tries = 0; tries < 12 && !hovered; tries++) {
+  const at = await wordAt(page, '#canvas .wb-review-file[data-file="lib/prelude.ml"] x-diff .cm-content', "unique_by");
+  if (at === null) break;
+  await page.mouse.move(at.x, at.y);
+  hovered = await settled(page, () => [...document.querySelectorAll(".cm-tooltip-hover")].some((tip) => /key:/.test(tip.innerText)), null, 10000).then((ok) => (ok ? true : null));
+  if (!hovered) await page.mouse.move(5, 300);
+}
+check("plain: Your changes is the same diff view: hovering unique_by shows its type from the language server", !!hovered, await page.evaluate(() => [...document.querySelectorAll(".cm-tooltip-hover")].map((tip) => tip.innerText).join(" | ")));
+await page.mouse.move(5, 300);
+await page.locator('#canvas .wb-changes [data-review="files"]').focus();
+await page.keyboard.press("F7");
+check("plain: F7 steps to the next change of Your changes", await settled(page, () => /Change 2 of/.test(document.querySelector('#canvas .wb-changes [data-review="position"]')?.textContent ?? "")), await page.evaluate(() => document.querySelector('#canvas .wb-changes [data-review="position"]')?.textContent));
+await shot(page, "plain-your-changes-1440-g100");
+
+// Staging one hunk puts the file under both headings; unstaging it takes it back
+await page.locator('#canvas .wb-review-file[data-file="lib/prelude.ml"] .wb-changes-hunk').first().locator('[data-action="Stage this hunk"]').click();
+check(
+  "plain: staging one hunk puts lib/prelude.ml under Staged and under Not staged, and git has that hunk alone in the index",
+  await settled(page, () => [...document.querySelectorAll('#canvas .wb-review-file[data-file="lib/prelude.ml"]')].length === 2, null, 30000) && git(plain, "diff", "--cached", "--numstat").startsWith("1\t0\tlib/prelude.ml"),
+  git(plain, "diff", "--cached", "--numstat"),
+);
+await page.locator('#canvas .wb-review-group[data-group="Staged for the next commit"] ~ .wb-review-file[data-file="lib/prelude.ml"] [data-action="Unstage"]').first().click();
+check("plain: unstaging it takes the file back to Not staged only", await settled(page, () => [...document.querySelectorAll('#canvas .wb-review-file[data-file="lib/prelude.ml"]')].length === 1 && !document.querySelector('#canvas .wb-review-group[data-group="Staged for the next commit"]'), null, 30000));
+
+// Discard asks first, then puts the file in the trash
+await page.locator('#canvas .wb-review-file[data-file="NOTES.md"] [data-action="Discard…"]').click();
+check("plain: Discard asks first, naming the file", await settled(page, () => /Discard your changes to NOTES.md/.test(document.querySelector("#changes-discard")?.textContent ?? "")));
+await shot(page, "plain-discard-confirm-1440-g100");
+await page.locator("#changes-discard-confirm").click();
+check("plain: after the yes NOTES.md is gone from the tree and the list, and a copy is in .teaide/trash", await settled(page, () => ![...document.querySelectorAll("#canvas .wb-review-file")].some((file) => file.dataset.file === "NOTES.md"), null, 30000) && !existsSync(join(plain, "NOTES.md")) && existsSync(join(plain, ".teaide/trash")));
+
+// Stage the file and commit it with a message
+await page.locator('#canvas .wb-review-file[data-file="lib/prelude.ml"] .wb-review-file-header [data-action="Stage"]').click();
+await settled(page, () => !!document.querySelector('#canvas .wb-review-group[data-group="Staged for the next commit"]'), null, 30000);
+await page.locator("#canvas .wb-changes-message").click();
+await page.keyboard.type("Prelude: twice and columns_of");
+await page.locator("#changes-commit-button").click();
+check("plain: the commit is made on ir2 with the message, and Your changes is clean again", await settled(page, () => /Committed .* on ir2: Prelude: twice and columns_of/.test(document.querySelector("#canvas .wb-changes-said")?.textContent ?? "") || /No changes of yours/.test(document.querySelector("#canvas")?.innerText ?? ""), null, 30000) && git(plain, "log", "-1", "--format=%s") === "Prelude: twice and columns_of");
+await badgeMatches(page, "plain, no agent change yet");
+
+// An agent's change: badge, the list, Accept, then Bring into ir2 with a preview
+await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents");
+await page.locator("#canvas .sp-field").click();
+await page.keyboard.type(goal);
+await page.keyboard.press("Enter");
+check("plain: the agent's change is counted on the Diff switch", await settled(page, () => Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0") === 1, null, 120000));
+await toDiff(page);
+await toSection(page, "review");
+await badgeMatches(page, "plain, one change staged");
+check("plain: Waiting for your review shows the agent's change with Accept and Ask for changes", await settled(page, () => !!document.querySelector('#canvas x-review x-diff') && !!document.querySelector('#canvas [data-ruling^="Accept"]') && !!document.querySelector('#canvas [data-ruling="Ask for changes"]'), null, 30000));
+await shot(page, "plain-waiting-change-1440-g100");
+await page.locator('#canvas [data-ruling^="Accept"]').click();
+check(
+  "plain: once accepted and merged into the goal's branch, the goal waits to come into ir2, still counted once",
+  await settled(page, () => !!document.querySelector('#canvas .wb-awaiting-row[data-waiting^="bring:teaide/"]') && Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0") === 1, null, 60000),
+  await page.evaluate(() => document.querySelector("#canvas")?.innerText.slice(0, 300)),
+);
+await badgeMatches(page, "plain, accepted work waiting to come in");
+await page.locator('#canvas .wb-awaiting-row[data-waiting^="bring:teaide/"]').click();
+check(
+  "plain: the preview says where the agents wrote and what bringing it in merges, and draws lib/prelude.ml as a review",
+  await settled(page, () => /worktrees of their own/.test(document.querySelector("#canvas [data-incoming-how]")?.textContent ?? "") && !!document.querySelector('#canvas .wb-review-file[data-file="lib/prelude.ml"] x-diff') && /Bring into ir2/.test(document.querySelector("#bring-in")?.textContent ?? "") && /Bring into ir2: Give the prelude/.test(document.querySelector('#canvas .wb-awaiting-row[aria-current="true"]')?.textContent ?? ""), null, 30000),
+  await page.evaluate(() => document.querySelector("#canvas")?.innerText.slice(0, 400)),
+);
+await shot(page, "plain-bring-in-1440-g100");
+await page.locator("#bring-in").click();
+check("plain: Bring into ir2 merges the goal's branch into ir2; nothing waits any more", await settled(page, () => !document.querySelector('#canvas .wb-awaiting-row[data-waiting^="bring:"]') && !document.querySelector('#modes [data-mode="Diff"] .wb-mode-count'), null, 60000) && readFileSync(join(plain, "lib/prelude.ml"), "utf8").includes("let unique_names names"));
+check("plain: ir2's history has the merge", git(plain, "log", "--format=%s", "-5").includes("Merge branch 'teaide/"));
+await badgeMatches(page, "plain, all brought in");
+
+// The branches: the header's picker lists the person's branches, and the agents' apart, by their goal's words
+const goalBranch = git(plain, "branch", "--list", "teaide/g*", "--format=%(refname:short)").split("\n").find((name) => /^teaide\/g\d+$/.test(name)) ?? "";
+await page.locator('[data-menu="branch"]').click();
+const menu = await page.evaluate(() => [...document.querySelectorAll('[data-menu="branch"] > *')].map((item) => (item.classList.contains("wb-menu-heading") ? `# ${item.textContent.trim()}` : item.textContent.trim())));
+check("plain: the branch picker lists the person's branches, the current one marked", menu.includes("# Your branches") && menu.includes("ir2 · current") && menu.includes("main"), JSON.stringify(menu));
+check("plain: the agents' branches stand apart, labelled by their goal, never by a raw teaide/g… id", menu.includes("# Agents' branches") && menu.includes(goal) && !menu.some((item) => item.startsWith("teaide/")), JSON.stringify(menu));
+await shot(page, "plain-branch-picker-1440-g100");
+await page.locator('[data-menu="branch"] cds-header-menu-item', { hasText: "Show branches" }).click();
+check(
+  "plain: Branches says where agents write and lists the goal's branch and its agent's worktree",
+  await settled(
+    page,
+    ({ goal, branch }) => {
+      const text = document.querySelector('.wb-view[data-view="branches"]')?.innerText ?? "";
+      return /Agents never write on ir2/.test(text) && text.includes(goal) && text.includes(`${branch} · accepted changes merge here`) && new RegExp(`writes in \\.teaide/worktrees/${branch.slice(7)}-a\\d+`).test(text);
+    },
+    { goal, branch: goalBranch },
+    60000,
+  ),
+  await page.evaluate(() => document.querySelector('.wb-view[data-view="branches"]')?.innerText.slice(0, 600) ?? "no branches view"),
+);
+await shot(page, "plain-branches-1440-g100");
+
+// Source control, Search, Problems and Terminals from the pack alone
+const say = async (text) => {
+  await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+  await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents");
+  const field = (await page.locator("#canvas .wb-composer-field").count()) > 0 ? "#canvas .wb-composer-field" : "#canvas .sp-field";
+  await page.locator(field).click();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+  if (await settled(page, () => !!document.querySelector("#offer-new"), null, 3000)) await page.locator("#offer-new").click();
+};
+const unhinted = (view) => page.evaluate((view) => !/demo\/widgets|does not have yet/.test(document.querySelector(`.wb-view[data-view="${view}"]`)?.innerText ?? ""), view);
+await say("show source control");
+check(
+  "plain: “show source control” brings Source control from the pack, its branch and its staging, with no widgets/ folder",
+  await settled(page, () => /ir2/.test(document.querySelector('.wb-view[data-view="scm"]')?.innerText ?? "") && !!document.querySelector('.wb-view[data-view="scm"] cds-button, .wb-view[data-view="scm"] cds-text-input, .wb-view[data-view="scm"] cds-textarea'), null, 60000) && (await unhinted("scm")),
+  await page.evaluate(() => document.querySelector('.wb-view[data-view="scm"]')?.innerText.slice(0, 300) ?? "no scm view"),
+);
+await shot(page, "plain-source-control-1440-g100");
+await say("show branches");
+check("plain: “show branches” brings Branches by its name", await settled(page, () => /Your branches/.test(document.querySelector('.wb-view[data-view="branches"]')?.innerText ?? "") && !!document.querySelector('.wb-view[data-view="branches"]')?.checkVisibility(), null, 30000));
+await page.evaluate(() => document.activeElement?.blur());
+await page.keyboard.press(`${mod}+Shift+f`);
+check("plain: ⌘⇧F shows Search from the pack with its query focused", await settled(page, () => document.activeElement?.id === "find-in-files" || !!document.querySelector('.wb-view[data-view="search"] #find-in-files'), null, 60000));
+await page.locator("#find-in-files input").fill("unique_by").catch(async () => {
+  await page.locator("#find-in-files").click();
+  await page.keyboard.type("unique_by", { delay: 60 });
+});
+await page.keyboard.press("Enter");
+check("plain: Search finds unique_by in lib/prelude.ml and lib/names.ml, and only there", await settled(page, () => { const text = document.querySelector('.wb-view[data-view="search"]')?.innerText ?? ""; return /in 2 files/.test(text) && /lib\/prelude\.ml/.test(text) && /lib\/names\.ml/.test(text); }, null, 30000) && (await unhinted("search")), await page.evaluate(() => document.querySelector('.wb-view[data-view="search"]')?.innerText.slice(0, 300) ?? ""));
+await shot(page, "plain-search-1440-g100");
+await page.evaluate(() => document.activeElement?.blur());
+await page.keyboard.press(`${mod}+j`);
+check("plain: the bottom panel holds Problems and Project problems", await settled(page, () => !!document.querySelector('.wb-pane[data-pane="bottom"] cds-tab[data-view="problems"]') && !!document.querySelector('.wb-pane[data-pane="bottom"] cds-tab[data-view="project-problems"]'), null, 15000));
+await page.locator('.wb-pane[data-pane="bottom"] cds-tab[data-view="project-problems"]').click();
+check("plain: Project problems comes from the pack and checks the sources", await settled(page, () => /Problems|problem|No problems|Checking/i.test(document.querySelector('.wb-view[data-view="project-problems"]')?.innerText ?? ""), null, 60000) && (await unhinted("project-problems")), await page.evaluate(() => document.querySelector('.wb-view[data-view="project-problems"]')?.innerText.slice(0, 200) ?? ""));
+await page.locator('.wb-pane[data-pane="bottom"] cds-tab[data-view="terminal"]').click();
+const terminalShown = await settled(page, () => !!document.querySelector('.wb-view[data-view="terminal"] .xterm-screen'), null, 30000);
+await shot(page, "plain-bottom-1440-g100");
+check("plain: the Terminal tab runs a shell", terminalShown, await page.evaluate(() => document.querySelector('.wb-pane[data-pane="bottom"]')?.innerHTML.slice(0, 400) ?? "no bottom pane"));
+await page.locator('.wb-view[data-view="terminal"] .xterm-screen').first().click();
+await page.keyboard.type("echo plain-repo-marker");
+await page.keyboard.press("Enter");
+check("plain: a command typed in it answers", await settled(page, () => [...document.querySelectorAll('.wb-view[data-view="terminal"] .xterm-rows > div')].some((row) => row.textContent.trim() === "plain-repo-marker"), null, 20000));
+await shot(page, "plain-terminal-1440-g100");
+
+child.kill("SIGTERM");
+check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+await browser.close();
+const failed = results.filter((result) => !result.ok).length;
+console.log(`\n${results.length - failed}/${results.length} plain-repo checks passed`);
+process.exit(failed === 0 ? 0 : 1);

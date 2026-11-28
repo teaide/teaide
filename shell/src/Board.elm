@@ -17,6 +17,7 @@ module Board exposing
     , Ruled
     , Hosted
     , Resolution(..)
+    , Reviewing(..)
     , Reviewed
     , Shown(..)
     , Shot
@@ -28,6 +29,7 @@ module Board exposing
     , pendingFor
     , queue
     , review
+    , reviewing
     , widgets
     )
 
@@ -237,18 +239,72 @@ settle body board =
             goalOf launched.goal (\g -> { g | course = Launched { budget = launched.budget, branch = launched.branch, model = launched.model } })
 
         GoalEnded ended ->
-            goalOf ended.goal
-                (\g ->
-                    { g
-                        | course =
-                            case g.course of
-                                Launched launched ->
-                                    Ended { budget = launched.budget, branch = launched.branch, model = launched.model } ended.ending
+            let
+                closed =
+                    goalOf ended.goal
+                        (\g ->
+                            { g
+                                | course =
+                                    case g.course of
+                                        Launched launched ->
+                                            Ended { budget = launched.budget, branch = launched.branch, model = launched.model } ended.ending
 
-                                _ ->
-                                    Ended { budget = 0, branch = "", model = "" } ended.ending
-                    }
-                )
+                                        _ ->
+                                            Ended { budget = 0, branch = "", model = "" } ended.ending
+                            }
+                        )
+
+                ours id =
+                    Maybe.withDefault False (Maybe.map (\a -> goalIdToString a.goal == goalIdToString ended.goal) (Dict.get (agentIdToString id) closed.agents))
+
+                withdrawn record =
+                    case record.resolution of
+                        Open ->
+                            { record | resolution = Withdrawn }
+
+                        _ ->
+                            record
+
+                asked asker record =
+                    case asker of
+                        ForAgent id ->
+                            if ours id then
+                                withdrawn record
+
+                            else
+                                record
+
+                        ForWidget _ ->
+                            record
+
+                        ForReview _ ->
+                            record
+            in
+            { closed
+                | decisions = Dict.map (\_ d -> asked (ForAgent d.agent) d) closed.decisions
+                , consents = Dict.map (\_ c -> asked c.asker c) closed.consents
+                , diffs =
+                    Dict.map
+                        (\_ d ->
+                            case d.author of
+                                ByAgent id ->
+                                    asked (ForAgent id) d
+
+                                ByPerson ->
+                                    d
+                        )
+                        closed.diffs
+                , conflicts =
+                    Dict.map
+                        (\_ c ->
+                            if goalIdToString c.goal == goalIdToString ended.goal then
+                                withdrawn c
+
+                            else
+                                c
+                        )
+                        closed.conflicts
+            }
 
         GoalBudgetRaised raised ->
             goalOf raised.goal
@@ -877,6 +933,43 @@ queue board =
                 board.order
     in
     List.filter (not << fromGitHub) waiting ++ List.filter fromGitHub waiting
+
+
+{-| What the Diff canvas lists under Waiting for your review, in the queue's order: an agent's change, a merge conflict that accepting one ran into, or a pull request from GitHub.
+-}
+type Reviewing
+    = Change Diff
+    | Clashed Conflict
+    | Pulled Pull
+
+
+reviewing : Board -> List Reviewing
+reviewing board =
+    List.filterMap
+        (\pending ->
+            case pending of
+                Review diff ->
+                    Just (Change diff)
+
+                Clash conflict ->
+                    Just (Clashed conflict)
+
+                External pull ->
+                    Just (Pulled pull)
+
+                Question _ ->
+                    Nothing
+
+                Permission _ ->
+                    Nothing
+
+                Proposed _ ->
+                    Nothing
+
+                Requested _ ->
+                    Nothing
+        )
+        (queue board)
 
 
 standing : Pull -> Pull
