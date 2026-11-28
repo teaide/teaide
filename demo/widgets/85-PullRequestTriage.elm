@@ -233,18 +233,20 @@ view model =
                 Widget.muted "The pull request names no Sentry issue."
 
             else
-                Widget.table [ "Issue", "Events", "Users", "Crash site in this PR" ]
+                Widget.table [ "Issue and its crash site in this PR", "Events", "Users" ]
                     (List.map
                         (\crash ->
-                            [ Widget.line [ Widget.tag Widget.Red crash.id, Widget.text crash.title ]
+                            [ Widget.column
+                                [ Widget.line [ Widget.tag Widget.Red crash.id, Widget.text crash.title ]
+                                , case touched crash of
+                                    ( file, line ) :: _ ->
+                                        Widget.line [ Widget.tag Widget.Green "Touched", Widget.muted ("line " ++ String.fromInt line ++ " of " ++ file) ]
+
+                                    [] ->
+                                        Widget.tag Widget.Gray "Not touched"
+                                ]
                             , Widget.text (String.fromInt crash.events)
                             , Widget.text (String.fromInt crash.users)
-                            , case touched crash of
-                                ( file, line ) :: _ ->
-                                    Widget.column [ Widget.tag Widget.Green "Touched", Widget.text (file ++ ":" ++ String.fromInt line) ]
-
-                                [] ->
-                                    Widget.tag Widget.Gray "Not touched"
                             ]
                         )
                         crashes

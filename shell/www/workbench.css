@@ -113,7 +113,7 @@
 :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel { --wb-gutter: var(--wb-flow); }
 :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty, clabs-empty-state, .w-grid-frame),
 :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
-:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-cds-content-switcher > cds-content-switcher { margin-inline: var(--wb-flow); }
+:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-cds-content-switcher > cds-content-switcher { margin-inline: var(--wb-flow); inline-size: auto; }
 /* The built-in screens and the phone: the page's column is a flow too. Carbon's narrow grid keeps its 16 px margin at
    the left and its column gives up the 16 px gutter at the right, so the column's blocks sit 16 px from both edges of
    the place and a table, a list or a widget's tabs run to its edges like in a pane */
@@ -126,11 +126,9 @@
 .place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) { margin-inline: calc(-1 * var(--wb-flow)); column-gap: var(--cds-spacing-05); }
 .place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column { --wb-gutter: var(--wb-flow); margin-inline: 0; padding-inline: var(--wb-flow); }
 .place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results, .cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
-/* In a narrow dock, labels shrink before a content switcher runs out of the pane: each cuts with an ellipsis, its whole
+/* In any view, labels shrink before a content switcher runs out of the pane: each cuts with an ellipsis, its whole
    text a title */
-@container wb-view (max-width: 30rem) {
-  .wb-view cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
-}
+.wb-view cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
 /* A row of ghost buttons at the start of a column hangs its first button by its padding, so its label, not its
    invisible box, sits on the column's edge (its hover reaches into the inset, as a row's does) */
 .wb .cds--stack-vertical > .cds--stack-horizontal > cds-button[kind="ghost"]:first-child { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }

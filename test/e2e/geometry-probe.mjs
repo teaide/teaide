@@ -25,8 +25,8 @@
 //            or the last one is pinned to the column's foot.
 //   fields   an icon that decorates a field (a search's magnifier) lies inside the field's box, and the field inside
 //            its column.
-//   sideways a pane (a dock above all) is never scrolled sideways and neither it nor a block directly in it holds more
-//            than its width; what scrolls sideways on purpose (an editor, a table, code) does so inside its own box.
+//   sideways a pane (a dock above all) is never scrolled sideways, nor a block directly in it, and nothing in it runs
+//            past its edges; what scrolls sideways on purpose (an editor, a table, code) does so inside its own box.
 // Each finding names the element and its offsets in CSS pixels from its frame; its box is in marks, for an overlay.
 export const probe = ({ pane: selector, inset, top }) => {
   const scale = [0, 2, 4, 8, 12, 16, 24, 32, 40, 48];
@@ -53,12 +53,28 @@ export const probe = ({ pane: selector, inset, top }) => {
   };
   for (const pane of panes) {
     const paneBox = pane.getBoundingClientRect();
+    const clippedBefore = (element) => {
+      for (let at = parentOf(element); at && at !== pane; at = parentOf(at)) if (at.nodeType === 1 && getComputedStyle(at).overflowX !== "visible") return true;
+      return false;
+    };
     for (const box of [pane, ...pane.children]) {
-      if (box.nodeType !== 1 || !box.checkVisibility() || box.matches(internals)) continue;
-      const wider = box.scrollWidth - box.clientWidth;
-      if (box.scrollLeft !== 0 || (wider > 1 && box.clientWidth > 0)) {
-        mark("sideways", box.getBoundingClientRect());
-        found.sideways.push(`${describe(box)} ${box.scrollLeft !== 0 ? `is scrolled ${Math.round(box.scrollLeft)} px sideways` : `holds ${Math.round(wider)} px more than its width`}`);
+      if (box.nodeType !== 1 || !box.checkVisibility() || box.matches(`${internals}, .st-face`)) continue;
+      const past =
+        box === pane && !pane.matches(".st-face")
+          ? [...pane.querySelectorAll("*")]
+              .filter((element) => {
+                const own = element.getBoundingClientRect();
+                return own.width > 0 && (own.right > paneBox.right + 1 || own.left < paneBox.left - 1) && element.checkVisibility() && !clippedBefore(element);
+              })
+              .sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0]
+          : undefined;
+      if (box.scrollLeft !== 0 || past) {
+        mark("sideways", (past ?? box).getBoundingClientRect());
+        found.sideways.push(
+          box.scrollLeft !== 0
+            ? `${describe(box)} is scrolled ${Math.round(box.scrollLeft)} px sideways`
+            : `${describe(past)} runs ${Math.round(Math.max(past.getBoundingClientRect().right - paneBox.right, paneBox.left - past.getBoundingClientRect().left))} px past the ${describe(pane)}'s edge`,
+        );
       }
     }
     const within = (element, stop) => {
