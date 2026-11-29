@@ -5,7 +5,7 @@
   "variant": "baseline",
   "about": "The stock knobs: the planner's own guidance, the stock routing words, three maker attempts and two fixing rounds, 16 KiB of rules and 24 KiB of skills inline, every step on the goal's model.",
   "tuning": {},
-  "commit": "80b3b5f",
+  "commit": "4df8b2d",
   "tasks": [
     {
       "id": "dream-greeting",
@@ -78,7 +78,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/dream-greeting.json",
-      "wall": 2.6
+      "wall": 2.9
     },
     {
       "id": "dream-health",
@@ -133,7 +133,7 @@
           }
         },
         "turns": 5,
-        "seconds": 2.1,
+        "seconds": 2.2,
         "agents": 2,
         "asks": {
           "questions": 1,
@@ -167,7 +167,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/dream-health.json",
-      "wall": 3.7
+      "wall": 3.8
     },
     {
       "id": "dream-question",
@@ -212,7 +212,7 @@
           }
         },
         "turns": 2,
-        "seconds": 1.5,
+        "seconds": 1.6,
         "agents": 1,
         "asks": {
           "questions": 0,
@@ -240,7 +240,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/dream-question.json",
-      "wall": 3.1
+      "wall": 3.2
     },
     {
       "id": "dream-readme-curl",
@@ -290,7 +290,7 @@
           }
         },
         "turns": 4,
-        "seconds": 1.9,
+        "seconds": 2.1,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -324,7 +324,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/dream-readme-curl.json",
-      "wall": 3.4
+      "wall": 3.7
     },
     {
       "id": "dream-ready-review",
@@ -512,7 +512,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/dream-rename-route.json",
-      "wall": 3.9
+      "wall": 3.7
     },
     {
       "id": "sqlgg-add-test",
@@ -567,7 +567,7 @@
           }
         },
         "turns": 4,
-        "seconds": 1.8,
+        "seconds": 1.6,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -601,7 +601,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-add-test.json",
-      "wall": 3.4
+      "wall": 3.3
     },
     {
       "id": "sqlgg-change-impact",
@@ -651,7 +651,7 @@
           }
         },
         "turns": 4,
-        "seconds": 2.3,
+        "seconds": 2,
         "agents": 2,
         "asks": {
           "questions": 1,
@@ -679,7 +679,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-change-impact.json",
-      "wall": 4
+      "wall": 3.6
     },
     {
       "id": "sqlgg-fix-todo",
@@ -734,7 +734,7 @@
           }
         },
         "turns": 4,
-        "seconds": 1.8,
+        "seconds": 1.6,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -768,7 +768,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-fix-todo.json",
-      "wall": 3.4
+      "wall": 3.1
     },
     {
       "id": "sqlgg-hang",
@@ -812,7 +812,7 @@
           }
         },
         "turns": 0,
-        "seconds": 64.7,
+        "seconds": 64.6,
         "agents": 1,
         "asks": {
           "questions": 0,
@@ -840,7 +840,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-hang.json",
-      "wall": 66.3
+      "wall": 66.2
     },
     {
       "id": "sqlgg-misroute",
@@ -890,7 +890,7 @@
           }
         },
         "turns": 4,
-        "seconds": 2.1,
+        "seconds": 1.6,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -924,7 +924,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-misroute.json",
-      "wall": 3.9
+      "wall": 3.3
     },
     {
       "id": "sqlgg-oversized",
@@ -973,7 +973,7 @@
           }
         },
         "turns": 10,
-        "seconds": 2.4,
+        "seconds": 1.8,
         "agents": 5,
         "asks": {
           "questions": 0,
@@ -1007,7 +1007,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-oversized.json",
-      "wall": 4.2
+      "wall": 3.5
     },
     {
       "id": "sqlgg-query-tester",
@@ -1057,7 +1057,7 @@
           }
         },
         "turns": 1,
-        "seconds": 0.5,
+        "seconds": 0.9,
         "agents": 1,
         "asks": {
           "questions": 0,
@@ -1085,7 +1085,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-query-tester.json",
-      "wall": 2.2
+      "wall": 2.4
     },
     {
       "id": "sqlgg-regression-board",
@@ -1135,7 +1135,7 @@
           }
         },
         "turns": 4,
-        "seconds": 2.5,
+        "seconds": 1.8,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -1163,7 +1163,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-regression-board.json",
-      "wall": 4.2
+      "wall": 3.4
     },
     {
       "id": "sqlgg-rename",
@@ -1218,7 +1218,7 @@
           }
         },
         "turns": 4,
-        "seconds": 2.1,
+        "seconds": 1.8,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -1257,7 +1257,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-rename.json",
-      "wall": 3.9
+      "wall": 3.4
     },
     {
       "id": "sqlgg-stale-expected",
@@ -1307,7 +1307,7 @@
           }
         },
         "turns": 4,
-        "seconds": 2.4,
+        "seconds": 2.1,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -1341,7 +1341,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-stale-expected.json",
-      "wall": 4.4
+      "wall": 4
     },
     {
       "id": "sqlgg-stop",
@@ -1550,7 +1550,7 @@
           }
         },
         "turns": 1,
-        "seconds": 1.1,
+        "seconds": 1,
         "agents": 1,
         "asks": {
           "questions": 0,
@@ -1578,7 +1578,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-widget-2048.json",
-      "wall": 2.7
+      "wall": 2.4
     },
     {
       "id": "sqlgg-widget-sqlite",
@@ -1656,7 +1656,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/sqlgg-widget-sqlite.json",
-      "wall": 1.7
+      "wall": 1.6
     },
     {
       "id": "taxonomy-add-test",
@@ -1706,7 +1706,7 @@
           }
         },
         "turns": 4,
-        "seconds": 2.1,
+        "seconds": 1.9,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -1740,7 +1740,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-add-test.json",
-      "wall": 3.5
+      "wall": 3.2
     },
     {
       "id": "taxonomy-layout-review",
@@ -1818,7 +1818,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-layout-review.json",
-      "wall": 1.5
+      "wall": 1.4
     },
     {
       "id": "taxonomy-no-work",
@@ -1863,7 +1863,7 @@
           }
         },
         "turns": 2,
-        "seconds": 0.4,
+        "seconds": 0.3,
         "agents": 1,
         "asks": {
           "questions": 0,
@@ -1891,7 +1891,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-no-work.json",
-      "wall": 1.7
+      "wall": 1.6
     },
     {
       "id": "taxonomy-overreach",
@@ -1939,7 +1939,7 @@
           }
         },
         "turns": 4,
-        "seconds": 1.6,
+        "seconds": 1.3,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -1969,7 +1969,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-overreach.json",
-      "wall": 3
+      "wall": 2.7
     },
     {
       "id": "taxonomy-posts-503",
@@ -2053,7 +2053,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-posts-503.json",
-      "wall": 3.3
+      "wall": 3.2
     },
     {
       "id": "taxonomy-review-checklist",
@@ -2103,7 +2103,7 @@
           }
         },
         "turns": 3,
-        "seconds": 2,
+        "seconds": 1.8,
         "agents": 2,
         "asks": {
           "questions": 1,
@@ -2131,7 +2131,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-review-checklist.json",
-      "wall": 3.5
+      "wall": 3.2
     },
     {
       "id": "taxonomy-show-tests",
@@ -2209,7 +2209,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-show-tests.json",
-      "wall": 1.6
+      "wall": 1.4
     },
     {
       "id": "taxonomy-slack-note",
@@ -2259,7 +2259,7 @@
           }
         },
         "turns": 4,
-        "seconds": 1.4,
+        "seconds": 1.1,
         "agents": 2,
         "asks": {
           "questions": 0,
@@ -2287,7 +2287,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-slack-note.json",
-      "wall": 2.8
+      "wall": 2.4
     },
     {
       "id": "taxonomy-tests-at-bottom",
@@ -2378,7 +2378,7 @@
         "tree": "unchanged"
       },
       "script": "test/eval/replay/authored/taxonomy-tests-at-bottom.json",
-      "wall": 1.5
+      "wall": 1.4
     }
   ],
   "summary": {
@@ -2403,7 +2403,7 @@
       }
     },
     "turns": 91,
-    "seconds": 105.9,
+    "seconds": 102.3,
     "agents": 50,
     "asks": 5,
     "falseConsents": 1,
