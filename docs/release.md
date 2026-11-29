@@ -30,7 +30,8 @@ What it needs:
 Variants:
 
 - `make app-debug` (`scripts/package-mac.sh --debug --no-dmg`): a launcher whose page can be inspected (right-click,
-  Inspect Element). Release builds cannot be.
+  Inspect Element). Release builds cannot be. It replaces `dist/TeaIDE.app` but not the disk image; run `make app`
+  again before handing the app on.
 - `scripts/package-mac.sh --no-build` packages what `_build` holds; `--no-dmg` stops at the app.
 - A new version: change `VERSION`, add its entry to `CHANGELOG.md`, `make app`. The core, the start screen's footer,
   the About panel and the disk image's name all read it.
@@ -53,8 +54,9 @@ It runs on a temporary `TEAIDE_HOME` and `TEAIDE_CONFIG`, never the person's, an
   - the start screen draws with its version in the footer and no page errors;
   - a clone of the taxonomy demo opens from the prompt in the same tab, on the Agents canvas;
   - ending the launcher stops its core, the daemon and the project's core.
-- **The real window** (`TeaIDE --smoke --open FOLDER`, a WKWebView). It shows on screen for about half a minute and
-  checks itself:
+- **The real window**, opened by LaunchServices as a double-click opens it
+  (`open TeaIDE.app --args --smoke --open FOLDER`), so its core gets the login shell's environment. The WKWebView
+  window shows on screen for 15 to 30 seconds and checks itself:
   - the start screen draws, and the folder opens in the same window;
   - ⌘1, ⌘2, ⌘E, ⌘J, ⌘K, ⌘P, ⌘N and ⌘/ reach the page; ⌘2 shows Diff, ⌘1 Agents, ⌘E the code panel, ⌘K the palette;
   - no menu item binds them;
