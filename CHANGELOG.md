@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.1.0 · 2026-11-29
+
+The first release: an IDE where agents write the code and people review it, as `TeaIDE.app` for macOS on Apple
+silicon (`docs/release.md`). It gathers what the sqlgg dogfood run (`docs/dogfood/2026-11-27-sqlgg.md`) asked for.
+
+- **The agent-first shell.** A project opens on the Agents canvas, the start prompt alone until the first goal. ⌘1
+  Agents, ⌘2 Diff, ⌘E the code panel beside them. With no project open, the start screen opens a folder, clones a
+  repository, connects to a host over ssh or reopens a recent project, all in the same window.
+- **Chats.** Goals and questions are conversations, listed in a rail with New chat on top, search, pinning and what
+  runs. Each holds your turns, the agents' work and the decisions it waits on (D23, D34).
+- **Workspace by words.** Asks about TeaIDE itself ("move the terminal right", "a layout for review") are workspace
+  chats. They arrange the IDE in one quick turn, with Undo and named layouts. Panels open and close by name with no
+  model at all (D24).
+- **Diff with your changes.** The Diff canvas lists what waits for your review: agents' diffs with Accept or Ask for
+  changes. Beside it are your own working-tree changes, to stage, discard and commit. Its badge counts exactly what it
+  lists (D35).
+- **Built-in panels.** Search, Source control, Problems, Run and debug, Terminals, Timeline and Integrations ship with
+  the Classic IDE and work in any repository, not only the demo projects (D17). Build output never counts as your
+  changes (D36). Search keeps every keystroke (D40).
+- **The widget maker with self-review.** "Make me a widget that…" builds it in your layer. It uses typed integration
+  answers and is checked before you see it (D29). The maker looks at its own work: shots, zoom, diffs, a critic apart
+  from the author, and accessibility and layout audits.
+- **Workspace trust.** A folder runs nothing it brings until its owner trusts it: integration programs, the model
+  command, toolchains, builds and language servers. One modal names what would run, with Not now and Trust and run.
+  The decision is kept per folder and commit, with a fingerprint of what would run.
+- **The watchdog.** An agent that goes silent shows as Not responding, with Retry and Stop, and the journal records it.
+  A broken run ends as a fault instead of hanging (D7).
+- **Accessibility.** Every editor, diff, terminal, tab, button and field has a name, and the workbench has landmarks.
+  Every removed focus ring has a `:focus-visible` one, and the command centre's text passes AA contrast.
+  `test/e2e/a11y.mjs` runs axe and IBM Equal Access over the main surfaces (D38).
+- **The evaluation set.** 29 real tasks on sqlgg, taxonomy and Dream measure agents by numbers: accepted results,
+  routing, tokens, minutes, questions asked and false consents. They replay at no cost, and variants compare in an
+  A/B table (`docs/eval.md`, Q2).
+- **The app.** `make app` builds `TeaIDE.app` and `TeaIDE-0.1.0.dmg`. The app is a small Swift launcher with a
+  WKWebView window around the bundled core. It finds your tools through your login shell and stops what it started
+  when you quit. The start screen shows the version and names the tools this Mac lacks (Q1).
+
+Known limits are in `docs/release.md`: no signing or notarisation yet, Apple silicon only, no auto-update.

@@ -1,4 +1,11 @@
 (library
  (name node)
  (public_name teaide.node)
- (libraries protocol integration yojson lwt lwt.unix unix re digestif.c base64))
+ (libraries protocol integration design yojson lwt lwt.unix unix re digestif.c base64))
+
+(rule
+ (target release.ml)
+ (action
+  (with-stdout-to
+   %{target}
+   (echo "let version = \"%{read-lines:../../VERSION}\"\n"))))

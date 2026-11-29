@@ -19,8 +19,12 @@ type error =
   | Part_missing of string  (** A part of the build was not found next to the running program. *)
   | Unreadable of { path : string; report : string }
 
+(** A folder a core reads as it runs, found beside its program: in a macOS app's [Contents/Resources], at an installed
+    tree's root, or in dune's [_build/default]. *)
+type part = Shell | Packs | Skills
+
 val local : executable:string -> (t, [> `Bundle of error ]) result
-val shell : executable:string -> string option
+val folder : executable:string -> part -> string option
 val build_of_manifest : string -> string
 val stage : t -> string
 val install_script : home:string -> build:string -> string

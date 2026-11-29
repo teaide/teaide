@@ -152,7 +152,7 @@ let host hub ~project ~room =
     [
       tool "here"
         "Where this core runs: the launcher, with no project open, or a project with its id on this machine's daemon, its folder, \
-         whether a daemon runs it, what its checkout is on and the model its agents use."
+         whether a daemon runs it, what its checkout is on, the model its agents use, TeaIDE's version and the tools this machine lacks."
         Reads [] [] (fun _ ->
           let checkout = Recent.read root in
           Lwt.return_ok
@@ -174,6 +174,24 @@ let host hub ~project ~room =
                 ("repository", Recent.branch_to_json checkout.branch);
                 ("model", Model_status.to_json (Model_status.read ~project:root));
                 ("environment", Model_status.environment ());
+                ("version", `String Release.version);
+                ( "missing",
+                  let on_path program =
+                    List.find_map
+                      (fun folder -> let path = Filename.concat folder program in if folder <> "" && Sys.file_exists path then Some path else None)
+                      (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH")))
+                  in
+                  `List
+                    (List.filter_map
+                       (fun (tool, needed_for, found) ->
+                         Option.fold ~none:(Some (`Assoc [ ("tool", `String tool); ("for", `String needed_for) ])) ~some:(fun _ -> None) found)
+                       [
+                         ("git", "projects and their history", on_path "git");
+                         ("claude", "Claude Code as the agents' model", on_path "claude");
+                         ("Chrome", "the widget maker's design review", Design.Browser.chrome ());
+                         ("node", "JavaScript and TypeScript projects", on_path "node");
+                         ("opam", "OCaml projects", on_path "opam");
+                       ]) );
               ]));
       tool "recent"
         "The projects this machine's daemon knows, most recently worked on first: folder, branch, when TeaIDE last wrote its log, \
