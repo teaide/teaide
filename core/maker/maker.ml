@@ -69,13 +69,19 @@ type progress =
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
   | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
+  | Criticising of { round : int; widget : Protocol.widget_id }
   | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
 
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
 
-type bench = { sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t; studio : Studio.t; caller : Studio.caller }
+type bench = {
+  sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;
+  studio : Studio.t;
+  caller : Studio.caller;
+  again : unit -> unit Lwt.t;
+}
 
 (** How one written file fared in the host. *)
 type outcome = Runs | Breaks of Protocol.widget_failure | Silent
@@ -87,7 +93,14 @@ type emptiness = Unasked | Asked_once
 type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
 
 let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) model wish =
+  let rec anew work =
+    Lwt.bind
+      (Lwt.pick [ Lwt.map (fun result -> `Done result) (work ()); Lwt.map (fun () -> `Again) (bench.again ()) ])
+      (function `Done result -> Lwt.return result | `Again -> anew work)
+  in
+  let critic_patience = 90. in
   let shots studio caller (Protocol.Widget_id name) ~label =
+    anew @@ fun () ->
     Option.fold
       ~none:(Lwt.return_error (`Browser (Design.Browser.Refused ("not a widget name: " ^ name))))
       ~some:(fun target ->
@@ -189,7 +202,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
     Lwt.map (fun outcome -> (seen, outcome)) (Lwt.pick [ watch seen; Lwt.map (fun () -> Silent) (Lwt_unix.sleep (Float.of_int patience)) ])
   in
   let turned number history =
-    Lwt.bind (Model.turn model ~cue:(Widget { wish }) ~system history) (function
+    Lwt.bind (anew (fun () -> Model.turn model ~cue:(Widget { wish }) ~system history)) (function
       | Error (`Model fault) -> Lwt.return_error fault
       | Ok (reply : Llm.reply) ->
           Lwt.map
@@ -205,7 +218,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
                  (fun (event : Protocol.event) -> match event.body with Widget_failed { widget = failed; failure } when failed = widget -> Some failure | _ -> None)
                  (Log.since log seen)))
          ~some:(fun (sighting : Widgets.Host.sighting) -> Trial.judged ~fed:sighting.fed ~silent:sighting.silent sighting.tree))
-      (bench.sight widget)
+      (anew (fun () -> bench.sight widget))
   in
   let reviewed (Protocol.Widget_id name as widget) ~trial ~source ~history =
     let fix_note findings shots =
@@ -228,9 +241,14 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
             let latest, _ = List.nth later (List.length later - 1) in
             Lwt.map
               (fun preference -> Some (earliest.round, latest.round, preference))
-              (Studio.preferred model
-                 ~subject:(Printf.sprintf "the widget %s, round %d against round %d" name earliest.round latest.round)
-                 ~first:earliest.shots ~second:latest.shots)
+              (anew (fun () ->
+                   Lwt.pick
+                     [
+                       Studio.preferred model
+                         ~subject:(Printf.sprintf "the widget %s, round %d against round %d" name earliest.round latest.round)
+                         ~first:earliest.shots ~second:latest.shots;
+                       Lwt.map (fun () -> Design.Rounds.Neither) (Lwt_unix.sleep critic_patience);
+                     ]))
         | [ _ ] | [] -> Lwt.return_none
       in
       let prefer (a : version) (b : version) =
@@ -276,12 +294,19 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
               (List.concat_map (fun (shot : Studio.shot) -> Option.value ~default:[] shot.findings) shots)
           in
           let* criticised =
-            match (shots, Design.Target.widget name) with
-            | (first_shot : Studio.shot) :: _, Some target ->
-                Studio.criticise bench.studio bench.caller model ~subject:(Printf.sprintf "the widget %s, round %d" name number) target first_shot.viewport
-                  ~shots:(List.map (fun (shot : Studio.shot) -> shot.id) shots)
-                  measured
-            | [], _ | _, None -> Lwt.return_error (`Critic "nothing to show")
+            match (List.find_opt weighty measured, shots, Design.Target.widget name) with
+            | None, _, _ -> Lwt.return_error (`Critic "nothing weighty to judge")
+            | Some _, (first_shot : Studio.shot) :: _, Some target ->
+                let* () = on (Criticising { round = number; widget }) in
+                anew (fun () ->
+                    Lwt.pick
+                      [
+                        Studio.criticise bench.studio bench.caller model ~subject:(Printf.sprintf "the widget %s, round %d" name number) target first_shot.viewport
+                          ~shots:(List.map (fun (shot : Studio.shot) -> shot.id) shots)
+                          measured;
+                        Lwt.map (fun () -> Error (`Critic "the critic did not answer in time")) (Lwt_unix.sleep critic_patience);
+                      ])
+            | Some _, [], _ | Some _, _, None -> Lwt.return_error (`Critic "nothing to show")
           in
           let findings = Result.fold ~ok:(fun (criticism : Studio.criticism) -> criticism.standing @ criticism.seen) ~error:(fun _ -> measured) criticised in
           let* () =
@@ -395,7 +420,7 @@ let ask log ~project ~skills ~bench ~reply wish =
                  | Asked { attempt } ->
                      attempts := attempt;
                      Lwt.return_unit
-                 | Answered _ | Wrote _ | Tried _ | Reviewed _ | Criticised _ | Fixing _ | Kept _ -> Lwt.return_unit)
+                 | Answered _ | Wrote _ | Tried _ | Reviewed _ | Criticising _ | Criticised _ | Fixing _ | Kept _ -> Lwt.return_unit)
                model wish)
             (function
               | Ok (Made { widget; _ }) -> info (Widget_ready { widget; attempt = !attempts })

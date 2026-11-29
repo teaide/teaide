@@ -808,10 +808,22 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   | exception Sys_error _ -> None))
             (Array.to_list names)
     in
-    let bench : Maker.bench = { sight = t.sight; studio = t.studio; caller = Agent { agent; tree = t.project; staged = [] } } in
-    let* made =
-      Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis ~bench ~tuning:settings.tuning
-        ~on:(function
+    let (Protocol.Agent_id agent_key) = agent in
+    let retried = Lwt_condition.create () in
+    let rec armed () =
+      let woken, wake = Lwt.wait () in
+      Hashtbl.replace t.retries agent_key wake;
+      Lwt.on_success woken (fun () ->
+          append t (Agent_retried { agent; replayed = 0 });
+          noticed t agent Heard;
+          armed ();
+          Lwt_condition.broadcast retried ())
+    in
+    armed ();
+    let bench : Maker.bench =
+      { sight = t.sight; studio = t.studio; caller = Agent { agent; tree = t.project; staged = [] }; again = (fun () -> Lwt_condition.wait retried) }
+    in
+    let progressed : Maker.progress -> unit Lwt.t = function
           | Asked { attempt = 1 } ->
               let+ () = step "Writing the widget" in
               noticed t agent (Began Awaiting_model)
@@ -837,18 +849,29 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    (match (tally.must_fix, tally.should_fix) with
                    | 0, 0 -> "no must-fix findings"
                    | must, should -> Printf.sprintf "%d must fix, %d should fix" must should))
+          | Criticising _ ->
+              noticed t agent (Began Awaiting_model);
+              Lwt.return_unit
           | Criticised { widget = Widget_id name; dismissed; seen; _ } ->
               step
                 (Printf.sprintf "A critic apart from the maker looked at %s: %s, %s" name
                    (match dismissed with 0 -> "every measured finding stands" | 1 -> "1 measured finding is no defect" | n -> Printf.sprintf "%d measured findings are no defect" n)
                    (match seen with 0 -> "nothing else seen" | 1 -> "1 more seen, to verify" | n -> Printf.sprintf "%d more seen, to verify" n))
           | Fixing { widget = Widget_id name; _ } -> step ("Fixing what the check found in " ^ name)
-          | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name))
+          | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name)
+    in
+    let making =
+      Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis ~bench ~tuning:settings.tuning
+        ~on:(fun progress -> match Lwt.state cancelled with Lwt.Sleep -> progressed progress | Return _ | Fail _ -> Lwt.return_unit)
         (stepped model settings.tuning.steps.maker) task.brief
     in
+    let* outcome = Lwt.pick [ Lwt.map (fun made -> `Made made) making; Lwt.map (fun cause -> `Stopped cause) (Lwt.no_cancel cancelled) ] in
     let* () =
-      match made with
-      | Error problem ->
+      match outcome with
+      | `Stopped cause ->
+          append t (Agent_stopped { agent; cause });
+          Lwt.pick [ Lwt.catch (fun () -> Lwt.map ignore making) (fun _ -> Lwt.return_unit); Lwt_unix.sleep 3. ]
+      | `Made (Error problem) ->
           append t
             (Agent_failed
                {
@@ -862,7 +885,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    | _ -> "The widget could not be made.");
                });
           Lwt.return_unit
-      | Ok (Needs integration) ->
+      | `Made (Ok (Needs integration)) ->
           append t
             (Agent_finished
                {
@@ -872,7 +895,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    ^ ". Add one from Integrations, then ask for the widget again; nothing was written to the project.";
                });
           Lwt.return_unit
-      | Ok (Made { widget = Widget_id name as made; checked; trial }) -> (
+      | `Made (Ok (Made { widget = Widget_id name as made; checked; trial })) -> (
           let report =
             String.concat " "
               ((match trial with Fine | Silent _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
@@ -904,6 +927,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   append t (Agent_stopped { agent; cause });
                   Lwt.return_unit))
     in
+    Hashtbl.remove t.retries agent_key;
     released agent;
     ended (ending ())
   in

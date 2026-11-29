@@ -29,7 +29,7 @@ type made = Made of { widget : Protocol.widget_id; trial : Trial.t; checked : ch
 
 (** How far making a widget got: the model asked for an attempt, its answer with the tokens it took, a module written
     for the core to build, a build that broke and goes back to the model, a trial on live data, what the critic
-    dismissed and saw in a round, a round of the self-review, the model fixing what it found, and the round kept when
+    dismissed and saw in a round (asked only when a must-fix or should-fix finding was measured), a round of the self-review, the model fixing what it found, and the round kept when
     it was not the last. *)
 type progress =
   | Asked of { attempt : int }
@@ -38,6 +38,7 @@ type progress =
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
   | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
+  | Criticising of { round : int; widget : Protocol.widget_id }
   | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
@@ -46,8 +47,14 @@ type progress =
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
 
 (** What the maker checks a built widget with: what it shows once its sources answered, and the design studio that shoots
-    it at a dock's and a tab's size, critiques the shots and asks a critic apart from the author, for this caller. *)
-type bench = { sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t; studio : Studio.t; caller : Studio.caller }
+    it at a dock's and a tab's size, critiques the shots and asks a critic apart from the author, for this caller, and
+    what resolves each time the person asks it to try what it waits on again. *)
+type bench = {
+  sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;
+  studio : Studio.t;
+  caller : Studio.caller;
+  again : unit -> unit Lwt.t;
+}
 
 val made :
   Log.t ->

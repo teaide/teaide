@@ -217,7 +217,7 @@ let () =
               | None -> (
                   match Maker.wish text with
                   | Some wish ->
-                      Lwt.async (fun () -> Maker.ask log ~project ~skills ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; studio; caller = Person } ~reply wish);
+                      Lwt.async (fun () -> Maker.ask log ~project ~skills ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; studio; caller = Person; again = (fun () -> fst (Lwt.wait ())) } ~reply wish);
                       Lwt.return_unit
                   | None ->
                       let started = Protocol.Goal_id (fresh "g") in
