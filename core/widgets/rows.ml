@@ -1,5 +1,5 @@
 (** How far an agent got, as the log tells it. *)
-type phase = Spawned | Working of { step : int; doing : string } | Finished | Broke | Halted
+type phase = Spawned | Working of { step : int; doing : string } | Finished | Broke of Fault.t | Halted
 
 (** Whether an agent is heard from, as the watchdog journaled it: heard, or not responding while it waited on something. *)
 type silence = Heard | Unheard of Protocol.agent_wait
@@ -214,7 +214,8 @@ let fold events =
     | Agent_finished { agent = Agent_id key as id; summary } ->
         let finished = agent id (fun a -> { a with phase = Finished }) in
         { finished with trails = traced key (fun t -> { t with summary }) finished.trails }
-    | Agent_failed { agent = id; _ } | Agent_faulted { agent = id; _ } -> agent id (fun a -> { a with phase = Broke })
+    | Agent_failed { agent = id; reason } -> agent id (fun a -> { a with phase = Broke (Fault.of_reason reason) })
+    | Agent_faulted { agent = id; fault } -> agent id (fun a -> { a with phase = Broke (Fault.of_fault fault) })
     | Agent_stopped { agent = Agent_id key as id; _ } ->
         let halted = agent id (fun a -> { a with phase = Halted }) in
         { halted with waiting = List.filter (fun (w : waiting) -> w.agent <> key) halted.waiting }
@@ -300,7 +301,7 @@ let sources events =
     | Spawned, Heard -> "queued"
     | Working _, Heard -> "running"
     | Finished, _ -> "done"
-    | Broke, _ -> "failed"
+    | Broke _, _ -> "failed"
     | Halted, _ -> "stopped"
   in
   let strings items = `List (List.map (fun item -> `String item) items) in
@@ -323,10 +324,11 @@ let sources events =
             ("turns", `Int a.turns);
             ("reading", strings a.reading);
             ("turn", `Int a.turn);
+            ("fault", match a.phase with Broke fault -> `Assoc [ ("said", `String fault.said); ("next", `String (Fault.next_name fault.next)) ] | Spawned | Working _ | Finished | Halted -> `Null);
             ( "quiet",
               `String
                 (match (a.phase, a.silence) with
-                | (Finished | Broke | Halted), _ | _, Heard -> ""
+                | (Finished | Broke _ | Halted), _ | _, Heard -> ""
                 | (Spawned | Working _), Unheard Awaiting_model -> "It asked the model and no reply came."
                 | (Spawned | Working _), Unheard (Awaiting_tool { tool }) -> "It called " ^ tool ^ " and no answer came."
                 | (Spawned | Working _), Unheard Own_work -> "No model call or tool of it is open, and it did nothing." ) );
@@ -383,7 +385,7 @@ let sources events =
                  ("target", `String target);
                  ("agents", `Int (count goal (fun _ -> true)));
                  ("done", `Int (count goal (fun a -> a.phase = Finished)));
-                 ("failed", `Int (count goal (fun a -> a.phase = Broke)));
+                 ("failed", `Int (count goal (fun a -> match a.phase with Broke _ -> true | Spawned | Working _ | Finished | Halted -> false)));
                  ( "tokens",
                    `Int
                      (List.fold_left (fun sum a -> if a.goal = goal then sum + a.tokens else sum) 0 folded.agents) );

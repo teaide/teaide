@@ -1526,7 +1526,20 @@ let send t ~by ~context ~to_ ~mixed text =
           | (Workspace _ | Project), _, Keep_here | Project, (Some Project | None), Offer_new | Unclear, _, _ -> follow ()))
 
 let hand_off t ~context agent ~model text =
-  Result.bind (goal_of (Log.since t.log 0) agent) (fun goal -> followed t ~context goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
+  let events = Log.since t.log 0 in
+  let setup =
+    List.fold_left
+      (fun last (event : Protocol.event) ->
+        match event.body with
+        | Agent_faulted { agent = faulted; fault = Model_unreachable { fault } as whole } when faulted = agent -> (
+            match (Widgets.Fault.of_fault whole).next with Set_up_model -> Some fault | Retry | Open_log -> None)
+        | Agent_faulted { agent = faulted; _ } | Agent_failed { agent = faulted; _ } | Agent_finished { agent = faulted; _ } when faulted = agent -> None
+        | _ -> last)
+      None events
+  in
+  match (setup, model) with
+  | Some fault, None -> Error (Protocol.Model_failed { fault })
+  | Some _, Some _ | None, _ -> Result.bind (goal_of events agent) (fun goal -> followed t ~context goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
 
 let rewind t goal =
   let (Protocol.Goal_id key) = goal in

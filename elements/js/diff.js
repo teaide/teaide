@@ -119,7 +119,9 @@ export const compare = (editor, host, against, layout) => {
     const shown = editor.diff;
     if (shown === null || shown.round !== round || shown.text === null) return;
     const whole = shown.text === "" || editor.view.state.doc.length === 0;
-    if (shown.layout === "split" && !whole) {
+    const room = editor.parent.getBoundingClientRect().width;
+    editor.narrow = room > 0 && room < 720;
+    if (shown.layout === "split" && !whole && !editor.narrow) {
       editor.view.dispatch({ effects: editor.differ.reconfigure(extras()) });
       if (editor.merge === null)
         rebuild(editor, (config) => {
@@ -151,8 +153,14 @@ export const compare = (editor, host, against, layout) => {
         ]),
       });
     }
-    emit("editor-compared", whole ? "unified" : shown.layout);
+    emit("editor-compared", whole ? "unified" : shown.layout === "split" && editor.narrow ? "narrow" : shown.layout);
   };
+  editor.refit = () => {
+    const room = editor.parent.getBoundingClientRect().width;
+    if (room > 0 && room < 720 !== editor.narrow) apply();
+  };
+  editor.fitting ??= new ResizeObserver(() => editor.refit?.());
+  editor.fitting.observe(editor.parent);
   const fetch = () => {
     const [tool, side] = base(against);
     return Promise.all([call("git", tool, { path: editor.path }), call("git", "git_hunks", { path: editor.path }).catch(() => ({ hunks: [] }))]).then(
@@ -175,6 +183,7 @@ export const compare = (editor, host, against, layout) => {
 export const uncompare = (editor) => {
   if (editor.diff === undefined || editor.diff === null) return;
   editor.diff = null;
+  editor.refit = null;
   if (editor.merge !== null) rebuild(editor, (config) => new EditorView({ parent: editor.parent, root: editor.parent.getRootNode(), state: EditorState.create(config) }));
   editor.view.dispatch({ effects: editor.differ.reconfigure([]) });
 };

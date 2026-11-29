@@ -112,6 +112,16 @@ const compose = async (text) => {
 const followedOf = (goal) => logged("goal.followed").filter((event) => event.payload.goal === goal);
 
 // 1. The maker makes Snake from the start prompt
+const narrow = async (pane, label) => {
+  for (const width of [320, 420, 540]) {
+    await page.evaluate((width) => { const canvas = document.querySelector('#canvas[data-view="agent"]'); if (canvas) canvas.style.inlineSize = `${width}px`; }, width);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const found = await page.evaluate(probe, { pane, inset: 0, top: 0 });
+    const faults = [...found.words, ...found.sideways];
+    check(`${label} at ${width} px: its text keeps 8 characters a line, no word breaks, no button runs past it`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
+  }
+  await page.evaluate(() => document.querySelector('#canvas[data-view="agent"]')?.style.removeProperty("inline-size"));
+};
 let child = core();
 let url = await address(child);
 page = await open(url);
@@ -120,6 +130,7 @@ await page.locator("#canvas .sp-field").click();
 await page.keyboard.type("Make a snake widget");
 await page.keyboard.press("Enter");
 check("the maker asks to keep Snake", await settled(() => !!document.querySelector('#canvas .wb-ruling[data-ruling="Keep"]'), null, 60000), await conversation());
+await narrow('#canvas .w-callout:has(.wb-ruling[data-ruling="Keep"])', "the decision to keep Snake");
 await page.locator('#canvas .wb-ruling[data-ruling="Keep"]').click();
 const snake = await until(() => logged("goal.created")[0]?.payload.goal);
 check("Snake is kept in the person's own TeaIDE", await until(() => logged("goal.ended").some((event) => event.payload.goal === snake)) && existsSync(snakeFile));
@@ -194,6 +205,7 @@ const consent = await until(() => logged("decision.asked").find((event) => /with
 check("letting tests run without asking asks one plain question first", /Let g\d+ run `pytest`.*and the tests integration without asking you each time\?/.test(consent?.payload.question ?? ""), consent?.payload.question);
 check("and changes nothing before the yes", !logged("session.set").some((event) => event.payload.setting.tag === "autonomy"));
 await settled(() => !!document.querySelector('#canvas .wb-ruling[data-ruling="Allow"]'), null, 10000);
+await narrow('#canvas .w-callout:has(.wb-ruling[data-ruling="Allow"])', "the consent to run tests");
 await page.locator('#canvas .wb-ruling[data-ruling="Allow"]').first().click();
 check("after the yes, tests run without asking", !!(await until(() => logged("session.set").find((event) => event.payload.setting.tag === "autonomy" && event.payload.setting.commands.includes("dune test") && event.payload.setting.tools.includes("tests.*")), 10000)));
 await page.locator('#canvas .wb-ruling[data-ruling="Session settings"]').first().click();
@@ -225,6 +237,7 @@ check("a click on a chat continues it", await settled(() => /Make a snake widget
 // Words that ask for something else in a chat offer a new chat first
 await compose("fix the bug in lib/greet.ml");
 check("words for another kind of work offer a new chat, and start nothing yet", await settled(() => /Start a new chat for it\?/.test(document.querySelector("#canvas .wb-composer-offer")?.innerText ?? ""), null, 10000) && !logged("goal.created").some((event) => event.payload.text === "fix the bug in lib/greet.ml"));
+await narrow("#canvas .wb-composer-offer", "the offer of a new chat");
 await page.locator("#offer-new").click();
 check("Start a new chat starts it as a chat of its own", !!(await until(() => logged("goal.created").find((event) => event.payload.text === "fix the bug in lib/greet.ml"), 10000)) && followedOf(snake).length === 1);
 await settled(() => /fix the bug in lib\/greet\.ml/.test(document.querySelector("#canvas .w-rail .w-chat")?.innerText ?? ""), null, 10000);

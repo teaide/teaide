@@ -215,6 +215,32 @@ view model =
                     else
                         ""
 
+                failure agent =
+                    Maybe.map
+                        (\fault ->
+                            Widget.callout Widget.Error
+                                (agent.title ++ " failed")
+                                [ Widget.text fault.said
+                                , Widget.line
+                                    (case fault.next of
+                                        Bus.Retry ->
+                                            [ Widget.ruling (Widget.Retry agent.id), Widget.act (Show "timeline") "Open the log" ]
+
+                                        Bus.SetUpModel ->
+                                            [ Widget.act (Palette "Set up a model") "Set up a model", Widget.act (Show "timeline") "Open the log" ]
+
+                                        Bus.OpenLog ->
+                                            [ Widget.act (Show "timeline") "Open the log", Widget.ruling (Widget.Retry agent.id) ]
+                                    )
+                                ]
+                        )
+                        (if agent.state == Bus.Failed then
+                            agent.fault
+
+                         else
+                            Nothing
+                        )
+
                 unheard agent =
                     Maybe.map
                         (\reason ->
@@ -263,7 +289,7 @@ view model =
                             "Needs you"
 
                         ( Bus.Failed, _ ) ->
-                            "Failed"
+                            Maybe.withDefault "Failed" (Maybe.map (\fault -> "Failed: " ++ fault.said) agent.fault)
 
                         ( Bus.Stopped, _ ) ->
                             "Stopped"
@@ -357,7 +383,16 @@ view model =
                                 else
                                     []
                                )
-                            ++ [ Widget.line [ Widget.ruling (Widget.StopAgent agent.id), Widget.ruling (Widget.HandOff agent.id), Widget.ruling (Widget.Unarrange goal.id) ] ]
+                            ++ Maybe.withDefault [] (Maybe.map List.singleton (failure agent))
+                            ++ [ Widget.line
+                                    (case Maybe.map .next agent.fault of
+                                        Just Bus.SetUpModel ->
+                                            [ Widget.ruling (Widget.StopAgent agent.id), Widget.muted "A hand-off would fail the same way until a model is set up.", Widget.ruling (Widget.Unarrange goal.id) ]
+
+                                        _ ->
+                                            [ Widget.ruling (Widget.StopAgent agent.id), Widget.ruling (Widget.HandOff agent.id), Widget.ruling (Widget.Unarrange goal.id) ]
+                                    )
+                               ]
                         )
 
                 turns =

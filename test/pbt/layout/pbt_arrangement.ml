@@ -401,18 +401,20 @@ let () =
         ~count:(Pbt.count 500)
         Gen.(
           let entries = Layout.Summoning.catalogue ~widgets:[ "SentryIssues"; "Snake" ] in
-          quad (oneof_list entries) (oneof_list [ `Show; `Hide; `Move ]) (int_range 0 10) (pair (list_size (int_range 0 2) (oneof_list [ "the"; "please"; "panel" ])) (oneof_list [ "left"; "right"; "bottom"; "справа" ])))
+          quad (oneof_list entries) (oneof_list [ `Show; `Show_at; `Hide; `Move ]) (int_range 0 10) (pair (list_size (int_range 0 2) (oneof_list [ "the"; "please"; "panel" ])) (oneof_list [ ("left", [ "on"; "the"; "left" ]); ("right", [ "on"; "the"; "right" ]); ("bottom", [ "at"; "the"; "bottom" ]); ("bottom", [ "below" ]); ("right", [ "beside" ]); ("right", [ "справа" ]) ])))
         (fun ((entry : Layout.Summoning.entry), verb, at, (fillers, side)) ->
           let name = List.nth entry.names (at mod List.length entry.names) in
           let said =
             match verb with
             | `Show -> String.concat " " ([ "show" ] @ fillers @ [ name ])
+            | `Show_at -> String.concat " " ([ "show" ] @ fillers @ [ name ] @ snd side)
             | `Hide -> String.concat " " ([ "hide" ] @ fillers @ [ name ])
-            | `Move -> String.concat " " ([ "put" ] @ fillers @ [ name; "on"; "the"; side ])
+            | `Move -> String.concat " " ([ "put" ] @ fillers @ [ name ] @ snd side)
           in
-          let wanted : Protocol.dock_side = match side with "left" -> Code_dock | "right" | "справа" -> Right_dock | _ -> Bottom_dock in
+          let wanted : Protocol.dock_side = match fst side with "left" -> Code_dock | "right" -> Right_dock | _ -> Bottom_dock in
           match (verb, Layout.Summoning.read (Layout.Summoning.catalogue ~widgets:[ "SentryIssues"; "Snake" ]) ~last:None said) with
           | `Show, Some { ops = [ Place_view { view; dock; _ } ]; _ } -> view = entry.view && dock = entry.dock
+          | `Show_at, Some { ops = [ Place_view { view; dock; _ } ]; _ } -> view = entry.view && dock = wanted
           | `Hide, Some { ops = [ Hide_dock { dock; _ } ]; _ } -> dock = entry.dock
           | `Move, Some { ops = [ Place_view { view; dock; _ } ]; _ } -> view = entry.view && dock = wanted
           | _, found -> Test.fail_reportf "%s read as %s" said (match found with None -> "nothing" | Some { said; _ } -> said));
@@ -427,6 +429,9 @@ let () =
           && Layout.Summoning.read entries ~last:None "hide it" = None
           && (match Layout.Summoning.read (Layout.Summoning.catalogue ~widgets:[ "SentryIssues" ]) ~last:None "activate the Sentry panel" with
              | Some { ops = [ Place_view { view = "widget:SentryIssues"; _ } ]; _ } -> true
+             | _ -> false)
+          && (match Layout.Summoning.read entries ~last:None "Show the test runs at the bottom" with
+             | Some { ops = [ Place_view { view = "test-runs"; dock = Bottom_dock; _ } ]; _ } -> true
              | _ -> false)
           && Layout.Summoning.read entries ~last:None "show test" = None
           && Layout.Summoning.read entries ~last:(Some view) work = None);

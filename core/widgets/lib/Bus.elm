@@ -6,6 +6,8 @@ module Bus exposing
     , Built(..)
     , Shape(..)
     , Decision
+    , Fault
+    , Next(..)
     , Goal
     , Hosted
     , Pull
@@ -55,7 +57,21 @@ type State
 {-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it or that it goes on from ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last, `turn` the turn of its goal's session it works in (0 for the goal itself, then each follow-up).
 -}
 type alias Agent =
-    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, since : Float, turns : Int, reading : List String, turn : Int }
+    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, since : Float, turns : Int, reading : List String, turn : Int, fault : Maybe Fault }
+
+
+{-| What failed an agent, in plain words, and the step that can mend it.
+-}
+type alias Fault =
+    { said : String, next : Next }
+
+
+{-| The step to take after a failure: run it again, set up a model, or read the log.
+-}
+type Next
+    = Retry
+    | SetUpModel
+    | OpenLog
 
 
 {-| One turn of a goal's session: 0 is the goal's own words, then each follow-up; `voice` is "person" for the person's words, "handoff" for a hand-off they asked for; `at` when (seconds of the core's clock).
@@ -181,7 +197,7 @@ agents : Source (List Agent)
 agents =
     Source "agents"
         (Decode.list
-            (Decode.map8 (\id ( title, task ) goal parent state step doing ( tokens, since, ( turns, reading, turn ) ) -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens, since = since, turns = turns, reading = reading, turn = turn })
+            (Decode.map8 (\id ( title, task ) goal parent state step doing ( tokens, since, ( turns, reading, ( turn, fault ) ) ) -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens, since = since, turns = turns, reading = reading, turn = turn, fault = fault })
                 (Decode.field "id" Decode.string)
                 (Decode.field "task" Decode.string
                     |> Decode.andThen (\task -> Decode.map (\title -> ( title, task )) (Decode.oneOf [ Decode.field "title" Decode.string, Decode.succeed task ]))
@@ -208,7 +224,34 @@ agents =
                     (Decode.map3 (\turns reading turn -> ( turns, reading, turn ))
                         (Decode.oneOf [ Decode.field "turns" Decode.int, Decode.succeed 0 ])
                         (Decode.oneOf [ Decode.field "reading" (Decode.list Decode.string), Decode.succeed [] ])
-                        (Decode.oneOf [ Decode.field "turn" Decode.int, Decode.succeed 0 ])
+                        (Decode.map2 Tuple.pair
+                            (Decode.oneOf [ Decode.field "turn" Decode.int, Decode.succeed 0 ])
+                            (Decode.oneOf
+                                [ Decode.field "fault"
+                                    (Decode.map2 (\said next -> Just { said = said, next = next })
+                                        (Decode.field "said" Decode.string)
+                                        (Decode.field "next" Decode.string
+                                            |> Decode.andThen
+                                                (\next ->
+                                                    case next of
+                                                        "retry" ->
+                                                            Decode.succeed Retry
+
+                                                        "set-up-model" ->
+                                                            Decode.succeed SetUpModel
+
+                                                        "open-log" ->
+                                                            Decode.succeed OpenLog
+
+                                                        _ ->
+                                                            Decode.fail next
+                                                )
+                                        )
+                                    )
+                                , Decode.succeed Nothing
+                                ]
+                            )
+                        )
                     )
                 )
             )

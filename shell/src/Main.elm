@@ -1213,7 +1213,25 @@ update msg model =
                     acted (Widget.OpenRef (Widget.LineRef path line)) model
 
                 SpanPlace path Nothing ->
-                    acted (Widget.OpenRef (Widget.FileRef path)) model
+                    Maybe.withDefault (acted (Widget.OpenRef (Widget.FileRef path)) model)
+                        (Maybe.map
+                            (\file ->
+                                let
+                                    ( code, commands ) =
+                                        Code.openChanges file.path Code.Head model.code
+                                in
+                                revealCode ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
+                            )
+                            (Changes.changedFile
+                                (if String.startsWith "./" path then
+                                    String.dropLeft 2 path
+
+                                 else
+                                    path
+                                )
+                                model.changes
+                            )
+                        )
 
                 SpanName name ->
                     summoned ("@" ++ name) model
@@ -5708,8 +5726,7 @@ sources model =
         shown =
             case diffShown model of
                 Just _ ->
-                    Changes.source
-                        :: "branches"
+                    "branches"
                         :: (case Diffing.picked (Arrange.picked "" "review" model.arranged) (Diffing.items model.board model.incoming (Arrange.marked "" "bring/left" model.arranged)) of
                                 Just (Diffing.BringIn bring) ->
                                     [ Incoming.previewSource bring.branch ]
@@ -5724,7 +5741,7 @@ sources model =
         diffing =
             case model.workspace of
                 Packed _ ->
-                    incoming ++ shown
+                    Changes.source :: incoming ++ shown
 
                 Builtin ->
                     []
