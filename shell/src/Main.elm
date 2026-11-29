@@ -5150,7 +5150,7 @@ ruling pending decision =
                     , class "wb-ruling"
                     , attribute "data-ruling" "Session settings"
                     , attribute "aria-label" "Session settings"
-                    , attribute "aria-expanded"
+                    , attribute "data-aria-expanded"
                         (case open of
                             Just _ ->
                                 "true"
@@ -5192,7 +5192,7 @@ ruling pending decision =
                 , class "wb-ruling wb-new-chat"
                 , attribute "data-ruling" "New chat"
                 , attribute "title" "New chat (⌘N)"
-                , attribute "aria-pressed"
+                , attribute "data-aria-pressed"
                     (case pending.next of
                         FreshGoal ->
                             "true"
@@ -8383,7 +8383,7 @@ workbench model =
                                                 []
 
                                             else
-                                                Html.node "cds-side-nav-divider" [] [] :: List.map (\page -> navLink page.title (OnScreen page.id)) pages
+                                                Html.node "cds-side-nav-divider" [ attribute "role" "presentation" ] [] :: List.map (\page -> navLink page.title (OnScreen page.id)) pages
                                            )
                                     )
                                 ]

@@ -41,8 +41,8 @@ import { sticky } from "./sticky.js";
 
 const look = EditorView.theme(
   {
-    "&": { height: "100%", backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "13px" },
-    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", caretColor: "var(--cds-focus)" },
+    "&": { height: "100%", backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "14px" },
+    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", lineHeight: "20px", caretColor: "var(--cds-focus)" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--cds-focus)" },
     "&.cm-focused": { outline: "none" },
     ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-secondary)", border: "none" },
@@ -157,13 +157,21 @@ const finder = (view) => {
   };
 };
 
+export const named = (label) => EditorView.contentAttributes.of({ "aria-label": label });
+
+export const title = (host, label) => {
+  if (!host.hasAttribute("role")) host.setAttribute("role", "group");
+  if (host.getAttribute("aria-label") !== label) host.setAttribute("aria-label", label);
+};
+
 export const create = (parent, onSave, onChange, onDirty, onCursor) => {
   const editable = new Compartment();
   const language = new Compartment();
   const undo = new Compartment();
   const assistant = new Compartment();
   const differ = new Compartment();
-  const editor = { view: null, merge: null, parent, editable, language, undo, assistant, differ, path: "", lineBreak: "\n", baseline: null, pending: null, dirty: "clean", commands: {} };
+  const label = new Compartment();
+  const editor = { view: null, merge: null, parent, editable, language, undo, assistant, differ, label, path: "", lineBreak: "\n", baseline: null, pending: null, dirty: "clean", commands: {} };
   editor.settle = (doc) => {
     const dirty = editor.baseline !== null && !doc.eq(editor.baseline) ? "dirty" : "clean";
     if (dirty === editor.dirty) return;
@@ -199,6 +207,7 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
     kept(editable, state, [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
     kept(assistant, state, []),
     kept(differ, state, []),
+    kept(label, state, named("Editor")),
     EditorView.domEventObservers({
       keydown: (event) => {
         clearTimeout(askTimer);
@@ -288,9 +297,10 @@ export const textOf = (doc, lineBreak) => doc.sliceString(0, doc.length, lineBre
 export const open = (editor, path, text, language) => {
   editor.path = path;
   editor.lineBreak = lineBreakOf(text);
+  title(editor.parent, path === "" ? "Editor" : `Editor: ${path}`);
   editor.view.dispatch({
     changes: { from: 0, to: editor.view.state.doc.length, insert: text },
-    effects: [editor.language.reconfigure(languageOf(path, language)), stored.of(null)],
+    effects: [editor.language.reconfigure(languageOf(path, language)), editor.label.reconfigure(named(path === "" ? "Editor" : path)), stored.of(null)],
   });
   editor.baseline = editor.view.state.doc;
   editor.pending = null;

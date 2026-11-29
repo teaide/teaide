@@ -263,25 +263,12 @@ view config drawn =
                 , attribute "data-size" (sizeName placed.size)
                 , attribute "data-place" (String.join "," (List.map String.fromInt [ placed.x, placed.y, placed.width, placed.height ]))
                 , attribute "title" face.title
-                , attribute "role" "button"
-                , attribute "tabindex" "0"
-                , attribute "aria-label" face.title
                 , Html.Events.onClick (event (Opened placed.key))
-                , Html.Events.on "keydown"
-                    (Decode.field "key" Decode.string
-                        |> Decode.andThen
-                            (\key ->
-                                if key == "Enter" || key == " " then
-                                    Decode.succeed (event (Opened placed.key))
-
-                                else
-                                    Decode.fail key
-                            )
-                    )
                 , Html.Events.preventDefaultOn "contextmenu" (Decode.map2 (\x y -> ( event (Menued (TileMenu placed.key x y)), True )) (Decode.field "clientX" Decode.int) (Decode.field "clientY" Decode.int))
                 ]
-                (face.inner
-                    :: Html.span [ class "st-name cds--type-label-01" ] [ Html.text face.title ]
+                (Html.button [ class "st-open", attribute "type" "button", attribute "aria-labelledby" ("st-name-" ++ placed.key), attribute "data-tile-open" placed.key ] []
+                    :: face.inner
+                    :: Html.span [ class "st-name cds--type-label-01", id ("st-name-" ++ placed.key) ] [ Html.text face.title ]
                     :: Html.button
                         [ class "st-more"
                         , attribute "type" "button"
@@ -686,6 +673,8 @@ view config drawn =
                 Narrow ->
                     "st-body st-narrow"
             )
+        , attribute "role" "main"
+        , attribute "aria-label" (Maybe.withDefault "Start" (Maybe.map .title drawn.app))
         , property "chords" drawn.chords
         , Html.Events.on "start-key"
             (Decode.at [ "detail", "run" ] Decode.string

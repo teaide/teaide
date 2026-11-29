@@ -1,0 +1,3 @@
+(test
+ (name pbt_pin)
+ (libraries pbt dartea_pin qcheck-core))

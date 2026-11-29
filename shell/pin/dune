@@ -1,0 +1,8 @@
+(library
+ (name dartea_pin)
+ (modules dartea_pin))
+
+(executable
+ (name check)
+ (modules check)
+ (libraries dartea_pin unix))

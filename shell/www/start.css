@@ -92,7 +92,9 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 .st-moving .st-tile { transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color 70ms var(--st-ease); }
 .st-tile:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
 .st-tile:active { scale: 0.98; }
-.st-tile:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.st-tile:has(> .st-open:focus-visible) { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+/* The tile's own button, under everything it shows, takes the focus and the keys (Enter and Space open the tile) */
+.st-open { all: unset; position: absolute; inset: 0; cursor: pointer; }
 .st-tone-blue { --st-tint: var(--cds-tag-background-blue); }
 .st-tone-purple { --st-tint: var(--cds-tag-background-purple); }
 .st-tone-magenta { --st-tint: var(--cds-tag-background-magenta); }

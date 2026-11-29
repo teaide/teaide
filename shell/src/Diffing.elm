@@ -286,7 +286,7 @@ view handlers section waiting chosen changes =
                                 []
 
                             _ ->
-                                [ Html.div [ class "wb-awaiting", attribute "role" "list", attribute "aria-label" "Waiting for your review" ] (List.map row waiting) ]
+                                [ Html.div [ class "wb-awaiting", attribute "role" "list", attribute "aria-label" "Waiting for your review" ] (List.map (\item -> Html.div [ class "wb-awaiting-item", attribute "role" "listitem" ] [ row item ]) waiting) ]
                         )
                             ++ [ page ]
 

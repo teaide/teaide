@@ -82,3 +82,57 @@ import "../../_build/default/elements/out/elements/collab_comments.mjs";
 customElements
   .get("cds-tree-node")
   .elementStyles.push(css`.cds--tree-node__label { padding-inline-end: var(--cds-spacing-05, 1rem) !important; inline-size: auto !important; }`);
+
+// The patches below hook Lit's update and updated, which run on every render: a custom element's connectedCallback is
+// read once, when the element is defined, so a patch of it would never run.
+
+// A content switcher is the tablist its items' tabs belong to (Carbon gives the items' buttons role=tab, the host none)
+const switcher = customElements.get("cds-content-switcher").prototype;
+const switcherUpdate = switcher.update;
+switcher.update = function (changed) {
+  if (!this.hasAttribute("role")) this.setAttribute("role", "tablist");
+  switcherUpdate.call(this, changed);
+};
+
+// A button's toggle state belongs on the button inside its shadow root, where a screen reader meets it: the host's
+// data-aria-pressed and data-aria-expanded become that button's aria-pressed and aria-expanded (on the host, which has
+// no role, an aria-* state is invalid)
+const forwarded = [
+  ["data-aria-pressed", "aria-pressed"],
+  ["data-aria-expanded", "aria-expanded"],
+];
+const forward = (host) => {
+  const inner = host.shadowRoot?.querySelector("button, a");
+  if (!inner) return;
+  for (const [from, to] of forwarded) {
+    const value = host.getAttribute(from);
+    if (value !== null && inner.getAttribute(to) !== value) inner.setAttribute(to, value);
+  }
+};
+const button = customElements.get("cds-button").prototype;
+const buttonUpdate = button.update;
+button.update = function (changed) {
+  buttonUpdate.call(this, changed);
+  if (this.toggleWatcher === undefined) {
+    this.toggleWatcher = new MutationObserver(() => forward(this));
+    this.toggleWatcher.observe(this, { attributes: true, attributeFilter: forwarded.map(([from]) => from) });
+  }
+  forward(this);
+};
+
+// An actionable notification's close button takes its name from close-button-label (Carbon names it by the host's
+// aria-label, which would give the whole alert dialog that name too)
+const notification = customElements.get("cds-actionable-notification").prototype;
+const notificationUpdated = notification.updated;
+notification.updated = function (changed) {
+  notificationUpdated.call(this, changed);
+  const label = this.getAttribute("close-button-label") ?? "Close";
+  const close = this.shadowRoot?.querySelector("[class$='notification__close-button']");
+  if (close && close.getAttribute("aria-label") !== label) {
+    close.setAttribute("aria-label", label);
+    close.setAttribute("title", label);
+  }
+};
+
+// The shell's program may draw before this module runs: the elements it already made render once more, patched
+for (const element of document.querySelectorAll("cds-content-switcher, cds-button, cds-icon-button, cds-header-global-action, cds-actionable-notification")) element.requestUpdate?.();

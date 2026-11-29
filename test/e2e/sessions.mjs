@@ -157,7 +157,7 @@ check("and the composer is still empty", (await page.evaluate(() => document.que
 // 4. New goal (⌘N) starts another goal, a project goal on a branch
 await page.locator("#canvas .wb-composer-field").click();
 await page.keyboard.press(`${mod}+n`);
-check("⌘N opens a new chat", await settled(() => document.querySelector('#canvas .wb-ruling[data-ruling="New chat"]')?.getAttribute("aria-pressed") === "true" && /new chat/i.test(document.querySelector("#canvas .wb-composer-field")?.getAttribute("placeholder") ?? ""), null, 5000));
+check("⌘N opens a new chat", await settled(() => document.querySelector('#canvas .wb-ruling[data-ruling="New chat"]')?.shadowRoot?.querySelector("button")?.getAttribute("aria-pressed") === "true" && /new chat/i.test(document.querySelector("#canvas .wb-composer-field")?.getAttribute("placeholder") ?? ""), null, 5000));
 await page.keyboard.type("Add a greeting helper to lib/greet.ml");
 await page.keyboard.press("Enter");
 const greeting = await until(() => logged("goal.created")[1]?.payload.goal);

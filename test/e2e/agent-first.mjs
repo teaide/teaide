@@ -407,7 +407,7 @@ const closing = await sent(() => page.keyboard.press(`${mod}+e`));
 check("⌘E again takes it away", await settled(page, () => document.querySelector(".wb")?.dataset.code === "hidden"));
 check("it leaves at frame rate, the core hearing of it a few times, never once a frame", closing.longest < 34 && closing.messages <= 8 && closing.messages * 3 < closing.frames, JSON.stringify(closing));
 await page.locator('[data-summon="code"]').click();
-check("the header's Code brings it back, pressed while it shows", await settled(page, () => document.querySelector(".wb")?.dataset.code === "shown" && document.querySelector('[data-summon="code"]')?.getAttribute("aria-pressed") === "true"));
+check("the header's Code brings it back, pressed while it shows", await settled(page, () => document.querySelector(".wb")?.dataset.code === "shown" && document.querySelector('[data-summon="code"]')?.shadowRoot?.querySelector("button")?.getAttribute("aria-pressed") === "true"));
 await page.locator('[data-summon="code"]').click();
 await settled(page, () => document.querySelector(".wb")?.dataset.code === "hidden");
 await page.keyboard.press(`${mod}+b`);

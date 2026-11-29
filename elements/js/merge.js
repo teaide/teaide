@@ -2,14 +2,14 @@ import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { EditorState, Compartment } from "@codemirror/state";
 import { syntaxHighlighting } from "@codemirror/language";
-import { languageOf } from "./editor.js";
+import { languageOf, named, title } from "./editor.js";
 import { carbon } from "./syntax.js";
 import { navigation } from "./navigate.js";
 
 const look = EditorView.theme(
   {
-    "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "13px" },
-    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace" },
+    "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "14px" },
+    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", lineHeight: "20px" },
     ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-secondary)", border: "none" },
     "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: "color-mix(in srgb, var(--cds-support-error) 22%, transparent)" },
     "&.cm-merge-b .cm-changedLine": { backgroundColor: "color-mix(in srgb, var(--cds-support-success) 22%, transparent)" },
@@ -39,9 +39,9 @@ const review = EditorView.theme(
   { dark: true },
 );
 
-const side = (language, navigating) => ({
+const side = (language, navigating, label) => ({
   doc: "",
-  extensions: [lineNumbers(), look, syntaxHighlighting(carbon), language.of([]), navigating.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+  extensions: [lineNumbers(), look, syntaxHighlighting(carbon), language.of([]), navigating.of([]), label.of(named("Diff")), EditorState.readOnly.of(true), EditorView.editable.of(false)],
 });
 
 export const create = (parent, layout) => {
@@ -49,21 +49,25 @@ export const create = (parent, layout) => {
     const language = new Compartment();
     const original = new Compartment();
     const navigating = new Compartment();
+    const label = new Compartment();
+    title(parent, "Diff");
     const view = new EditorView({
       parent,
       root: parent.getRootNode(),
       state: EditorState.create({
         doc: "",
-        extensions: [lineNumbers(), review, syntaxHighlighting(carbon), language.of([]), original.of([]), navigating.of([]), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+        extensions: [lineNumbers(), review, syntaxHighlighting(carbon), language.of([]), original.of([]), navigating.of([]), label.of(named("Diff")), EditorState.readOnly.of(true), EditorView.editable.of(false)],
       }),
     });
-    return { kind: "unified", host: parent, view, language, original, navigating, path: null };
+    return { kind: "unified", host: parent, view, language, original, navigating, label, path: null };
   }
   const before = new Compartment();
   const after = new Compartment();
   const navigating = new Compartment();
-  const merge = new MergeView({ a: side(before, new Compartment()), b: side(after, navigating), parent, root: parent.getRootNode(), collapseUnchanged: { margin: 2, minSize: 4 } });
-  return { kind: "split", host: parent, merge, before, after, navigating, path: null };
+  const labels = { before: new Compartment(), after: new Compartment() };
+  title(parent, "Diff");
+  const merge = new MergeView({ a: side(before, new Compartment(), labels.before), b: side(after, navigating, labels.after), parent, root: parent.getRootNode(), collapseUnchanged: { margin: 2, minSize: 4 } });
+  return { kind: "split", host: parent, merge, before, after, navigating, labels, path: null };
 };
 
 const navigable = (view, editor, path) => {
@@ -79,11 +83,14 @@ const replaceDoc = (editor, text) => {
 
 export const show = (view, path, language, before, after) => {
   const highlight = languageOf(path, language);
+  const shown = path === "" ? "the file" : path;
+  title(view.host, `Diff: ${shown}`);
   if (view.kind === "unified") {
     replaceDoc(view.view, after);
     view.view.dispatch({
       effects: [
         view.language.reconfigure(highlight),
+        view.label.reconfigure(named(`Changes to ${shown}`)),
         view.original.reconfigure(
           unifiedMergeView({ original: before, gutter: true, highlightChanges: before !== "", syntaxHighlightDeletions: true, mergeControls: false, collapseUnchanged: { margin: 3, minSize: 6 } }),
         ),
@@ -92,8 +99,8 @@ export const show = (view, path, language, before, after) => {
     });
     return;
   }
-  view.merge.a.dispatch({ effects: view.before.reconfigure(highlight) });
-  view.merge.b.dispatch({ effects: [view.after.reconfigure(highlight), ...navigable(view, view.merge.b, path)] });
+  view.merge.a.dispatch({ effects: [view.before.reconfigure(highlight), view.labels.before.reconfigure(named(`${shown} before the change`))] });
+  view.merge.b.dispatch({ effects: [view.after.reconfigure(highlight), view.labels.after.reconfigure(named(`${shown} after the change`)), ...navigable(view, view.merge.b, path)] });
   replaceDoc(view.merge.a, before);
   replaceDoc(view.merge.b, after);
 };

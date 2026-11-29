@@ -622,7 +622,7 @@ inner icon badge frames =
         [ Widget.icon icon [ class "st-icon" ]
         , Html.div [ class ("st-face st-flips-" ++ String.fromInt (min 4 count)) ]
             (List.indexedMap (\index frame -> Html.div [ class "st-frame", attribute "style" ("--i:" ++ String.fromInt index) ] frame) (List.take 4 frames))
-        , Maybe.withDefault (Html.text "") (Maybe.map (\number -> Html.span [ class "st-badge cds--type-label-01", attribute "aria-label" (String.fromInt number ++ " new") ] [ Html.text (String.fromInt number) ]) badge)
+        , Maybe.withDefault (Html.text "") (Maybe.map (\number -> Html.span [ class "st-badge cds--type-label-01", attribute "role" "img", attribute "aria-label" (String.fromInt number ++ " new") ] [ Html.text (String.fromInt number) ]) badge)
         ]
 
 

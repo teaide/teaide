@@ -121,6 +121,8 @@ const files = (term, host) => ({
 });
 
 export const create = (host, pressed, picked) => {
+  if (!host.hasAttribute("role")) host.setAttribute("role", "group");
+  if (!host.hasAttribute("aria-label")) host.setAttribute("aria-label", "Terminal");
   const tabs = document.createElement("cds-tabs");
   tabs.setAttribute("type", "contained");
   tabs.className = "w-terminal-tabs";
@@ -285,6 +287,7 @@ export const layout = (view, tabs, active, focused) => {
   view.tabs.querySelectorAll("cds-tab").forEach((item, index) => item.toggleAttribute("selected", index === active));
   view.tabs.setAttribute("value", String(active));
   if (view.tabs.value !== String(active)) view.tabs.value = String(active);
+  tabs.forEach((tab) => tab.panes.forEach((pane, at) => pane.term.textarea?.setAttribute("aria-label", `Terminal ${tab.label}${tab.panes.length > 1 ? `, pane ${at + 1}` : ""}`)));
   const visible = new Set(tabs[active]?.panes ?? []);
   view.panes.forEach((pane) => {
     pane.node.hidden = !visible.has(pane);

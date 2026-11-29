@@ -104,10 +104,8 @@ view config =
                 (\group ( offset, built ) ->
                     ( offset + List.length group.rows
                     , built
-                        ++ [ Html.div [ class "sp-group", attribute "role" "group", attribute "aria-label" group.label ]
-                                (Html.div [ class "sp-group-label cds--type-label-01", attribute "aria-hidden" "true" ] [ Html.text group.label ]
-                                    :: List.indexedMap (\at row -> option (offset + at) row) group.rows
-                                )
+                        ++ [ Html.div [ class "sp-group", attribute "role" "group", attribute "aria-label" group.label, attribute "data-label" group.label ]
+                                (List.indexedMap (\at row -> option (offset + at) row) group.rows)
                            ]
                     )
                 )
