@@ -221,6 +221,28 @@ try {
     await again.keyboard.press("Enter");
     check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, .wb-rail'), null, 120000));
     await again.context().close();
+    for (const [said, typed, first, wait] of [
+      ["Открой проект and a path opens that folder", `Открой проект ${work}/plain`, "plain", 120000],
+      ["открой and a recent project's name opens it", "открой beta", "beta", 120000],
+      ["a typo in a recent project's name still finds it", "open the project bete please", "beta", 0],
+      ["склонируй and a file:// URL clones it", `склонируй file://${beta}`, "Clone work/beta", 120000],
+    ]) {
+      const asked = await opened(launcherUrl);
+      await settled(asked, () => document.activeElement?.id === "start-prompt", null, 60000);
+      await asked.keyboard.type(typed);
+      const offered = await settled(asked, (title) => document.querySelector(".sp-option .sp-option-title")?.textContent === title, first);
+      if (wait === 0) check(said, offered, (await optionTitles(asked)).join());
+      else {
+        await asked.keyboard.press("Enter");
+        check(said, offered && (await settled(asked, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, .wb-rail'), null, wait)), `${(await optionTitles(asked)).join()} ${asked.url().replace(/token=[^&]+/, "token=…")}`);
+      }
+      await asked.context().close();
+    }
+    const puzzled = await opened(launcherUrl);
+    await settled(puzzled, () => document.activeElement?.id === "start-prompt", null, 60000);
+    await puzzled.keyboard.type("qwzx blorf");
+    check("words that name nothing say what was read and what the prompt can do, never a bare Nothing matches", await settled(puzzled, () => /called “qwzx blorf”/.test([...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" ")) && /git URL to clone/.test([...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" ")) && !/Nothing matches/.test([...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" "))), await puzzled.evaluate(() => [...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" ")));
+    await puzzled.context().close();
   }
   stopDaemon();
 

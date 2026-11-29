@@ -1,6 +1,6 @@
 (* The shell's reading of the start field with no project open (shell/src/Asked.elm), interpreted by teagent: the same
-   Elm the shell compiles decides whether what was typed is a recent project after @, a folder path, a git URL, an SSH
-   target or words to match. *)
+   Elm the shell compiles decides whether what was typed, bare or inside English or Russian words, is a recent project
+   after @, a folder path, a git URL, an SSH target or the name left once verbs and fillers are dropped. *)
 open QCheck2
 
 let source = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
@@ -28,8 +28,12 @@ let harness =
       "        SshTarget target ->";
       "            ( \"ssh\", target )";
       "";
-      "        Words words ->";
-      "            ( \"words\", words )";
+      "        Words wish words ->";
+      "            ( \"words:\" ++ (case wish of";
+      "                ToOpen -> \"open\"";
+      "                ToClone -> \"clone\"";
+      "                ToConnect -> \"connect\"";
+      "                Unsaid -> \"unsaid\"), words )";
       "";
     ]
 
@@ -71,13 +75,31 @@ let url =
 
 let ssh = Gen.(map3 (fun user host port -> user ^ "@" ^ host ^ port) segment segment (oneof [ return ""; map (fun n -> ":" ^ string_of_int n) (int_range 1 65535) ]))
 
-let words =
+let name = Gen.(map (fun text -> "z" ^ text) (string_size ~gen:(oneof [ char_range 'a' 'z'; char_range '0' '9' ]) (int_range 1 10)))
+let words = Gen.(map (String.concat " ") (list_size (int_range 1 5) name))
+let plain = Gen.(string_size ~gen:(oneof [ char_range 'a' 'z'; char_range '0' '9'; oneof_list [ '-'; '_' ] ]) (int_range 1 10))
+let fillers = [ "проект"; "папку"; "пожалуйста"; "мой"; "the"; "project"; "please"; "my"; "folder"; "Проект"; "Please" ]
+
+let verbs =
+  [
+    ("open", [ "открой"; "Открой"; "открыть"; "откройте"; "open"; "Open"; "покажи" ]);
+    ("clone", [ "склонируй"; "Склонируй"; "клонировать"; "clone"; "Clone" ]);
+    ("connect", [ "подключись"; "Подключись"; "connect"; "ssh"; "Connect" ]);
+  ]
+
+let word = Gen.(oneof [ oneof_list fillers; oneof_list (List.concat_map snd verbs); name ])
+let surrounding = Gen.list_size (Gen.int_range 0 3) word
+let leading = Gen.(map2 List.cons word surrounding)
+let inside thing = Gen.(map3 (fun before thing after -> (thing, String.concat " " (before @ [ thing ] @ after))) leading thing surrounding)
+let embedded_path = Gen.(map2 (fun start parts -> start ^ String.concat "/" parts) (oneof_list [ "/"; "~/"; "./"; "../" ]) (list_size (int_range 1 4) plain))
+
+let embedded_url =
   Gen.(
-    map
-      (fun parts -> String.concat " " parts)
-      (list_size (int_range 1 5)
-         (map (fun text -> if String.length text > 0 && List.mem text.[0] [ '/'; '~'; '.'; '@' ] then "w" ^ text else text) segment)))
-  |> Gen.map (fun text -> if String.ends_with ~suffix:".git" text then text ^ "s" else text)
+    oneof
+      [
+        map3 (fun scheme host (owner, name) -> scheme ^ host ^ "/" ^ owner ^ "/" ^ name) (oneof_list [ "https://"; "ssh://"; "file:///" ]) plain (pair plain plain);
+        map3 (fun host owner name -> "git@" ^ host ^ ":" ^ owner ^ "/" ^ name ^ ".git") plain plain plain;
+      ])
 
 let checked name gen print check = Test.make ~name ~count:(Pbt.count 300) ~print gen check
 
@@ -94,8 +116,28 @@ let () =
       checked "@ then a name is a recent project by that name, the name trimmed" Gen.(pair segment spaces)
         (fun (name, gap) -> Printf.sprintf "@%s%s" gap name)
         (fun (name, gap) -> classify ("@" ^ gap ^ name) = ("mention", name));
-      checked "words that start with no path, URL or @ and hold no @ are words to match, never a path, a URL or a host" words (Printf.sprintf "%S") (fun text ->
-          classify text = ("words", String.trim text));
+      checked "words that hold no path, URL or @ are a name to match, never a path, a URL or a host" words (Printf.sprintf "%S") (fun text ->
+          classify text = ("words:unsaid", String.trim text));
+      checked "a path anywhere among English or Russian words is the folder to open, the words dropped" (inside embedded_path)
+        (fun (_, text) -> Printf.sprintf "%S" text)
+        (fun (p, text) -> classify text = ("folder", p));
+      checked "a quoted path with spaces among words is read whole" Gen.(pair (map2 (fun a b -> a ^ " " ^ b) embedded_path plain) (oneof_list [ ("\"", "\""); ("'", "'"); ("«", "»") ]))
+        (fun (p, _) -> Printf.sprintf "%S" p)
+        (fun (p, (left, right)) -> classify ("открой проект " ^ left ^ p ^ right ^ " пожалуйста") = ("folder", p));
+      checked "a git URL anywhere among words, as after склонируй or clone, is the repository to clone" (inside embedded_url)
+        (fun (_, text) -> Printf.sprintf "%S" text)
+        (fun (u, text) -> classify text = ("url", u));
+      checked "github.com/owner/name among words is that repository over https" (inside Gen.(map2 (fun owner name -> "github.com/" ^ owner ^ "/" ^ name) plain plain))
+        (fun (_, text) -> Printf.sprintf "%S" text)
+        (fun (u, text) -> classify text = ("url", "https://" ^ u));
+      checked "user@host anywhere among words, as after подключись к or connect to, is the host to connect to" (inside Gen.(map2 (fun user host -> user ^ "@" ^ host) plain plain))
+        (fun (_, text) -> Printf.sprintf "%S" text)
+        (fun (target, text) -> classify text = ("ssh", target));
+      checked "verbs and fillers in either language drop out, the verb names the wish, and the name is what is left" Gen.(triple (oneof_list verbs) (list_size (int_range 0 3) (oneof_list fillers)) name)
+        (fun ((_, forms), around, named) -> Printf.sprintf "%s %s %s" (List.hd forms) (String.concat " " around) named)
+        (fun ((wish, forms), around, named) -> List.for_all (fun verb -> classify (String.concat " " ((verb :: around) @ [ named ])) = ("words:" ^ wish, named)) forms);
+      checked "a verb still being typed before the name drops out too" name (Printf.sprintf "%S") (fun named ->
+          classify ("откр " ^ named) = ("words:open", named) && classify ("ope " ^ named) = ("words:unsaid", named));
       checked "reading ignores the spaces around what was typed, and reads the same text the same way twice" Gen.(pair (oneof [ path; url; ssh; words ]) spaces)
         (fun (text, gap) -> Printf.sprintf "%S with %S around" text gap)
         (fun (text, gap) -> classify (gap ^ text ^ gap) = classify text && classify text = classify text);

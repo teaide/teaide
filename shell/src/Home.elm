@@ -3,7 +3,7 @@ module Home exposing (Listing(..), Model, Msg, Order(..), Refusal, answered, emp
 {-| The start surface's parts that know this machine: with no project open, the prompt that opens, clones or connects; in any window, the recent projects, the ways to start and the machines.
 -}
 
-import Asked exposing (Asked(..))
+import Asked exposing (Asked(..), Wish(..))
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -109,6 +109,7 @@ type Item
     | OpenStartedIn String
     | Begin Asking
     | OpenFolder String
+    | OpenFound String
     | CloneFrom String String
     | ConnectTo String Trust
     | OnHost Host
@@ -319,8 +320,28 @@ looksLike text =
         Mention _ ->
             Anything
 
-        Words _ ->
+        Words _ _ ->
             Anything
+
+
+typedPath : Model -> String
+typedPath model =
+    case Asked.read model.query of
+        FolderPath path ->
+            path
+
+        _ ->
+            String.trim model.query
+
+
+roots : Model -> List String
+roots model =
+    case home model of
+        "" ->
+            []
+
+        prefix ->
+            List.map (\root -> prefix ++ "/" ++ root ++ "/") [ "Work", "Home", "code", "src", "Projects", "Developer" ]
 
 
 beginLabel : Asking -> String
@@ -416,7 +437,7 @@ groups model =
                             "~/"
 
                          else
-                            query
+                            typedPath model
                         )
 
                 completions =
@@ -433,6 +454,88 @@ groups model =
 
         matching project =
             String.contains lower (String.toLower project.name) || String.contains lower (String.toLower (shown model project.path))
+
+        ranked name nameOf candidates =
+            let
+                wanted =
+                    String.toLower (String.trim name)
+
+                distance a b =
+                    List.foldl
+                        (\( row, char ) previous ->
+                            List.reverse
+                                (Tuple.first
+                                    (List.foldl
+                                        (\( ( diagonal, above ), other ) ( cells, left ) ->
+                                            let
+                                                cost =
+                                                    if char == other then
+                                                        0
+
+                                                    else
+                                                        1
+
+                                                cell =
+                                                    min (min (left + 1) (above + 1)) (diagonal + cost)
+                                            in
+                                            ( cell :: cells, cell )
+                                        )
+                                        ( [ row ], row )
+                                        (List.map2 Tuple.pair (List.map2 Tuple.pair previous (List.drop 1 previous)) (String.toList b))
+                                    )
+                                )
+                        )
+                        (List.range 0 (String.length b))
+                        (List.indexedMap (\at char -> ( at + 1, char )) (String.toList a))
+                        |> List.reverse
+                        |> List.head
+                        |> Maybe.withDefault (String.length b)
+
+                allowed =
+                    if String.length wanted < 3 then
+                        0
+
+                    else if String.length wanted < 6 then
+                        1
+
+                    else
+                        2
+
+                closeness candidate =
+                    let
+                        low =
+                            String.toLower (nameOf candidate)
+                    in
+                    if low == wanted then
+                        Just 0
+
+                    else if String.startsWith wanted low then
+                        Just 1
+
+                    else if String.contains wanted low then
+                        Just 2
+
+                    else
+                        let
+                            whole =
+                                distance wanted low
+
+                            start =
+                                distance wanted (String.left (String.length wanted) low)
+                        in
+                        if whole <= allowed then
+                            Just (3 + whole)
+
+                        else if start <= allowed then
+                            Just (4 + start)
+
+                        else
+                            Nothing
+            in
+            List.map Tuple.second
+                (List.sortBy Tuple.first
+                    (List.filterMap (\candidate -> Maybe.map (\score -> ( score, candidate )) (closeness candidate)) candidates)
+                )
     in
     List.filter (\( _, entries ) -> not (List.isEmpty entries))
         (case ( model.asking, looksLike query ) of
@@ -450,7 +553,12 @@ groups model =
                     [ ( "Git URL", [ CloneFrom query (cloneInto query) ] ) ]
 
             ( Anything, ARepository ) ->
-                [ ( "Git URL", [ CloneFrom query (cloneInto query) ] ) ]
+                case Asked.read query of
+                    GitUrl url ->
+                        [ ( "Git URL", [ CloneFrom url (cloneInto url) ] ) ]
+
+                    _ ->
+                        []
 
             ( AHost, _ ) ->
                 if String.isEmpty query then
@@ -460,15 +568,47 @@ groups model =
                     ( "Host", [ ConnectTo query KnownHosts ] ) :: remoteGroup
 
             ( Anything, AHost ) ->
-                [ ( "Host", [ ConnectTo query KnownHosts ] ) ]
+                case Asked.read query of
+                    SshTarget target ->
+                        [ ( "Host", [ ConnectTo target KnownHosts ] ) ]
+
+                    _ ->
+                        []
 
             ( Anything, Anything ) ->
                 case Asked.read query of
                     Mention name ->
-                        [ ( "Recent projects", List.map OpenRecent (List.filter (\project -> String.contains (String.toLower name) (String.toLower project.name)) recents) ) ]
+                        [ ( "Recent projects", List.map OpenRecent (ranked name .name recents) ) ]
 
-                    _ ->
-                        if String.isEmpty query then
+                    Words wish name ->
+                        if not (String.isEmpty name) then
+                            let
+                                found =
+                                    List.filter (\folder -> not (List.any (\project -> project.path == folder.path) recents))
+                                        (List.concatMap (\root -> Maybe.withDefault [] (Maybe.map loadedFolders (Dict.get root model.folders))) (roots model))
+
+                                named =
+                                    [ ( "Recent projects", List.map OpenRecent (ranked name .name recents) )
+                                    , ( "In your folders", List.map (\folder -> OpenFound folder.path) (List.take shownFolders (ranked name .name found)) )
+                                    ]
+
+                                hostsNamed =
+                                    ( "Hosts", List.map OnHost (ranked name .name remoteHosts) )
+                            in
+                            case wish of
+                                ToConnect ->
+                                    hostsNamed :: named
+
+                                ToClone ->
+                                    ( "Start", [ Begin ARepository ] ) :: named
+
+                                ToOpen ->
+                                    named ++ [ hostsNamed ]
+
+                                Unsaid ->
+                                    named ++ [ hostsNamed ]
+
+                        else if String.isEmpty query then
                             Maybe.withDefault [] (Maybe.map List.singleton startedIn)
                                 ++ (case model.listing of
                                         RecentsOnFocus ->
@@ -495,6 +635,9 @@ groups model =
                               )
                             , ( "Hosts", List.map OnHost (List.filter (\host -> String.contains lower (String.toLower host.name)) remoteHosts) )
                             ]
+
+                    _ ->
+                        []
         )
 
 
@@ -508,11 +651,32 @@ shownFolders =
     8
 
 
+loadedFolders : Load (List Folder) -> List Folder
+loadedFolders load =
+    case load of
+        Loaded folders ->
+            folders
+
+        Loading ->
+            []
+
+        Broken _ ->
+            []
+
+
 folderMatches : Model -> String -> List Folder
 folderMatches model path =
     case Dict.get (folderOf path) model.folders of
         Just (Loaded folders) ->
-            List.filter (\folder -> String.startsWith (String.toLower (leaf path)) (String.toLower folder.name)) folders
+            List.sortBy
+                (\folder ->
+                    if folder.name == leaf path then
+                        0
+
+                    else
+                        1
+                )
+                (List.filter (\folder -> String.startsWith (String.toLower (leaf path)) (String.toLower folder.name)) folders)
 
         _ ->
             []
@@ -535,7 +699,7 @@ activeItem model =
                 SshTarget target ->
                     target
 
-                Words words ->
+                Words _ words ->
                     words
     in
     case ( model.walk, String.isEmpty typed ) of
@@ -564,30 +728,37 @@ foldersFor model =
                         "~/"
 
                      else
-                        typed
+                        typedPath model
                     )
                 )
 
-        asksFolder =
-            case ( model.asking, looksLike typed ) of
-                ( AFolder, _ ) ->
-                    Just dir
+        wanted =
+            case ( model.asking, Asked.read typed, home model ) of
+                ( _, _, "" ) ->
+                    []
 
-                ( Anything, AFolder ) ->
-                    Just dir
+                ( AFolder, _, _ ) ->
+                    [ dir ]
+
+                ( Anything, FolderPath _, _ ) ->
+                    [ dir ]
+
+                ( Anything, Words _ name, _ ) ->
+                    if String.isEmpty name then
+                        []
+
+                    else
+                        roots model
 
                 _ ->
-                    Nothing
+                    []
+
+        missing =
+            List.filter (\folder -> not (Dict.member folder model.folders)) wanted
     in
-    case ( asksFolder, Dict.get dir model.folders, home model ) of
-        ( Just _, Nothing, "" ) ->
-            ( model, [] )
-
-        ( Just wanted, Nothing, _ ) ->
-            ( { model | folders = Dict.insert wanted Loading model.folders }, [ call ("folders:" ++ wanted) "folders" [ ( "path", Encode.string wanted ) ] ] )
-
-        _ ->
-            ( model, [] )
+    ( { model | folders = List.foldl (\folder -> Dict.insert folder Loading) model.folders missing }
+    , List.map (\folder -> call ("folders:" ++ folder) "folders" [ ( "path", Encode.string folder ) ]) missing
+    )
 
 
 run : Tab -> Item -> Model -> ( Model, List Order )
@@ -613,6 +784,9 @@ run tab item model =
 
         OpenFolder path ->
             opening (shown model path) path
+
+        OpenFound path ->
+            opening (leaf path) path
 
         Begin asking ->
             foldersFor
@@ -928,17 +1102,6 @@ answered key outcome model =
 rowLabel : Model -> Item -> ( String, Maybe Prompt.Detail )
 rowLabel model item =
     let
-        loadedFolders load =
-            case load of
-                Loaded folders ->
-                    folders
-
-                Loading ->
-                    []
-
-                Broken _ ->
-                    []
-
         named url =
             let
                 parts =
@@ -992,6 +1155,9 @@ rowLabel model item =
                 )
                 (List.head (List.filter (\folder -> folder.path == path) (List.concatMap loadedFolders (Dict.values model.folders))))
             )
+
+        OpenFound path ->
+            ( leaf path, Just (Prompt.Place (shown model path)) )
 
         CloneFrom url folder ->
             ( "Clone " ++ named url
@@ -1066,6 +1232,9 @@ prompt model =
                 OpenFolder _ ->
                     "folder"
 
+                OpenFound _ ->
+                    "folder"
+
                 CloneFrom _ _ ->
                     "download"
 
@@ -1137,8 +1306,8 @@ prompt model =
         unread =
             List.filterMap
                 (\( dir, load ) ->
-                    case load of
-                        Broken reason ->
+                    case ( load, List.member dir (roots model) ) of
+                        ( Broken reason, False ) ->
                             Just ("Could not read " ++ shown model dir ++ ": " ++ reason)
 
                         _ ->
@@ -1161,7 +1330,7 @@ prompt model =
                             "~/"
 
                          else
-                            String.trim model.query
+                            typedPath model
                         )
 
                 count =
@@ -1186,7 +1355,34 @@ prompt model =
                     [ "No host yet. Type one to connect." ]
 
                 ( ( [], [] ), _, False ) ->
-                    [ "Nothing matches. A path opens a folder, a git URL clones it, user@host connects." ]
+                    let
+                        can =
+                            "Type a path such as ~/Work/app, a recent project's name, a git URL to clone, or user@host to connect."
+
+                        places =
+                            String.join ", " (List.map (\root -> shown model (String.dropRight 1 root)) (roots model))
+                    in
+                    case Asked.read model.query of
+                        Words ToClone _ ->
+                            [ "To clone, give a git URL: https://…, git@host:owner/repo.git or github.com/owner/repo." ]
+
+                        Words ToConnect _ ->
+                            [ "To connect, give user@host, such as me@build-box." ]
+
+                        Words _ "" ->
+                            [ "Say what to open. " ++ can ]
+
+                        Words _ name ->
+                            [ "No recent project, and no folder in " ++ places ++ ", is called “" ++ name ++ "”. " ++ can ]
+
+                        Mention name ->
+                            [ "No recent project is called “" ++ name ++ "”. " ++ can ]
+
+                        FolderPath path ->
+                            [ "Nothing in " ++ shown model (folderOf (expanded model path)) ++ " starts with “" ++ leaf path ++ "”. " ++ can ]
+
+                        _ ->
+                            [ can ]
 
                 _ ->
                     []
