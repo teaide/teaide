@@ -56,6 +56,11 @@
     }
     return layers;
   };
+  const unscaled = [
+    { selector: ".cm-editor .cm-line, .cm-editor .cm-gutterElement", properties: ["padding-left", "padding-right"] },
+    { selector: "cds-table-cell, cds-table-header-cell, .cds--data-table td, .cds--data-table th", properties: ["padding-top", "padding-bottom"] },
+  ];
+  const scaled = (element, property) => !unscaled.some((entry) => entry.properties.includes(property) && element.matches(entry.selector));
   const elements = [...document.querySelectorAll("body *")].filter((element) => !["script", "style", "noscript", "template", "svg", "path"].includes(element.localName)).slice(0, limit * 4);
   const visible = elements.filter(shown).slice(0, limit);
   const texts = [];
@@ -79,7 +84,7 @@
       });
     for (const property of ["margin-top", "margin-right", "margin-bottom", "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left", "row-gap", "column-gap"]) {
       const value = px(element, property);
-      if (value !== null && value !== 0) spacing.push({ where: where(element), property, value: Math.abs(value) });
+      if (value !== null && value !== 0 && scaled(element, property)) spacing.push({ where: where(element), property, value: Math.abs(value) });
     }
     const clips = ["hidden", "clip"].includes(style.overflowX) || ["hidden", "clip"].includes(style.overflow);
     if (clips && element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)

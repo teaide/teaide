@@ -342,13 +342,13 @@ view ctx model =
                                 []
 
                             else
-                                Html.node "cds-side-nav-divider" [] [] :: List.map (\page -> navLink page.title (Page page.id)) ctx.pages
+                                Html.node "cds-side-nav-divider" [ attribute "role" "presentation" ] [] :: List.map (\page -> navLink page.title (Page page.id)) ctx.pages
                            )
-                        ++ [ Html.node "cds-side-nav-divider" [] [], navLink "This device" Settings ]
+                        ++ [ Html.node "cds-side-nav-divider" [ attribute "role" "presentation" ] [], navLink "This device" Settings ]
                     )
                 ]
             ]
-        , Html.div [ class "place mobile-place", id "mobile-place", attribute "data-screen" (path model.screen) ]
+        , Html.main_ [ class "place mobile-place", id "mobile-place", attribute "data-screen" (path model.screen) ]
             [ Html.div [ class "w-page mobile-page" ] (screen ctx model) ]
         ]
 

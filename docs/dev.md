@@ -1,6 +1,6 @@
 # Build and run
 
-You need: an opam switch with OCaml 5.4 (currently `test54`), a built Dartea, Node.js and Chrome (only for e2e).
+You need: an opam switch with OCaml 5.4 (currently `test54`), the pinned Dartea built (below, "The pinned Dartea"), Node.js and Chrome (only for e2e).
 
 ```
 eval $(opam env --switch=test54 --set-switch)
@@ -11,6 +11,23 @@ dune build @default          # core, protocol, shell, elements
 dune test                    # core tests
 dune exec teaide -- ~/some/project
 ```
+
+### The pinned Dartea
+
+The shell (`shell/www/main.js`) is compiled with one Dartea only: the one `shell/dartea.pin` names, `commit <hash>`
+now (Dartea main at 3428b35, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
+path of that compiler; there is no fallback (the Dartea teagent vendors is older and is never used for the shell). On
+every build `shell/pin/check.exe` checks it and stops the build with a message saying what to do when:
+
+- `DARTEA` is not set, is relative, or names no executable file;
+- for a commit pin: the compiler is not built inside a git checkout, the checkout's HEAD is another commit, a tracked
+  file under its `bin/` or `lib/` has uncommitted changes, or one is newer than the binary (it was not rebuilt);
+- for a version pin: `$DARTEA --version` prints another version.
+
+It writes `_build/default/shell/dartea.stamp` (the compiler's path, the pin and the binary's digest), and `main.js`
+depends on it, so dune compiles the shell again whenever the compiler's binary changes, and never otherwise. To move
+the pin: build the new Dartea commit, write its hash (or its version) into `shell/dartea.pin`, rebuild. The check's
+property tests: `dune build @test/pbt/pin/runtest --force`.
 
 `teaide` prints an address like `http://127.0.0.1:PORT/?token=…`; open it in a browser. The project log is written to `PROJECT/.teaide/log/`.
 
@@ -70,6 +87,8 @@ The workspace program (`docs/os.md` §2): the Classic IDE pack's desktop module 
 Native integrations (every product's widgets on the taxonomy demo world, and a denied consent card for a live write on each): `cd test/e2e && node integrations-native.mjs [build] [shots] [--only jira,slack,…]`. Blocks are named after the product (`jira`, `linear`, `slack`, `sentry`, `notion`, `confluence`, `vercel`, `datadog`, `pagerduty`, `grafana`, `stripe`, `postgres`, `kubernetes`, `docker`, `aws`, `launchdarkly`, `posthog`, `gitlab`, `google`, `zoom-discord`, `cross`); all of them take about half an hour. Run it on a quiet machine and never `dune build` during a run: it replaces the binaries the run uses. Each demo/live switch rebuilds every widget; `use()` waits until the `Modes` helper shows the integration's link ready in the new mode, and `quietLive()` denies the cards that AWS and Postgres widgets raise as they start on a live integration.
 
 The demo servers live in `integrations/demo_<product>.ml` (Slack, Google, Zoom and Discord in `demo_comms.ml`; Jira's JQL and Confluence's CQL in `jql.ml`). To try one by hand, pipe JSON-RPC lines into `TEAIDE_DEMO_WORLD=taxonomy _build/default/integrations/teaide_mcp.exe <server>`.
+
+The shell's accessibility (axe-core and IBM Equal Access, the engines of `design.critique`, over the Agents canvas with the chats rail, the Diff canvas, the code panel with the Explorer and an editor, the bottom panel, the palette, the Live tiles and Tiling WM presets and the phone, in g100; a serious or critical violation fails unless the allow-list at the top of the suite names it with its reason, and every tab, button, field, link, tree item and option must have a name in the browser's tree; needs the taxonomy submodule; `A11Y_DUMP=1` prints every violation): `node test/e2e/a11y.mjs`.
 
 The command palette (commands, tools with their forms and Auto results, files, `@` and `:`; run with the opam environment so the OCaml server answers `@`): `cd test/e2e && node palette.mjs`.
 

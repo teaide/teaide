@@ -1004,7 +1004,20 @@ view widget =
                         )
                     ]
                     [ Html.span [ class "cds--progress-bar__label-text" ] [ Html.text gauge.label ] ]
-                , Html.div [ class "cds--progress-bar__track", attribute "role" "progressbar" ]
+                , Html.div
+                    [ class "cds--progress-bar__track"
+                    , attribute "role" "progressbar"
+                    , attribute "aria-label"
+                        (if String.isEmpty gauge.label then
+                            "Progress"
+
+                         else
+                            gauge.label
+                        )
+                    , attribute "aria-valuemin" "0"
+                    , attribute "aria-valuemax" (String.fromFloat (max 1 gauge.max))
+                    , attribute "aria-valuenow" (String.fromFloat (clamp 0 (max 1 gauge.max) gauge.value))
+                    ]
                     [ Html.div [ class "cds--progress-bar__bar", Html.Attributes.style "transform" ("scaleX(" ++ String.fromFloat (clamp 0 1 (gauge.value / max 1 gauge.max)) ++ ")") ] [] ]
                 ]
 

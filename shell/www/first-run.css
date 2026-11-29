@@ -65,7 +65,17 @@
 .sp:not(:focus-within) .sp-completions--on-focus, .sp:has(.fr-explain) .sp-completions--on-focus { display: none; }
 .sp-announce { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 .sp-group + .sp-group { margin-block-start: var(--cds-spacing-03); }
-.sp-group-label { padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-02); color: var(--cds-text-helper); }
+/* A group's label is drawn, not a node: a listbox holds only its groups and their options */
+.sp-group::before {
+  content: attr(data-label) / "";
+  display: block;
+  padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-02);
+  color: var(--cds-text-helper);
+  font-size: var(--cds-label-01-font-size, 0.75rem);
+  font-weight: var(--cds-label-01-font-weight, 400);
+  line-height: var(--cds-label-01-line-height, 1.33333);
+  letter-spacing: var(--cds-label-01-letter-spacing, 0.32px);
+}
 .sp-option {
   display: grid;
   grid-template-columns: 1rem minmax(0, 1fr) auto;

@@ -30,6 +30,16 @@
   @include layout.emit-layout-tokens;
 }
 
+// g100's syntax tokens that fall under 4.5:1 on layer-01 or on a diff's tinted lines move one step lighter on their
+// Carbon colour scale (blue 50 to 40, red 50 to 40, gray 50 to 40), DESIGN.md §2
+:root:not([data-theme="g10"]) {
+  @each $token in (keyword, constant, link, modifier, operator-keyword, special, standard) {
+    --cds-syntax-#{$token}: #78a9ff;
+  }
+  --cds-syntax-invalid: #ff8389;
+  --cds-syntax-angle-bracket: #a8a8a8;
+}
+
 // Carbon's g10 for the Mobile arrangement when the system is light, or anywhere with ?theme=g10 (shell/www/connect.js sets data-theme)
 :root[data-theme="g10"] {
   @include theme.theme(themes.$g10);

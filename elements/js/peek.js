@@ -25,8 +25,8 @@ const look = EditorView.theme({
 
 const inner = EditorView.theme(
   {
-    "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "13px" },
-    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace" },
+    "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "14px" },
+    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", lineHeight: "20px" },
     ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-secondary)", border: "none" },
     ".cm-scroller": { overflow: "auto" },
   },

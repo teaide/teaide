@@ -683,6 +683,7 @@ view context wiring model =
                                 "cds--list-box__menu-item"
                             )
                         , attribute "role" "option"
+                        , attribute "id" ("palette-option-" ++ String.fromInt index)
                         , attribute "aria-selected"
                             (if index == model.chosen then
                                 "true"
@@ -818,7 +819,32 @@ view context wiring model =
 
                     _ ->
                         Html.div [ class "cds--list-box cds--list-box--expanded w-results palette-results" ]
-                            [ Html.div [ class "cds--list-box__menu", attribute "role" "listbox", attribute "aria-label" "Results" ] (List.indexedMap option (List.take 60 shown)) ]
+                            [ Html.div
+                                [ class "cds--list-box__menu"
+                                , attribute "role" "listbox"
+                                , attribute "aria-label" "Results"
+                                , attribute "tabindex" "0"
+                                , attribute "aria-activedescendant" ("palette-option-" ++ String.fromInt (clamp 0 (min 60 (List.length shown) - 1) model.chosen))
+                                , Html.Events.preventDefaultOn "keydown"
+                                    (Decode.field "key" Decode.string
+                                        |> Decode.andThen
+                                            (\key ->
+                                                case key of
+                                                    "Enter" ->
+                                                        Decode.succeed ( Submitted, True )
+
+                                                    "ArrowDown" ->
+                                                        Decode.succeed ( Moved 1, True )
+
+                                                    "ArrowUp" ->
+                                                        Decode.succeed ( Moved -1, True )
+
+                                                    _ ->
+                                                        Decode.fail key
+                                            )
+                                    )
+                                ]
+                                (List.indexedMap option (List.take 60 shown)) ]
                 , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "↑ ↓ to choose · Enter to open · > commands and tools · @ symbol in file · # workspace symbol · : line · Esc to close" ]
                 ]
 

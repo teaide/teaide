@@ -4,7 +4,7 @@ import { EditorState, StateField } from "@codemirror/state";
 import { syntaxHighlighting } from "@codemirror/language";
 import { carbon } from "./syntax.js";
 import { call } from "./tools.js";
-import { languageOf, rebuild, stored } from "./editor.js";
+import { languageOf, named, rebuild, stored } from "./editor.js";
 
 const look = EditorView.theme({
   "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: "color-mix(in srgb, var(--cds-support-error) 18%, transparent)" },
@@ -27,8 +27,8 @@ const inline = EditorView.theme({
 
 const side = EditorView.theme(
   {
-    "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "13px" },
-    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace" },
+    "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "14px" },
+    ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", lineHeight: "20px" },
     ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-secondary)", border: "none" },
   },
   { dark: true },
@@ -126,7 +126,7 @@ export const compare = (editor, host, against, layout) => {
           const merge = new MergeView({
             a: {
               doc: shown.text,
-              extensions: [lineNumbers(), side, look, syntaxHighlighting(carbon), languageOf(editor.path, ""), EditorState.readOnly.of(true), EditorView.editable.of(false)],
+              extensions: [lineNumbers(), side, look, syntaxHighlighting(carbon), languageOf(editor.path, ""), named(`${editor.path} before the change`), EditorState.readOnly.of(true), EditorView.editable.of(false)],
             },
             b: config,
             parent: editor.parent,

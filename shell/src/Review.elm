@@ -548,7 +548,7 @@ sheet given =
             ]
          ]
             ++ given.lead
-            ++ [ Html.Keyed.node "div" [ class "wb-review-files", attribute "data-review" "files", attribute "tabindex" "0" ] drawn ]
+            ++ [ Html.Keyed.node "div" [ class "wb-review-files", attribute "data-review" "files" ] drawn ]
         )
 
 

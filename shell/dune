@@ -1,1 +1,11 @@
 (data_only_dirs node_modules)
+
+; The pinned Dartea (dartea.pin, docs/dev.md): $DARTEA is checked on every build, and dartea.stamp changes, so main.js
+; is compiled again, whenever the compiler's binary does
+(rule
+ (targets dartea.stamp dartea.path)
+ (deps
+  (universe)
+  dartea.pin)
+ (action
+  (run %{exe:pin/check.exe} dartea.pin dartea.stamp dartea.path)))

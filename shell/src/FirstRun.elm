@@ -409,9 +409,23 @@ repositoryAction wrap kind identity ask facts =
             [ Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", id identity, Html.Events.onClick (wrap InitRepository) ] [ Html.text ask.action ] ]
 
 
-expanded : String -> Facts -> Html.Attribute msg
-expanded from facts =
-    attribute "aria-expanded"
+{-| What carries an expanded state: a plain button, or a Carbon button whose own button inside takes it (kit.js).
+-}
+type Control
+    = Plain
+    | Carbon
+
+
+expanded : Control -> String -> Facts -> Html.Attribute msg
+expanded control from facts =
+    attribute
+        (case control of
+            Plain ->
+                "aria-expanded"
+
+            Carbon ->
+                "data-aria-expanded"
+        )
         (if opener facts == Just from then
             "true"
 
@@ -631,7 +645,7 @@ standing wrap facts =
                 , attribute "type" "button"
                 , id "sp-set-up"
                 , attribute "aria-controls" "fr-explain"
-                , expanded "sp-set-up" facts
+                , expanded Plain "sp-set-up" facts
                 , Html.Events.onClick (wrap (SetUpModel "sp-set-up"))
                 ]
                 [ Html.text "Set up a model" ]
@@ -670,7 +684,7 @@ readyBar wrap facts =
                     , attribute "type" "button"
                     , id "fr-set-up"
                     , attribute "aria-controls" "fr-explain"
-                    , expanded "fr-set-up" facts
+                    , expanded Plain "fr-set-up" facts
                     , Html.Events.onClick (wrap (SetUpModel "fr-set-up"))
                     ]
                     [ Html.text "Set up a model" ]
@@ -777,7 +791,7 @@ checklist wrap facts =
                                     (SetUpModel "fr-set-up-step")
                                     [ id "fr-set-up-step"
                                     , attribute "aria-controls" "fr-explain"
-                                    , expanded "fr-set-up-step" facts
+                                    , expanded Carbon "fr-set-up-step" facts
                                     ]
                                 )
                                 (explanation wrap "fr-set-up-step" facts)

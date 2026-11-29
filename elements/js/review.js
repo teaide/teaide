@@ -1,6 +1,7 @@
 // Moving between the changes of a review: the previous and next buttons, F7 and Shift+F7 scroll the review to the
 // change before or after the one at the top, across every file, and the position reads "Change n of m". It all
-// happens in the page; nothing reaches the shell's program.
+// happens in the page; nothing reaches the shell's program. The files are a tab stop only while they scroll (F7 still
+// works once they have the focus), so the keyboard never stops on a list it cannot move.
 
 const changes = (host) =>
   [...host.querySelectorAll(".cm-deletedChunk, .cm-changedLine")].filter((line) => {
@@ -44,11 +45,18 @@ const go = (host, step) => {
 
 export const watch = (host) => {
   let frame = 0;
+  const reachable = () => {
+    const files = host.querySelector("[data-review='files']");
+    if (files === null) return;
+    const stop = files.scrollHeight > files.clientHeight + 1 ? "0" : "-1";
+    if (files.getAttribute("tabindex") !== stop) files.setAttribute("tabindex", stop);
+  };
   const later = () => {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       told(host);
+      reachable();
     });
   };
   const scrolled = () => {
@@ -70,12 +78,15 @@ export const watch = (host) => {
   host.addEventListener("scroll", scrolled, true);
   const observer = new MutationObserver(later);
   observer.observe(host, { childList: true, subtree: true });
+  const sized = new ResizeObserver(later);
+  sized.observe(host);
   later();
-  return { observer, click, key, later: scrolled };
+  return { observer, sized, click, key, later: scrolled };
 };
 
 export const stop = (host, watching) => {
   watching.observer.disconnect();
+  watching.sized.disconnect();
   host.removeEventListener("click", watching.click);
   host.removeEventListener("keydown", watching.key);
   host.removeEventListener("scroll", watching.later, true);

@@ -36,10 +36,10 @@ The shell sets `data-theme` on `<html>` (`shell/www/connect.js`); Carbon's theme
 | Row hover / picked inside the editor area | `$layer-hover-01`, `$layer-selected-01` | | |
 | Fields: composer, command centre | `$field-01`, `$field-hover` | | |
 | Status | `$support-success`, `$support-error`, `$support-warning`, `$support-info` | | |
-| Code | Carbon's `$syntax-*` tokens (`elements/js/syntax.js`) | | |
+| Code | Carbon's `$syntax-*` tokens (`elements/js/syntax.js`); in g100 the blue 50, red 50 and gray 50 ones take step 40 (`shell/kit/theme.scss`) | | |
 | Live tiles' tints | `$tag-background-*` mixed 22 % into `$layer-01` | | |
 
-Contrast: primary and secondary text pass WCAG AA on every surface in both themes; `$text-helper` passes AA on `$background` and `$layer-01` in both (g10: 4.6:1 on #f4f4f4), so it may carry hints but never a fact someone has to read to decide. Placeholder text is a hint only.
+Contrast: primary and secondary text pass WCAG AA on every surface in both themes; so do the syntax colours on `$layer-01` and on a diff's tinted lines (g100's blue 50 keywords fell to 4.0:1 on an added word, hence step 40); text in a tone (`tone-danger`) takes the `$text-*` token, never the `$support-*` one meant for icons; `$text-helper` passes AA on `$background` and `$layer-01` in both (g10: 4.6:1 on #f4f4f4), so it may carry hints but never a fact someone has to read to decide. Placeholder text is a hint only.
 
 ## 3. Type
 
@@ -54,7 +54,7 @@ IBM Plex Sans for interface text, IBM Plex Mono for code, paths, branch names, h
 | The goal and the picked agent's task in the agent pane | `heading-compact-01`, wrapping, no truncation |
 | An agent's prose, a handbook page | `body-01` / Markdown at 14/20 |
 | A document's title (an issue, a handbook page) | `heading-03` (20/28) |
-| Editor, diff, review | Plex Mono 13 px, Carbon syntax colours |
+| Editor, diff, review, peek | Plex Mono 14/20 (`code-02`), Carbon syntax colours |
 | Terminal | Plex Mono 14 px, ANSI colours from `@carbon/colors` |
 
 Weight carries hierarchy, not size: inside a pane there are two sizes (14 and 12) and two weights (400 and 600). Bold is for titles and the file name inside a path (`app/api/posts/`**`route.ts`**), never for a whole sentence.
@@ -76,6 +76,20 @@ Only Carbon spacing tokens (`layout.mjs` fails on anything else):
 | 48 px | `spacing-09` | the header, the rail's width and items |
 
 Controls in the workbench are `sm` (32 px) or `xs` (24 px); `md` only inside modals; `lg` only in the Mobile arrangement (44 px touch targets).
+
+### Off the scale by design
+
+Two kinds of spacing are not ours to set, and `design.critique`'s spacing check skips them by name (`unscaled` in
+`core/design/audit.js`), so a widget is never blamed for them:
+
+| Element | Values | Why |
+| --- | --- | --- |
+| CodeMirror's lines and line numbers (`.cm-line`, `.cm-gutterElement`, side padding only) | 6 px before a line, 2 px after; 5 px and 3 px around a number | CodeMirror's base theme; its measuring of lines and columns assumes it |
+| Carbon's table cells (`cds-table-cell`, `cds-table-header-cell`, `.cds--data-table` cells, top and bottom padding only) | 7 px over the text, 6 px under | Carbon's row heights (24, 32, 40, 48 px with a 1 px rule) |
+
+Their side padding in a table, and everything else inside an editor (the hunk bars, the peek, the sticky lines), is
+ours and stays on the scale. Text in code views was 13 px, off Carbon's type scale; it is `code-02` (14/20) now, as the
+review already was.
 
 ### Insets
 

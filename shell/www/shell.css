@@ -100,7 +100,7 @@ x-surface { display: contents; }
 .tone-accent { color: var(--cds-link-primary); }
 .tone-good { color: var(--cds-support-success); }
 .tone-attention { color: var(--cds-support-warning); }
-.tone-danger { color: var(--cds-support-error); }
+.tone-danger { color: var(--cds-text-error); }
 
 /* Sticky notes: Carbon support colours */
 .w-sticky { box-sizing: border-box; block-size: 100%; color: var(--cds-text-inverse); }
@@ -161,6 +161,8 @@ x-terminal .xterm .xterm-viewport { background-color: transparent; }
 /* Finder results: the Carbon list-box menu, laid in the modal instead of floating; the list is the modal's scroller */
 .w-results.cds--list-box { block-size: auto; max-block-size: none; border-block-end: 0; background: transparent; cursor: default; }
 .w-results .cds--list-box__menu { position: static; box-shadow: none; max-block-size: 22rem; }
+.w-results .cds--list-box__menu:focus { outline: none; }
+.w-results .cds--list-box__menu:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 
 /* Code screen: open files as Carbon tabs, the editor, and a side pane of outline, references, problems and hierarchy */
 .code { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }

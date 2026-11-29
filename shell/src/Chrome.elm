@@ -1816,7 +1816,7 @@ view handlers parts arrangement current desktop =
                                         Maybe.map
                                             (\each ->
                                                 ( key
-                                                , Html.div [ class "wb-view wb-surface wb-tile-surface", attribute "data-view" each.id, attribute "data-surface" key ]
+                                                , Html.div [ class "wb-view wb-surface wb-tile-surface", attribute "data-view" each.id, attribute "data-surface" key, attribute "role" "region", attribute "aria-label" each.title ]
                                                     (if List.member key shown then
                                                         body each
 
@@ -2252,7 +2252,7 @@ view handlers parts arrangement current desktop =
 
         surfaces =
             List.filterMap
-                (\viewId ->
+                (\( viewId, landmark ) ->
                     Maybe.map
                         (\each ->
                             ( "view:" ++ each.id
@@ -2266,13 +2266,31 @@ view handlers parts arrangement current desktop =
                                     )
                                 , attribute "data-view" each.id
                                 , attribute "data-surface" ("view:" ++ each.id)
+                                , attribute "role" landmark
+                                , attribute "aria-label" each.title
                                 ]
                                 (body each)
                             )
                         )
                         (viewOf viewId)
                 )
-                (List.concatMap (\( _, tree ) -> Maybe.withDefault [] (Maybe.map chosenViews tree)) (docksOf current.placed) ++ List.map Tuple.first current.placed.floating)
+                (List.concatMap
+                    (\( dockName, tree ) ->
+                        List.map
+                            (\viewId ->
+                                ( viewId
+                                , if dockName == "bottom" then
+                                    "region"
+
+                                  else
+                                    "complementary"
+                                )
+                            )
+                            (Maybe.withDefault [] (Maybe.map chosenViews tree))
+                    )
+                    (docksOf current.placed)
+                    ++ List.map (\( viewId, _ ) -> ( viewId, "region" )) current.placed.floating
+                )
                 ++ tileSurfaces
                 ++ Maybe.withDefault []
                     (Maybe.map
@@ -2408,7 +2426,7 @@ view handlers parts arrangement current desktop =
                             case head of
                                 Menu menu ->
                                     Html.node "cds-header-nav"
-                                        [ attribute "menu-bar-label" menu.text, class "wb-header-menu" ]
+                                        [ attribute "menu-bar-label" menu.text, attribute "aria-label" menu.text, class "wb-header-menu" ]
                                         [ Html.node "cds-header-menu"
                                             [ attribute "menu-label" menu.text, attribute "trigger-content" menu.text, attribute "data-menu" menu.id ]
                                             (List.concatMap
@@ -2437,6 +2455,7 @@ view handlers parts arrangement current desktop =
                                         , attribute "low-contrast" ""
                                         , class "wb-modes"
                                         , id "modes"
+                                        , attribute "aria-label" "Mode"
                                         , attribute "value" layout.name
                                         , Html.Events.on "cds-content-switcher-selected"
                                             (Decode.at [ "detail", "item", "value" ] Decode.string
@@ -2463,7 +2482,7 @@ view handlers parts arrangement current desktop =
                                                     )
                                                     (Html.span [ class "wb-mode-name" ] [ Html.text name ]
                                                         :: (if reviewMode desktop == Just name && parts.reviewing > 0 then
-                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "aria-label" (String.fromInt parts.reviewing ++ " waiting for your review") ] [ Html.text (String.fromInt parts.reviewing) ] ]
+                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "role" "img", attribute "aria-label" (String.fromInt parts.reviewing ++ " waiting for your review") ] [ Html.text (String.fromInt parts.reviewing) ] ]
 
                                                             else
                                                                 []
@@ -2485,7 +2504,7 @@ view handlers parts arrangement current desktop =
                                         , attribute "tooltip-alignment" "right"
                                         , class "wb-header-action wb-summon"
                                         , attribute "data-summon" summoned.dock
-                                        , attribute "aria-pressed"
+                                        , attribute "data-aria-pressed"
                                             (case dockVisibility current arrangement summoned.dock of
                                                 Shown ->
                                                     "true"
@@ -2508,7 +2527,7 @@ view handlers parts arrangement current desktop =
 
                                 LayoutMenu ->
                                     Html.node "cds-header-nav"
-                                        [ attribute "menu-bar-label" "Layouts", class "wb-header-menu" ]
+                                        [ attribute "menu-bar-label" "Layouts", attribute "aria-label" "Layouts", class "wb-header-menu" ]
                                         [ Html.node "cds-header-menu"
                                             [ attribute "menu-label" ("Layout: " ++ layout.name)
                                             , attribute "trigger-content"
@@ -3252,7 +3271,7 @@ view handlers parts arrangement current desktop =
 
                   else
                     header
-                , Html.div [ class "wb-body" ]
+                , Html.main_ [ class "wb-body", attribute "aria-label" layout.name ]
                     [ if List.isEmpty frame.rail && List.isEmpty frame.foot then
                         Html.text ""
 

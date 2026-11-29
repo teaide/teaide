@@ -3,11 +3,12 @@
  (deps
   (source_tree ../src)
   ../src/Protocol.elm
-  ../dartea.json)
+  ../dartea.json
+  ../dartea.stamp)
  (action
   (chdir
    ..
-   (run %{env:DARTEA=dartea} make src/Main.elm --output=www/main.js))))
+   (run %{read:../dartea.path} make src/Main.elm --output=www/main.js))))
 
 (alias
  (name default)
