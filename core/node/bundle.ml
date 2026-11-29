@@ -23,7 +23,14 @@ let folder ~executable part =
   let up = Filename.parent_dir_name in
   let installed, built = match part with Shell -> ("www", [ "shell"; "www" ]) | Packs -> ("packs", [ "packs" ]) | Skills -> ("skills", [ "skills" ]) in
   List.find_opt
-    (fun dir -> match part with Shell -> Sys.file_exists (Filename.concat dir "index.html") | Packs | Skills -> Sys.file_exists dir && Sys.is_directory dir)
+    (fun dir ->
+      match part with
+      | Shell -> Sys.file_exists (Filename.concat dir "index.html")
+      | Packs -> Sys.file_exists dir && Sys.is_directory dir
+      | Skills -> (
+          match Sys.readdir dir with
+          | exception Sys_error _ -> false
+          | names -> Array.exists (fun name -> Sys.file_exists (List.fold_left Filename.concat dir [ name; "SKILL.md" ])) names))
     (List.map (List.fold_left Filename.concat (Filename.dirname executable)) [ [ up; "Resources"; installed ]; [ up; installed ]; up :: up :: built ])
 
 let build_of_manifest manifest = Digestif.SHA256.(to_hex (digest_string manifest))

@@ -223,7 +223,7 @@ const geometry = await page.evaluate(() => {
   const column = document.querySelector('#canvas[data-view="agent"] > .cds--stack-vertical')?.getBoundingClientRect();
   return { rail: rail && [rail.left, rail.right], column: column && [column.left, column.right] };
 });
-check("at 1440 the rail stands left of the column, which keeps its 360–1080", geometry.rail?.[0] === 0 && geometry.rail?.[1] <= 360 && Math.round(geometry.column?.[0]) === 360 && Math.round(geometry.column?.[1]) === 1080, JSON.stringify(geometry));
+check("at 1440 the rail stands left of the column, which is centred in the space the rail leaves: 504–1224", geometry.rail?.[0] === 0 && Math.round(geometry.rail?.[1]) === 288 && Math.round(geometry.column?.[0]) === 504 && Math.round(geometry.column?.[1]) === 1224, JSON.stringify(geometry));
 const found = await page.evaluate(probe, { pane: '#canvas[data-view="agent"] .w-rail', inset: 16, top: 8 });
 check(`the rail's text keeps its 16 px inset (${found.texts} texts)`, found.inset.length === 0, found.inset.slice(0, 3).join("; "));
 await page.locator("#canvas .w-rail cds-search").locator("input").fill("snake");
