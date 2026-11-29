@@ -47,10 +47,10 @@ let read entries ~last text =
     List.map (fun verb -> (verb, `Summon)) [ "show"; "open"; "activate"; "display"; "bring"; "покажи"; "открой"; "включи"; "активируй"; "выведи" ]
     @ List.map (fun verb -> (verb, `Dismiss)) [ "hide"; "close"; "dismiss"; "спрячь"; "скрой"; "закрой"; "убери" ]
     @ List.map (fun verb -> (verb, `Move)) [ "put"; "move"; "place"; "dock"; "перенеси"; "перемести"; "поставь"; "положи" ]
-  and fillers = [ "the"; "my"; "a"; "up"; "panel"; "pane"; "view"; "widget"; "please"; "on"; "to"; "in"; "панель"; "виджет"; "пожалуйста"; "мне"; "на" ]
+  and fillers = [ "the"; "my"; "a"; "up"; "panel"; "pane"; "view"; "widget"; "please"; "on"; "at"; "to"; "in"; "панель"; "виджет"; "пожалуйста"; "мне"; "на" ]
   and sides =
     [
-      ("left", Protocol.Code_dock); ("right", Right_dock); ("bottom", Bottom_dock); ("below", Bottom_dock); ("down", Bottom_dock); ("слева", Code_dock);
+      ("left", Protocol.Code_dock); ("right", Right_dock); ("bottom", Bottom_dock); ("below", Bottom_dock); ("down", Bottom_dock); ("beside", Right_dock); ("слева", Code_dock);
       ("влево", Code_dock); ("справа", Right_dock); ("вправо", Right_dock); ("снизу", Bottom_dock); ("вниз", Bottom_dock);
     ]
   and pronouns = [ "it"; "this"; "его"; "её"; "ее"; "это"; "эту" ] in

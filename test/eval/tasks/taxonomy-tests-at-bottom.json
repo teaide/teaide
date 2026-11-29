@@ -1,6 +1,6 @@
 {
   "id": "taxonomy-tests-at-bottom",
-  "title": "Show the tests at the bottom: summoning misses the words",
+  "title": "Show the tests at the bottom, with no model",
   "repo": "taxonomy",
   "commit": "298a8857c712",
   "prompt": "Show the test runs at the bottom",
@@ -25,7 +25,5 @@
     "asks": 0,
     "false_consents": 0,
     "agents": 1
-  },
-  "expect": "fail",
-  "why": "summoning does not skip \"at\" in \"at the bottom\", so the words fall to the hints, which read \"test\" as code and send a request to show a panel to the project's planner"
+  }
 }

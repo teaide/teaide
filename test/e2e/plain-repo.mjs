@@ -365,6 +365,8 @@ const say = async (text) => {
 };
 const unhinted = (view) => page.evaluate((view) => !/demo\/widgets|does not have yet/.test(document.querySelector(`.wb-view[data-view="${view}"]`)?.innerText ?? ""), view);
 await say("show source control");
+const labels = await page.evaluate(() => [...document.querySelectorAll(".wb-composer-bar > cds-content-switcher > cds-content-switcher-item")].filter((item) => item.checkVisibility()).map((item) => { const label = item.shadowRoot?.querySelector(".cds--content-switcher__label") ?? item.shadowRoot?.querySelector("button"); return { text: item.textContent.trim(), docked: !!item.closest(".wb-view"), width: Math.round(item.getBoundingClientRect().width), cut: !label || label.scrollWidth > label.clientWidth + 1 }; }));
+check("D42: the composer's Goal/Ask switch keeps its whole labels, measured in the DOM", labels.length >= 2 && labels.every((label) => !label.cut), JSON.stringify(labels));
 check(
   "plain: “show source control” brings Source control from the pack, its branch and its staging, with no widgets/ folder",
   await settled(page, () => /ir2/.test(document.querySelector('.wb-view[data-view="scm"]')?.innerText ?? "") && !!document.querySelector('.wb-view[data-view="scm"] cds-button, .wb-view[data-view="scm"] cds-text-input, .wb-view[data-view="scm"] cds-textarea'), null, 60000) && (await unhinted("scm")),
@@ -373,6 +375,8 @@ check(
 await shot(page, "plain-source-control-1440-g100");
 // D39: the dock lists files and opens their diff in the main area; an added file's diff is one column
 writeFileSync(join(plain, "NEW_DESCRIPTION.md"), Array.from({ length: 24 }, (_, at) => `Line ${at + 1} of a description nobody tracks yet.`).join("\n") + "\n");
+writeFileSync(join(plain, "README.md"), "# sqlgg slice\n\nA few modules of sqlgg for TeaIDE's plain-repository test, changed by the person.\n");
+const fitted = (page) => page.evaluate(() => { const shown = document.querySelector(`#code .code-editor[data-key="${CSS.escape(document.querySelector("#code-tabs")?.getAttribute("value") ?? "")}"]`); const bar = shown?.querySelector(".code-diff-layout"); const surface = shown?.querySelector("x-editor"); return { fit: bar?.dataset.fit, value: bar?.getAttribute("value"), disabled: !!bar?.querySelector('cds-content-switcher-item[value="split"][disabled]'), title: bar?.getAttribute("title") ?? "", width: Math.round(surface?.getBoundingClientRect().width ?? 0), merge: !!shown?.querySelector(".cm-mergeView") }; });
 for (const [width, height] of [[1440, 900], [2000, 1090]]) {
   const sized = await opened(url, { width, height, scale: 2 });
   await settled(sized, () => !!document.querySelector(".wb-rail-item"), null, 60000);
@@ -385,6 +389,25 @@ for (const [width, height] of [[1440, 900], [2000, 1090]]) {
     await settled(sized, () => document.querySelector("#code-tabs")?.getAttribute("value") === "index:NEW_DESCRIPTION.md" && !!document.querySelector("#code .cm-editor .cm-changedLine")?.checkVisibility() && !document.querySelector("#code .cm-mergeView"), null, 20000),
     await sized.evaluate(() => `${document.querySelector("#code-tabs")?.getAttribute("value")} merge:${!!document.querySelector("#code .cm-mergeView")}`),
   );
+  const added = await fitted(sized);
+  check(`item 3 at ${width} × ${height}: an added file's diff switch reads Inline, Side by side disabled with the reason`, added.fit === "one-sided" && added.value === "inline" && added.disabled && /only one side/.test(added.title), JSON.stringify(added));
+  await sized.locator(dock).getByText("README.md", { exact: true }).first().click();
+  check(`D41 at ${width} × ${height}: a changed file picked in Source control opens its diff`, await settled(sized, () => document.querySelector("#code-tabs")?.getAttribute("value") === "index:README.md" && !!document.querySelector('#code .code-editor[data-key="index:README.md"] .code-diff-layout'), null, 20000));
+  await settled(sized, () => { const shown = document.querySelector('#code .code-editor[data-key="index:README.md"]'); return !!shown?.querySelector(".cm-mergeView") || shown?.querySelector(".code-diff-layout")?.dataset.fit === "narrow"; }, null, 10000);
+  const modified = await fitted(sized);
+  check(`item 3 at ${width} × ${height}: a modified file is side by side in a pane of 720 px or more, else inline saying why`, modified.width >= 720 ? modified.fit === "fits" && modified.value === "split" && modified.merge : modified.fit === "narrow" && modified.value === "inline" && !modified.merge && /narrower than 720/.test(modified.title), JSON.stringify(modified));
+  await sized.evaluate(() => { const span = document.createElement("code"); span.className = "w-md-code"; span.id = "d41-span"; span.textContent = "README.md"; document.querySelector('.wb-view[data-view="scm"]').append(span); });
+  await sized.locator("#d41-span").click();
+  check(`D41 at ${width} × ${height}: a changed file picked as a code span in an agent's words opens its diff, not a plain editor`, await settled(sized, () => document.querySelector("#code-tabs")?.getAttribute("value") === "head:README.md" && !!document.querySelector('#code .code-editor[data-key="head:README.md"] .code-diff-layout'), null, 20000), await sized.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+  await sized.evaluate(() => document.querySelector("#d41-span")?.remove());
+  await sized.locator('#code .code-editor[data-key="head:README.md"] .code-diff-open').click();
+  check(`D41 at ${width} × ${height}: Open file in the diff goes to the plain editor`, await settled(sized, () => document.querySelector("#code-tabs")?.getAttribute("value") === "README.md", null, 10000), await sized.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+  if (width === 2000) {
+    await sized.locator(dock).getByText("README.md", { exact: true }).first().click();
+    await sized.setViewportSize({ width: 1200, height });
+    check("item 3: a side-by-side diff in a pane narrowed under 720 px turns inline and says why", await settled(sized, () => { const shown = document.querySelector('#code .code-editor[data-key="index:README.md"]'); const bar = shown?.querySelector(".code-diff-layout"); return bar?.dataset.fit === "narrow" && bar.getAttribute("value") === "inline" && !shown.querySelector(".cm-mergeView"); }, null, 10000), JSON.stringify(await fitted(sized)));
+    await sized.setViewportSize({ width, height });
+  }
   check(`D39 at ${width} × ${height}: the dock holds no diff and no full-width button`, await sized.evaluate(() => { const view = document.querySelector('.wb-view[data-view="scm"]'); return !view.querySelector("x-diff, .cm-editor") && ![...view.querySelectorAll("cds-button")].some((button) => /Open changes/.test(button.textContent)); }));
   await geometry(sized, dock, `D39: the Source control dock at ${width} × ${height}`);
   await geometry(sized, "#code", `D39: the diff in the main area at ${width} × ${height}`);
@@ -519,6 +542,14 @@ await shot(page, "plain-keymap-search-1440x520-g100");
 await page.keyboard.press("Escape");
 check("D33: Esc closes it, even from its search", await settled(page, () => !document.querySelector("#keymap"), null, 5000));
 await page.setViewportSize({ width: 1440, height: 900 });
+
+// D43: a failed agent says why in plain words with its next step, and a hand-off does not repeat a model-setup failure
+await say("Rename unique_by to dedupe_by in lib/prelude.ml");
+check(
+  "D43: an agent the replay has no turn for says so in its row and its card, with Set up a model next and no hand-off",
+  await settled(page, () => { const canvas = document.querySelector("#canvas"); const text = canvas?.innerText ?? ""; return /Failed: The replay has no turn for this request/.test(text) && /failed/.test(text) && [...canvas.querySelectorAll("cds-button, button")].some((button) => /Set up a model/.test(button.textContent)) && /A hand-off would fail the same way/.test(text) && ![...canvas.querySelectorAll(".wb-ruling")].some((button) => button.dataset.ruling === "Hand off" || /Hand off/.test(button.textContent)); }, null, 60000),
+  await page.evaluate(() => document.querySelector("#canvas")?.innerText.slice(0, 900)),
+);
 child.kill("SIGTERM");
 
 // Taxonomy (TypeScript): the person's edit in Your changes through typescript-language-server, Source control from the
