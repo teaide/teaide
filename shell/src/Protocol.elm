@@ -4066,6 +4066,7 @@ type Body
     | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
     | SessionUndone { goal : GoalId, by : String }
     | SessionMarked { session : SessionRef, pin : SessionPin }
+    | LogRepaired { backup : String, lines : List Int }
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String }
     | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value }
     | GoalUnarranged { goal : GoalId }
@@ -4630,6 +4631,11 @@ bodyDecoder kind =
                 (\session pin -> SessionMarked { session = session, pin = pin })
                 (Decode.field "session" sessionRefDecoder)
                 (Decode.field "pin" sessionPinDecoder)
+        "log.repaired" ->
+            Decode.map2
+                (\backup lines -> LogRepaired { backup = backup, lines = lines })
+                (Decode.field "backup" Decode.string)
+                (Decode.field "lines" (Decode.list Decode.int))
         "widget.made" ->
             Decode.map4
                 (\goal widget path previous -> WidgetMade { goal = goal, widget = widget, path = path, previous = previous })

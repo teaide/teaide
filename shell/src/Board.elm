@@ -596,6 +596,9 @@ settle body board =
         SessionUndone _ ->
             board
 
+        LogRepaired _ ->
+            board
+
         SessionMarked marked ->
             case marked.session of
                 Protocol.GoalSession pinned ->

@@ -23,6 +23,44 @@ let () =
       | Ok () | Error (`Telemetry Telemetry.Started) -> ()
       | Error (`Telemetry (Telemetry.Unwritable { path; problem })) ->
           Printf.eprintf "teaide: telemetry is off, %s: %s\n%!" path (Unix.error_message problem));
+      let lock =
+        match Node.Lock.take ~project with
+        | Ok (Held lock) -> lock
+        | Error (`Lock (Node.Lock.Unwritable report)) ->
+            prerr_endline ("teaide: cannot lock the project for this core: " ^ report);
+            exit 1
+        | Ok (Running holder) ->
+            let rec attached (holder : Node.Lock.holder) =
+              match (holder.at, Node.Lock.current ~project) with
+              | Starting, Live later when later.pid = holder.pid ->
+                  Unix.sleepf 0.2;
+                  attached later
+              | Serving _, Live later when later.pid = holder.pid && later.at = holder.at ->
+                  Unix.sleepf 1.;
+                  attached holder
+              | (Starting | Serving _), (Live _ | Stale) ->
+                  prerr_endline "teaide: the core this one attached to is gone; start TeaIDE again";
+                  exit 1
+            in
+            let rec served (holder : Node.Lock.holder) =
+              match (holder.at, Node.Lock.current ~project) with
+              | Serving address, _ ->
+                  Printf.eprintf "teaide: a core already runs on %s (pid %d, since %s); this one attaches to it at its address and writes nothing\n%!"
+                    project holder.pid
+                    (let at = Unix.localtime holder.since in
+                     Printf.sprintf "%04d-%02d-%02d %02d:%02d" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min);
+                  Printf.printf "TeaIDE: %s\n%!" address;
+                  attached holder
+              | Starting, Live later when later.pid = holder.pid ->
+                  Unix.sleepf 0.2;
+                  served later
+              | Starting, (Live _ | Stale) ->
+                  prerr_endline "teaide: the core that was starting on this project is gone; start TeaIDE again";
+                  exit 1
+            in
+            served holder
+      in
+      at_exit (fun () -> Node.Lock.release lock);
       match Log.open_ ~dir:project with
       | Error (`Log (Log.Unreadable report)) ->
           prerr_endline ("teaide: cannot open the log: " ^ report);
@@ -43,6 +81,12 @@ let () =
             (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());
           let root_dir = project in
           let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
+          Option.iter
+            (fun (mend : Log.mend) ->
+              Printf.eprintf "teaide: the log held %d stray %s from another core; they are dropped, and the file as it was is kept at %s\n%!"
+                (List.length mend.lines) (match mend.lines with [ _ ] -> "line" | _ -> "lines") mend.backup;
+              ignore (Log.append log ~session (Log_repaired { backup = mend.backup; lines = mend.lines })))
+            (Log.mended log);
           Result.iter_error (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report) (Trust.preset ~project);
           let adopted () =
             match Toolchain.adopt project with
@@ -340,7 +384,9 @@ let () =
                             Lwt.map Result.ok (Integration.Hub.reload hub));
                   })
                (fun started ->
-                 Printf.printf "TeaIDE: %s%s\nlog: %d events\n%!" started.url (match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "") (Log.last log);
+                 let address = started.url ^ match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "" in
+                 Node.Lock.serving lock address;
+                 Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
                  Integration.Hub.serving hub ~origin:started.origin;
                  Lwt.wakeup_later located started.url;
                  Lwt.async (fun () -> Widgets.Host.run host);

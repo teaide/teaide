@@ -12,7 +12,12 @@ type error =
   | Unreadable of string  (** The log file could not be opened or read; the system's report. *)
   | Corrupt of { line : int; damage : damage }  (** A complete line that does not decode. *)
 
+(** What opening the log mended: the copy of the file kept before, and the lines dropped from it, each a stray whose
+    [seq] an earlier line already holds (a second core appending alongside). *)
+type mend = { backup : string; lines : int list }
+
 val open_ : dir:string -> (t, [> `Log of error ]) result
+val mended : t -> mend option
 
 val append : t -> session:Protocol.session_id -> Protocol.body -> Protocol.event
 val last : t -> int

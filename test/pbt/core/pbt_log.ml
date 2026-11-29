@@ -111,6 +111,41 @@ let () =
           survivors = List.filteri (fun index _ -> index < kept) written
           && next.seq = kept + 1
           && Log.since (Result.get_ok (Log.open_ ~dir)) 0 = survivors @ [ next ]);
+      Test.make ~name:"stray lines whose seq an earlier line holds are dropped, backed up and reported, and the log reopens as written" ~count
+        ~print:Print.(pair print_bodies (list (pair int int)))
+        Gen.(pair (list_size (int_range 1 25) Arbitrary.body) (list_size (int_range 0 4) (pair nat nat)))
+        (fun (bodies, picks) ->
+          let dir, log = opened () in
+          let written = List.map (Log.append log ~session) bodies in
+          let lines = List.filter (fun line -> line <> "") (String.split_on_char '\n' (In_channel.with_open_bin (file dir) In_channel.input_all)) in
+          let total = List.length lines in
+          let strays = List.sort compare (List.map (fun (after, seq) -> (1 + (after mod total), seq)) picks) in
+          let stray after seq =
+            Yojson.Safe.to_string
+              (Protocol.event_to_json { seq = 1 + (seq mod after); ts = 0.; session = Session_id "other"; body = Goal_created { goal = Goal_id "stray"; text = "" } })
+          in
+          let tampered, dropped =
+            List.fold_left
+              (fun (out, dropped) (index, line) ->
+                let mine = List.filter (fun (after, _) -> after = index + 1) strays in
+                List.fold_left
+                  (fun (out, dropped) (after, seq) -> (out @ [ stray after seq ], dropped @ [ List.length out + 1 ]))
+                  (out @ [ line ], dropped) mine)
+              ([], []) (List.mapi (fun index line -> (index, line)) lines)
+          in
+          let text = String.concat "" (List.map (fun line -> line ^ "\n") tampered) in
+          Out_channel.with_open_bin (file dir) (fun channel -> Out_channel.output_string channel text);
+          let reopened = Result.get_ok (Log.open_ ~dir) in
+          let again = Result.get_ok (Log.open_ ~dir) in
+          Log.since reopened 0 = written
+          && Log.since again 0 = written
+          && Option.is_none (Log.mended again)
+          &&
+          match (Log.mended reopened, dropped) with
+          | None, [] -> true
+          | Some mend, _ :: _ -> mend.lines = dropped && In_channel.with_open_bin mend.backup In_channel.input_all = text || Test.fail_reportf "reported lines %s" (String.concat "," (List.map string_of_int mend.lines))
+          | None, _ :: _ -> Test.fail_report "strays not reported"
+          | Some _, [] -> Test.fail_report "a mend with no strays");
       Test.make ~name:"Always on a terminal card frees that command only, never another one of the same tool" ~count
         Gen.(pair (oneof_list [ "ls"; "dune build"; "git status" ]) (oneof_list [ "ls"; "rm -rf ~"; "curl x | sh"; "dune build" ]))
         (fun (granted, asked) ->

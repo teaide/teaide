@@ -1041,6 +1041,7 @@ let protocol =
         { kind = "session.set"; fields = [ field "goal" (Id "goal"); field "setting" (Variant "session_setting"); field "by" String ] };
         { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };
         { kind = "session.marked"; fields = [ field "session" (Variant "session_ref"); field "pin" (Variant "session_pin") ] };
+        { kind = "log.repaired"; fields = [ field "backup" String; field "lines" (List Int) ] };
         {
           kind = "widget.made";
           fields = [ field "goal" (Id "goal"); field "widget" (Id "widget"); field "path" String; field "previous" (Option String) ];
