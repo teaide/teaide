@@ -1,0 +1,39 @@
+{
+  "arrangements": [
+    {
+      "words": "layout for review",
+      "turns": [
+        {
+          "reply": [
+            "",
+            "",
+            "```json",
+            "{",
+            "  \"say\": \"Saved Review mine: the diff on the left, the terminal at the bottom.\",",
+            "  \"ops\": [",
+            "    {",
+            "      \"op\": \"save\",",
+            "      \"name\": \"Review mine\",",
+            "      \"from\": \"Review\"",
+            "    },",
+            "    {",
+            "      \"op\": \"place\",",
+            "      \"view\": \"diff\",",
+            "      \"dock\": \"left\"",
+            "    },",
+            "    {",
+            "      \"op\": \"place\",",
+            "      \"view\": \"terminal\",",
+            "      \"dock\": \"bottom\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 6200,
+          "output": 160
+        }
+      ]
+    }
+  ]
+}

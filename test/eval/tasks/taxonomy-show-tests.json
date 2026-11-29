@@ -1,0 +1,29 @@
+{
+  "id": "taxonomy-show-tests",
+  "title": "Show the tests, with no model",
+  "repo": "taxonomy",
+  "commit": "298a8857c712",
+  "prompt": "Show the test runs below",
+  "kind": "workspace",
+  "route": "workspace",
+  "acceptance": [
+    {
+      "journal": "goal.arranged",
+      "contains": "test-runs"
+    },
+    {
+      "repository": "untouched"
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 0,
+    "turns": 0,
+    "minutes": 1,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 1
+  }
+}

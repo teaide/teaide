@@ -1,0 +1,88 @@
+{
+  "goals": [
+    {
+      "goal": "test/run.sh fails on tags; fix the expected output, not the generator",
+      "planner": [
+        {
+          "reply": [
+            "Reading test/run.sh first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"test/run.sh\"",
+            "        |> mapErr (\\_ -> \"test/run.sh is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Regenerate tags.xml\",",
+            "      \"brief\": \"test/run.sh fails on tags because test/out/tags.xml is stale: regenerate it with `bin/sqlgg -gen xml test/tags.sql > test/out/tags.xml` and check that `sh test/run.sh` passes. Do not change the generator.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "test/run.sh fails on tags because test/out/tags.xml is stale: regenerate it with `bin/sqlgg -gen xml test/tags.sql > test/out/tags.xml` and check that `sh test/run.sh` passes. Do not change the generator.",
+          "turns": [
+            {
+              "reply": [
+                "Regenerating test/out/tags.xml and running the whole regression run.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    succeed ()",
+                "        |> andThen (\\_ -> shell \"bin/sqlgg -gen xml test/tags.sql > test/out/tags.xml && sh test/run.sh 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"test/run.sh passes: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"bin/sqlgg -gen xml test/tags.sql > test/out/tags.xml && sh test/run.sh failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 23200,
+              "output": 260
+            },
+            {
+              "reply": [
+                "test/out/tags.xml is regenerated from test/tags.sql; every test of test/run.sh passes."
+              ],
+              "input": 24400,
+              "output": 60
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

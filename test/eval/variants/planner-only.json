@@ -1,0 +1,4 @@
+{
+  "about": "No routing words: every goal goes to the planner first, which shows what the hints save.",
+  "tuning": { "hints": "planner_only" }
+}

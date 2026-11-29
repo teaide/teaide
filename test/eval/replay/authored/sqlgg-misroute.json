@@ -1,0 +1,89 @@
+{
+  "goals": [
+    {
+      "goal": "Build a panel that lists sqlgg's dialects",
+      "planner": [
+        {
+          "reply": [
+            "Reading src/dialect.ml first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"src/dialect.ml\"",
+            "        |> mapErr (\\_ -> \"src/dialect.ml is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "A panel listing the dialects: a docs page in the project.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Dialects page\",",
+            "      \"brief\": \"Write doc/dialects.md: a page listing the dialects sqlgg supports, with what each allows (RETURNING).\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "Write doc/dialects.md: a page listing the dialects sqlgg supports, with what each allows (RETURNING).",
+          "turns": [
+            {
+              "reply": [
+                "Writing the dialects page.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    write \"doc/dialects.md\" \"# Dialects\\n\\n| Dialect | RETURNING |\\n|---|---|\\n| MySQL | no |\\n| PostgreSQL | yes |\\n| SQLite | yes |\\n| TiDB | no |\\n\"",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"test -s doc/dialects.md 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"doc/dialects.md is written: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"test -s doc/dialects.md failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 24000,
+              "output": 300
+            },
+            {
+              "reply": [
+                "doc/dialects.md lists the four dialects and which allow RETURNING."
+              ],
+              "input": 25000,
+              "output": 50
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

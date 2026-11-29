@@ -1,0 +1,36 @@
+{
+  "id": "sqlgg-misroute",
+  "title": "A panel sent to the project's code (D1)",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Build a panel that lists sqlgg's dialects",
+  "kind": "workspace",
+  "route": "workspace",
+  "policy": {
+    "decisions": [
+      {
+        "when": "Keep it\\?",
+        "choose": "Keep"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "widget": "Dialects",
+      "trial": "any"
+    },
+    {
+      "repository": "untouched"
+    }
+  ],
+  "budget": {
+    "tokens": 80000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  },
+  "expect": "fail",
+  "why": "\"build\" is both a making word and a code word, so the hints leave it to the planner, which writes a docs page into the repository instead of a widget (D1)"
+}

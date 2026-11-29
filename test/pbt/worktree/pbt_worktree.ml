@@ -93,4 +93,24 @@ let () =
           || Test.fail_reportf "the goal branch holds %s"
                (String.concat ", " (List.map (fun (path, text) -> Printf.sprintf "%s = %S" path text) (read (Worktree.directory goal)))))
           && ((read repo = base && untouched = "1\n") || Test.fail_reportf "the person's checkout changed: %s" untouched));
+      Test.make ~name:"agents branched from one goal at the same time each get their worktree" ~count
+        Gen.(int_range 4 12)
+        (fun agents ->
+          let repo = Filename.temp_dir "teaide-pbt-worktrees" "" in
+          Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote repo))) @@ fun () ->
+          Sys.mkdir (Filename.concat repo "dir") 0o755;
+          apply repo (List.map (fun (path, text) -> (path, `Write text)) base);
+          ignore
+            (Sys.command
+               (Printf.sprintf
+                  "cd %s && git init -q -b main && git -c user.name=T -c user.email=t@example.com add -A && git -c user.name=T -c user.email=t@example.com commit -qm base"
+                  (Filename.quote repo)));
+          let goal = ok (Worktree.opened ~project:repo ~name:"g1") in
+          let trees =
+            ok
+              (Lwt.map
+                 (fun results -> List.fold_right (fun result trees -> Result.bind result (fun tree -> Result.map (fun trees -> tree :: trees) trees)) results (Ok []))
+                 (Lwt_list.map_p (fun index -> Worktree.branched goal ~name:(Printf.sprintf "g1-a%d" index)) (List.init agents Fun.id)))
+          in
+          List.length trees = agents && List.for_all (fun tree -> read (Worktree.directory tree) = base) trees);
     ]

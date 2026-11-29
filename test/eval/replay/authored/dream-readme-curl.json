@@ -1,0 +1,89 @@
+{
+  "goals": [
+    {
+      "goal": "Add a curl example for /echo/foo to example/3-router/README.md",
+      "planner": [
+        {
+          "reply": [
+            "Reading example/3-router/README.md first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"example/3-router/README.md\"",
+            "        |> mapErr (\\_ -> \"example/3-router/README.md is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Curl example\",",
+            "      \"brief\": \"In example/3-router/README.md, after the commands that start the example, add a curl example for /echo/foo and what it answers.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "In example/3-router/README.md, after the commands that start the example, add a curl example for /echo/foo and what it answers.",
+          "turns": [
+            {
+              "reply": [
+                "Adding the curl example after the commands that start the example.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"example/3-router/README.md\", old = \"<b>$ dune exec --root . ./router.exe</b></code></pre>\", new = \"<b>$ dune exec --root . ./router.exe</b></code></pre>\\n\\n<pre><code><b>$ curl http://localhost:8080/echo/foo</b>\\nfoo</code></pre>\" }",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"grep -n 'curl http://localhost:8080/echo/foo' example/3-router/README.md 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"the README has the curl example: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"grep -n 'curl http://localhost:8080/echo/foo' example/3-router/README.md failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 7200,
+              "output": 300
+            },
+            {
+              "reply": [
+                "example/3-router/README.md shows `curl http://localhost:8080/echo/foo` and its answer, foo."
+              ],
+              "input": 8000,
+              "output": 40
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

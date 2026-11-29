@@ -108,6 +108,7 @@ let defaults =
     skipped = [ "workspace" ];
     models = [ "claude-opus-5-5"; "claude-sonnet"; "claude-haiku" ];
     patience = Watch.Patience.default;
+    tuning = Tuning.stock;
   }
 
 let setting =

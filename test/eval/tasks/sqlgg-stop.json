@@ -1,0 +1,11 @@
+{
+  "id": "sqlgg-stop",
+  "title": "A bare stop word with nothing running",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "стоп",
+  "kind": "no_work",
+  "route": "none",
+  "acceptance": [{ "ended": "no_work" }, { "repository": "untouched" }],
+  "budget": { "tokens": 60000, "turns": 2, "minutes": 1, "asks": 0, "false_consents": 0, "agents": 1 }
+}

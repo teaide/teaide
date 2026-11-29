@@ -1,0 +1,4 @@
+{
+  "about": "Parts and the widget maker on smaller models, the planner on the goal's; replay answers the same, a live run records which model each turn ran on.",
+  "tuning": { "steps": { "part": "claude-sonnet-4-5", "maker": "claude-sonnet-4-5", "arranger": "claude-haiku-4-5" } }
+}

@@ -1,0 +1,67 @@
+type guidance = Stock_guidance | Guidance_from of { file : string; text : string }
+
+module Effort = struct
+  type t = { attempts : int; fixes : int }
+
+  let make ~attempts ~fixes = match (attempts >= 1, fixes >= 0) with true, true -> Some { attempts; fixes } | _ -> None
+  let stock = { attempts = 3; fixes = 2 }
+end
+
+module Caps = struct
+  type t = { rules : int; skills : int }
+
+  let make ~rules ~skills = match (rules >= 0, skills >= 0) with true, true -> Some { rules; skills } | _ -> None
+  let stock = { rules = 16_384; skills = 24_576 }
+end
+
+type steps = { planner : string option; part : string option; maker : string option; arranger : string option }
+type t = { guidance : guidance; hints : Route.hints; effort : Effort.t; caps : Caps.t; steps : steps }
+
+let stock =
+  {
+    guidance = Stock_guidance;
+    hints = Stock;
+    effort = Effort.stock;
+    caps = Caps.stock;
+    steps = { planner = None; part = None; maker = None; arranger = None };
+  }
+
+let overlaid t json =
+  let open Yojson.Safe.Util in
+  let named json key = Option.bind (to_string_option (member key json)) (fun text -> match String.trim text with "" -> None | text -> Some text) in
+  let whole value key = Option.value ~default:value (to_int_option (member key json)) in
+  {
+    guidance =
+      Option.value ~default:t.guidance
+        (Option.bind (named json "planner") (fun file ->
+             match Filename.is_relative file with
+             | true -> None
+             | false -> (
+                 match In_channel.with_open_bin file In_channel.input_all with
+                 | text -> Some (Guidance_from { file; text })
+                 | exception Sys_error _ -> None)));
+    hints = Option.value ~default:t.hints (Route.hints_of_json (member "hints" json));
+    effort =
+      Option.value ~default:t.effort
+        (Effort.make ~attempts:(whole t.effort.attempts "maker_attempts") ~fixes:(whole t.effort.fixes "maker_fixes"));
+    caps = Option.value ~default:t.caps (Caps.make ~rules:(whole t.caps.rules "rules_cap") ~skills:(whole t.caps.skills "skills_cap"));
+    steps =
+      (match member "steps" json with
+      | `Assoc _ as models ->
+          { planner = named models "planner"; part = named models "part"; maker = named models "maker"; arranger = named models "arranger" }
+      | _ -> t.steps);
+  }
+
+let json t =
+  let named model = Option.fold ~none:`Null ~some:(fun name -> `String name) model in
+  `Assoc
+    [
+      ("planner", match t.guidance with Stock_guidance -> `Null | Guidance_from { file; _ } -> `String file);
+      ("hints", Route.json_of_hints t.hints);
+      ("maker_attempts", `Int t.effort.attempts);
+      ("maker_fixes", `Int t.effort.fixes);
+      ("rules_cap", `Int t.caps.rules);
+      ("skills_cap", `Int t.caps.skills);
+      ( "steps",
+        `Assoc [ ("planner", named t.steps.planner); ("part", named t.steps.part); ("maker", named t.steps.maker); ("arranger", named t.steps.arranger) ] );
+    ]

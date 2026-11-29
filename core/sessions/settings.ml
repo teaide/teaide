@@ -1,6 +1,6 @@
 type model = Project_model | Named of string
 type autonomy = { commands : string list; tools : string list }
-type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.workspace_place; skipped : string list; models : string list; patience : Watch.Patience.t }
+type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.workspace_place; skipped : string list; models : string list; patience : Watch.Patience.t; tuning : Tuning.t }
 type widening = Same_or_narrower | Wider of autonomy
 
 let overlaid t json =
@@ -14,6 +14,7 @@ let overlaid t json =
     skipped = Option.value ~default:t.skipped (texts "skip");
     models = Option.value ~default:t.models (texts "models");
     patience = Option.value ~default:t.patience (Option.bind (to_number_option (member "unresponsive_minutes" json)) Watch.Patience.of_minutes);
+    tuning = (match member "tuning" json with `Assoc _ as tuning -> Tuning.overlaid t.tuning tuning | _ -> t.tuning);
   }
 
 let defaults ~project ~person =
@@ -31,6 +32,7 @@ let defaults ~project ~person =
       skipped = [ "workspace"; "files"; "debug"; "telemetry" ];
       models = [];
       patience = Watch.Patience.default;
+      tuning = Tuning.stock;
     }
     [
       (match Trust.standing ~project with Trusted -> read (List.fold_left Filename.concat project [ ".teaide"; "agents.json" ]) | Untrusted _ -> `Assoc []);
@@ -88,4 +90,5 @@ let json t =
       ("place", `String (match t.place with Personal -> "personal" | Shared -> "shared"));
       ("models", strings t.models);
       ("unresponsive_minutes", `Float (Watch.Patience.seconds t.patience /. 60.));
+      ("tuning", Tuning.json t.tuning);
     ]

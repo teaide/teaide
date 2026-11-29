@@ -1,0 +1,4 @@
+{
+  "about": "A quarter of the stock caps: 4 KiB of rules and 4 KiB of skills inline in every prompt.",
+  "tuning": { "rules_cap": 4096, "skills_cap": 4096 }
+}

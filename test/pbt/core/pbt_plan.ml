@@ -32,7 +32,7 @@ let upper text =
   Buffer.contents buffer
 
 let route text =
-  match Route.hinted text with
+  match Route.hinted Stock text with
   | Workspace { place = Personal; surface = Widget } -> "workspace widget"
   | Workspace { place = Shared; surface = Widget } -> "shared widget"
   | Workspace { place = Personal; surface = Layer } -> "workspace layer"

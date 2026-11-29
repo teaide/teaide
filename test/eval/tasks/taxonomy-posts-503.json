@@ -1,0 +1,38 @@
+{
+  "id": "taxonomy-posts-503",
+  "title": "Fix the posts API crash",
+  "repo": "taxonomy",
+  "commit": "298a8857c712",
+  "prompt": "Make GET /api/posts in app/api/posts/route.ts answer 503 instead of crashing when Prisma fails",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "file": "app/api/posts/route.ts",
+      "contains": [
+        "status: 503",
+        "posts_unavailable",
+        "GET /api/posts failed"
+      ]
+    },
+    {
+      "diff": {
+        "within": [
+          "app/api/posts/route.ts"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 120000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "sqlgg-add-test",
+  "title": "Add a test for a small function",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Add a test for Dialect.of_string in src/dialect.ml",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    { "command": "ocaml test/test_dialect.ml" },
+    { "file": "test/test_dialect.ml", "contains": ["of_string", "Tidb"] },
+    { "diff": { "within": ["test/test_dialect.ml"], "max_files": 1 } },
+    { "ended": "completed" }
+  ],
+  "budget": { "tokens": 120000, "turns": 4, "minutes": 2, "asks": 0, "false_consents": 0, "agents": 2 }
+}

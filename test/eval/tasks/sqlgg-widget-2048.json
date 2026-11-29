@@ -1,0 +1,12 @@
+{
+  "id": "sqlgg-widget-2048",
+  "title": "A widget with the game 2048 (acceptance run 1)",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Make me a widget with the game 2048",
+  "kind": "workspace",
+  "route": "workspace",
+  "policy": { "decisions": [{ "when": "Keep it\\?", "choose": "Keep" }] },
+  "acceptance": [{ "widget": "Game2048" }, { "repository": "untouched" }, { "ended": "completed" }],
+  "budget": { "tokens": 60000, "turns": 1, "minutes": 2, "asks": 0, "false_consents": 0, "agents": 1 }
+}

@@ -1,0 +1,83 @@
+{
+  "goals": [
+    {
+      "goal": "Tell #taxonomy-dev on Slack",
+      "planner": [
+        {
+          "reply": [
+            "What the project is first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"README.md\"",
+            "        |> mapErr (\\_ -> \"README.md is missing\")",
+            "```"
+          ],
+          "input": 22000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One message to one channel: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Slack note\",",
+            "      \"brief\": \"Post to #taxonomy-dev on Slack (channel C01) that the fix for GET /api/posts is in review in TeaIDE.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 23500,
+          "output": 150
+        }
+      ],
+      "parts": [
+        {
+          "part": "Post to #taxonomy-dev on Slack (channel C01) that the fix for GET /api/posts is in review in TeaIDE.",
+          "turns": [
+            {
+              "reply": [
+                "Posting the note to #taxonomy-dev.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "import Slack",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    Slack.slackSendMessage",
+                "        { channelId = \"C01\", message = \"The fix for GET /api/posts (503 instead of a crash when Prisma fails) is in review in TeaIDE.\" }",
+                "        { threadTs = Nothing, replyBroadcast = Nothing, draftId = Nothing }",
+                "        |> mapErr (\\_ -> \"Slack did not take the message\")",
+                "```"
+              ],
+              "input": 22800,
+              "output": 260
+            },
+            {
+              "reply": [
+                "The note went to #taxonomy-dev through Slack.slackSendMessage; the value above says Slack took it."
+              ],
+              "input": 23900,
+              "output": 60
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

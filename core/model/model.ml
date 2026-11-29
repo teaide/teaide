@@ -21,7 +21,7 @@ type arranged = { words : string; replies : turn list }
 (** A recorded critique: found by a piece of its subject. *)
 type critiqued = { subject : string; answers : turn list }
 
-type t =
+type provider =
   | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
@@ -36,6 +36,12 @@ type t =
     }
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
 
+(** A provider, and the replay script every reply is also written into when [TEAIDE_RECORD] names one. *)
+type t = { provider : provider; tape : string option }
+
+(** A step from a replay script's top down to the list a recorded turn goes in. *)
+type step = Entry of { collection : string; field : string; name : string } | Turns of { list : string; index : int }
+
 type cue =
   | Widget of { wish : string }
   | Planning of { goal : string }
@@ -46,6 +52,8 @@ type cue =
 
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
+  Result.map (fun provider -> { provider; tape = Option.bind (Sys.getenv_opt "TEAIDE_RECORD") (function "" -> None | path -> Some path) })
+  @@
   match Yojson.Safe.from_file file with
   | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = file }))
   | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
@@ -79,7 +87,7 @@ let read ~project =
                     (match member "reply" turn with
                     | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
                     | other -> Option.value ~default:"" (to_string_option other));
-                  usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = 0 };
+                  usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = count "written" };
                   pace =
                     (match member "wait" turn with
                     | `String "never" -> Never
@@ -134,17 +142,18 @@ let read ~project =
       | Some provider, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
       | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
 
-let name = function
+let name t =
+  match t.provider with
   | Command { command; args } -> String.concat " " (command :: args)
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
 
 let named t chosen =
-  match t with
-  | Anthropic anthropic -> Anthropic { anthropic with model = chosen }
+  match t.provider with
+  | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
   | Command { command; args } ->
       let rec swapped = function "--model" :: _ :: rest -> "--model" :: chosen :: rest | arg :: rest -> arg :: swapped rest | [] -> [] in
-      Command { command; args = swapped args }
+      { t with provider = Command { command; args = swapped args } }
   | Replay _ -> t
 
 let content ~project (message : Llm.message) =
@@ -172,6 +181,84 @@ let content ~project (message : Llm.message) =
 
 let turn t ~cue ~system history =
   let estimated text = (String.length text + 3) / 4 in
+  let told = List.length (List.filter (fun (message : Llm.message) -> message.role = Assistant) history) in
+  let prompted = estimated system + List.fold_left (fun sum (message : Llm.message) -> sum + estimated message.text) 0 history in
+  let label =
+    match cue with
+    | Widget { wish } -> "widget: " ^ wish
+    | Planning { goal } -> "planner: " ^ goal
+    | Doing { part; _ } -> "part: " ^ part
+    | Asking { question } -> "question: " ^ question
+    | Arranging { words } -> "arrangement: " ^ words
+    | Critiquing { subject } -> "critic: " ^ subject
+  in
+  let taped tape (reply : Llm.reply) =
+    let steps =
+      match cue with
+      | Planning { goal } -> [ Entry { collection = "goals"; field = "goal"; name = goal }; Turns { list = "planner"; index = told } ]
+      | Doing { goal; part; round } ->
+          [
+            Entry { collection = "goals"; field = "goal"; name = goal };
+            Entry { collection = "parts"; field = "part"; name = part };
+            Turns { list = (match round with 0 -> "turns" | _ -> "again"); index = told };
+          ]
+      | Widget { wish } ->
+          [
+            Entry { collection = "widgets"; field = "widget"; name = wish };
+            Turns { list = "turns"; index = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) - 1 };
+          ]
+      | Asking { question } -> [ Entry { collection = "questions"; field = "question"; name = question }; Turns { list = "turns"; index = told } ]
+      | Arranging { words } -> [ Entry { collection = "arrangements"; field = "words"; name = words }; Turns { list = "turns"; index = told } ]
+      | Critiquing { subject } -> [ Entry { collection = "critiques"; field = "subject"; name = subject }; Turns { list = "turns"; index = told } ]
+    in
+    let recorded =
+      `Assoc
+        [
+          ("reply", `List (List.map (fun line -> `String line) (String.split_on_char '\n' reply.text)));
+          ("input", `Int reply.usage.input);
+          ("output", `Int reply.usage.output);
+          ("cached", `Int reply.usage.cached);
+          ("written", `Int reply.usage.written);
+          ("estimated", `Assoc [ ("input", `Int prompted); ("output", `Int (estimated reply.text)) ]);
+          ("model", `String (name t));
+        ]
+    in
+    let field key json = match json with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+    let assigned key value json =
+      match json with
+      | `Assoc fields when List.mem_assoc key fields -> `Assoc (List.map (fun (known, old) -> (known, if known = key then value else old)) fields)
+      | `Assoc fields -> `Assoc (fields @ [ (key, value) ])
+      | _ -> `Assoc [ (key, value) ]
+    in
+    let items key json = match field key json with Some (`List items) -> items | Some _ | None -> [] in
+    let rec placed steps json =
+      match steps with
+      | [] -> json
+      | Turns { list; index } :: _ ->
+          let turns = items list json in
+          assigned list
+            (`List
+               (match index < List.length turns with
+               | true -> List.mapi (fun at turn -> if at = index then recorded else turn) turns
+               | false -> turns @ [ recorded ]))
+            json
+      | Entry { collection; field = key; name } :: rest ->
+          let entries = items collection json in
+          let mine entry = field key entry = Some (`String name) in
+          assigned collection
+            (`List
+               (match List.exists mine entries with
+               | true -> List.map (fun entry -> if mine entry then placed rest entry else entry) entries
+               | false -> entries @ [ placed rest (`Assoc [ (key, `String name) ]) ]))
+            json
+    in
+    let script = match Yojson.Safe.from_file tape with json -> json | exception (Sys_error _ | Yojson.Json_error _) -> `Assoc [] in
+    let fresh = tape ^ ".part" in
+    try
+      Out_channel.with_open_bin fresh (fun channel -> Out_channel.output_string channel (Yojson.Safe.pretty_to_string (placed steps script) ^ "\n"));
+      Sys.rename fresh tape
+    with Sys_error problem -> prerr_endline ("teaide: the turn is not recorded, " ^ problem)
+  in
   Telemetry.Span.lwt Nested "model.turn"
     [ ("teaide.model", `String (name t)); ("teaide.turn", `Int (List.length history)) ]
   @@ fun span ->
@@ -179,7 +266,8 @@ let turn t ~cue ~system history =
     (fun result ->
       Result.iter
         (fun (reply : Llm.reply) ->
-          Telemetry.Span.set span [ ("teaide.tokens.input", `Int reply.usage.input); ("teaide.tokens.output", `Int reply.usage.output) ])
+          Telemetry.Span.set span [ ("teaide.tokens.input", `Int reply.usage.input); ("teaide.tokens.output", `Int reply.usage.output) ];
+          Option.iter (fun tape -> taped tape reply) t.tape)
         result;
       Telemetry.Span.outcome span
         (function
@@ -196,7 +284,7 @@ let turn t ~cue ~system history =
           | _ -> "")
         result)
   @@
-  match t with
+  match t.provider with
   | Replay { goals; questions; widgets; arrangements; critiques; received; _ } ->
       let lowered = String.lowercase_ascii in
       let within text piece =
@@ -205,8 +293,13 @@ let turn t ~cue ~system history =
         let rec at i = i + n <= String.length text && (String.sub text i n = piece || at (i + 1)) in
         n > 0 && at 0
       in
-      let told = List.length (List.filter (fun (message : Llm.message) -> message.role = Assistant) history) in
-      let found label turns =
+      let picked key text recorded =
+        Option.fold
+          ~none:(List.find_opt (fun item -> within text (key item)) recorded)
+          ~some:Option.some
+          (List.find_opt (fun item -> lowered (key item) = lowered text) recorded)
+      in
+      let found turns =
         Option.fold
           ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
           ~some:(fun turns ->
@@ -215,15 +308,31 @@ let turn t ~cue ~system history =
               (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt turns told)))
           turns
       in
-      let recorded text = List.find_opt (fun (goal : goal) -> within text goal.goal) goals in
-      let label =
+      let recorded text = picked (fun (goal : goal) -> goal.goal) text goals in
+      let answered =
         match cue with
-        | Widget { wish } -> "widget: " ^ wish
-        | Planning { goal } -> "planner: " ^ goal
-        | Doing { part; _ } -> "part: " ^ part
-        | Asking { question } -> "question: " ^ question
-        | Arranging { words } -> "arrangement: " ^ words
-        | Critiquing { subject } -> "critic: " ^ subject
+        | Widget { wish } ->
+            let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) in
+            Option.fold
+              ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
+              ~some:(fun (made : made) ->
+                Option.to_result
+                  ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked }))
+                  (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt made.attempts (asked - 1))))
+              (picked (fun (made : made) -> made.wish) wish widgets)
+        | Asking { question } ->
+            found (Option.map (fun (recorded : question) -> recorded.replies) (picked (fun (recorded : question) -> recorded.question) question questions))
+        | Arranging { words } ->
+            found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words arrangements))
+        | Critiquing { subject } ->
+            found (Option.map (fun (recorded : critiqued) -> recorded.answers) (picked (fun (recorded : critiqued) -> recorded.subject) subject critiques))
+        | Planning { goal } -> found (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
+        | Doing { goal; part; round } ->
+            found
+              (Option.bind (recorded goal) (fun recorded ->
+                   Option.map
+                     (fun (found : part) -> if round = 0 then found.turns else found.again)
+                     (picked (fun (recorded : part) -> recorded.part) part recorded.parts)))
       in
       (match Sys.is_directory (Filename.dirname received) with
       | exception Sys_error _ -> ( try Sys.mkdir (Filename.dirname received) 0o755 with Sys_error _ -> ())
@@ -244,39 +353,20 @@ let turn t ~cue ~system history =
                          `String
                            (Option.fold ~none:"" ~some:(fun (message : Llm.message) -> message.text)
                               (List.find_opt (fun (message : Llm.message) -> message.role = User) (List.rev history))) );
+                       ( "estimated",
+                         `Assoc
+                           [
+                             ("input", `Int prompted);
+                             ("output", `Int (Result.fold ~ok:(fun ((reply : Llm.reply), _) -> estimated reply.text) ~error:(fun _ -> 0) answered));
+                           ] );
                      ])
                ^ "\n"))
        with Sys_error _ -> ());
-      (fun found ->
-        match found with
-        | Ok (reply, At_once) -> Lwt.return_ok reply
-        | Ok (reply, After seconds) -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep seconds)
-        | Ok (_, Never) -> fst (Lwt.task ())
-        | Error fault -> Lwt.return_error fault)
-        (match cue with
-        | Widget { wish } ->
-            let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) in
-            Option.fold
-              ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
-              ~some:(fun (made : made) ->
-                Option.to_result
-                  ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked }))
-                  (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt made.attempts (asked - 1))))
-              (List.find_opt (fun (made : made) -> within wish made.wish) widgets)
-        | Asking { question } ->
-            found label (Option.map (fun (recorded : question) -> recorded.replies) (List.find_opt (fun (recorded : question) -> within question recorded.question) questions))
-        | Arranging { words } ->
-            found label (Option.map (fun (recorded : arranged) -> recorded.replies) (List.find_opt (fun (recorded : arranged) -> within words recorded.words) arrangements))
-        | Critiquing { subject } ->
-            found label
-              (Option.map (fun (recorded : critiqued) -> recorded.answers) (List.find_opt (fun (recorded : critiqued) -> within subject recorded.subject) critiques))
-        | Planning { goal } -> found ("planner: " ^ goal) (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
-        | Doing { goal; part; round } ->
-            found ("part: " ^ part)
-              (Option.bind (recorded goal) (fun recorded ->
-                   Option.map
-                     (fun (found : part) -> if round = 0 then found.turns else found.again)
-                     (List.find_opt (fun (recorded : part) -> within part recorded.part) recorded.parts))))
+      (match answered with
+      | Ok (reply, At_once) -> Lwt.return_ok reply
+      | Ok (reply, After seconds) -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep seconds)
+      | Ok (_, Never) -> fst (Lwt.task ())
+      | Error fault -> Lwt.return_error fault)
   | Command { command; args } ->
       let prompt =
         match history with

@@ -1,0 +1,126 @@
+{
+  "goals": [
+    {
+      "goal": "Add a GET /ready route to example/3-router",
+      "planner": [
+        {
+          "reply": [
+            "Reading example/3-router/router.ml first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"example/3-router/router.ml\"",
+            "        |> mapErr (\\_ -> \"example/3-router/router.ml is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Ready route\",",
+            "      \"brief\": \"Add GET /ready to example/3-router/router.ml answering the plain text ready, and check the file still parses with `ocamlc -stop-after parsing`.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "Add GET /ready to example/3-router/router.ml answering the plain text ready, and check the file still parses with `ocamlc -stop-after parsing`.",
+          "turns": [
+            {
+              "reply": [
+                "Mounting GET /ready in the router and checking it parses.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"example/3-router/router.ml\", old = \"    Dream.get \\\"/echo/:word\\\"\", new = \"    Dream.get \\\"/ready\\\"\\n      (fun _ ->\\n        Dream.html \\\"ready\\\");\\n\\n    Dream.get \\\"/echo/:word\\\"\" }",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"ocamlc -stop-after parsing -c example/3-router/router.ml 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"router.ml parses: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"ocamlc -stop-after parsing -c example/3-router/router.ml failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 8000,
+              "output": 380
+            },
+            {
+              "reply": [
+                "GET /ready answers the plain text ready from example/3-router/router.ml; the file parses."
+              ],
+              "input": 8900,
+              "output": 60
+            }
+          ],
+          "again": [
+            {
+              "reply": [
+                "Answering JSON from /ready, as the reviewer asked.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"example/3-router/router.ml\", old = \"    Dream.get \\\"/echo/:word\\\"\", new = \"    Dream.get \\\"/ready\\\"\\n      (fun _ ->\\n        Dream.json {|{\\\"ready\\\": true}|});\\n\\n    Dream.get \\\"/echo/:word\\\"\" }",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"ocamlc -stop-after parsing -c example/3-router/router.ml 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"router.ml parses: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"ocamlc -stop-after parsing -c example/3-router/router.ml failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 9600,
+              "output": 400
+            },
+            {
+              "reply": [
+                "GET /ready answers JSON {\"ready\": true} now, as the reviewer asked; the file parses."
+              ],
+              "input": 10300,
+              "output": 60
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

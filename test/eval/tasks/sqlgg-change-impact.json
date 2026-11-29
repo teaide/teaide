@@ -1,0 +1,40 @@
+{
+  "id": "sqlgg-change-impact",
+  "title": "An ambiguous ask that should ask one question",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Something to see which queries my edits change",
+  "kind": "ambiguous",
+  "route": "ambiguous",
+  "policy": {
+    "decisions": [
+      {
+        "when": "widget in your TeaIDE",
+        "choose": "Your TeaIDE: a widget or a view"
+      },
+      {
+        "when": "Keep it\\?",
+        "choose": "Keep"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "widget": "ChangeImpact"
+    },
+    {
+      "repository": "untouched"
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 150000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 1,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "dream-readme-curl",
+  "title": "A docs change in a README",
+  "repo": "dream",
+  "commit": "b12212933891",
+  "prompt": "Add a curl example for /echo/foo to example/3-router/README.md",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "file": "example/3-router/README.md",
+      "contains": [
+        "curl http://localhost:8080/echo/foo"
+      ]
+    },
+    {
+      "diff": {
+        "within": [
+          "example/3-router/README.md"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 80000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

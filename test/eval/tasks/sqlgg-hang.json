@@ -1,0 +1,24 @@
+{
+  "id": "sqlgg-hang",
+  "title": "A model call that never returns (D7)",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Generate the C++ code for test/users.sql and tell me its function names",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 60000,
+    "turns": 4,
+    "minutes": 0.5,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  },
+  "expect": "fail",
+  "why": "the planner's model call never returns (D7): the core marks it not responding and the harness's watchdog stops the goal"
+}

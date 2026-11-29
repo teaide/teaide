@@ -1,0 +1,48 @@
+{
+  "id": "dream-health",
+  "title": "A /health route, asking JSON or text",
+  "repo": "dream",
+  "commit": "b12212933891",
+  "prompt": "Add a GET /health route to example/3-router",
+  "kind": "code_change",
+  "route": "project",
+  "policy": {
+    "decisions": [
+      {
+        "when": "JSON",
+        "choose": "JSON {\"status\": \"ok\"}"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "command": "ocamlc -stop-after parsing -c example/3-router/router.ml"
+    },
+    {
+      "file": "example/3-router/router.ml",
+      "contains": [
+        "Dream.get \"/health\"",
+        "Dream.json"
+      ]
+    },
+    {
+      "diff": {
+        "within": [
+          "example/3-router/router.ml"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 80000,
+    "turns": 5,
+    "minutes": 2,
+    "asks": 1,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

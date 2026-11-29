@@ -192,8 +192,8 @@ let words text =
 
 let mentioned t text = List.filter (fun word -> file t word = `File) (words text)
 
-let briefed t ~context ~task ~touching system =
-  let applied = Assist.Rules.applying ~cap:Assist.Rules.cap ~touching (Assist.Rules.found ~project:t.project ~touching) in
+let briefed t ~context ~task ~touching ~(caps : Tuning.Caps.t) system =
+  let applied = Assist.Rules.applying ~cap:caps.rules ~touching (Assist.Rules.found ~project:t.project ~touching) in
   let catalog = Skills.Catalog.discover t.skills in
   let workflow =
     Option.fold ~none:[] ~some:(fun _ -> Option.to_list (Skills.Catalog.find catalog "design-workflow")) (Design.Workflow.evidence ~task ~touching)
@@ -210,7 +210,7 @@ let briefed t ~context ~task ~touching system =
            system;
            Assist.Rules.prompt applied;
            Skills.Catalog.prompt catalog;
-           Skills.Catalog.inlined ~cap:24_576 inlined;
+           Skills.Catalog.inlined ~cap:caps.skills inlined;
            Assist.Context.prompt context;
          ]) )
 
@@ -242,6 +242,8 @@ let answering hub ~apis ~asked question =
   | Some _, _ | _, Some _ -> Lwt.return Device.Agrees
   | None, None -> asked question
 
+let stepped model chosen = Option.fold ~none:model ~some:(Model.named model) chosen
+
 let usable t (settings : Sessions.Settings.t) =
   List.filter
     (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name settings.skipped)))
@@ -264,7 +266,9 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     kept := None
   in
   let system_with system =
-    let applied, briefing = briefed t ~context:run.context ~task ~touching:(Assist.Context.paths run.context @ mentioned t task @ List.rev !seen) system in
+    let applied, briefing =
+      briefed t ~context:run.context ~task ~touching:(Assist.Context.paths run.context @ mentioned t task @ List.rev !seen) ~caps:run.settings.tuning.caps system
+    in
     let given = List.map Assist.Rules.to_protocol applied in
     (match given = !ruled with
     | true -> ()
@@ -419,7 +423,15 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
               | Error (`Model (problem : Protocol.model_fault)) ->
                   fault := Some problem;
                   Error (`Llm (Llm.Transport "model")))
-            (Model.turn run.model ~cue ~system:(system_with system) history));
+            (Model.turn
+               (stepped run.model
+                  (match cue with
+                  | Model.Planning _ -> run.settings.tuning.steps.planner
+                  | Doing _ -> run.settings.tuning.steps.part
+                  | Widget _ -> run.settings.tuning.steps.maker
+                  | Arranging _ -> run.settings.tuning.steps.arranger
+                  | Asking _ | Critiquing _ -> None))
+               ~cue ~system:(system_with system) history));
       approve =
         (fun changes ->
           woken ();
@@ -798,7 +810,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     in
     let bench : Maker.bench = { sight = t.sight; studio = t.studio; caller = Agent { agent; tree = t.project; staged = [] } } in
     let* made =
-      Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis ~bench
+      Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis ~bench ~tuning:settings.tuning
         ~on:(function
           | Asked { attempt = 1 } ->
               let+ () = step "Writing the widget" in
@@ -832,7 +844,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    (match seen with 0 -> "nothing else seen" | 1 -> "1 more seen, to verify" | n -> Printf.sprintf "%d more seen, to verify" n))
           | Fixing { widget = Widget_id name; _ } -> step ("Fixing what the check found in " ^ name)
           | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name))
-        model task.brief
+        (stepped model settings.tuning.steps.maker) task.brief
     in
     let* () =
       match made with
@@ -949,7 +961,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     in
     let rec attempt number history =
       noticed t agent (Began Awaiting_model);
-      let* reply = Model.turn model ~cue:(Arranging { words = task.brief }) ~system history in
+      let* reply = Model.turn (stepped model settings.tuning.steps.arranger) ~cue:(Arranging { words = task.brief }) ~system history in
       noticed t agent Heard;
       match reply with
       | Error (`Model fault) ->
@@ -1123,19 +1135,24 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                         (String.concat "\n\n"
                            ([ "Plan this goal for a team of coding agents: " ^ text ]
                            @ told
+                           @ (match settings.tuning.guidance with
+                             | Guidance_from { text; _ } -> [ String.trim text ]
+                             | Stock_guidance ->
+                               [
+                                 "First decide where it belongs. workspace: a widget, a panel, a view, a layout, a theme or a \
+                                  shortcut for the person's own TeaIDE, the IDE they work in; it changes none of this \
+                                  project's files. project: a change to this project's code, tests, docs or build. \
+                                  ambiguous: you cannot tell; then ask one short question.";
+                                 "For the project, look at it first, then size the plan to the ask: a simple request that \
+                                  touches one surface is one task for one agent. Split into more tasks, at most four, only \
+                                  when they are independent and each is big, and say why in one line. Give each task a \
+                                  short title of two to four words and a brief in Markdown that its agent can do alone: it \
+                                  sees only its own brief, never the others', so write into every brief the whole of any \
+                                  contract it shares with another task (names, formats, commands, paths), and never refer \
+                                  to \"above\", \"the first part\" or \"the other task\". When there is nothing to change, \
+                                  such as a request to stop, a greeting or a question, say there is no work.";
+                             ])
                            @ [
-                               "First decide where it belongs. workspace: a widget, a panel, a view, a layout, a theme or a \
-                                shortcut for the person's own TeaIDE, the IDE they work in; it changes none of this \
-                                project's files. project: a change to this project's code, tests, docs or build. \
-                                ambiguous: you cannot tell; then ask one short question.";
-                               "For the project, look at it first, then size the plan to the ask: a simple request that \
-                                touches one surface is one task for one agent. Split into more tasks, at most four, only \
-                                when they are independent and each is big, and say why in one line. Give each task a \
-                                short title of two to four words and a brief in Markdown that its agent can do alone: it \
-                                sees only its own brief, never the others', so write into every brief the whole of any \
-                                contract it shares with another task (names, formats, commands, paths), and never refer \
-                                to \"above\", \"the first part\" or \"the other task\". When there is nothing to change, \
-                                such as a request to stop, a greeting or a question, say there is no work.";
                                "Then reply without a program: one ```json block and nothing after it, one of\n\
                                 {\"target\": \"project\", \"tasks\": [{\"title\": \"Health route\", \"brief\": \"Add GET \
                                 /health ...\"}]}\n\
@@ -1235,7 +1252,7 @@ let start t ~context text =
       append t (Goal_created { goal; text });
       (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
       let route =
-        Option.fold ~none:(Route.hinted text)
+        Option.fold ~none:(Route.hinted settings.tuning.hints text)
           ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement })
           (summoned (Log.since t.log 0) ~within:None text)
       in
@@ -1498,7 +1515,7 @@ let send t ~by ~context ~to_ ~mixed text =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
           let hinted =
-            Option.fold ~none:(Route.hinted said)
+            Option.fold ~none:(Route.hinted (configured t goal).tuning.hints said)
               ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement })
               (summoned events ~within:(Some goal) said)
           in
@@ -1634,7 +1651,8 @@ let ask t ~thread ~recalled ~context text =
              conversation = Option.map (fun thread -> thread.conversation) thread;
              turn = Option.map (fun thread -> thread.turn) thread;
            });
-      let apis = usable t (Sessions.Settings.defaults ~project:t.project ~person:t.person) in
+      let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
+      let apis = usable t settings in
       let os = Os.only [ Os.Read; Grep ] (Os.granted t.project ~net:[] ~apis) in
       let workspace = Os.workspace os in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
@@ -1677,7 +1695,7 @@ let ask t ~thread ~recalled ~context text =
         {
           Driver.ask =
             (fun ~system history ->
-              let _, system = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) system in
+              let _, system = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) ~caps:settings.tuning.caps system in
               Lwt.map
                 (function
                   | Ok (reply : Llm.reply) -> Ok reply

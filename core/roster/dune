@@ -1,4 +1,4 @@
 (library
  (name roster)
  (public_name teaide.roster)
- (libraries protocol log assist skills agents converse chat widgets integration lwt lwt.unix yojson))
+ (libraries protocol log assist skills agents converse chat widgets integration tuning lwt lwt.unix yojson))

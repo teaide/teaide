@@ -1,0 +1,89 @@
+{
+  "goals": [
+    {
+      "goal": "Add a --version flag to bin/sqlgg",
+      "planner": [
+        {
+          "reply": [
+            "Reading bin/sqlgg first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"bin/sqlgg\"",
+            "        |> mapErr (\\_ -> \"bin/sqlgg is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Version flag\",",
+            "      \"brief\": \"Add a --version flag to bin/sqlgg that prints `sqlgg 0.4.7` and exits 0, before any other argument is read.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "Add a --version flag to bin/sqlgg that prints `sqlgg 0.4.7` and exits 0, before any other argument is read.",
+          "turns": [
+            {
+              "reply": [
+                "Answering --version before anything else is read.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"bin/sqlgg\", old = \"const args = process.argv.slice(2);\", new = \"const args = process.argv.slice(2);\\nif (args[0] === \\\"--version\\\") { console.log(\\\"sqlgg 0.4.7\\\"); process.exit(0); }\" }",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"node bin/sqlgg --version 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"bin/sqlgg --version answers: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"node bin/sqlgg --version failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 23000,
+              "output": 300
+            },
+            {
+              "reply": [
+                "bin/sqlgg --version prints sqlgg 0.4.7."
+              ],
+              "input": 24200,
+              "output": 40
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

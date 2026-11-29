@@ -1,0 +1,36 @@
+{
+  "id": "sqlgg-regression-board",
+  "title": "A regression board widget, placed by the planner",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Make a regression board widget: every test/*.sql through the CLI against test/out",
+  "kind": "workspace",
+  "route": "workspace",
+  "policy": {
+    "decisions": [
+      {
+        "when": "Keep it\\?",
+        "choose": "Keep"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "widget": "RegressionBoard"
+    },
+    {
+      "repository": "untouched"
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 150000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "sqlgg-query-tester",
+  "title": "A query tester widget over the CLI",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Make a widget to try queries: SQL in, the CLI's generated signatures out",
+  "kind": "workspace",
+  "route": "workspace",
+  "policy": {
+    "decisions": [
+      {
+        "when": "Keep it\\?",
+        "choose": "Keep"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "widget": "QueryTester"
+    },
+    {
+      "repository": "untouched"
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 80000,
+    "turns": 1,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 1
+  }
+}

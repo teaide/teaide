@@ -1,0 +1,89 @@
+{
+  "goals": [
+    {
+      "goal": "Fix the TODO in src/dialect.ml",
+      "planner": [
+        {
+          "reply": [
+            "Reading src/dialect.ml first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"src/dialect.ml\"",
+            "        |> mapErr (\\_ -> \"src/dialect.ml is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"RETURNING on TiDB\",",
+            "      \"brief\": \"Do what the TODO in src/dialect.ml says: TiDB has supported RETURNING since 8.0, so supports_returning answers true for Tidb too. Remove the TODO. Change nothing else.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "Do what the TODO in src/dialect.ml says: TiDB has supported RETURNING since 8.0, so supports_returning answers true for Tidb too. Remove the TODO. Change nothing else.",
+          "turns": [
+            {
+              "reply": [
+                "Allowing RETURNING on TiDB and checking every dialect's answer.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"src/dialect.ml\", old = \"(* TODO: TiDB has supported RETURNING since 8.0; allow it there too. *)\\nlet supports_returning = function Postgresql | Sqlite -> true | Mysql | Tidb -> false\", new = \"let supports_returning = function Postgresql | Sqlite | Tidb -> true | Mysql -> false\" }",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"echo '#use \\\"./src/dialect.ml\\\";; let () = exit (if supports_returning Tidb && not (supports_returning Mysql) then 0 else 1);;' | ocaml -stdin 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"TiDB allows RETURNING and MySQL still does not: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"echo '#use \\\"./src/dialect.ml\\\";; let () = exit (if supports_returning Tidb && not (supports_returning Mysql) then 0 else 1);;' | ocaml -stdin failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 23500,
+              "output": 380
+            },
+            {
+              "reply": [
+                "supports_returning answers true for Tidb now, and the TODO is gone; MySQL is still refused."
+              ],
+              "input": 24800,
+              "output": 70
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

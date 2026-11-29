@@ -1,0 +1,3 @@
+(tests
+ (names pbt_tape)
+ (libraries pbt model teagent.llm lwt lwt.unix unix yojson qcheck-core))

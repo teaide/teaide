@@ -1,0 +1,90 @@
+{
+  "goals": [
+    {
+      "goal": "Rename Dialect.supports_returning to has_returning",
+      "planner": [
+        {
+          "reply": [
+            "Reading src/dialect.ml first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"src/dialect.ml\"",
+            "        |> mapErr (\\_ -> \"src/dialect.ml is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Rename to has_returning\",",
+            "      \"brief\": \"Rename Dialect.supports_returning to has_returning: its definition in src/dialect.ml and every use, such as Dialect.supports_returning in src/gen.ml. Change nothing else.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "Rename Dialect.supports_returning to has_returning: its definition in src/dialect.ml and every use, such as Dialect.supports_returning in src/gen.ml. Change nothing else.",
+          "turns": [
+            {
+              "reply": [
+                "Renaming the definition and its one use in src/gen.ml.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"src/dialect.ml\", old = \"let supports_returning = function\", new = \"let has_returning = function\" }",
+                "        |> andThen (\\_ -> edit { path = \"src/gen.ml\", old = \"Dialect.supports_returning dialect\", new = \"Dialect.has_returning dialect\" })",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"ocamlc -stop-after parsing -c src/dialect.ml src/gen.ml && ! grep -rn supports_returning src 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"both files parse and no supports_returning is left: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"ocamlc -stop-after parsing -c src/dialect.ml src/gen.ml && ! grep -rn supports_returning src failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 24100,
+              "output": 420
+            },
+            {
+              "reply": [
+                "Dialect.supports_returning is has_returning now, in src/dialect.ml and in its one caller, src/gen.ml."
+              ],
+              "input": 25300,
+              "output": 60
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

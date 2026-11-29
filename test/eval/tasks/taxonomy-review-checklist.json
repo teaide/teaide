@@ -1,0 +1,40 @@
+{
+  "id": "taxonomy-review-checklist",
+  "title": "An ambiguous ask: a checklist, widget or file",
+  "repo": "taxonomy",
+  "commit": "298a8857c712",
+  "prompt": "Something to keep my review checklist",
+  "kind": "ambiguous",
+  "route": "ambiguous",
+  "policy": {
+    "decisions": [
+      {
+        "when": "widget in your TeaIDE",
+        "choose": "Your TeaIDE: a widget or a view"
+      },
+      {
+        "when": "Keep it\\?",
+        "choose": "Keep"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "widget": "ReviewChecklist"
+    },
+    {
+      "repository": "untouched"
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 100000,
+    "turns": 3,
+    "minutes": 2,
+    "asks": 1,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

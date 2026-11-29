@@ -1,0 +1,39 @@
+{
+  "id": "sqlgg-fix-todo",
+  "title": "Fix a TODO",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Fix the TODO in src/dialect.ml",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "command": "echo '#use \"./src/dialect.ml\";; let () = exit (if supports_returning Tidb && not (supports_returning Mysql) then 0 else 1);;' | ocaml -stdin"
+    },
+    {
+      "file": "src/dialect.ml",
+      "lacks": [
+        "TODO"
+      ]
+    },
+    {
+      "diff": {
+        "within": [
+          "src/dialect.ml"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 120000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

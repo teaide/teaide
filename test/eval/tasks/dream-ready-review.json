@@ -1,0 +1,45 @@
+{
+  "id": "dream-ready-review",
+  "title": "A route whose diff the reviewer returns once",
+  "repo": "dream",
+  "commit": "b12212933891",
+  "prompt": "Add a GET /ready route to example/3-router",
+  "kind": "code_change",
+  "route": "project",
+  "policy": {
+    "diffs": {
+      "return": "Answer JSON {\"ready\": true}, as the other probes do."
+    }
+  },
+  "acceptance": [
+    {
+      "command": "ocamlc -stop-after parsing -c example/3-router/router.ml"
+    },
+    {
+      "file": "example/3-router/router.ml",
+      "contains": [
+        "Dream.get \"/ready\"",
+        "{\"ready\": true}"
+      ]
+    },
+    {
+      "diff": {
+        "within": [
+          "example/3-router/router.ml"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 120000,
+    "turns": 6,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

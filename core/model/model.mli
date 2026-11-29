@@ -1,4 +1,6 @@
-(** The model that writes widgets and runs agents, as [.teaide/model.json] names it. *)
+(** The model that writes widgets and runs agents, as [.teaide/model.json] names it. When [TEAIDE_RECORD] names a file,
+    every reply is also written into it as a replay script, the turn where a replay of the same cue finds it, with its
+    usage and an estimate from the prompt's size. *)
 
 type t
 

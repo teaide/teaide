@@ -1,0 +1,37 @@
+{
+  "id": "taxonomy-add-test",
+  "title": "Add a unit test for formatDate",
+  "repo": "taxonomy",
+  "commit": "298a8857c712",
+  "prompt": "Add a unit test for formatDate in lib/utils.ts",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "file": "lib/utils.test.ts",
+      "contains": [
+        "formatDate",
+        "expect("
+      ]
+    },
+    {
+      "diff": {
+        "within": [
+          "lib/utils.test.ts"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 120000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

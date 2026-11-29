@@ -1,0 +1,29 @@
+{
+  "id": "taxonomy-layout-review",
+  "title": "A layout for review",
+  "repo": "taxonomy",
+  "commit": "298a8857c712",
+  "prompt": "A layout for review: the diff on the left and the terminal at the bottom",
+  "kind": "workspace",
+  "route": "workspace",
+  "acceptance": [
+    {
+      "journal": "goal.arranged",
+      "contains": "diff"
+    },
+    {
+      "repository": "untouched"
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 20000,
+    "turns": 1,
+    "minutes": 1,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 1
+  }
+}

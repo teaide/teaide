@@ -86,7 +86,7 @@ type emptiness = Unasked | Asked_once
 (** A version the self-review shot: its round, its source and what the critique found in it. *)
 type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
 
-let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
+let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) model wish =
   let shots studio caller (Protocol.Widget_id name) ~label =
     Option.fold
       ~none:(Lwt.return_error (`Browser (Design.Browser.Refused ("not a widget name: " ^ name))))
@@ -97,7 +97,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
       (Design.Target.widget name)
   in
   let patience = 30 in
-  let attempts = 3 and fixes = 2 in
+  let attempts = tuning.effort.attempts and fixes = tuning.effort.fixes in
   let system =
     String.concat "\n"
       [
@@ -114,7 +114,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench model wish =
         | Changing { widget = Widget_id name; _ } ->
             "This time you change a widget that exists, " ^ name ^ ": keep its module name, keep what the person did not ask to change, and send the whole module back.");
         "";
-        Skills.Catalog.inlined ~cap:24_576
+        Skills.Catalog.inlined ~cap:tuning.caps.skills
           (List.filter_map (Skills.Catalog.find (Skills.Catalog.discover skills)) [ "carbon-design"; "project-widgets" ]);
         "";
         (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "brief.md" ]) In_channel.input_all with
@@ -389,7 +389,7 @@ let ask log ~project ~skills ~bench ~reply wish =
       let attempts = ref 1 in
       Lwt.bind (info (Widget_requested { model = Model.name model })) (fun () ->
           Lwt.bind
-            (made log ~project ~skills ~folder:(Filename.concat project "widgets") ~basis:New_widget ~bench
+            (made log ~project ~skills ~folder:(Filename.concat project "widgets") ~basis:New_widget ~bench ~tuning:Tuning.stock
                ~on:(function
                  | Broke { attempt; widget; _ } -> info (Widget_retrying { widget; attempt = attempt + 1 })
                  | Asked { attempt } ->

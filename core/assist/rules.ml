@@ -3,7 +3,6 @@ type t = { path : string; scope : scope; body : string }
 type reason = Always_applies | Inside of { touched : string; directory : string } | Touches of { touched : string; glob : Glob.t } | Listed
 type applied = { rule : t; reason : reason; fit : Protocol.fit; text : string }
 
-let cap = 16_384
 
 let read ~path text =
   let lines =

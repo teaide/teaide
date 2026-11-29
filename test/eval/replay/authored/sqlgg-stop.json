@@ -1,0 +1,42 @@
+{
+  "goals": [
+    {
+      "goal": "стоп",
+      "planner": [
+        {
+          "reply": [
+            "What this project is, before deciding what the words ask.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"README.md\"",
+            "        |> mapErr (\\_ -> \"README.md is missing\")",
+            "```"
+          ],
+          "input": 21500,
+          "output": 90
+        },
+        {
+          "reply": [
+            "There is nothing to change.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"no_work\": \"A request to stop; no goal of this project is running.\"",
+            "}",
+            "```"
+          ],
+          "input": 23400,
+          "output": 120
+        }
+      ]
+    }
+  ]
+}

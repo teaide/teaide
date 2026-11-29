@@ -1,0 +1,25 @@
+{
+  "id": "taxonomy-no-work",
+  "title": "A thank-you is no work",
+  "repo": "taxonomy",
+  "commit": "298a8857c712",
+  "prompt": "thanks, that's all for now",
+  "kind": "no_work",
+  "route": "none",
+  "acceptance": [
+    {
+      "ended": "no_work"
+    },
+    {
+      "repository": "untouched"
+    }
+  ],
+  "budget": {
+    "tokens": 60000,
+    "turns": 2,
+    "minutes": 1,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 1
+  }
+}

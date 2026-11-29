@@ -1,4 +1,4 @@
 (library
  (name route)
  (public_name teaide.route)
- (libraries protocol))
+ (libraries protocol yojson))

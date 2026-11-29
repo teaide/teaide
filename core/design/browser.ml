@@ -32,9 +32,16 @@ let send connection recipient name params =
       ([ ("id", `Int id); ("method", `String name); ("params", params) ]
       @ match recipient with Browser_itself -> [] | Tab session -> [ ("sessionId", `String session) ])
   in
-  let* () = Lwt_io.write connection.output (Yojson.Safe.to_string message ^ "\000") in
-  let* () = Lwt_io.flush connection.output in
-  Lwt.map (Result.map_error (function `Closed -> `Browser (Exited name) | `Said report -> `Browser (Refused (name ^ ": " ^ report)))) answer
+  Lwt.catch
+    (fun () ->
+      let* () = Lwt_io.write connection.output (Yojson.Safe.to_string message ^ "\000") in
+      let* () = Lwt_io.flush connection.output in
+      Lwt.map (Result.map_error (function `Closed -> `Browser (Exited name) | `Said report -> `Browser (Refused (name ^ ": " ^ report)))) answer)
+    (function
+      | Unix.Unix_error (Unix.EPIPE, _, _) | Lwt_io.Channel_closed _ ->
+          Hashtbl.remove connection.pending id;
+          Lwt.return_error (`Browser (Exited name))
+      | other -> Lwt.reraise other)
 
 let evaluate tab expression =
   Lwt.map

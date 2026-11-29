@@ -1,0 +1,32 @@
+{
+  "id": "sqlgg-oversized",
+  "title": "A small flag planned as four agents (D2)",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Add a --version flag to the CLI",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "command": "node bin/sqlgg --version | grep -q 'sqlgg 0.4.7'"
+    },
+    {
+      "diff": {
+        "within": [
+          "bin/sqlgg"
+        ],
+        "max_files": 1
+      }
+    }
+  ],
+  "budget": {
+    "tokens": 80000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  },
+  "expect": "fail",
+  "why": "the planner splits a one-file flag into four agents (D2): the flag lands, but the plan spends four times the budget and three agents do nothing"
+}

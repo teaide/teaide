@@ -1,0 +1,109 @@
+{
+  "goals": [
+    {
+      "goal": "Something to keep my review checklist",
+      "planner": [
+        {
+          "reply": [
+            "What the project is first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"README.md\"",
+            "        |> mapErr (\\_ -> \"README.md is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "A checklist could be a widget for the person or a file in the repository; the person decides.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"ambiguous\",",
+            "  \"question\": \"Should the checklist be a widget in your TeaIDE, or a file in this repository?\"",
+            "}",
+            "```"
+          ],
+          "input": 22000,
+          "output": 80
+        }
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "widget": "review checklist",
+      "turns": [
+        {
+          "reply": [
+            "A review checklist: five checks, each with Done and Undo, and how many are checked.",
+            "",
+            "```elm",
+            "module ReviewChecklist exposing (main)",
+            "",
+            "import Live",
+            "import Widget",
+            "",
+            "",
+            "type Msg",
+            "    = Toggled Int",
+            "    | Cleared",
+            "",
+            "",
+            "items : List String",
+            "items =",
+            "    [ \"The change does what the goal asked, and nothing else\"",
+            "    , \"Tests cover the new behaviour\"",
+            "    , \"No secret or token in the diff\"",
+            "    , \"Errors answer with a status, never a crash\"",
+            "    , \"The commit message says why\"",
+            "    ]",
+            "",
+            "",
+            "main : Live.Program (List Int) Msg (Widget.Widget Msg)",
+            "main =",
+            "    Live.program",
+            "        { init = ( [], Cmd.none )",
+            "        , update =",
+            "            \\msg done ->",
+            "                case msg of",
+            "                    Toggled index ->",
+            "                        ( if List.member index done then List.filter (\\known -> known /= index) done else index :: done, Cmd.none )",
+            "",
+            "                    Cleared ->",
+            "                        ( [], Cmd.none )",
+            "        , view =",
+            "            \\done ->",
+            "                Widget.panel \"Review checklist\"",
+            "                    [ Widget.progress \"Checked\" (List.length done) (List.length items)",
+            "                    , Widget.table [ \"Check\", \"\" ]",
+            "                        (List.indexedMap",
+            "                            (\\index item ->",
+            "                                [ if List.member index done then Widget.muted item else Widget.text item",
+            "                                , Widget.button (if List.member index done then \"Undo\" else \"Done\") (Toggled index)",
+            "                                ]",
+            "                            )",
+            "                            items",
+            "                        )",
+            "                    , Widget.line [ Widget.button \"Start over\" Cleared ]",
+            "                    ]",
+            "        , subscriptions = \\_ -> Sub.none",
+            "        }",
+            "```"
+          ],
+          "input": 40000,
+          "output": 1500
+        }
+      ]
+    }
+  ]
+}

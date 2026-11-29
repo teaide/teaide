@@ -1,0 +1,110 @@
+{
+  "goals": [
+    {
+      "goal": "Add a GET /health route to example/3-router",
+      "planner": [
+        {
+          "reply": [
+            "Reading example/3-router/router.ml first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"example/3-router/router.ml\"",
+            "        |> mapErr (\\_ -> \"example/3-router/router.ml is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Health route\",",
+            "      \"brief\": \"Add GET /health to example/3-router/router.ml. Ask the person whether it answers JSON {\\\"status\\\": \\\"ok\\\"} or the plain text ok, then write it and check the file still parses with `ocamlc -stop-after parsing`.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "Add GET /health to example/3-router/router.ml. Ask the person whether it answers JSON {\"status\": \"ok\"} or the plain text ok, then write it and check the file still parses with `ocamlc -stop-after parsing`.",
+          "turns": [
+            {
+              "reply": [
+                "Asking what /health should answer before writing it.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "import Person",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    Person.ask \"Should GET /health answer JSON {\\\"status\\\": \\\"ok\\\"} (Dream.json) or the plain text ok (Dream.html)?\"",
+                "        [ \"JSON {\\\"status\\\": \\\"ok\\\"}\", \"Plain text ok\" ]",
+                "        |> mapErr (\\_ -> \"nobody answered\")",
+                "```"
+              ],
+              "input": 6000,
+              "output": 240
+            },
+            {
+              "reply": [
+                "Mounting GET /health in the router and checking it parses.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"example/3-router/router.ml\", old = \"    Dream.get \\\"/echo/:word\\\"\", new = \"    Dream.get \\\"/health\\\"\\n      (fun _ ->\\n        Dream.json {|{\\\"status\\\": \\\"ok\\\"}|});\\n\\n    Dream.get \\\"/echo/:word\\\"\" }",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"ocamlc -stop-after parsing -c example/3-router/router.ml 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"router.ml parses: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"ocamlc -stop-after parsing -c example/3-router/router.ml failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 8200,
+              "output": 420
+            },
+            {
+              "reply": [
+                "GET /health answers JSON {\"status\": \"ok\"} from example/3-router/router.ml, as the person chose; the file parses."
+              ],
+              "input": 9100,
+              "output": 90
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

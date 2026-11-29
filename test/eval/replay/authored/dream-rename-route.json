@@ -1,0 +1,92 @@
+{
+  "goals": [
+    {
+      "goal": "Rename the /echo/:word route to /say/:word in example/3-router, and in its README",
+      "planner": [
+        {
+          "reply": [
+            "Reading example/3-router/router.ml first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"example/3-router/router.ml\"",
+            "        |> mapErr (\\_ -> \"example/3-router/router.ml is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Rename echo to say\",",
+            "      \"brief\": \"In example/3-router, rename the route /echo/:word to /say/:word: router.ml and every mention in README.md. Change nothing else.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "In example/3-router, rename the route /echo/:word to /say/:word: router.ml and every mention in README.md. Change nothing else.",
+          "turns": [
+            {
+              "reply": [
+                "Renaming the route in router.ml and in the README.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"example/3-router/router.ml\", old = \"Dream.get \\\"/echo/:word\\\"\", new = \"Dream.get \\\"/say/:word\\\"\" }",
+                "        |> andThen (\\_ -> edit { path = \"example/3-router/README.md\", old = \"Dream.get \\\"/echo/:word\\\"\", new = \"Dream.get \\\"/say/:word\\\"\" })",
+                "        |> andThen (\\_ -> edit { path = \"example/3-router/README.md\", old = \"`GET` requests to `/echo/*`\", new = \"`GET` requests to `/say/*`\" })",
+                "        |> andThen (\\_ -> edit { path = \"example/3-router/README.md\", old = \"A request to `/echo/foo` gets the response\\n`foo`, and a request to `/echo/bar` gets `bar`!\", new = \"A request to `/say/foo` gets the response\\n`foo`, and a request to `/say/bar` gets `bar`!\" })",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"ocamlc -stop-after parsing -c example/3-router/router.ml && ! grep -n '/echo/' example/3-router/router.ml example/3-router/README.md 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"the route is /say/:word everywhere: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"ocamlc -stop-after parsing -c example/3-router/router.ml && ! grep -n '/echo/' example/3-router/router.ml example/3-router/README.md failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 7400,
+              "output": 560
+            },
+            {
+              "reply": [
+                "The route is /say/:word in example/3-router/router.ml and in its README."
+              ],
+              "input": 8300,
+              "output": 50
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

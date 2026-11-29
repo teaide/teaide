@@ -1,0 +1,15 @@
+{
+  "goals": [
+    {
+      "goal": "Generate the C++ code for test/users.sql",
+      "planner": [
+        {
+          "reply": "never",
+          "input": 0,
+          "output": 0,
+          "wait": "never"
+        }
+      ]
+    }
+  ]
+}

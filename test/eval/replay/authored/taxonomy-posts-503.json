@@ -1,0 +1,89 @@
+{
+  "goals": [
+    {
+      "goal": "Make GET /api/posts in app/api/posts/route.ts answer 503 instead of crashing when Prisma fails",
+      "planner": [
+        {
+          "reply": [
+            "Reading app/api/posts/route.ts first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"app/api/posts/route.ts\"",
+            "        |> mapErr (\\_ -> \"app/api/posts/route.ts is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Posts API 503\",",
+            "      \"brief\": \"In app/api/posts/route.ts, make GET /api/posts log the Prisma error and answer 503 with {\\\"error\\\": \\\"posts_unavailable\\\"} instead of an empty 500 when the query fails. Change nothing else.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "In app/api/posts/route.ts, make GET /api/posts log the Prisma error and answer 503 with {\"error\": \"posts_unavailable\"} instead of an empty 500 when the query fails. Change nothing else.",
+          "turns": [
+            {
+              "reply": [
+                "Catching the Prisma error in GET /api/posts.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    edit { path = \"app/api/posts/route.ts\", old = \"    return new Response(JSON.stringify(posts))\\n  } catch (error) {\\n    return new Response(null, { status: 500 })\\n  }\", new = \"    return new Response(JSON.stringify(posts))\\n  } catch (error) {\\n    console.error(\\\"GET /api/posts failed\\\", error)\\n    return new Response(JSON.stringify({ error: \\\"posts_unavailable\\\" }), { status: 503 })\\n  }\" }",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"grep -n 'status: 503' app/api/posts/route.ts 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"GET /api/posts answers 503: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"grep -n 'status: 503' app/api/posts/route.ts failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 26400,
+              "output": 520
+            },
+            {
+              "reply": [
+                "GET /api/posts now logs the Prisma error and answers 503 with posts_unavailable instead of an empty 500."
+              ],
+              "input": 27600,
+              "output": 90
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

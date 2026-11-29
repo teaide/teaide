@@ -1,0 +1,89 @@
+{
+  "goals": [
+    {
+      "goal": "Add a test for Dialect.of_string in src/dialect.ml",
+      "planner": [
+        {
+          "reply": [
+            "Reading src/dialect.ml first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"src/dialect.ml\"",
+            "        |> mapErr (\\_ -> \"src/dialect.ml is missing\")",
+            "```"
+          ],
+          "input": 21000,
+          "output": 90
+        },
+        {
+          "reply": [
+            "One small change on one surface: one agent.",
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Dialect test\",",
+            "      \"brief\": \"Add test/test_dialect.ml, a script run with `ocaml test/test_dialect.ml` that loads src/dialect.ml with `#use \\\"./src/dialect.ml\\\"` and checks that Dialect.of_string reads mysql, postgres, postgresql, sqlite and tidb, refuses anything else, and reads back every to_string. Change nothing else.\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
+          ],
+          "input": 22600,
+          "output": 210
+        }
+      ],
+      "parts": [
+        {
+          "part": "Add test/test_dialect.ml, a script run with `ocaml test/test_dialect.ml` that loads src/dialect.ml with `#use \"./src/dialect.ml\"` and checks that Dialect.of_string reads mysql, postgres, postgresql, sqlite and tidb, refuses anything else, and reads back every to_string. Change nothing else.",
+          "turns": [
+            {
+              "reply": [
+                "Writing the test and running it.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    write \"test/test_dialect.ml\" \"#use \\\"./src/dialect.ml\\\";;\\n\\nlet () =\\n  assert (of_string \\\"mysql\\\" = Some Mysql);\\n  assert (of_string \\\"postgres\\\" = Some Postgresql);\\n  assert (of_string \\\"postgresql\\\" = Some Postgresql);\\n  assert (of_string \\\"sqlite\\\" = Some Sqlite);\\n  assert (of_string \\\"tidb\\\" = Some Tidb);\\n  assert (of_string \\\"oracle\\\" = None);\\n  assert (of_string \\\"\\\" = None);\\n  List.iter (fun dialect -> assert (of_string (to_string dialect) = Some dialect)) [ Mysql; Postgresql; Sqlite; Tidb ];\\n  print_endline \\\"ok: Dialect.of_string reads every dialect and refuses the rest\\\"\\n\"",
+                "        |> mapErr (\\_ -> \"the files are not where I expected\")",
+                "        |> andThen (\\_ -> shell \"ocaml test/test_dialect.ml 2>&1\")",
+                "        |> andThen",
+                "            (\\result ->",
+                "                if result.code == 0 then",
+                "                    succeed (\"test/test_dialect.ml passes: \" ++ result.out)",
+                "    ",
+                "                else",
+                "                    fail (\"ocaml test/test_dialect.ml failed:\\n\" ++ result.out)",
+                "            )",
+                "```"
+              ],
+              "input": 23800,
+              "output": 520
+            },
+            {
+              "reply": [
+                "test/test_dialect.ml checks every dialect Dialect.of_string reads, that it refuses others, and that to_string reads back; `ocaml test/test_dialect.ml` passes."
+              ],
+              "input": 25100,
+              "output": 90
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

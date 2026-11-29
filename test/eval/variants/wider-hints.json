@@ -1,0 +1,4 @@
+{
+  "about": "More words that route to the TeaIDE (panel words) and to the project (lint, typecheck), on top of the stock hints.",
+  "tuning": { "hints": { "workspace": ["dashboard", "board"], "project": ["lint", "typecheck"] } }
+}

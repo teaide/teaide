@@ -230,7 +230,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
               ("fit", Protocol.fit_to_json given.fit);
               ("bytes", `Int (String.length applied.rule.body));
             ])
-        (Assist.Rules.applying ~cap:Assist.Rules.cap ~touching (Assist.Rules.found ~project ~touching))
+        (Assist.Rules.applying ~cap:Tuning.Caps.stock.rules ~touching (Assist.Rules.found ~project ~touching))
     in
     match (text "path" arguments, text "goal" arguments) with
     | Some path, _ -> Lwt.return_ok (`Assoc [ ("path", `String path); ("rules", `List (applied [ path ])) ])

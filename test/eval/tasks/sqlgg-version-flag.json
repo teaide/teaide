@@ -1,0 +1,35 @@
+{
+  "id": "sqlgg-version-flag",
+  "title": "A flag in an executable script, one agent",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "Add a --version flag to bin/sqlgg",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "command": "bin/sqlgg --version | grep -q 'sqlgg 0.4.7'"
+    },
+    {
+      "diff": {
+        "within": [
+          "bin/sqlgg"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 120000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  },
+  "expect": "fail",
+  "why": "the agent's edit lands, but the merged bin/sqlgg is no longer executable: teagent's edit drops the file's mode (100755 to 100644), so the person's `bin/sqlgg --version` is refused"
+}

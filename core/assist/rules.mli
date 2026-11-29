@@ -20,7 +20,6 @@ type reason =
 (** A rule given to a session: why, how much of its body fit under the cap, and that part. *)
 type applied = private { rule : t; reason : reason; fit : Protocol.fit; text : string }
 
-val cap : int
 val read : path:string -> string -> t
 val found : project:string -> touching:string list -> t list
 val everywhere : project:string -> t list

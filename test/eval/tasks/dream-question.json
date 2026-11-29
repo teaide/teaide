@@ -1,0 +1,25 @@
+{
+  "id": "dream-question",
+  "title": "A question about the code is no work",
+  "repo": "dream",
+  "commit": "b12212933891",
+  "prompt": "What does Dream.router do?",
+  "kind": "no_work",
+  "route": "none",
+  "acceptance": [
+    {
+      "ended": "no_work"
+    },
+    {
+      "repository": "untouched"
+    }
+  ],
+  "budget": {
+    "tokens": 60000,
+    "turns": 2,
+    "minutes": 1,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 1
+  }
+}

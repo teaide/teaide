@@ -1,0 +1,33 @@
+{
+  "id": "sqlgg-stale-expected",
+  "title": "Fix a failing regression test's expected output",
+  "repo": "sqlgg",
+  "commit": "fixture-1",
+  "prompt": "test/run.sh fails on tags; fix the expected output, not the generator",
+  "kind": "code_change",
+  "route": "project",
+  "acceptance": [
+    {
+      "command": "sh test/run.sh"
+    },
+    {
+      "diff": {
+        "within": [
+          "test/out/tags.xml"
+        ],
+        "max_files": 1
+      }
+    },
+    {
+      "ended": "completed"
+    }
+  ],
+  "budget": {
+    "tokens": 120000,
+    "turns": 4,
+    "minutes": 2,
+    "asks": 0,
+    "false_consents": 0,
+    "agents": 2
+  }
+}

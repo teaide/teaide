@@ -1,0 +1,4 @@
+{
+  "about": "The planner told to plan for one agent and to split only when the words ask for it (D2), with the workspace rule spelled out (D1).",
+  "tuning": { "planner": "one-agent.md" }
+}

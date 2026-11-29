@@ -57,6 +57,7 @@ val made :
   on:(progress -> unit Lwt.t) ->
   basis:basis ->
   bench:bench ->
+  tuning:Tuning.t ->
   Model.t ->
   string ->
   (made, Protocol.problem) result Lwt.t
