@@ -146,11 +146,19 @@ type Presentation
     | Inline
 
 
+{-| How the editor drew a comparison: as asked, in one column for a file with one side, or inline in a pane too narrow for two.
+-}
+type Fit
+    = Fits
+    | OneSided
+    | Narrow
+
+
 {-| What a tab shows of its file.
 -}
 type Showing
     = AsText
-    | AsChanges Against Presentation
+    | AsChanges Against Presentation Fit
     | AsCommit String
     | AsDocument
 
@@ -320,6 +328,7 @@ type Msg
     | Dismissed
     | Switched Pane
     | Presented Int String Presentation
+    | Fitted Int String Fit
     | Browsed String
     | Overwrite String
     | Reload String
@@ -367,10 +376,10 @@ tabKey tab =
         AsText ->
             tab.path
 
-        AsChanges Head _ ->
+        AsChanges Head _ _ ->
             "head:" ++ tab.path
 
-        AsChanges Index _ ->
+        AsChanges Index _ _ ->
             "index:" ++ tab.path
 
         AsCommit hash ->
@@ -520,10 +529,10 @@ restore arranged model =
                 Just (fresh (String.dropLeft 4 key) AsDocument)
 
             else if String.startsWith "head:" key then
-                Just (fresh (String.dropLeft 5 key) (AsChanges Head SideBySide))
+                Just (fresh (String.dropLeft 5 key) (AsChanges Head SideBySide Fits))
 
             else if String.startsWith "index:" key then
-                Just (fresh (String.dropLeft 6 key) (AsChanges Index SideBySide))
+                Just (fresh (String.dropLeft 6 key) (AsChanges Index SideBySide Fits))
 
             else if String.startsWith "commit:" key then
                 Nothing
@@ -717,7 +726,7 @@ open path position model =
 
 openChanges : String -> Against -> Model -> ( Model, List Command )
 openChanges path against model =
-    buffered path (shown (fresh path (AsChanges against SideBySide)) identity model)
+    buffered path (shown (fresh path (AsChanges against SideBySide Fits)) identity model)
 
 
 openCommit : String -> String -> Model -> ( Model, List Command )
@@ -1043,11 +1052,11 @@ toggleLayout model =
 
                 toggled =
                     case now.showing of
-                        AsChanges against SideBySide ->
-                            { now | showing = AsChanges against Inline }
+                        AsChanges against SideBySide fit ->
+                            { now | showing = AsChanges against Inline fit }
 
-                        AsChanges against Inline ->
-                            { now | showing = AsChanges against SideBySide }
+                        AsChanges against Inline fit ->
+                            { now | showing = AsChanges against SideBySide fit }
 
                         AsText ->
                             now
@@ -1233,6 +1242,30 @@ refused call problem model =
                             settled
         )
         (Dict.get call model.calls)
+
+
+reshown : Int -> String -> (Against -> Presentation -> Fit -> Showing) -> Model -> Model
+reshown group key showing =
+    mapGroups
+        (\found ->
+            if found.id == group then
+                { found
+                    | tabs =
+                        mapTabs
+                            (\tab ->
+                                case ( tabKey tab == key, tab.showing ) of
+                                    ( True, AsChanges against presentation fit ) ->
+                                        { tab | showing = showing against presentation fit }
+
+                                    _ ->
+                                        tab
+                            )
+                            found.tabs
+                }
+
+            else
+                found
+        )
 
 
 update : Msg -> Model -> ( Model, Effect )
@@ -1508,29 +1541,10 @@ update msg model =
             ( { model | pane = pane }, Commands [] )
 
         Presented group key presentation ->
-            ( mapGroups
-                (\found ->
-                    if found.id == group then
-                        { found
-                            | tabs =
-                                mapTabs
-                                    (\tab ->
-                                        case ( tabKey tab == key, tab.showing ) of
-                                            ( True, AsChanges against _ ) ->
-                                                { tab | showing = AsChanges against presentation }
+            ( reshown group key (\against _ fit -> AsChanges against presentation fit) model, Commands [] )
 
-                                            _ ->
-                                                tab
-                                    )
-                                    found.tabs
-                        }
-
-                    else
-                        found
-                )
-                model
-            , Commands []
-            )
+        Fitted group key fit ->
+            ( reshown group key (\against presentation _ -> AsChanges against presentation fit) model, Commands [] )
 
         Browsed folder ->
             ( model, FindFiles folder )
@@ -1982,10 +1996,10 @@ groups wrap documents model editing laid =
                                 AsText ->
                                     ""
 
-                                AsChanges Head _ ->
+                                AsChanges Head _ _ ->
                                     " ↔ HEAD"
 
-                                AsChanges Index _ ->
+                                AsChanges Index _ _ ->
                                     " ↔ Index"
 
                                 AsCommit hash ->
@@ -2218,10 +2232,10 @@ tiled wrap documents model =
                             { title =
                                 lastPart tab.path
                                     ++ (case tab.showing of
-                                            AsChanges Head _ ->
+                                            AsChanges Head _ _ ->
                                                 " ↔ HEAD"
 
-                                            AsChanges Index _ ->
+                                            AsChanges Index _ _ ->
                                                 " ↔ Index"
 
                                             AsCommit hash ->
@@ -2421,7 +2435,7 @@ editor blame visibility group tab buffer =
                     AsDocument ->
                         Html.text ""
 
-                    AsChanges against presentation ->
+                    AsChanges against presentation fit ->
                         Html.div [ class "code-diff-bar" ]
                             [ Html.span [ class "cds--type-label-01 tone-muted" ]
                                 [ Html.text
@@ -2434,34 +2448,52 @@ editor blame visibility group tab buffer =
                                     )
                                 ]
                             , Html.node "cds-content-switcher"
-                                [ attribute "size" "sm"
-                                , attribute "low-contrast" ""
-                                , class "code-diff-layout"
-                                , attribute "value"
-                                    (case presentation of
-                                        SideBySide ->
+                                ([ attribute "size" "sm"
+                                 , attribute "low-contrast" ""
+                                 , class "code-diff-layout"
+                                 , attribute "value"
+                                    (case ( fit, presentation ) of
+                                        ( Fits, SideBySide ) ->
                                             "split"
 
-                                        Inline ->
+                                        _ ->
                                             "inline"
                                     )
-                                , Html.Events.on "cds-content-switcher-selected"
-                                    (Decode.at [ "detail", "item", "value" ] Decode.string
-                                        |> Decode.andThen
-                                            (\value ->
-                                                case value of
-                                                    "split" ->
-                                                        Decode.succeed (Presented group (tabKey tab) SideBySide)
+                                 ]
+                                    ++ (case fit of
+                                            Fits ->
+                                                [ attribute "data-fit" "fits" ]
 
-                                                    "inline" ->
-                                                        Decode.succeed (Presented group (tabKey tab) Inline)
+                                            OneSided ->
+                                                [ attribute "data-fit" "one-sided", attribute "title" "Shown inline: an added or deleted file has only one side." ]
 
-                                                    _ ->
-                                                        Decode.fail value
+                                            Narrow ->
+                                                [ attribute "data-fit" "narrow", attribute "title" "Shown inline: this pane is narrower than 720 px, too narrow for two columns." ]
+                                       )
+                                    ++ [ Html.Events.on "cds-content-switcher-selected"
+                                            (Decode.at [ "detail", "item", "value" ] Decode.string
+                                                |> Decode.andThen
+                                                    (\value ->
+                                                        case value of
+                                                            "split" ->
+                                                                Decode.succeed (Presented group (tabKey tab) SideBySide)
+
+                                                            "inline" ->
+                                                                Decode.succeed (Presented group (tabKey tab) Inline)
+
+                                                            _ ->
+                                                                Decode.fail value
+                                                    )
                                             )
-                                    )
-                                ]
-                                [ switch "split" "Side by side", switch "inline" "Inline" ]
+                                       ]
+                                )
+                                (case fit of
+                                    Fits ->
+                                        [ switch "split" "Side by side", switch "inline" "Inline" ]
+
+                                    _ ->
+                                        [ Html.node "cds-content-switcher-item" [ attribute "value" "split", attribute "disabled" "" ] [ Html.text "Side by side" ], switch "inline" "Inline" ]
+                                )
                             , Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "code-diff-open", Html.Events.onClick (Went tab.path Nothing) ] [ Html.text "Open file" ]
                             ]
                 , Html.node "x-editor"
@@ -2494,7 +2526,7 @@ editor blame visibility group tab buffer =
                             AsDocument ->
                                 Encode.null
 
-                            AsChanges against presentation ->
+                            AsChanges against presentation _ ->
                                 Encode.object
                                     [ ( "against"
                                       , Encode.string
@@ -2527,6 +2559,24 @@ editor blame visibility group tab buffer =
                                 Hidden ->
                                     "off"
                             )
+                        )
+                    , Html.Events.on "editor-compared"
+                        (Decode.field "detail" Decode.string
+                            |> Decode.map
+                                (\drawn ->
+                                    Fitted group
+                                        (tabKey tab)
+                                        (case drawn of
+                                            "unified" ->
+                                                OneSided
+
+                                            "narrow" ->
+                                                Narrow
+
+                                            _ ->
+                                                Fits
+                                        )
+                                )
                         )
                     , Html.Events.on "editor-reload" (Decode.succeed (Reload tab.path))
                     , Html.Events.on "editor-step"

@@ -12,9 +12,9 @@
 //            measured by what it holds, a button on the edge by its box; a column behind a guide (a rule on its
 //            left, an agent's thread under its row) is a column of its own; a list keeps its bullets (drawn before
 //            its items) on the edge and is left out.
-//   words    no word broken across lines in a heading, a table header, a tab label or a button (an identifier set
-//            as code may break, and so may a word in a token wider than the label), and no cut label without its
-//            whole text as a title.
+//   words    no word broken across lines in any text (an identifier set as code or a link may break, and so may a
+//            word in a token wider than its box), no text wrapping at fewer than 8 characters a line, and no cut
+//            label of a heading, header, tab or button without its whole text as a title.
 //   rhythm   the gap between a title and what follows it is a step of the spacing scale.
 //   clipped  no line of text cut by an ancestor that hides its overflow (an ellipsis is not a cut, nor a line a clamp
 //            or a capped wrapping row hides whole, a line out of sight to the side, a glyph box past a tight line
@@ -27,7 +27,8 @@
 //   fields   an icon that decorates a field (a search's magnifier) lies inside the field's box, and the field inside
 //            its column.
 //   sideways a pane (a dock above all) is never scrolled sideways, nor a block directly in it, and nothing in it runs
-//            past its edges; what scrolls sideways on purpose (an editor, a table, code) does so inside its own box.
+//            past its edges; what scrolls sideways on purpose (an editor, a table, code) does so inside its own box; and
+//            no button runs past the box that holds it.
 // Each finding names the element and its offsets in CSS pixels from its frame; its box is in marks, for an overlay.
 export const probe = ({ pane: selector, inset, top }) => {
   const scale = [0, 2, 4, 8, 12, 16, 24, 32, 40, 48];
@@ -138,6 +139,26 @@ export const probe = ({ pane: selector, inset, top }) => {
     };
     visit(pane);
     found.texts += texts.length;
+    for (const text of texts) {
+      const lines = new Set(text.rects.map((rect) => Math.round(rect.top / 3))).size;
+      const characters = text.node.textContent.replace(/\s+/g, " ").trim().length;
+      if (lines > 1 && characters / lines < 8 && !text.owner.closest("code, kbd, samp, pre, .w-break")) {
+        mark("words", text.owner.getBoundingClientRect());
+        found.words.push(`${describe(text.owner)} "${words(text.node.textContent)}" wraps at ${Math.round(characters / lines)} characters a line (${Math.round(text.owner.getBoundingClientRect().width)} px wide)`);
+      }
+    }
+    for (const button of pane.querySelectorAll("cds-button, cds-icon-button, button, .cds--btn")) {
+      if (!shown(button) || inside(button, internals) || button.parentElement?.closest("cds-button, cds-icon-button")) continue;
+      let holder = parentOf(button);
+      while (holder && holder !== pane && getComputedStyle(holder).display === "contents") holder = parentOf(holder);
+      if (!holder || holder.nodeType !== 1) continue;
+      const own = button.getBoundingClientRect();
+      const room = holder.getBoundingClientRect();
+      if (own.width > 0 && (own.right > room.right + 1 || own.left < room.left - 1)) {
+        mark("sideways", own);
+        found.sideways.push(`${describe(button)} "${words(button.textContent)}" runs ${Math.round(Math.max(own.right - room.right, room.left - own.left))} px past its ${describe(holder)}`);
+      }
+    }
     const ground = (() => {
       const middle = { x: paneBox.left + paneBox.width / 2, y: paneBox.top + Math.min(paneBox.height / 2, 40) };
       const under = document.elementsFromPoint(middle.x, middle.y).find((element) => !within(element, pane) && !/rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(element).backgroundColor));
@@ -347,8 +368,9 @@ export const probe = ({ pane: selector, inset, top }) => {
     const labelled = "h1, h2, h3, h4, h5, h6, [role=heading], [class*='cds--type-heading'], [class*='cds--type-productive-heading'], th, cds-table-header-cell, .cds--structured-list-th, cds-tab, [role=tab], cds-content-switcher-item, cds-button, button, .cds--btn";
     const checked = new Set();
     for (const text of texts) {
-      const label = inside(text.owner, labelled) ?? (text.owner.matches(labelled) ? text.owner : null);
-      if (!label || text.owner.closest("code, kbd, samp, pre, .w-break")) continue;
+      const titled = inside(text.owner, labelled) ?? (text.owner.matches(labelled) ? text.owner : null);
+      const label = titled ?? text.owner;
+      if (text.owner.closest("code, kbd, samp, pre, .w-break, cds-link, a, .cds--link")) continue;
       const content = text.node.textContent;
       const room = label.getBoundingClientRect().width;
       const tokenWidth = (at) => {
@@ -370,7 +392,7 @@ export const probe = ({ pane: selector, inset, top }) => {
           found.words.push(`"${match[0]}" breaks across lines in ${describe(label)} "${words(label.textContent)}" (${px(label.getBoundingClientRect().width)} px wide)`);
         }
       }
-      if (checked.has(label)) continue;
+      if (!titled || checked.has(label)) continue;
       checked.add(label);
       for (let at = text.owner; at && at !== parentOf(label); at = parentOf(at)) {
         const style = getComputedStyle(at);

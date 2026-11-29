@@ -147,12 +147,12 @@ const measure = async (host, widget, selector, { inset = 16, top = 8, absent = "
   for (const key of Object.keys(findings)) findings[key] += found[key].length;
   check(`${label}: text keeps the inset`, found.inset.length === 0, found.inset.slice(0, 6).join("; "));
   check(`${label}: a column's blocks share one left edge`, found.edge.length === 0, found.edge.slice(0, 6).join("; "));
-  check(`${label}: no word breaks in a heading, header, tab or button`, found.words.length === 0, found.words.slice(0, 6).join("; "));
+  check(`${label}: no word breaks, no text narrower than 8 characters a line`, found.words.length === 0, found.words.slice(0, 6).join("; "));
   check(`${label}: a title's gap is on the spacing scale`, found.rhythm.length === 0, found.rhythm.slice(0, 6).join("; "));
   check(`${label}: no text cut by its box or covered by a bar`, found.clipped.length === 0, found.clipped.slice(0, 6).join("; "));
   check(`${label}: stacked siblings are a step of the scale apart, 48 px at most`, found.gaps.length === 0, found.gaps.slice(0, 6).join("; "));
   check(`${label}: a field's icons lie inside the field`, found.fields.length === 0, found.fields.slice(0, 6).join("; "));
-  check(`${label}: nothing scrolls sideways or holds more than its pane's width`, found.sideways.length === 0, found.sideways.slice(0, 6).join("; "));
+  check(`${label}: nothing scrolls sideways, holds more than its pane's width or runs past its box`, found.sideways.length === 0, found.sideways.slice(0, 6).join("; "));
   if (folder) {
     const box = await page.evaluate((selector) => {
       const pane = [...document.querySelectorAll(selector)].find((each) => each.checkVisibility() && each.getBoundingClientRect().width > 40);
