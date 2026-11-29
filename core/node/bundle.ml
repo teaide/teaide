@@ -17,12 +17,14 @@ end
 
 type t = { files : (string * string) list; manifest : string; build : string }
 type error = Part_missing of string | Unreadable of { path : string; report : string }
+type part = Shell | Packs | Skills
 
-let shell ~executable =
-  let here = Filename.dirname executable in
+let folder ~executable part =
+  let up = Filename.parent_dir_name in
+  let installed, built = match part with Shell -> ("www", [ "shell"; "www" ]) | Packs -> ("packs", [ "packs" ]) | Skills -> ("skills", [ "skills" ]) in
   List.find_opt
-    (fun dir -> Sys.file_exists (Filename.concat dir "index.html"))
-    [ Filename.concat (Filename.dirname here) "www"; List.fold_left Filename.concat here [ Filename.parent_dir_name; Filename.parent_dir_name; "shell"; "www" ] ]
+    (fun dir -> match part with Shell -> Sys.file_exists (Filename.concat dir "index.html") | Packs | Skills -> Sys.file_exists dir && Sys.is_directory dir)
+    (List.map (List.fold_left Filename.concat (Filename.dirname executable)) [ [ up; "Resources"; installed ]; [ up; installed ]; up :: up :: built ])
 
 let build_of_manifest manifest = Digestif.SHA256.(to_hex (digest_string manifest))
 
@@ -37,7 +39,7 @@ let local ~executable =
          (fun dir -> List.find_map (fun name -> let path = Filename.concat dir name in if Sys.file_exists path then Some (real path) else None) [ "teaide-mcp"; "teaide_mcp.exe" ])
          near)
   in
-  let* www = Option.to_result ~none:(`Bundle (Part_missing "the shell (www)")) (shell ~executable:program) in
+  let* www = Option.to_result ~none:(`Bundle (Part_missing "the shell (www)")) (folder ~executable:program Shell) in
   let rec walk relative acc =
     let dir = if relative = "" then www else Filename.concat www relative in
     Array.fold_left

@@ -80,30 +80,30 @@ let screenshot tab clip =
 
 let blocked tab = List.rev !(tab.connection.blocked)
 
+let chrome () =
+  match Sys.getenv_opt "TEAIDE_CHROME" with
+  | Some path when path <> "" -> Some path
+  | Some _ | None ->
+      List.find_map
+        (fun candidate ->
+          match Filename.is_relative candidate with
+          | false -> if Sys.file_exists candidate then Some candidate else None
+          | true ->
+              List.find_map
+                (fun folder -> let path = Filename.concat folder candidate in if Sys.file_exists path then Some path else None)
+                (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
+        [
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+          "/Applications/Chromium.app/Contents/MacOS/Chromium";
+          "google-chrome";
+          "google-chrome-stable";
+          "chromium";
+          "chromium-browser";
+        ]
+
 let visit source pages work =
   let origin = "http://files.teaide.invalid/" in
-  let chrome =
-    match Sys.getenv_opt "TEAIDE_CHROME" with
-    | Some path when path <> "" -> Some path
-    | Some _ | None ->
-        List.find_map
-          (fun candidate ->
-            match Filename.is_relative candidate with
-            | false -> if Sys.file_exists candidate then Some candidate else None
-            | true ->
-                List.find_map
-                  (fun folder -> let path = Filename.concat folder candidate in if Sys.file_exists path then Some path else None)
-                  (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
-          [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-            "/Applications/Chromium.app/Contents/MacOS/Chromium";
-            "google-chrome";
-            "google-chrome-stable";
-            "chromium";
-            "chromium-browser";
-          ]
-  in
-  match chrome with
+  match chrome () with
   | None -> Lwt.return_error (`Browser No_browser)
   | Some chrome ->
       let profile = Filename.temp_dir "teaide-chrome" "" in

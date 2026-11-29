@@ -13,12 +13,12 @@ let () =
           ~some:(fun folder -> (Node.Served.Project, folder))
           project
       in
-      let built = List.fold_left Filename.concat (Filename.dirname Sys.executable_name) [ Filename.parent_dir_name; Filename.parent_dir_name ] in
-      let root =
-        Option.value shell
-          ~default:(Option.value (Node.Bundle.shell ~executable:Sys.executable_name) ~default:(List.fold_left Filename.concat built [ "shell"; "www" ]))
+      let beside part built =
+        Option.value (Node.Bundle.folder ~executable:Sys.executable_name part)
+          ~default:(List.fold_left Filename.concat (Filename.dirname Sys.executable_name) (Filename.parent_dir_name :: Filename.parent_dir_name :: built))
       in
-      let packs = Option.value packs ~default:(Filename.concat built "packs") in
+      let root = Option.value shell ~default:(beside Shell [ "shell"; "www" ]) in
+      let packs = Option.value packs ~default:(beside Packs [ "packs" ]) in
       (match Telemetry.start ~project ~service:Telemetry.Core with
       | Ok () | Error (`Telemetry Telemetry.Started) -> ()
       | Error (`Telemetry (Telemetry.Unwritable { path; problem })) ->
@@ -51,8 +51,9 @@ let () =
                 prerr_endline ("teaide: the project's toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error));
                 inherited
           in
+          let standing () = match room with Node.Served.Launcher _ -> Trust.Trusted | Project -> Trust.standing ~project in
           let toolchain =
-            match Trust.standing ~project with
+            match standing () with
             | Trusted -> adopted ()
             | Untrusted _ ->
                 prerr_endline "teaide: this folder is not trusted yet; nothing from it runs until its owner trusts it in the shell";
@@ -64,7 +65,7 @@ let () =
           let config = Layers.Stack.config () in
           let skills =
             Skills.Catalog.roots ~config ~project:root_dir
-              ~built_in:(match Sys.getenv_opt "TEAIDE_SKILLS" with Some folder when folder <> "" -> folder | Some _ | None -> Filename.concat built "skills")
+              ~built_in:(match Sys.getenv_opt "TEAIDE_SKILLS" with Some folder when folder <> "" -> folder | Some _ | None -> beside Skills [ "skills" ])
           in
           let shell_address, located = Lwt.wait () in
           let studio =
@@ -329,7 +330,7 @@ let () =
                     display;
                     layouts;
                     team;
-                    standing = (fun () -> Trust.standing ~project);
+                    standing;
                     trusted =
                       (fun () ->
                         match Trust.grant ~project with

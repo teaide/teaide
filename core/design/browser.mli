@@ -24,6 +24,7 @@ type look = Picture | Measured
 type capture = { viewport : Shot.Viewport.t; png : string; measured : Yojson.Safe.t option; styles : Yojson.Safe.t; blocked : string list }
 
 val capture : source -> Shot.Viewport.t list -> look -> (capture list, [> `Browser of error ]) result Lwt.t
+val chrome : unit -> string option
 
 (** A loaded tab, settled: its fonts ready and no change to its document for 600 ms. *)
 type tab

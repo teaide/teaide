@@ -372,8 +372,14 @@ let run (command : Node.Cli.t) =
       match Node.Bundle.local ~executable with
       | Ok bundle ->
           shown output
-            (`Assoc [ ("protocol", `Int Node.Control.version); ("build", `String bundle.build); ("platform", `String (Node.Bundle.Platform.to_string (Node.Bundle.Platform.local ()))) ])
-            (fun json -> [ Printf.sprintf "teaide build %s, protocol %d, %s" (String.sub bundle.build 0 12) Node.Control.version (text_of (member "platform" json)) ])
+            (`Assoc
+              [
+                ("version", `String Node.Release.version);
+                ("protocol", `Int Node.Control.version);
+                ("build", `String bundle.build);
+                ("platform", `String (Node.Bundle.Platform.to_string (Node.Bundle.Platform.local ())));
+              ])
+            (fun json -> [ Printf.sprintf "teaide %s, build %s, protocol %d, %s" Node.Release.version (String.sub bundle.build 0 12) Node.Control.version (text_of (member "platform" json)) ])
       | Error (`Bundle error) -> fail output (Node.Bundle.json_of_error error))
   | Bundle { out } -> (
       match Node.Bundle.local ~executable with

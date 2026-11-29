@@ -631,6 +631,7 @@ let rec handle t (request : Control.request) =
         (`Assoc
           [
             ("protocol", `Int Control.version);
+            ("version", `String Release.version);
             ("build", Option.fold ~none:`Null ~some:(fun build -> `String build) t.build);
             ("pid", `Int (Unix.getpid ()));
             ("home", `String t.home.root);
@@ -756,7 +757,7 @@ let run home ~executable =
         {
           home;
           executable;
-          www = Option.value ~default:"" (Bundle.shell ~executable);
+          www = Option.value ~default:"" (Bundle.folder ~executable Shell);
           build = Result.to_option (Result.map (fun (bundle : Bundle.t) -> bundle.build) (Bundle.local ~executable));
           registry;
           projects = Hashtbl.create 8;

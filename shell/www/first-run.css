@@ -132,6 +132,11 @@
 .sp-key { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); white-space: nowrap; }
 .sp-key .wb-key:last-of-type { margin-inline-end: var(--cds-spacing-02); }
 .sp-trying { min-block-size: 0; }
+/* With no project open, last and quietest: TeaIDE's version and the tools this machine lacks. */
+.sp-foot { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-02) var(--cds-spacing-05); margin: var(--cds-spacing-09) 0 0; color: var(--cds-text-helper); }
+.sp-foot:empty { display: none; }
+.sp-foot-version { white-space: nowrap; }
+.sp-foot-missing { min-inline-size: 0; overflow-wrap: anywhere; }
 .wb-welcome:has(.fr-setup) .sp-state { display: none; }
 .sp-state:empty + .sp-keys, .wb-welcome:has(.fr-setup) .sp-keys { margin-inline-start: 0; }
 

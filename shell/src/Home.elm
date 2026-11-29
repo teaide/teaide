@@ -58,7 +58,13 @@ type alias Project =
 
 
 type alias Here =
-    { machine : String, home : String, startedIn : Maybe String }
+    { machine : String, home : String, startedIn : Maybe String, version : Maybe String, missing : List Missing }
+
+
+{-| A tool this machine lacks, and what it is needed for.
+-}
+type alias Missing =
+    { tool : String, for : String }
 
 
 type alias Host =
@@ -818,7 +824,19 @@ answered key outcome model =
     in
     case ( rest, outcome ) of
         ( "here", _ ) ->
-            ( { model | here = loaded (Decode.map3 Here (text "machine") (text "home") (Decode.maybe (Decode.field "started_in" Decode.string))) }, [] )
+            ( { model
+                | here =
+                    loaded
+                        (Decode.map5 Here
+                            (text "machine")
+                            (text "home")
+                            (Decode.maybe (Decode.field "started_in" Decode.string))
+                            (Decode.maybe (text "version"))
+                            (Decode.oneOf [ Decode.field "missing" (Decode.list (Decode.map2 Missing (text "tool") (text "for"))), Decode.succeed [] ])
+                        )
+              }
+            , []
+            )
 
         ( "recent", Ok value ) ->
             ( { model
@@ -1293,7 +1311,28 @@ prompt model =
                     _ ->
                         Prompt.Steadily
             }
-        , after = List.map (\text -> Html.p [ class "sp-hint cds--type-label-01" ] [ Html.text text ]) (more ++ hint ++ nothing) ++ status
+        , after =
+            List.map (\text -> Html.p [ class "sp-hint cds--type-label-01" ] [ Html.text text ]) (more ++ hint ++ nothing)
+                ++ status
+                ++ (case model.here of
+                        Loaded here ->
+                            [ Html.footer [ class "sp-foot cds--type-label-01" ]
+                                (Maybe.withDefault [] (Maybe.map (\version -> [ Html.span [ class "sp-foot-version" ] [ Html.text ("TeaIDE " ++ version) ] ]) here.version)
+                                    ++ (case here.missing of
+                                            [] ->
+                                                []
+
+                                            missing ->
+                                                [ Html.span [ class "sp-foot-missing" ]
+                                                    [ Html.text ("Not found on this machine: " ++ String.join ", " (List.map (\gap -> gap.tool ++ " (" ++ gap.for ++ ")") missing)) ]
+                                                ]
+                                       )
+                                )
+                            ]
+
+                        _ ->
+                            []
+                   )
         , state = [ Widget.icon "branch" [ class "sp-state-icon" ], Html.span [ class "sp-state-text" ] [ Html.text "Agents work on a branch; you review the diff" ] ]
         , keys = [ ( [ "⌘", "O" ], "Open a folder" ), ( [ "⌘", "K" ], "Commands" ) ]
         }
