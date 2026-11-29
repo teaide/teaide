@@ -453,6 +453,49 @@ for (const [width, height] of [[1440, 600], [2000, 1090]]) {
   check(`at ${width}×${height} the chats rail's header stays in view after the transcript scrolls to its end`, pinned === "", pinned);
   await geometry(page, "#canvas", `the Agents canvas scrolled to its end at ${width}×${height}`);
 }
+// The column is centred in the space the canvas has left (beside the chats rail when it is open), at its max width,
+// at the person's real widths, with the code panel shut (the rail fits) and shown (the canvas narrows)
+const railStates = new Set();
+for (const code of ["hidden", "shown"]) {
+  if ((await page.evaluate(() => document.querySelector(".wb")?.dataset.code)) !== code) {
+    await page.locator('[data-summon="code"]').click();
+    await settled(page, (code) => document.querySelector(".wb")?.dataset.code === code, code);
+  }
+  for (const width of [1440, 1728, 2000, 2560]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.waitForTimeout(300);
+    const placed = await page.evaluate(() => {
+      const surface = document.querySelector('.wb-canvas-surface[data-view="agent"]');
+      const column = surface?.querySelector(":scope > .cds--stack-vertical");
+      if (!surface || !column) return { fault: "no column drawn" };
+      const box = surface.getBoundingClientRect();
+      const gutter = (box.width - surface.clientWidth) / 2;
+      const rail = surface.querySelector(".w-rail");
+      const open = !!rail?.checkVisibility();
+      const from = open ? rail.getBoundingClientRect().right : box.left + gutter;
+      const to = box.right - gutter;
+      const placed = column.getBoundingClientRect();
+      return {
+        open,
+        before: Math.round(placed.left - from),
+        after: Math.round(to - placed.right),
+        width: Math.round(placed.width),
+        room: Math.round(to - from),
+        sideways: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, surface.scrollWidth - surface.clientWidth),
+      };
+    });
+    railStates.add(placed.open);
+    const widest = Math.min(720, placed.room - 32);
+    check(
+      `at ${width} with the code panel ${code} (the chats rail ${placed.open ? "open" : "shut"}) the column is centred in the space left, at its max width, and nothing runs off sideways`,
+      !placed.fault && Math.abs(placed.before - placed.after) <= 1 && placed.before >= 0 && placed.width >= widest - 1 && placed.width <= 720 && placed.sideways <= 0,
+      JSON.stringify(placed),
+    );
+  }
+}
+check("the column was measured with the chats rail open and shut", railStates.size === 2, JSON.stringify([...railStates]));
+await page.locator('[data-summon="code"]').click();
+await settled(page, () => document.querySelector(".wb")?.dataset.code === "hidden");
 await page.setViewportSize({ width: 1440, height: 900 });
 
 // Reduced motion: the canvas fades in place instead of moving

@@ -146,16 +146,23 @@
 .wb-canvas-notice > cds-actionable-notification { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); max-inline-size: none; }
 .wb[data-canvas="start"] .wb-canvas-notice > cds-actionable-notification { inline-size: min(100% - 2 * var(--cds-spacing-05), 44rem); }
 
-/* The chats: a quiet rail in the band left of the column, from the canvas's left edge, only where it fits (the column
-   keeps its place); its list stays in view while the conversation scrolls. New chat first, the search under it, then
+/* The chats: a quiet rail from the canvas's left edge, only where it fits; the column is centred in the space the rail
+   leaves, at its max width; the rail's list stays in view while the conversation scrolls. New chat first, the search under it, then
    the chats, newest first: a state glyph, the title and its state, how long ago; the chat shown is picked with the
    accent edge. Every text sits 16 px in, as in every pane. The rail hangs off the whole column (the transcript and the
    composer), so it can stay pinned to the canvas's top however far the transcript scrolls, and it is exactly as tall
    as the canvas (a size container). */
 .wb .w-rail { display: none; }
 @container canvas (min-width: 75rem) {
-  .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical:has(> .cds--stack-vertical > .w-rail) { position: relative; }
-  .wb-canvas-surface[data-view="agent"] .w-rail { display: block; position: absolute; inset-block: 0; inset-inline-start: calc((100% - 100cqi) / 2); inline-size: min(18rem, (100cqi - 100%) / 2); }
+  .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical:has(> .cds--stack-vertical > .w-rail) {
+    --wb-rail: min(18rem, (100cqi - 45rem) / 2);
+    --wb-column: min(100cqi - var(--wb-rail) - 2 * var(--cds-spacing-05), 45rem);
+    --wb-column-start: calc(var(--wb-rail) + (100cqi - var(--wb-rail) - var(--wb-column)) / 2);
+    position: relative;
+    inline-size: var(--wb-column);
+    margin-inline: var(--wb-column-start) 0;
+  }
+  .wb-canvas-surface[data-view="agent"] .w-rail { display: block; position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--wb-column-start)); inline-size: var(--wb-rail); }
   .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { position: sticky; inset-block-start: 0; box-sizing: border-box; block-size: 100cqb; overflow-y: auto; border-inline-end: 1px solid var(--cds-border-subtle-00); }
 }
 .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical { display: flex; flex-direction: column; justify-content: flex-start; gap: 0; padding-block: var(--cds-spacing-05); }
