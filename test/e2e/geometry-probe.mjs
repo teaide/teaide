@@ -4,7 +4,8 @@
 //            it, a pane of its grid or split, a column of a built-in screen's grid, whose right side is a gutter
 //            unless it ends at the pane's), and the first line at least 8 px
 //            under the frame's top (a column flows on from what is above it, and a scrolled list has no top); a band
-//            (a row's background, an accordion's hairline) that reaches one side edge reaches the other.
+//            (a row's background, an accordion's hairline) that reaches one side edge reaches the other; a tile that
+//            fills one column of a grid row (a master-detail) is measured with its row.
 //   edge     the blocks of one column of a page share one left edge within 1 px: the title, its text, rows,
 //            accordions, tables, notifications, fields and buttons; and a table's header and the cells under it. A
 //            band that hangs one inset past the column, its glyph and text on the edge (a row, a ghost button), may be
@@ -220,9 +221,16 @@ export const probe = ({ pane: selector, inset, top }) => {
       for (let at = parentOf(element); at && at !== frame.parentElement; at = parentOf(at))
         if (at.nodeType === 1 && at.clientWidth > 0 && /auto|scroll/.test(getComputedStyle(at).overflowY) && at.offsetWidth - at.clientWidth - at.clientLeft * 2 > 2)
           right = Math.min(right, at.getBoundingClientRect().left + at.clientLeft + at.clientWidth);
-      const atLeft = own.left <= edges.left + 1;
-      const atRight = own.right >= right - 1;
-      if (atLeft !== atRight && own.width < edges.width - 1) {
+      const column = element.closest(".cds--css-grid-column");
+      const columnBox = column && frame.contains(column) ? column.getBoundingClientRect() : null;
+      const row =
+        columnBox && Math.abs(columnBox.left - own.left) <= 1 && Math.abs(columnBox.right - own.right) <= 1
+          ? [...column.parentElement.children].map((sibling) => sibling.getBoundingClientRect()).filter((box) => box.width > 0 && box.top < columnBox.bottom && box.bottom > columnBox.top)
+          : [own];
+      const band = { left: Math.min(...row.map((box) => box.left)), right: Math.max(...row.map((box) => box.right)) };
+      const atLeft = band.left <= edges.left + 1;
+      const atRight = band.right >= right - 1;
+      if (atLeft !== atRight && band.right - band.left < edges.width - 1) {
         mark("inset", own);
         found.inset.push(`${describe(element)} runs from ${px(own.left - edges.left)} px to ${px(edges.right - own.right)} px short of the ${frame === pane ? "pane" : describe(frame)}'s right edge: a band reaches both edges or neither`);
       }

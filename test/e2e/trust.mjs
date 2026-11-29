@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
 import { open } from "./fixtures/raw-socket.mjs";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, chmodSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, chmodSync, readFileSync, statSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,9 @@ import { fileURLToPath } from "node:url";
 // borrows the name of TeaIDE's own inert workspace server), a command model in .teaide/model.json, an allow-list of
 // everything in .teaide/agents.json, a toolchain and a .venv Python. Before the owner trusts the folder nothing of it
 // runs and the shell asks once, in a Carbon modal that names what would run; after "Trust and run" everything starts,
-// the decision is remembered across restarts, and changing one of those files asks again.
+// the decision is remembered across restarts, and changing one of those files asks again. Last, a folder its starter
+// made and trusts (TEAIDE_TRUST=yes, as the e2e harness and demo/run.sh do) starts what it brings in the core and in
+// the simulator alike: no question, the language server answers, the terminal and tests start, tools carry access tags.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
@@ -133,6 +135,36 @@ const changed = await greeted(third);
 check("a change to a file that decides what runs asks again", changed.asked !== null);
 changed.socket.close();
 stop(third.core);
+
+const made = join(scratch, "made");
+cpSync(join(root, "demo/project"), made, { recursive: true });
+for (const args of [["init", "-q", "-b", "main"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "add", "-A"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "A folder its starter made"]])
+  execFileSync("git", ["-C", made, ...args], { stdio: "ignore" });
+for (const [label, program, args] of [
+  ["the core", join(build, "core/bin/main.exe"), [made, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")]],
+  ["the simulator", join(build, "test/sandbox/sandbox.exe"), [made, join(build, "shell/www")]],
+]) {
+  const child = start(program, args, { stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TEAIDE_TRUST: "yes", TEAIDE_NAME: "Owner Person" } });
+  const url = new URL(await new Promise((r) => createInterface({ input: child.stdout }).on("line", (line) => /^(TeaIDE: )?http:\/\//.test(line) && r(line.replace(/^TeaIDE: /, "")))));
+  const { socket, asked } = await greeted({ port: Number(url.port), url, token: url.searchParams.get("token") });
+  check(`${label} does not ask to trust a folder TEAIDE_TRUST=yes trusts`, asked === null);
+  socket.send({ kind: "source.watch", payload: { sources: ["integrations"] } });
+  const ready = (list, name) => list.find((entry) => entry.name === name)?.link?.tag === "ready";
+  const seen = await socket.next((m) => {
+    const list = m.reply?.kind === "source.changed" && m.reply.payload.source === "integrations" ? m.reply.payload.value : [];
+    return ["lsp", "terminal", "tests", "jira"].every((name) => ready(list, name));
+  }, 45000);
+  const list = seen?.reply.payload.value ?? [];
+  check(`${label} starts the language server, the terminal, the tests and the demo integrations`, seen !== null, JSON.stringify(list.map((entry) => `${entry.name}:${entry.link?.tag}`)));
+  const tools = list.find((entry) => entry.name === "jira")?.tools ?? [];
+  check(`${label} lists the tools with their access tags`, tools.some((tool) => tool.name === "searchJiraIssuesUsingJql" && tool.access === "reads") && tools.some((tool) => tool.access === "changes"), JSON.stringify(tools.map((tool) => `${tool.name}:${tool.access}`)).slice(0, 300));
+  socket.send({ kind: "tool.call", payload: { call: "symbols", integration: "lsp", tool: "lsp_document_symbols", arguments: { path: "src/rows.ml" } } });
+  const symbols = await socket.next((m) => ["tool.answered", "tool.refused"].includes(m.reply?.kind) && m.reply.payload.call === "symbols", 60000);
+  check(`${label}'s language server lists src/rows.ml's symbols`, symbols?.reply.kind === "tool.answered" && /"name":"\w+"/.test(JSON.stringify(symbols.reply.payload.result)), JSON.stringify(symbols?.reply ?? null).slice(0, 300));
+  socket.close();
+  stop(child);
+  await wait(800);
+}
 
 const failed = results.filter((result) => !result.ok);
 console.log(`\n${results.length - failed.length}/${results.length} trust checks passed`);

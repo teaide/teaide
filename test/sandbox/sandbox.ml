@@ -166,6 +166,7 @@ let () =
                         (pause 0.2 0.5);
                     ])))
       in
+      Result.iter_error (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "sandbox: the trust is not saved, %s: %s\n%!" path report) (Trust.preset ~project);
       let toolchain =
         match Toolchain.adopt project with
         | Toolchain.Adopted found -> found
@@ -265,8 +266,12 @@ let () =
                        layer = (fun proposal _ -> Error (Proposal_not_found { proposal }));
                        access = (fun ~by:_ access _ ~note:_ -> Error (Access_not_found { access }));
                      });
-                standing = (fun () -> Trust.Trusted);
-                trusted = (fun () -> Lwt.return_ok ());
+                standing = (fun () -> Trust.standing ~project);
+                trusted =
+                  (fun () ->
+                    match Trust.grant ~project with
+                    | Error (`Trust (Trust.Unwritable { path; report })) -> Lwt.return_error (Protocol.Trust_unsaved { path; report })
+                    | Ok () -> Lwt.map Result.ok (Integration.Hub.reload hub));
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

@@ -9,9 +9,11 @@ cp -R "$here/project/." "$work/"
 mkdir -p "$work/widgets"
 strip() { basename "$1" .elm | sed -E 's/^[0-9]+-//'; }
 for file in "$@"; do cp "$file" "$work/widgets/$(strip "$file").elm"; done
-"$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www" > "$work/.out" 2>&1 &
+# The scratch copy is made here, so the simulator trusts it (core/trust), in a config of its own
+config=$(mktemp -d)
+TEAIDE_CONFIG="$config" TEAIDE_TRUST=yes "$root/_build/default/test/sandbox/sandbox.exe" "$work" "$root/_build/default/shell/www" > "$work/.out" 2>&1 &
 pid=$!
-trap 'kill $pid 2>/dev/null; rm -rf "$work"' EXIT
+trap 'kill $pid 2>/dev/null; rm -rf "$work" "$config"' EXIT
 # A widget that imports an integration's module fails until that integration is up, then builds again: the verdict
 # is the latest one, and a failure counts once the integrations had 20 s to start.
 for file in "$@"; do

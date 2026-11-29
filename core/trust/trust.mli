@@ -16,6 +16,8 @@ val standing : project:string -> standing
 (** Records the folder as it is now as trusted by this person. *)
 val grant : project:string -> (unit, [> `Trust of error ]) result
 
+val preset : project:string -> (unit, [> `Trust of error ]) result
+
 (** Runs a write TeaIDE makes on the person's behalf to a file the fingerprint covers (switching an integration, the
     model setup): a folder trusted before the write stays trusted after it. *)
 val rewrite : project:string -> (unit -> 'a) -> 'a

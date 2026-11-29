@@ -899,29 +899,57 @@ let event t ~widget ~path ~text ~reply =
           items (Some [])
     | _ -> None
   in
-  Lwt_mutex.with_lock t.lock (fun () ->
-      Telemetry.Span.lwt
-        ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ] }
-        Entry "widget.update"
-        [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ]
-      @@ fun _ ->
-      match (Hashtbl.find_opt t.entries name, steps) with
-      | Some ({ built = Running running; _ } as entry), Some steps -> (
-          let arguments = Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text in
-          let (Current drawn | Behind drawn) = running.view in
-          match Result.bind (Live.message running.live ~view:drawn.value steps arguments) (Live.updated running.live) with
-          | Error error -> problem (Widget_rejected_event { widget; failure = failure error })
-          | Ok (live, tasks) ->
-              Lwt.bind (settled { (bus t name) with audience = Person reply } running.program live tasks) (function
-                | Error failure ->
-                    Hashtbl.replace t.entries name { entry with built = broken t name failure };
-                    Lwt.return_unit
-                | Ok live ->
-                    Lwt.map
-                      (fun built -> Hashtbl.replace t.entries name { entry with built })
-                      (moved t name { running with live; view = Behind drawn })))
-      | _, None -> problem (Widget_path_unreadable { widget })
-      | _ -> problem (Widget_not_running { widget }))
+  let bus = { (bus t name) with audience = Person reply } in
+  let still program =
+    match Hashtbl.find_opt t.entries name with
+    | Some ({ built = Running running; _ } as entry) when running.program == program -> Some (entry, running)
+    | Some _ | None -> None
+  in
+  let advanced (entry, running) updated =
+    let (Current drawn | Behind drawn) = running.view in
+    match updated with
+    | Error failure ->
+        Hashtbl.replace t.entries name { entry with built = broken t name failure };
+        Lwt.return []
+    | Ok (live, tasks) ->
+        Lwt.map
+          (fun built ->
+            Hashtbl.replace t.entries name { entry with built };
+            tasks)
+          (moved t name { running with live; view = Behind drawn })
+  in
+  let rec performed program fuel tasks =
+    match tasks with
+    | [] -> Lwt.return_unit
+    | _ :: _ when fuel = 0 ->
+        Lwt_mutex.with_lock t.lock (fun () -> Lwt.map ignore (Option.fold ~none:(Lwt.return []) ~some:(fun found -> advanced found (Error Protocol.Endless_commands)) (still program)))
+    | task :: rest ->
+        Lwt.bind (ran bus program task) (fun message ->
+            Lwt.bind
+              (Lwt_mutex.with_lock t.lock (fun () ->
+                   Option.fold ~none:(Lwt.return [])
+                     ~some:(fun ((_, running) as found) ->
+                       advanced found (Result.bind message (fun message -> Result.map_error failure (Live.updated running.live message))))
+                     (still program)))
+              (fun more -> performed program (fuel - 1) (rest @ more)))
+  in
+  Telemetry.Span.lwt
+    ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ] }
+    Entry "widget.update"
+    [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ]
+  @@ fun _ ->
+  Lwt.bind
+    (Lwt_mutex.with_lock t.lock (fun () ->
+         match (Hashtbl.find_opt t.entries name, steps) with
+         | Some ({ built = Running running; _ } as entry), Some steps -> (
+             let arguments = Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text in
+             let (Current drawn | Behind drawn) = running.view in
+             match Result.bind (Live.message running.live ~view:drawn.value steps arguments) (Live.updated running.live) with
+             | Error error -> Lwt.map (fun () -> None) (problem (Widget_rejected_event { widget; failure = failure error }))
+             | Ok updated -> Lwt.map (fun tasks -> Some (running.program, tasks)) (advanced (entry, running) (Ok updated)))
+         | _, None -> Lwt.map (fun () -> None) (problem (Widget_path_unreadable { widget }))
+         | _ -> Lwt.map (fun () -> None) (problem (Widget_not_running { widget }))))
+    (Option.fold ~none:Lwt.return_unit ~some:(fun (program, tasks) -> performed program 64 tasks))
 
 let watch t ~sources ~reply =
   let number = !(t.watcher) in

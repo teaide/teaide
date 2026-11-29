@@ -3,7 +3,8 @@
 // the live integrations (the board's first cut shows its empty state on first data and goes back to the model),
 // shoots each at a dock's and a tab's size, critiques the shots, fixes what the critique found (the query tester's
 // first cut) and keeps the best version, and says "Checked: no must-fix findings". Then the person runs both widgets:
-// the query tester answers cli.exe's signature, parameters, row type and errors with line numbers; the board compares
+// the query tester answers cli.exe's signature, parameters, row type and errors with line numbers (another command
+// asks its own card, and the board is made while that card waits: a waiting card holds no widget back); the board compares
 // test/*.sql through cli.exe -gen xml with test/out/*.xml and shows a diff. The change-impact widget is made last.
 // Usage: node maker.mjs [build dir] [gallery dir].
 import { chromium } from "playwright-core";
@@ -169,13 +170,17 @@ await testerPage.locator(".cm-content").first().click();
 await testerPage.keyboard.press(`${mod}+a`);
 await testerPage.keyboard.type("-- @add_user\nINSERT INTO users (name) VALUES (@name) RETURNING id;\n-- @broken\nSELECT name users;");
 await testerPage.keyboard.press(`${mod}+s`);
+const rerun = await until(() => logged("consent.asked")[1], 30000);
+check("another command asks again: Always frees only the command the card showed", !!rerun && rerun.payload.asker.value === "QueryTester" && /RETURNING id/.test(rerun.payload.call.arguments.command), JSON.stringify(rerun?.payload ?? null).slice(0, 300));
+
+// 2. The regression board, made while the query tester's card still waits: a waiting card holds no other widget back
+const board = await made("Make a regression board: test/*.sql run through cli.exe -gen xml, compared with test/out/*.xml, with pass/fail and a diff", "RegressionBoard", false);
+check("the card still waited while the board was made", !logged("consent.answered").some((event) => event.payload.consent === rerun?.payload.consent));
+await consented(2);
 const failing = await until(() => testerPage.evaluate(() => document.body.innerText).then((text) => (/2 errors/.test(text) ? text : null)), 30000);
 check("and cli.exe's errors with their line numbers", !!failing && /Line 2/.test(failing) && /RETURNING is not supported in mysql/.test(failing) && /Line 4/.test(failing) && /SELECT needs FROM/.test(failing), (failing ?? (await testerPage.evaluate(() => document.body.innerText))).slice(0, 800));
 if (gallery) await testerPage.screenshot({ path: join(gallery, "maker-query-tester.png") });
 await testerPage.close();
-
-// 2. The regression board
-const board = await made("Make a regression board: test/*.sql run through cli.exe -gen xml, compared with test/out/*.xml, with pass/fail and a diff", "RegressionBoard", false);
 check(
   "the board's first cut shows its empty state on live data and goes back to the model",
   board.steps.some((step) => /^Tried RegressionBoard with live data: on live data, it shows its empty state: No tests/.test(step)) &&
@@ -190,7 +195,7 @@ check("the board is checked with no must-fix findings", /Checked: no must-fix fi
 const boardPage = await opened("RegressionBoard", 1280, 800);
 check("the board lists test/*.sql before it runs", !!(await until(() => boardPage.evaluate(() => document.body.innerText).then((text) => /3 tests in test\//.test(text) && /users/.test(text) && /posts/.test(text) && /tags/.test(text)), 15000)));
 await boardPage.getByText("Run all", { exact: true }).click();
-check("running the board asks the person once", !!(await consented(2)));
+check("running the board asks the person once", !!(await consented(3)));
 const compared = await until(() => boardPage.evaluate(() => document.body.innerText).then((text) => (/1 passed · 2 failed/.test(text) ? text : null)), 40000);
 check("the board compares each test with its expected XML", !!compared, (await boardPage.evaluate(() => document.body.innerText)).slice(0, 800));
 await boardPage.getByText("posts", { exact: true }).first().click();
@@ -204,7 +209,7 @@ check("a first cut that does not build goes back to the model", impact.steps.som
 const impactPage = await opened("ChangeImpact", 1280, 800);
 check("it lists the edited .sql files from git", !!(await until(() => impactPage.evaluate(() => document.body.innerText).then((text) => /test\/posts\.sql/.test(text) && /1 edited \.sql files/.test(text)), 20000)));
 await impactPage.getByText("Compute impact", { exact: true }).click();
-await consented(3);
+await consented(4);
 check("and which queries' generated code the edits change", !!(await until(() => impactPage.evaluate(() => document.body.innerText).then((text) => /1 queries change/.test(text) && /posts_of/.test(text)), 40000)), (await impactPage.evaluate(() => document.body.innerText)).slice(0, 600));
 if (gallery) await impactPage.screenshot({ path: join(gallery, "maker-change-impact.png") });
 await impactPage.close();

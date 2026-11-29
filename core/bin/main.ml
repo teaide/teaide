@@ -43,9 +43,7 @@ let () =
             (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());
           let root_dir = project in
           let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
-          (match Sys.getenv_opt "TEAIDE_TRUST" with
-          | Some "yes" -> Result.iter_error (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report) (Trust.grant ~project)
-          | Some _ | None -> ());
+          Result.iter_error (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report) (Trust.preset ~project);
           let adopted () =
             match Toolchain.adopt project with
             | Toolchain.Adopted found -> found

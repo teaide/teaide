@@ -133,6 +133,8 @@ let grant ~project =
     (try Sys.remove temporary with Sys_error _ -> ());
     Error (`Trust (Unwritable { path = file; report }))
 
+let preset ~project = match Sys.getenv_opt "TEAIDE_TRUST" with Some "yes" -> grant ~project | Some _ | None -> Ok ()
+
 let rewrite ~project write =
   let before = standing ~project in
   let written = write () in
