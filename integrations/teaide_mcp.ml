@@ -23,7 +23,19 @@ let () =
               prerr_endline reason;
               exit 2)
             ~ok:(fun token -> Rpc.serve ~name:"slack" ~calls:Rpc.Sequential ~answers:[] (Slack_web.tools (Slack_web.curl token)))
-            (Slack_web.token (Sys.getenv_opt "SLACK_BOT_TOKEN"))
+            (Slack_web.token
+               (match Sys.getenv_opt "SLACK_BOT_TOKEN" with
+               | Some "" | None -> (
+                   match
+                     Unix.open_process_args_in "/usr/bin/security"
+                       [| "/usr/bin/security"; "find-generic-password"; "-s"; "TeaIDE"; "-a"; "secret:SLACK_BOT_TOKEN"; "-w" |]
+                   with
+                   | exception Unix.Unix_error _ -> None
+                   | channel ->
+                       let line = try Some (String.trim (input_line channel)) with End_of_file -> None in
+                       ignore (Unix.close_process_in channel);
+                       line)
+               | found -> found))
       | [ _; name ] when List.mem_assoc name servers ->
           if List.mem name [ "lsp"; "terminal"; "tests"; "debug"; "ocaml" ] then
             Result.iter Toolchain.apply (Toolchain.detect root);
