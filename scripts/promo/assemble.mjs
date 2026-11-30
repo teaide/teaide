@@ -156,17 +156,21 @@ export const assemble = async ({ browser, work, out, recordings, build, root, ff
     return reels[reel].marks[name] - reels[reel].t0 + shift;
   };
   const second = (name, shift = 0) => at(name, shift, 1);
+  const third = (name, shift = 0) => at(name, shift, 2);
+  const asked = reels[2].marks["consent-card"] !== undefined;
+  const last = reels[2].marks["slack-posted"] === undefined ? "slack-typed" : "slack-posted";
   const captions = {
     trust: { text: "Nothing runs until you trust the folder", from: at("trust", 0.3), to: at("trust", 3.2) },
     maker: { text: "A widget from one sentence — type-checked, run on live data, design-checked", from: at("lab-sent", 0.6), to: at("lab-asked", 1.6) },
     live: { text: "Live answers from sqlgg's own CLI: errors at their line, any dialect, any language", from: at("lab-error", -0.4), to: at("lab-language", 1.8) },
     layout: { text: "The IDE rearranges itself by words", from: at("layout-sent", 0.2), to: at("layout-done", 0.6) },
     agents: { text: "Agents work on their own branch; you review with evidence", from: at("agent-done", -1.2), to: at("accepted", 0.4) },
-    summon: { reel: 1, text: "Summon any panel by name — instant, no model involved", from: second("terminal-sent", -0.4), to: second("widgets-shown", 1.6) },
     looks: { reel: 1, text: "Ask the IDE to change how it looks — it is made of widgets too", from: second("tiles-sent", -0.4), to: second("tiled-shown", 1.8) },
     changes: { reel: 1, text: "Your own edits: stage and commit, beside the agents' work", from: second("changes", -0.4), to: second("committed", 0.8) },
-    branches: { reel: 1, text: "Agents' branches are named by what you asked for", from: second("branches", -0.5), to: second("branches-shown", 1.2) },
     budget: { reel: 1, text: "Every goal runs inside a budget; raise it to go on", from: second("budget-stopped", -1.2), to: second("budget-done", 1.2) },
+    slack: { reel: 2, text: "Your team's Slack, inside the IDE — just another Elm widget", from: third("slack-picking", 0.2), to: asked ? third("slack-sent", 0.2) : third(last, 1.8) },
+    ...(asked ? { consent: { reel: 2, text: "Sending asks first — nothing leaves without your yes", from: third("slack-sent", 0.2), to: third("slack-posted", 1.6) } } : {}),
+    todo: { reel: 2, text: "A TodoMVC from one sentence: try it, then keep it", from: third("todo-sent", 0.2), to: third("todo-kept", 1.2) },
   };
   for (const [name, caption] of Object.entries(captions)) {
     await set({ classes: { backdrop: "", win: "" }, texts: { caption: caption.text }, styles: { backdrop: hidden, shadow: hidden, win: hidden, icon: hidden, cursor: hidden, line: hidden, version: hidden, caption: { display: "flex" } } });
@@ -229,7 +233,11 @@ export const assemble = async ({ browser, work, out, recordings, build, root, ff
           return { key, from, to };
         }),
       )
-      .filter((caption) => caption.to - caption.from > 1);
+      .filter((caption) => caption.to - caption.from > 1)
+      .reduce((merged, caption) => {
+        const last = merged.at(-1);
+        return last?.key === caption.key && caption.from <= last.to + 0.3 ? [...merged.slice(0, -1), { ...last, to: caption.to }] : [...merged, caption];
+      }, []);
     const inputs = [...clips.flatMap((clip) => ["-i", clip.file]), ...shown.flatMap((caption) => ["-loop", "1", "-t", (caption.to - caption.from).toFixed(3), "-i", join(media, `caption-${caption.key}.png`)])];
     shown.forEach((caption, index) => {
       const input = clips.length + index;
@@ -246,11 +254,16 @@ export const assemble = async ({ browser, work, out, recordings, build, root, ff
 
   const intro = { file: join(media, "intro.mp4"), length: introLength };
   const outro = { file: join(media, "outro.mp4"), length: outroLength };
+  const live = [
+    { reel: 2, from: third("todo-typing", -0.8), to: third("todo-sent", 2.4), captions: ["todo"] },
+    { reel: 2, from: third("todo-asked", -1.0), to: third("todo-kept", 1.2), captions: ["todo"] },
+    { reel: 2, from: third("slack-picking", -0.5), to: third("slack-picking", 0.7), captions: ["slack"] },
+    { reel: 2, from: third("slack-channel", -0.2), to: third("slack-channel", 2.4), captions: ["slack"] },
+    { reel: 2, from: third("slack-typing", -0.5), to: third(last, 2.0), captions: asked ? ["slack", "consent"] : ["slack"] },
+  ];
   const appended = [
-    { reel: 1, from: second("terminal-typing", -0.9), to: second("widgets-shown", 1.6), captions: ["summon"] },
     { reel: 1, from: second("tiles-typing", -0.9), to: second("tiled-shown", 1.8), captions: ["looks"] },
     { reel: 1, from: second("changes", -0.9), to: second("committed", 0.8), captions: ["changes"] },
-    { reel: 1, from: second("branches", -0.9), to: second("branches-shown", 1.2), captions: ["branches"] },
     { reel: 1, from: second("budget-stopped", -1.6), to: second("budget-done", 1.2), captions: ["budget"] },
   ];
   const full = cut("teaide-promo", [
@@ -262,6 +275,7 @@ export const assemble = async ({ browser, work, out, recordings, build, root, ff
     { from: at("agent-typing", -1.0), to: at("agent-sent", 2.8) },
     { from: at("agent-done", -1.4), to: at("review", 4.4), captions: ["agents"] },
     { from: at("bring-preview", -0.6), to: at("end") },
+    ...live,
     ...appended,
     ...cards,
     outro,
@@ -269,11 +283,13 @@ export const assemble = async ({ browser, work, out, recordings, build, root, ff
   const short = cut("teaide-promo-30s", [
     intro,
     { join: "cut", from: 0, to: 0.8 },
-    { from: at("trust", -0.2), to: at("trust", 3.2), captions: ["trust"] },
     { from: at("lab-asked", -3.2), to: at("lab-asked", 2.4), captions: ["maker"] },
-    { from: at("lab-error", -0.3), to: at("lab-dialect", 0.6) },
-    { from: at("layout-sent", -0.4), to: at("layout-done", -0.4), captions: ["layout"] },
-    { reel: 1, from: second("tiles-sent", -0.6), to: second("tiles-shown", 2.2), captions: ["looks"] },
+    { from: at("lab-error", -0.3), to: at("lab-dialect", 0.3) },
+    { reel: 2, from: third("todo-added", -1.0), to: third("todo-filtered", 0.9), captions: ["todo"] },
+    { reel: 2, from: third("slack-channel", -0.4), to: third("slack-channel", 2.4), captions: ["slack"] },
+    asked
+      ? { reel: 2, from: third("consent-card", -0.2), to: third("slack-posted", 0.9), captions: ["consent"] }
+      : { reel: 2, from: third("slack-typing", -0.2), to: third(last, 1.4), captions: ["slack"] },
     { from: at("review", -0.3), to: at("review", 4.4), captions: ["agents"] },
     outro,
   ]);
