@@ -1,0 +1,6 @@
+(copy_files# ../../integrations/{tool,slack_web}.ml)
+
+(test
+ (name pbt_slack)
+ (modules :standard)
+ (libraries pbt qcheck-core yojson str unix))

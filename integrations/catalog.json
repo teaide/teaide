@@ -241,15 +241,23 @@
         ]
       },
       "live": {
-        "transport": "http",
-        "url": "https://mcp.slack.com/mcp",
-        "auth": "oauth"
+        "transport": "stdio",
+        "command": "teaide-mcp",
+        "args": [
+          "slack",
+          "--live"
+        ],
+        "env": {
+          "SLACK_BOT_TOKEN": "${SLACK_BOT_TOKEN}"
+        }
       },
-      "needs": [],
-      "docs": "https://docs.slack.dev/ai/slack-mcp-server/",
+      "needs": [
+        "SLACK_BOT_TOKEN"
+      ],
+      "docs": "https://docs.slack.dev/reference/methods",
       "license": "Proprietary (vendor-hosted service, vendor ToS)",
       "verified": true,
-      "notes": "Official Slack-hosted server (announced Feb 2026), Streamable HTTP only, no SSE. Confidential OAuth with user tokens; NO Dynamic Client Registration: TeaIDE must be backed by a registered Slack app (client_id/secret, PKCE for desktop). Only Slack Marketplace-published or internal apps may use MCP; workspace admins approve. The old @modelcontextprotocol/server-slack is archived (servers-archived)."
+      "notes": "Live is TeaIDE's own server over the Slack Web API with a bot token (xoxb, kept in the Keychain; see docs/dev.md, Slack): the demo's tools and shapes, plus slack_add_reaction and slack_read_workspace; message search needs a user token and answers slack_needs_user_token. Hosted alternative: live = {\"transport\": \"http\", \"url\": \"https://mcp.slack.com/mcp\", \"auth\": \"oauth\"} with needs SLACK_OAUTH_CLIENT_ID and SLACK_OAUTH_CLIENT_SECRET (docs https://docs.slack.dev/ai/slack-mcp-server/). The official Slack-hosted server (announced Feb 2026), Streamable HTTP only, no SSE. Confidential OAuth with user tokens; NO Dynamic Client Registration: TeaIDE must be backed by a registered Slack app (client_id/secret, PKCE for desktop). Only Slack Marketplace-published or internal apps may use MCP; workspace admins approve. The old @modelcontextprotocol/server-slack is archived (servers-archived)."
     },
     {
       "name": "jira",

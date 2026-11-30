@@ -235,6 +235,41 @@ Running `npm run kit` before the first `dune build` bundles stale or missing ele
 - The sandbox's scripted agents write a few OCaml files (`src/report.ml`, `src/auth/`, `src/http/`); for taxonomy they
   are excluded from git via `.git/info/exclude`, so the Changes widget shows only real edits.
 
+## Slack
+Live Slack is `teaide-mcp slack --live` (`integrations/slack_web.ml`): the demo server's tools and answer shapes over the Slack Web API, with a bot token from `SLACK_BOT_TOKEN`, so the Slack widgets and agents work unchanged. Message search needs a user token, so `slack_search_public*` answer `slack_needs_user_token`; posting, scheduling and reacting show the consent card. Slack's hosted MCP server (OAuth with a registered app) is described in the catalogue entry's notes.
+
+1. At https://api.slack.com/apps choose **Create New App → From a manifest**, pick the workspace and paste:
+   ```yaml
+   display_information:
+     name: TeaIDE
+   features:
+     bot_user:
+       display_name: TeaIDE
+       always_online: false
+   oauth_config:
+     scopes:
+       bot:
+         - channels:read
+         - channels:history
+         - groups:read
+         - groups:history
+         - chat:write
+         - reactions:read
+         - reactions:write
+         - users:read
+         - users.profile:read
+         - team:read
+   settings:
+     org_deploy_enabled: false
+     socket_mode_enabled: false
+     token_rotation_enabled: false
+   ```
+2. **Install to Workspace**, then copy the **Bot User OAuth Token** (`xoxb-…`) from **OAuth & Permissions**.
+3. In the Integrations widget switch Slack to Live and paste the token as `SLACK_BOT_TOKEN`; it is kept in the Keychain.
+4. In every channel TeaIDE should read, run `/invite @TeaIDE`.
+
+Tests: `test/slack` (recorded Web API replies mapped to the demo shapes, and the error mapping; no network).
+
 ## GitHub
 - `demo/widgets/80-GitHubWorkspace.elm` is all of GitHub for the project's repository (the first github.com remote); `81-PullRequestReview.elm` and `82-ActionsRuns.elm` are single screens of it, `85-PullRequestTriage.elm` joins a pull request with Sentry and the tests. All screens live in `core/widgets/lib/GitHubKit.elm`; a new standalone screen is a widget that calls `GitHubKit.program { start = GitHubKit.IssueList, scope = GitHubKit.Alone "Issues", calls = … }` and maps the tool names it needs.
 - Demo: `demo/run.sh --project taxonomy`. The repository is the project's first github.com remote; without one it is the first repository of the signed-in user, which in the demo world is `taxonomy-team/taxonomy`.

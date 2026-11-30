@@ -17,6 +17,13 @@ let () =
         @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (Lsp.servers @ Terminal.servers)
       in
       match arguments with
+      | [ _; "slack"; "--live" ] ->
+          Result.fold
+            ~error:(fun reason ->
+              prerr_endline reason;
+              exit 2)
+            ~ok:(fun token -> Rpc.serve ~name:"slack" ~calls:Rpc.Sequential ~answers:[] (Slack_web.tools (Slack_web.curl token)))
+            (Slack_web.token (Sys.getenv_opt "SLACK_BOT_TOKEN"))
       | [ _; name ] when List.mem_assoc name servers ->
           if List.mem name [ "lsp"; "terminal"; "tests"; "debug"; "ocaml" ] then
             Result.iter Toolchain.apply (Toolchain.detect root);
@@ -24,5 +31,5 @@ let () =
           let answers = [ ("workspace", Files.answers); ("git", Git.answers); ("terminal", Terminal.answers) ] in
           Rpc.serve ~name ~calls ~answers:(Option.value ~default:[] (List.assoc_opt name answers)) (tools ())
       | _ ->
-          prerr_endline ("usage: teaide-mcp catalog|" ^ String.concat "|" (List.map fst servers));
+          prerr_endline ("usage: teaide-mcp catalog|slack --live|" ^ String.concat "|" (List.map fst servers));
           exit 2)
